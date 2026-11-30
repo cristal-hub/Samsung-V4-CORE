@@ -1,0 +1,163 @@
+SAMSUNG V4 — STAGE H.4 ARCHITECTURE AUDIT
+AUDIT SCOPE — ПЕРЕЧЕНЬ РЕАЛЬНО ИССЛЕДОВАННЫХ КАТАЛОГОВ И ФАЙЛОВ
+Дата: 2026-12-01. Объект: github.com/cristal-hub/Samsung-V4-CORE @ 7f69fbac6c0dc6b762716010beb955f0f450b92e
+
+==============================================================================
+1. ПОЛНАЯ SHA-256 ВЕРИФИКАЦИЯ: ВСЕ 310 ФАЙЛОВ ДЕРЕВА (308 записей манифеста + .gitattributes + сам манифест)
+   Каталоги, перечисленные ниже, дополнительно прочитаны построчно/посекционно.
+
+2. H.3 STRATEGY RUNTIME (глубочайший уровень — построчно)
+==============================================================================
+[ПОЛНОЕ ПОСТРОЧНОЕ ЧТЕНИЕ (все 10 файлов пакета)] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/__init__.py (3516 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py (11981 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/errors.py (7765 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py (19882 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py (9784 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py (45183 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/lifecycle.py (11827 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/manager.py (16027 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py (6350 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py (35055 bytes)
+[чтение инвариантов всех 10 тестовых файлов + fixtures/helpers + прогон] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/conftest.py (9115 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/h3_test_fixtures.py (5995 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_a_identity.py (7203 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_b_lifecycle.py (19220 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_c_events.py (28316 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_d_state.py (50604 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_e_registry.py (14925 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_f_isolation.py (16979 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_g_determinism.py (16462 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_h_safety.py (12886 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/test_i_compat.py (11566 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests/tests_helpers.py (2507 bytes)
+[полное чтение (technical.py, __init__.py, fixture-каталог JSON)] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/runtime_test_blocks/
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/runtime_test_blocks/__init__.py (805 bytes)
+    - Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/runtime_test_blocks/technical.py (7295 bytes)
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/ARCHITECTURE_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/COMPATIBILITY_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/EVENT_PROCESSING_SPECIFICATION.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/FINAL_TRACE_CORRECTION_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/ISOLATION_AND_DETERMINISM_TEST_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/PREVIOUS_STAGES_IMMUTABILITY_REPORT.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/README_STAGE_H3.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/RUNTIME_API_SPECIFICATION.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/SAFETY_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/SHA256_MANIFEST.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/STATE_AND_LIFECYCLE_SPECIFICATION.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/TARGETED_CORRECTIONS_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/TEST_RESULTS_H3_1_FINAL_TRACE.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/TEST_RESULTS_H3_CORRECTIONS.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/TEST_RUN_INSTRUCTIONS.md
+
+3. H.2 INTEGRATED VERIFIED
+==============================================================================
+[чтение публичных контрактов всех 7 модулей] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/validators/
+[чтение контрактов model/validate/store] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/strategy_definitions/
+[чтение контрактов model/validate/store] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/parameter_profiles/
+[чтение контрактов builder/verify] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/strategy_passports/
+[чтение model/registry/catalog + полный разбор block_catalog_initial_v1.json] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/block_registry/
+[чтение model/log/manager] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/active_selection/
+[чтение stage_a_bridge.py (467 строк)] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/compat/
+[чтение инвариантов всех 10 файлов + conftest + прогон] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests/
+[идентификация 5 JSON Schema] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/schemas/
+[инвентаризация 6 файлов] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/examples/
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/ACTIVE_SELECTION_SPECIFICATION.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/BLOCK_REGISTRY_SPECIFICATION.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/H2_IMPLEMENTATION_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/H2_SAFETY_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/H2_TEST_REPORT.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/HISTORICAL_COMPATIBILITY.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/NO_CHANGES_PROOF.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/PARAMETER_DISPLAY_METADATA.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/PARAMETER_PROFILE_SCHEMA.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/README_STAGE_H2.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/SHA256_MANIFEST.txt
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/STAGE_A_PUBLIC_API_COMPATIBILITY.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/STRATEGY_DEFINITION_SCHEMA.md
+[ДОКУМЕНТЫ — полное чтение] Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/STRATEGY_PASSPORT_SPECIFICATION.md
+
+4. STAGE A — candidate/
+==============================================================================
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategy_api.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/attribution.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/engine_config.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/engine.json
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/config.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/build_safety.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/safe_start.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/tinkoff_client.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/order_ledger.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/risk_manager.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/screener.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategy.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/__init__.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/legacy_samsung_v4/__init__.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/legacy_samsung_v4/strategy.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/legacy_samsung_v4/schema.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/legacy_samsung_v4/profiles.py
+[ПОЛНОЕ/КЛЮЧЕВОЕ ЧТЕНИЕ] candidate/strategies/legacy_samsung_v4/params.json
+[СЕКЦИОННОЕ ЧТЕНИЕ] candidate/main.py (5737 строк: шапка, импорты, main(), trading_cycle, ключевые функции — выборочные разделы)
+[СЕКЦИОННОЕ ЧТЕНИЕ] candidate/execution.py (1756 строк: контракты TrackedPosition/ExecutionMonitor, курсор идентичности, recovery)
+[СЕКЦИОННОЕ ЧТЕНИЕ] candidate/logger.py (контракты CSV/JSONL)
+[СЕКЦИОННОЕ ЧТЕНИЕ] candidate/telegram_bot.py (поверхность команд)
+[СЕКЦИОННОЕ ЧТЕНИЕ] candidate/enable_sandbox_execution.py (маркер-файл)
+[ИНВЕНТАРИЗАЦИЯ + ПРОГОН] candidate/tests/ (30 файлов) и candidate/test_*.py (39 файлов корня)
+[ИНВЕНТАРИЗАЦИЯ] candidate/*.md, *.txt — README/AUDIT_REPORT/KNOWN_LIMITATIONS/MERGE_REPORT/SAMSUNG_PRESERVED/TRANSFER_TABLE/ОТЧЁТ_P0-3/4/5 и appendix-набор
+
+5. ДОКУМЕНТАЦИЯ ПРЕДЫДУЩИХ ЭТАПОВ (01_DOCUMENTATION) — 28 документов
+==============================================================================
+[9 документов — полное чтение с классификацией] 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/BACKTEST_COMPATIBILITY_REQUIREMENTS.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/CURRENT_ARCHITECTURE_MAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/HARDCODED_LOGIC_AND_DEPENDENCIES.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/IMPLEMENTATION_ROADMAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/OPEN_QUESTIONS_AND_RISKS.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/PARAMETER_USAGE_MAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/REPOSITORY_SCOPE.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/STRATEGY_PARAMETERS_INVENTORY.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_ARCHITECTURE_AUDIT/STRATEGY_SWITCH_ARCHITECTURE.md
+[6 документов — полное чтение с классификацией] 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_ADDENDUM.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_CHANGELOG.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_CORRECTED_BACKTEST_COMPATIBILITY_REQUIREMENTS.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_CORRECTED_PARAMETER_USAGE_MAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_CORRECTED_STRATEGY_SWITCH_ARCHITECTURE.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE1_1_ARCHITECTURE_ADDENDUM/STAGE1_1_VERIFICATION_MATRIX.md
+[6 документов — полное чтение с классификацией] 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_FILE_CHANGE_MAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_IMPLEMENTATION_BLUEPRINT.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_IMPLEMENTATION_ROADMAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_OPEN_DECISIONS.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_SOURCE_TRACEABILITY.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_IMPLEMENTATION_BLUEPRINT/STAGE2_TEST_MATRIX.md
+[7 документов — полное чтение с классификацией] 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_1_CHANGELOG.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_FILE_CHANGE_MAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_IMPLEMENTATION_BLUEPRINT.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_IMPLEMENTATION_ROADMAP.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_OPEN_DECISIONS.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_SOURCE_TRACEABILITY.md
+    - 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE2_1_CRITICAL_CORRECTIONS/STAGE2_TEST_MATRIX.md
+
+6. ПРОГОНЫ ТЕСТОВ (изолированная копия CORE_TEST, Linux, Python 3.12.16, pytest 9.0.2)
+==============================================================================
+  - H.2: pytest tests/ -q -> 159 passed, 1 skipped
+  - H.3: pytest tests/ -q -> 150 passed
+  - candidate/tests/: 549 passed, 9 failed, 35 skipped
+  - candidate (полный): 1060 passed, 18 failed, 35 skipped
+
+7. ГЛОБАЛЬНЫЕ ПРОВЕРКИ
+==============================================================================
+  - grep-проверки кросс-импортов candidate<->H.2<->H.3 (результат: 0 связей candidate)
+  - grep-проверка якоря e85f40e2... (1 вхождение: README_CORE_BASELINE.md)
+  - grep-проверка ForceTrade/strategy_id/Decision Engine ссылок по всему дереву
+  - git log/status/ls-remote (целостность истории и чистота дерева)
+
+8. НЕ ИССЛЕДОВАНО (см. AUDIT_LIMITATIONS.txt)
+==============================================================================
+  - построчное чтение каждой из 5737 строк candidate/main.py (только ключевые разделы)
+  - поведение под конкурентностью/нагрузкой; производительность/масштаб
+  - содержимое отсутствующих в CORE артефактов (orders.zip и т.п.)
+  - среда Windows/Python 3.11.6 (недоступна в песочнице аудита)
