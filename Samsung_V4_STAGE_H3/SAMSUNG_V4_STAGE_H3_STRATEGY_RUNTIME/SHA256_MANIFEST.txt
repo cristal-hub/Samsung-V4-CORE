@@ -1,0 +1,63 @@
+# ==============================================================================
+# SAMSUNG V4 — STAGE H.3.1 (точечные корректировки H.3 + финальная
+# корректировка контракта журнала) — SHA256 MANIFEST
+# Дата формирования: 2026-11-30 (UTC)
+# Корень: Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/
+# Файлов в манифесте: 39
+# Замена манифеста поставки bd6cd3b (35 файлов) — полная повторная
+# выкладка исправленной поставки H.3 (ТЗ корректировок п. 6; ТЗ
+# «H.3.1 — FINAL TRACE CONTRACT CORRECTION» — полная поставка с
+# финальной корректировкой).
+# ------------------------------------------------------------------------------
+# СПОСОБ ПРОВЕРКИ:
+#   * сам манифест (SHA256_MANIFEST.txt) ИСКЛЮЧЕН из списка — его хеш
+#     нельзя включить в самого себя; отдельный контроль целостности
+#     манифеста выполняется владельцем после загрузки:
+#         sha256sum SHA256_MANIFEST.txt
+#   * проверка всех файлов (из корня папки H.3):
+#         sha256sum --check SHA256_MANIFEST.txt
+#     (строки с '#' — комментарии, утилита sha256sum их пропускает
+#     без предупреждений; проверено на GNU coreutils)
+#   * каждая запись: "<sha256-256 hex>  <относительный путь>"
+#     (формат утилиты sha256sum; пути в POSIX-форме, сортировка по
+#     каталогам и именам — лексикографическая).
+# ==============================================================================
+71979ac4af5f8fa138ea264739035496e58b87695921cb1f29c3bc4a3f008432  ARCHITECTURE_REPORT.md
+727f9a6e9cbfa7fc0abe00f9a5b0b64b5448b7b154d349337f2bf609edcfaa9b  COMPATIBILITY_REPORT.md
+de648bd3d4f1ee496cb50986937edd86aca9254a8b03cd853536c1ff948d7d13  EVENT_PROCESSING_SPECIFICATION.md
+be6dd0cee62ea5deb72889963110c36a8473c6222fe1bd08d96ca2bee31d1a91  FINAL_TRACE_CORRECTION_REPORT.md
+0b010ccb3347d8e2b2b520229fc4c5498e6adc1ec4b9f97a88c65981a3db9f41  ISOLATION_AND_DETERMINISM_TEST_REPORT.md
+357843da8ccc41493c9db4f73ef19cfe01adfb3f964a696c1a27b7e322faa8fe  PREVIOUS_STAGES_IMMUTABILITY_REPORT.txt
+43d7e16b6e916c8ba34566482861c4930df850be235142bf56122c3affc6d8dd  README_STAGE_H3.md
+a9aed9bce81a15c393e3ecdd8af837ab77a971f105f2a9894f9bc7fe904cc6ad  RUNTIME_API_SPECIFICATION.md
+1bd93aa8db90478357e35310dbb61923666ee60e459bb86941d01749001697d7  SAFETY_REPORT.md
+f97eb8efe6b2bbb5997601577904293ff71aa0143be7c81723fe4a6aad5a9bf9  STATE_AND_LIFECYCLE_SPECIFICATION.md
+8fa076d1d7636782c198ec253258f91448dddec7c19b5dd16233b218ffb4c9a1  TARGETED_CORRECTIONS_REPORT.md
+23744e8acdea63cdec85e9f963492a6339187122a71500d2175248d3bf7f8617  TEST_RESULTS_H3_1_FINAL_TRACE.txt
+e3b3b19eeffaf35881a2e33288328bd43bd2112818a35f44db73473751cc48e9  TEST_RESULTS_H3_CORRECTIONS.txt
+42c851f8d5c3b21e97a6fa55748e083b4835aef02fb65c7fe123433b6c0d2671  TEST_RUN_INSTRUCTIONS.md
+dc2328f2550aa069a699099bf6162fe282c29b9d6e1729c5ab9d31269eaac4c2  runtime_test_blocks/__init__.py
+3e934543a7b41959ee58c911b2257bb3110b913220f30519245d041200f24925  runtime_test_blocks/data/runtime_test_fixture_catalog_v1.json
+2e02b921bb608000b3de5fef6d94fdca170842af2e679416880aae24f7bafe7b  runtime_test_blocks/technical.py
+f9a3a3bdfa00c8e65e815792873e7a375ae3aa366b68bf85e7d80f502cb8c107  strategy_runtime/__init__.py
+d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800  strategy_runtime/blocks.py
+1329667b48cfc506bbcabc619eb6e1654bab7346e29df269cda2a12a4b4376a3  strategy_runtime/errors.py
+d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19  strategy_runtime/events.py
+1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b  strategy_runtime/identity.py
+f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb  strategy_runtime/instance.py
+d1ec5e000c896f17fe7e5f1e1ea1f4ebfac9b78d3fdc93130a298fd2ca102a95  strategy_runtime/lifecycle.py
+8da1a5dc0b40c49f1b7044430b4c56a770692723bddbe8fce2656f1bc5ef2f47  strategy_runtime/manager.py
+17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed  strategy_runtime/persistence.py
+312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6  strategy_runtime/state.py
+d18700bb23731e1bafe63697d5442d70615938b5c0778127e38b2043212cda99  tests/conftest.py
+97361c07c7ebcd9f29c26a1f5e2b4b5d3637e488cb86eada212f710efd03ecf6  tests/h3_test_fixtures.py
+4ac58eb1c8d495fd7599e6eb62d2ffc95956f070599b15c326678a7c07fcbad9  tests/test_a_identity.py
+c3f1ebaf483d69498b8d8d03393b0d72bdb46097a9eb8624c91d519de4415c06  tests/test_b_lifecycle.py
+00ceeb0bad2ee57e04a2e3470c5bbc0f15b8b7de9112d350664aacacaded3776  tests/test_c_events.py
+c3279b33394cef14a40d1b5855d09b5778e00b66b48aa0ae3988e9d53425485a  tests/test_d_state.py
+1c58e4f26ea59107fb825a12342248a3d2150bd2725fa0f1c8c2321d95bcfb5e  tests/test_e_registry.py
+1f918a36198ef3eabf676d662ee0333850bc3f49c647b34b804938ffe266d73f  tests/test_f_isolation.py
+b67adeae5ea31a6e1b1cb6041ead813474220f941b7706de0d2337f1aa506889  tests/test_g_determinism.py
+9899d007d6d4a0d266a90001075a91fdffa99ca8375ffdaff09278b0e49acbec  tests/test_h_safety.py
+b6a954c15f211081086b51dde0b549baa57077a326eed2d8eb001b40c5b2ba18  tests/test_i_compat.py
+cc86a5cd4a8f2723d07c7c374a8c63175e8928f6e01fa325f81df79e310eafbd  tests/tests_helpers.py

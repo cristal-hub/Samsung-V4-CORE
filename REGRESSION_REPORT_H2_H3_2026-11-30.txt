@@ -1,0 +1,127 @@
+﻿SAMSUNG V4
+REGRESSION VERIFICATION REPORT
+STAGES H.2 / H.2.1 / H.2.1.1 / H.3
+
+Date: 2026-11-30
+Environment: Windows, Python 3.11.6, pytest 9.x
+
+============================================================
+1. FINAL TEST RESULTS
+============================================================
+
+H.2 Integrated:
+159 passed, 1 skipped
+
+H.2.1 Integrity Corrections:
+58 passed
+
+H.2.1.1 Final Corrections:
+30 passed
+
+H.3 Strategy Runtime:
+150 passed
+
+------------------------------------------------------------
+TOTAL:
+397 passed
+1 skipped
+0 failed in the reported successful runs
+------------------------------------------------------------
+
+============================================================
+2. TEST ENVIRONMENT AND ISOLATION
+============================================================
+
+H.2:
+Tested from:
+01_CURRENT_WORKSPACE\Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED
+
+H.2.1:
+Tested from isolated copy:
+01_CURRENT_WORKSPACE\H2_1_TEST_COPY
+
+A local conftest.py path-discovery adjustment was made
+in this test copy only. Original package was not modified.
+
+H.2.1.1:
+Tested from isolated copy:
+01_CURRENT_WORKSPACE\H2_1_1_TEST_COPY
+
+An isolated H.2 test target was created inside this copy:
+H2_INTEGRATION_TEST_TARGET
+
+The target contains 110 files copied from the accepted
+H.2 integrated package.
+
+SHA-256 of:
+corrected_modules\strategy_definitions\model.py
+and
+H2_INTEGRATION_TEST_TARGET\strategy_definitions\model.py
+
+matches the accepted anchor:
+
+41DA257508C9867862F36947E54F93F9D095202A768CD3250CB3222020871090
+
+A local conftest.py path-discovery adjustment was made
+in the H.2.1.1 test copy only.
+
+Both fail-closed integration gates remained enabled:
+- H.2.1 deep immutability gate
+- H.2.1.1 blocks constructor immutability gate
+
+H.3:
+Tested from:
+01_CURRENT_WORKSPACE\Samsung_V4_STAGE_H3
+
+Result:
+150 passed in 7.23s
+
+============================================================
+3. ACCEPTED BASELINE PROTECTION
+============================================================
+
+The accepted H.2 integrated package was not modified
+during H.2.1.1 isolated test setup.
+
+The accepted H.3 package was not modified during
+the latest regression verification.
+
+H.2.1 and H.2.1.1 package source copies were preserved.
+Test-only conftest.py adjustments were isolated in
+dedicated test-copy directories.
+
+No live orders were submitted.
+No real-money operations were performed.
+No strategy parameters or trading thresholds were optimized.
+No FORCE_TRADE testing was performed.
+
+============================================================
+4. SCOPE AND LIMITATIONS
+============================================================
+
+This report records successful local regression test runs.
+
+It does NOT establish:
+- full application integration readiness;
+- production readiness;
+- trading profitability;
+- correctness of all broker/exchange interactions;
+- historical strategy performance;
+- absence of all possible defects.
+
+Further integration and system-level verification remain
+necessary before any broader application validation.
+
+============================================================
+5. FINAL STATUS
+============================================================
+
+H.2 -> H.2.1 -> H.2.1.1 -> H.3
+
+LOCAL REGRESSION:
+PASS
+
+397 passed
+1 skipped
+
+Report created on 2026-11-30.
