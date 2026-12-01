@@ -1,10 +1,15 @@
-# SAMSUNG V4 — STAGE H.6.0
+# SAMSUNG V4 — STAGE H.6.0 / H.6.0.1
 # H6_SOURCE_CONTRACT_MAP — КАРТА «КОНТРАКТ → ИСТОЧНИК В ПРИНЯТОМ КОДЕ»
 
-**Дата:** 2026-12-01.
+**Дата:** 2026-12-01 (редакция H.6.0.1).
 **База:** репозиторий `cristal-hub/Samsung-V4-CORE`, ветка `main`,
 HEAD `a86a1142c459a95a60146fdc0bb489aa7dec2dd9` (рабочее дерево чистое,
 `git status --porcelain` — 0 строк).
+**H.6.0.1:** коррекция — ТОЛЬКО документы; исходный код не менялся.
+Проверено `git diff a86a1142…c32aadbe`: изменены ровно 7 документов
+H.6 в целевой папке, код идентичен; все ссылки файл:строки и SHA-256
+якоря (раздел 7) действительны и на HEAD `c32aadbe…` (раздел 9
+`H6_PROTECTED_BASELINE_REPORT.md`).
 **Назначение документа:** зафиксировать, какие публичные API принятых
 этапов Stage A / H.2 / H.3 / H.5 подтверждены НЕПОСРЕДСТВЕННО чтением
 кода и будут использованы (или учтены) проектом H.6 Decision Engine.
@@ -48,6 +53,7 @@ H.6 НЕ создаёт второй механизм валидации про�
 | `operand_param` — имя объявленного параметра (литеральные значения в definition запрещены; значения — ТОЛЬКО в профилях) | `model.py:567-572`; `STRATEGY_DEFINITION_SCHEMA.md:90-92` | [ПРИНЯТО] |
 | Условия входа ссылаются ТОЛЬКО на экземпляры ролей entry_filter/entry_confirmation | `_LOGIC_SUBJECT_ROLES` `model.py:140-142`; проверка `model.py:555-561` | [ФАКТ] |
 | Условие: ровно `{condition_id, instance_id, operator, operand_param?}` — **поля выбора конкретного output блока в схеме НЕТ** | `CONDITION_KEYS` `model.py:106-109`; `_validate_condition` `model.py:537-594` | [ФАКТ] — основа пробела G-1 |
+| **Уникальность condition_id схемой НЕ проверяется** (проверено H.6.0.1): уникальны только instance_id блоков (`model.py:308-325`), group_id scoring-групп (`model.py:670-685`) и rule_id exit-правил (`model.py:733-748`); для condition_id аналогичного реестра нет | `model.py` (отсутствие проверки — установлено чтением `_validate_condition`/`_validate_logic_node`/`_validate_entry_logic`) | [ФАКТ] — основа ключа состояния P-13.0: идентичность CROSSES-состояния строится по ПОЛНОМУ кортежу `(condition_id, instance_id, output_name, operator, operand_param)`, не по condition_id в одиночку |
 | `entry_logic` — ровно `{mandatory?, scoring_groups?, veto?}`; пустой объект запрещён | `ENTRY_LOGIC_KEYS` `model.py:103`; `_validate_entry_logic` `model.py:635-718` (ошибка пустоты: `model.py:714-718`) | [ФАКТ] |
 | `mandatory` — список 1..32 узлов; узел = условие ИЛИ группа AND/OR (группа: `group_id`, `type` in {and,or}, >=2 детей, ширина <=16, глубина <=4) | `_validate_entry_logic:643-656`; `_validate_logic_node` `model.py:596-634`; константы `model.py:88-91` | [ФАКТ] |
 | `veto` — список 1..32 узлов той же структуры | `model.py:657-668` | [ФАКТ] |
@@ -209,7 +215,9 @@ H.6 НЕ создаёт второй механизм валидации про�
 
 ## 7. Подтверждённые SHA-256 якоря изученных файлов
 
-См. полный список в `H6_PROTECTED_BASELINE_REPORT.md` (раздел 6).
+См. полный список в `H6_PROTECTED_BASELINE_REPORT.md` (раздел 6;
+H.6.0.1: все якоря повторно вычислены на HEAD `c32aadbe…` —
+побитово совпадают, раздел 9 того же отчёта).
 Ключевые якоря, проверенные в этой карте:
 
 ```
