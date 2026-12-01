@@ -24,16 +24,35 @@
 # DecisionEvaluationError перехватывается на уровне ОДНОГО решения →
 # DECISION_ERROR (обработка независимых последующих событий
 # продолжается). DecisionConfigError/DecisionInputError НЕ маскируются.
-# DecisionStateError (коррекция H.6.1.1, P-23/P-24) НЕ маскируется и НЕ
-# превращается в DECISION_ERROR: экземпляр приостанавливается до
-# внешнего сброса владельцем (RESET kind="reset" восстанавливает),
-# исходная ошибка выбрасывается дальше; журнал append-only.
+# DecisionStateError (коррекции H.6.1.1/H.6.1.2, P-23/P-24) НЕ
+# маскируется и НЕ превращается в DECISION_ERROR: экземпляр
+# приостанавливается до внешнего сброса владельцем (RESET kind="reset"
+# восстанавливает), исходная ошибка выбрасывается дальше; журнал
+# append-only. Коррекция H.6.1.2 (Blocker №3): единый безопасный
+# механизм обновления состояния (_apply_state_updates_safely) применяет
+# эту семантику НА ЛЮБОМ пути — при успешном вычислении, при обработке
+# DecisionEvaluationError/DecisionResultError/общего Exception и при
+# дедуп-регистрации P-19 (исключение, возникшее внутри обработчика, не
+# перехватывается соседним except того же try — поэтому механизм
+# встроен в каждый путь обновления состояния).
 #
-# Q-7 (коррекция H.6.1.1, §6.10): неопределённая exit-логика
-# (INDETERMINATE) при успешном entry даёт NO_DECISION /
-# EXIT_INDETERMINATE; ENTRY_CANDIDATE и EXIT_REJECTED при
-# неопределённости exit запрещены. Отсутствие exit-логики
-# (NOT_EVALUATED) — штатная entry-семантика.
+# Q-7 (§6.10; коррекции H.6.1.1/H.6.1.2): неопределённая exit-логика
+# (INDETERMINATE) даёт NO_DECISION / EXIT_INDETERMINATE и имеет
+# ПРИОРИТЕТ над ЛЮБЫМ исходом entry-логики (коррекция H.6.1.2,
+# Blocker №1): ENTRY_CANDIDATE при неопределённом exit запрещён
+# (неопределённость не может стать разрешением на вход), ENTRY_REJECTED
+# при неопределённом exit также запрещён. EXIT_REJECTED — только при
+# полном достоверном вычислении всех правил без срабатываний.
+# Отсутствие exit-логики (NOT_EVALUATED) — штатная entry-семантика.
+#
+# Трасса (коррекция H.6.1.2, Blocker №2): итоговый conditions_trace
+# содержит диагностические записи И entry-условий, И exit-правил
+# (каждое exit-правило — в нормативной схеме записи трассы §3.2:
+# идентификатор правила, экземпляр, выход, предикат is_true, значение,
+# исход, причина); объединение детерминировано, без дубликатов;
+# публичная схема DecisionResult и алгоритм decision_sha256
+# (canonical_sha256 по payload, без системного времени) не меняются —
+# трасса входит в payload и детерминированно влияет на hash.
 #
 # Никаких lifecycle-вызовов H.3, I/O, системного времени, случайности,
 # сети, брокера.
@@ -463,8 +482,15 @@ class DecisionEngine:
             return None
 
         # --- 4. дедупликация (P-19; дубликат → приостановка) -----------------
-        self._state.register_event(rid, int(event.stream_epoch),
-                                   event.event_id)
+        # Единая семантика коррекции H.6.1.2 (Blocker №3): любой путь
+        # обновления состояния приостанавливает экземпляр при
+        # DecisionStateError и выбрасывает исходную ошибку дальше.
+        try:
+            self._state.register_event(rid, int(event.stream_epoch),
+                                       event.event_id)
+        except DecisionStateError as exc:
+            self._suspend_on_state_error(rid, exc)
+            raise
 
         # --- 5..13. вычисление решения (изоляция одного решения, P-24) ------
         updates: list = []
@@ -492,11 +518,18 @@ class DecisionEngine:
                 block_outputs=decision_input.block_outputs,
             )
 
+            # Диагностика exit-логики — в итоговую трассу результата
+            # (коррекция H.6.1.2, Blocker №2): записи правил в
+            # нормативной схеме записи трассы, без потери идентификаторов
+            # правил, значений/исходов и причин INDETERMINATE
+            trace.extend(_exit_trace_entries(exit_evaluation))
+
             # Применение наблюдений CROSSES (P-13.7): после вычислимых
             # решений; при INDETERMINATE запись сохранялась (обновления
-            # нет). Идемпотентно для полных дубликатов кортежа (P-13.9)
-            self._apply_state_updates(rid, int(event.stream_epoch),
-                                      updates, event)
+            # нет). Идемпотентно для полных дубликатов кортежа (P-13.9).
+            # Единый безопасный механизм (коррекция H.6.1.2, Blocker №3)
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
 
             # 12: сборка immutable DecisionResult (первичное поле —
             # приоритет DECISION_ERROR > EXIT_* > ENTRY_* > NO_DECISION)
@@ -518,21 +551,25 @@ class DecisionEngine:
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR", detail=str(exc))
-            self._apply_state_updates(rid, int(event.stream_epoch),
-                                      updates, event)
+            # Коррекция H.6.1.2 (Blocker №3): обновление состояния из
+            # обработчика — тот же безопасный механизм; исключение,
+            # возникшее внутри обработчика, не перехватывается соседним
+            # except того же try, поэтому механизм встроен здесь явно
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
         except DecisionResultError as exc:
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR", detail=str(exc))
-            self._apply_state_updates(rid, int(event.stream_epoch),
-                                      updates, event)
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
         except Exception as exc:   # fail-closed изоляция одного решения
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR",
                 detail=f"{type(exc).__name__}: {exc}")
-            self._apply_state_updates(rid, int(event.stream_epoch),
-                                      updates, event)
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
 
         # 13: запись в журнал (через согласованный публичный интерфейс)
         self._journal.append_decision(result)
@@ -593,6 +630,28 @@ class DecisionEngine:
                 prev_event_id=event.event_id,
                 prev_sequence_number=event.sequence_number)
 
+    def _apply_state_updates_safely(self, runtime_instance_id: str,
+                                    stream_epoch: int, updates,
+                                    event) -> None:
+        """Единый безопасный механизм обновления состояния (коррекция
+        H.6.1.2, Blocker №3, P-23/P-24): ЛЮБОЙ DecisionStateError на
+        ЛЮБОМ пути обновления состояния — при обычном успешном
+        вычислении, при обновлении состояния из обработчиков
+        DecisionEvaluationError/DecisionResultError/общего Exception,
+        при дедуп-регистрации P-19 — приостанавливает решения
+        соответствующего runtime_instance_id и выбрасывается вызывающему
+        коду БЕЗ изменения исходного исключения. Широкое подавление
+        исключений не используется: перехватывается ТОЛЬКО
+        DecisionStateError; остальные ошибки состояния не существуют по
+        иерархии P-23. Идемпотентно по приостановке (_suspend_on_state_error).
+        """
+        try:
+            self._apply_state_updates(runtime_instance_id, stream_epoch,
+                                      updates, event)
+        except DecisionStateError as exc:
+            self._suspend_on_state_error(runtime_instance_id, exc)
+            raise
+
     def _suspend_on_state_error(self, runtime_instance_id: str,
                                 exc: DecisionStateError) -> None:
         """P-24: приостановка решений экземпляра после DecisionStateError.
@@ -631,7 +690,7 @@ class DecisionEngine:
             exit_part=exit_part,
             score=entry_evaluation.score,
             threshold=entry_evaluation.threshold,
-            conditions_trace=tuple(trace),
+            conditions_trace=_merge_trace_unique(trace),
             runtime_instance_id=instance.runtime_instance_id,
             execution_run_id=instance.execution_run_id,
             instrument_id=instance.instrument_id,
@@ -645,8 +704,11 @@ class DecisionEngine:
 
     def _primary_decision(self, entry_evaluation, exit_evaluation) -> (
             Tuple[str, Tuple[DecisionReason, ...]]):
-        """Первичное поле decision: DECISION_ERROR > EXIT_* > ENTRY_* >
-        NO_DECISION (G-9/P-27); полная картина — в частях результата."""
+        """Первичное поле decision: DECISION_ERROR >
+        EXIT_CANDIDATE/EXIT_REJECTED > NO_DECISION/EXIT_INDETERMINATE
+        (Q-7: приоритет над любым исходом entry — коррекция H.6.1.2) >
+        ENTRY_REJECTED/ENTRY_CANDIDATE > NO_DECISION (агрегация штатных
+        причин, G-9/P-27); полная картина — в частях результата."""
         exit_status = exit_evaluation.status
         entry_status = entry_evaluation.status
         if exit_status == ExitPartStatus.FIRED.value:
@@ -656,21 +718,24 @@ class DecisionEngine:
             # Q-7: все правила достоверно оценены, ни одно не сработало
             return DecisionKind.EXIT_REJECTED.value, \
                 tuple(exit_evaluation.reasons)
+        if exit_status == ExitPartStatus.INDETERMINATE.value:
+            # Q-7 (§6.10; коррекции H.6.1.1/H.6.1.2, Blocker №1):
+            # exit-логика существует и её оценка неопределённа →
+            # NO_DECISION / EXIT_INDETERMINATE. Правило имеет ПРИОРИТЕТ
+            # над ЛЮБЫМ исходом entry-логики: ENTRY_CANDIDATE при
+            # неопределённом exit запрещён (неопределённость не может
+            # стать разрешением на вход); ENTRY_REJECTED при
+            # неопределённом exit также запрещён (неопределённость exit
+            # не может стать достоверной блокировкой entry);
+            # EXIT_REJECTED при неопределённости запрещён (Q-7).
+            # Фактические статусы частей сохраняются (entry_part —
+            # PASSED или BLOCKED, exit_part — INDETERMINATE),
+            # подробности правил — в trace (P-26).
+            return DecisionKind.NO_DECISION.value, \
+                (DecisionReason(code="EXIT_INDETERMINATE"),)
         if entry_status == EntryPartStatus.BLOCKED.value:
             return DecisionKind.ENTRY_REJECTED.value, \
                 tuple(entry_evaluation.reasons)
-        if exit_status == ExitPartStatus.INDETERMINATE.value:
-            # Q-7 (§6.10; коррекция H.6.1.1): exit-логика существует и её
-            # оценка неопределённа → NO_DECISION / EXIT_INDETERMINATE.
-            # Правило имеет приоритет над успешным entry-результатом:
-            # ENTRY_CANDIDATE при неопределённом exit запрещён
-            # (неопределённость не может стать разрешением на вход);
-            # EXIT_REJECTED при неопределённости также запрещён.
-            # Фактические статусы частей сохраняются (entry_part —
-            # PASSED, exit_part — INDETERMINATE), подробности правил —
-            # в trace (P-26).
-            return DecisionKind.NO_DECISION.value, \
-                (DecisionReason(code="EXIT_INDETERMINATE"),)
         if entry_status == EntryPartStatus.PASSED.value:
             # exit NOT_EVALUATED: exit-логика отсутствует в definition —
             # это НЕ неопределённая exit-логика, штатная entry-семантика
@@ -739,7 +804,7 @@ class DecisionEngine:
                 reasons=(not_evaluated,)),
             score=None,
             threshold=None,
-            conditions_trace=tuple(trace),
+            conditions_trace=_merge_trace_unique(trace),
             runtime_instance_id=instance.runtime_instance_id,
             execution_run_id=instance.execution_run_id,
             instrument_id=instance.instrument_id,
@@ -750,6 +815,56 @@ class DecisionEngine:
             state_version_after=decision_input.state_version_after,
             decision_config_sha256=self._decision_config_sha256,
         )
+
+
+def _exit_trace_entries(exit_evaluation) -> Tuple[ConditionTraceEntry, ...]:
+    """Диагностические записи exit-правил в нормативной схеме записи
+    conditions_trace (коррекция H.6.1.2, Blocker №2).
+
+    ExitLogicEvaluator оценивает правила по привязанным выходам
+    (предикат — достоверный bool-true, P-15). Каждая запись правила
+    переводится в ConditionTraceEntry нормативной схемы §3.2 без потери
+    предусмотренной архитектурой диагностической информации:
+    condition_id — идентификатор правила (rule_id), instance_id,
+    output_name, operator — предикат правила is_true (bool-сигнал по
+    привязке, G-4/P-15), value — фактическое значение выхода,
+    operand — None (у exit-правила операнда нет), outcome — исход
+    (TRUE/FALSE/INDETERMINATE), reason — причина (EXIT_RULE_FIRED /
+    EXIT_VALUE_MISSING / EXIT_TYPE_MISMATCH / None). Порядок записей —
+    порядок оценки правил (priority asc, rule_id asc — Q-4).
+    exit NOT_EVALUATED (exit-логика отсутствует) записей не создаёт.
+    Публичная схема DecisionResult не меняется."""
+    entries: list = []
+    for record in (getattr(exit_evaluation, "trace", ()) or ()):
+        entries.append(ConditionTraceEntry(
+            condition_id=str(record["rule_id"]),
+            instance_id=str(record["instance_id"]),
+            output_name=str(record["output_name"]),
+            operator="is_true",
+            value=record.get("value"),
+            operand=None,
+            outcome=str(record["outcome"]),
+            reason=record.get("reason"),
+        ))
+    return tuple(entries)
+
+
+def _merge_trace_unique(entries) -> Tuple[ConditionTraceEntry, ...]:
+    """Детерминированное объединение трасс entry-условий и exit-правил
+    без дубликатов (коррекция H.6.1.2, Blocker №2).
+
+    Порядок первого вхождения сохраняется (entry-гейты в порядке
+    mandatory → veto → scoring, затем exit-правила в порядке оценки
+    Q-4); дубликат — запись, равная по ВСЕМ полям нормативной схемы
+    (сравнение по значению, frozen dataclass); порядок стабилен при
+    повторном одинаковом входе. Трассы малы — линейно-квадратичное
+    сравнение допустимо; никакой сортировки, меняющей порядок
+    диагностики, не выполняется."""
+    unique: list = []
+    for entry in entries:
+        if entry not in unique:
+            unique.append(entry)
+    return tuple(unique)
 
 
 def _new_state():

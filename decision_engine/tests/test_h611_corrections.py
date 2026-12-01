@@ -1,15 +1,19 @@
 # decision_engine/tests/test_h611_corrections.py
-# SAMSUNG V4 — STAGE H.6.1.1. Критические коррекции Decision Engine —
-# регрессионные тесты СВЕРХ исходных 146 acceptance-сценариев
-# (H6_ACCEPTANCE_MATRIX.md без изменений; нормативные документы
-# H.6.0.2 не редактируются).
+# SAMSUNG V4 — STAGE H.6.1.1 (ред. H.6.1.2). Критические коррекции
+# Decision Engine — регрессионные тесты СВЕРХ исходных 146
+# acceptance-сценариев (H6_ACCEPTANCE_MATRIX.md без изменений;
+# нормативные документы H.6.0.2 не редактируются).
 #
-# Два нарушения нормативной семантики H.6.0.2, устраняемые H.6.1.1:
+# Два нарушения нормативной семантики H.6.0.2, устраняемые H.6.1.1
+# (редакция ожиданий — H.6.1.2):
 #
 #   1. Q-7 (H6_DECISION_SEMANTICS_MATRIX.md §6.10): неопределённая
-#      exit-логика (статус INDETERMINATE) при успешно пройденных
-#      entry-гейтах обязана давать NO_DECISION с единственной
-#      агрегированной причиной EXIT_INDETERMINATE. ENTRY_CANDIDATE и
+#      exit-логика (статус INDETERMINATE) обязана давать NO_DECISION с
+#      единственной агрегированной причиной EXIT_INDETERMINATE и имеет
+#      ПРИОРИТЕТ над ЛЮБЫМ исходом entry-гейтов — при успешно
+#      пройденных (PASSED) и при достоверно заблокированных (BLOCKED)
+#      [уточнение H.6.1.2, Blocker №1: ENTRY_REJECTED при
+#      неопределённости exit запрещён]. ENTRY_CANDIDATE и
 #      EXIT_REJECTED при неопределённости exit запрещены. Отсутствие
 #      exit-логики в definition (NOT_EVALUATED) — НЕ неопределённость:
 #      штатная entry-семантика сохраняется.
@@ -189,22 +193,41 @@ def test_q7_control_entry_candidate_without_exit_logic():
     assert records[0]["kind"] == "ENTRY_CANDIDATE"
 
 
-def test_q7_entry_rejected_preserved_with_exit_indeterminate():
-    """Контроль Q-7 (H.6.1.1): при надёжно вычисленном блокирующем
-    mandatory (entry BLOCKED) и неопределённом exit семантика
-    ENTRY_REJECTED сохраняется (изменение затрагивает только успешный
-    entry-результат; EXIT_REJECTED при неопределённости не выдаётся)."""
+def test_q7_exit_indeterminate_overrides_entry_rejected():
+    """Контроль Q-7 (исправление ошибочного ожидания H.6.1.1 — коррекция
+    H.6.1.2, Blocker №1): при надёжно вычисленном блокирующем mandatory
+    (entry BLOCKED) и неопределённом exit итог — NO_DECISION с
+    единственной агрегированной причиной EXIT_INDETERMINATE. Правило
+    Q-7 (§6.10) имеет ПРИОРИТЕТ над любым исходом entry-логики:
+    ENTRY_REJECTED в этом сценарии ЗАПРЕЩЁН (неопределённость exit не
+    может стать достоверной блокировкой entry), EXIT_REJECTED при
+    неопределённости также запрещён. Фактические статусы частей
+    сохраняются: entry_part BLOCKED (MANDATORY_NOT_TRUE), exit_part
+    INDETERMINATE; журнал содержит именно NO_DECISION."""
     engine = _entry_exit_engine("h6_h611_q7bl")
     event = make_bar_event("h611_q7bl_bar_0001", sequence_number=1)
     result = engine.decide(unit_input(
         engine, event,
         _q7_outputs(**{"const_value": {"value": 3.0},   # 3.0 < 4.0 → FALSE
                        "exit_stop": {"stop_level_decl": None}})))
-    assert result.decision == "ENTRY_REJECTED"
-    assert "MANDATORY_NOT_TRUE" in [r.code for r in result.reasons]
+    # итоговое решение: NO_DECISION / EXIT_INDETERMINATE (приоритет Q-7);
+    # ENTRY_REJECTED запрещён нормативным правилом Q-7 (§6.10)
+    assert result.decision == "NO_DECISION"
+    assert [r.code for r in result.reasons] == ["EXIT_INDETERMINATE"]
+    # фактический статус entry-части сохранён (BLOCKED)
     assert result.entry_part.status == "BLOCKED"
+    assert [r.code for r in result.entry_part.reasons] == \
+        ["MANDATORY_NOT_TRUE"]
+    # фактический статус exit-части сохранён (INDETERMINATE)
     assert result.exit_part.status == "INDETERMINATE"
-    assert engine.journal.all_records()[0]["kind"] == "ENTRY_REJECTED"
+    assert [r.code for r in result.exit_part.reasons] == \
+        ["EXIT_INDETERMINATE"]
+    # журнал: записан именно NO_DECISION (не ENTRY_REJECTED)
+    records = engine.journal.all_records()
+    assert len(records) == 1
+    assert records[0]["kind"] == "NO_DECISION"
+    assert records[0]["decision"] == "NO_DECISION"
+    assert records[0]["event_id"] == "h611_q7bl_bar_0001"
 
 
 # --- исправление №2 (P-23/P-24) -------------------------------------------------

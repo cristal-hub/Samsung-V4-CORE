@@ -377,3 +377,193 @@ SHA-256 кода поставки — в `SHA256_MANIFEST.txt` (полный п�
 наборов на staging-копии с базой HEAD `827c001…` → сверка SHA-256
 защищённых файлов с исходным HEAD → сверка SHA-256 файлов поставки
 с манифестом.
+
+---
+
+## 10. Финальные критические коррекции H.6.1.2
+
+**Исходный HEAD коррекции:**
+`e359b5501447b8b298f5ca3e5ce2028003736c23` (ветка `main`;
+коррекция H.6.1.1 принята владельцем, архитектура
+H.6.0/H.6.0.1/H.6.0.2 заморожена). Исправляется РОВНО ТРИ дефекта
+H.6.1.1; торговая логика, стратегии, новые операторы и статусы не
+добавлялись. Технический отчёт — H6_1_2_FINAL_CORRECTION_REPORT.md;
+фактические результаты — TEST_RESULTS_H6.txt §0а/§2/§3.
+
+### 10.1. Список изменённых и новых файлов
+
+| Файл | Статус | Содержание |
+|---|---|---|
+| `decision_engine/decision_engine.py` | ИЗМЕНЁН | Блокер №1: приоритет Q-7 в `_primary_decision()`; Блокер №2: `_exit_trace_entries()` + `_merge_trace_unique()` и их применение в `decide()`/`_build_result()`/`_build_error_result()`; Блокер №3: `_apply_state_updates_safely()` на всех путях обновления состояния; актуализированы комментарии |
+| `decision_engine/tests/test_h611_corrections.py` | ИЗМЕНЁН | исправлено ошибочное ожидание Q-7: `test_q7_entry_rejected_preserved_with_exit_indeterminate` → `test_q7_exit_indeterminate_overrides_entry_rejected` (NO_DECISION/EXIT_INDETERMINATE); обновлён заголовок |
+| `decision_engine/tests/test_h612_corrections.py` | НОВЫЙ | 21 регрессионный тест СВЕРХ исходных 146 сценариев и 6 тестов H.6.1.1 |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/H6_1_2_FINAL_CORRECTION_REPORT.md` | НОВЫЙ | технический отчёт коррекции |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/README_STAGE_H6.md` | ИЗМЕНЁН | статус H.6.1.2; §1б; счётчики 174 |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/IMPLEMENTATION_REPORT_H6.md` | ИЗМЕНЁН | §8 — отчёт о коррекции |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/TEST_RESULTS_H6.txt` | ИЗМЕНЁН | результаты после коррекции (174/159+1sk/150/85) |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/CHANGE_REPORT_H6.md` | ИЗМЕНЁН | настоящий раздел |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/SHA256_MANIFEST.txt` | ИЗМЕНЁН | манифест пакета после коррекции (28 файлов) |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/TEST_RUN_INSTRUCTIONS.md` | ИЗМЕНЁН | предусловие HEAD `e359b550…`; счётчики 174 |
+| `…/SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/PREVIOUS_STAGES_IMMUTABILITY_REPORT_H6.txt` | ИЗМЕНЁН | повторная сверка защищённых этапов после H.6.1.2 |
+
+Изменённые/новые файлы кода — только в разрешённом каталоге
+`decision_engine/` (2 изменённых + 1 новый); остальные 25 файлов
+пакета побитово идентичны принятой поставке H.6.1.1. Нормативные
+документы `SAMSUNG_V4_STAGE_H6_ARCHITECTURE/` (H.6.0.2) — побитово
+без изменений (полное рекурсивное сравнение против HEAD
+`e359b550…`). Новые ID в нормативную матрицу
+H6_ACCEPTANCE_MATRIX.md не добавлялись.
+
+### 10.2. Блокер №1 — приоритет Q-7 (EXIT_INDETERMINATE над ENTRY_REJECTED)
+
+**Файл/метод:** `decision_engine.py`, `_primary_decision()`.
+
+**Дефект:** ветка `ENTRY_REJECTED` (entry BLOCKED) проверялась
+РАНЬШЕ ветки exit-INDETERMINATE; сценарий «Entry BLOCKED + exit
+INDETERMINATE» возвращал ENTRY_REJECTED, что закреплял ошибочный
+тест H.6.1.1. Нормативное правило Q-7 (§6.10) обязано иметь
+приоритет над ЛЮБЫМ исходом entry-логики.
+
+**Исправление:** ветка exit-INDETERMINATE перенесена НАД веткой
+ENTRY_REJECTED. Итог: Entry PASSED + exit INDETERMINATE →
+NO_DECISION/[EXIT_INDETERMINATE]; Entry BLOCKED + exit
+INDETERMINATE → NO_DECISION/[EXIT_INDETERMINATE] (ENTRY_REJECTED
+запрещён); фактические статусы частей сохраняются. Без изменений:
+EXIT_CANDIDATE (FIRED); EXIT_REJECTED (NOT_FIRED — полный
+достоверный расчёт без срабатываний, в т.ч. при entry BLOCKED/PASSED
+— приоритет EXIT_* > ENTRY_* матрицы); ENTRY_CANDIDATE при
+отсутствии exit-логики; агрегация NO_DECISION. Модель результата,
+закрытые словари Q-6 и документация архитектуры не менялись.
+**Ошибочный тест исправлен**: переименован в
+`test_q7_exit_indeterminate_overrides_entry_rejected` и проверяет
+нормативное правило, а не текущую реализацию (6 тестов H.6.1.1
+сохранены).
+
+### 10.3. Блокер №2 — Exit Trace в итоговом DecisionResult
+
+**Файл/метод:** `decision_engine.py`, `decide()`,
+`_build_result()`, `_build_error_result()`, новые функции
+`_exit_trace_entries()` и `_merge_trace_unique()`; файл
+`logic_evaluator.py` НЕ изменялся.
+
+**Дефект:** exit-оценка выполнялась (P-16.6), но её диагностическая
+информация не попадала в итоговый `conditions_trace` — записи
+правил (включая причины EXIT_VALUE_MISSING/EXIT_TYPE_MISMATCH) в
+результате терялись (зафиксировано в §8.7 п.2 как известное
+ограничение).
+
+**Исправление:** после успешной exit-оценки записи правил
+переводятся в нормативную схему записи трассы §3.2 (8 полей:
+condition_id=rule_id, instance_id, output_name, operator=is_true —
+нормативный предикат P-15/G-4, value, operand=None, outcome,
+reason) и детерминированно объединяются с entry-трассой без
+дубликатов (порядок первого вхождения; равенство по всем полям);
+порядок — entry-гейты (mandatory → veto → scoring), затем
+exit-правила (Q-4). Exit NOT_EVALUATED записей не создаёт;
+невыполнявшаяся оценка фиктивных записей не создаёт. **Публичная
+схема DecisionResult НЕ менялась** (Tuple[ConditionTraceEntry, ...]);
+**алгоритм decision_sha256 НЕ менялся** — трасса входила в payload
+и прежде; влияние исправленной трассы на hash детерминировано и
+покрыто тестами
+(`test_t12_trace_sha256_covers_corrected_trace`,
+`test_t12_trace_order_stable_on_replay`). Priority/position
+правил сохранены в exit_part.fired_rules/primary_rule (для
+сработавших — без изменений модели).
+
+### 10.4. Блокер №3 — DecisionStateError приостанавливает экземпляр на всех путях
+
+**Файл/метод:** `decision_engine.py`, `decide()`, новый
+`_apply_state_updates_safely()`; файл `decision_state.py` НЕ
+изменялся.
+
+**Дефект:** `_apply_state_updates()` вызывался также из обработчиков
+`DecisionEvaluationError`/`DecisionResultError`/`Exception`;
+исключение, возникшее ВНУТРИ обработчика, не перехватывается
+соседним `except DecisionStateError` того же try — DecisionStateError
+на этих путях выбрасывался БЕЗ приостановки экземпляра (зафиксировано
+в §8.7 п.3 как известное ограничение).
+
+**Исправление:** единый безопасный механизм обновления состояния
+`_apply_state_updates_safely()` (перехватывается ТОЛЬКО
+DecisionStateError — никакого широкого подавления): приостановка
+соответствующего runtime_instance_id (идемпотентно, через
+`_suspend_on_state_error()`) + повторное выбрасывание исходной
+ошибки (`raise`). Применён на ВСЕХ путях: основной путь;
+обработчик DecisionEvaluationError; обработчик DecisionResultError;
+обработчик Exception; дедуп-регистрация P-19. DECISION_ERROR не
+создаётся, обычный DecisionResult не создаётся, запись решения в
+журнал не выполняется (append-only); RESET kind="reset" восстанавливает
+обработку (обрабатывается до гейта приостановки); состояния других
+runtime instance не затрагиваются (приостановка ключована по
+runtime_instance_id). Обычный DecisionEvaluationError без
+StateError → DECISION_ERROR одного события — без изменений.
+
+### 10.5. Хеши изменённых/новых кодовых файлов
+
+SHA-256 полного пакета (28 файлов) — SHA256_MANIFEST.txt:
+
+* `decision_engine/decision_engine.py` —
+  `0ba90c0723b6132deb5565472968b3f45451fadea5b45736c76163188bc08f35`
+  (было `96761e9ecabab9a8a99f149b2227a3a02ef4719d6c8dff95dd29292d8dca8d73`
+  после H.6.1.1)
+* `decision_engine/tests/test_h611_corrections.py` —
+  `ef972e68a6395141fb6b7beb682454b118aaf3ca823ce3371d7f9b11148b85b9`
+  (было `fa5fce41b2d57550fdab8fa5c1fb791cec6caf206e990bd3d082456d5b99ba7f`)
+* `decision_engine/tests/test_h612_corrections.py` —
+  `c1e7c86a95f6b0659405652c05c9d549084f516a286d71db0712d61e417c895a`
+  (новый в H.6.1.2)
+
+Хеши восьми документов поставки H.6.1.2 фиксируются В МОМЕНТ
+СБОРКИ ZIP и публикуются в протоколе поставки в чате (честное
+ограничение самоссылочной хешизации — прецедент §9).
+
+### 10.6. Обязательные дополнительные проверки
+
+1. Исходные 146 acceptance-сценариев — без изменений, все проходят
+   (состав групп A-25…L-8 сверен; TEST_RESULTS_H6.txt §2).
+2. Новые регрессионные сценарии — 21/21 passed на обеих версиях;
+   6 тестов H.6.1.1 сохранены (одно ожидание исправлено по Q-7).
+3. Контроль полноты матрицы — ровно 146 исходных ID A-01…L-08.
+4. Новые ID в нормативную матрицу НЕ добавлялись; её документы
+   побитово не изменялись.
+5. Закрытые наборы `DecisionKind` (6 значений) и `reason_code`
+   (20 кодов) не расширялись (decision_model.py не изменялся).
+6. Deep immutability — J-06/J-07 +
+   test_t12_trace_deeply_immutable (включая объединённую трассу).
+7. AST safety (J-09/J-10) — passed на обеих версиях.
+8. RESET и append-only журнала — L-02, K-группа,
+   test_t12_state_error_reset_restores_processing,
+   test_t12_state_error_no_journal_record (digest до/после).
+9. Детерминизм — K-01…K-08, L-04,
+   test_t12_trace_order_stable_on_replay; повторные прогоны дают
+   идентичные результаты.
+10. Исправления не затрагивают H.2/H.3/H.5: git-статус против
+    HEAD `e359b550…` — ровно 2 изменённых + 1 новый файл кода в
+    decision_engine/; полное рекурсивное сравнение защищённых
+    каталогов — побитовое совпадение; регрессии зелёные.
+
+### 10.7. Фактические результаты тестирования (после коррекции)
+
+| Набор | Python 3.11.6 (pytest 9.2.0) | Python 3.12.16 (pytest 9.0.2) | Эталон |
+|---|---|---|---|
+| H.6 (146 исходных + контроль полноты + 6 H.6.1.1 + 21 H.6.1.2) | 174 passed | 174 passed | 146 сценариев — все, без изменений |
+| H.2 | 159 passed, 1 skipped | 159 passed, 1 skipped | 159+1sk |
+| H.3 | 150 passed | 150 passed | 150 |
+| H.5 | 85 passed | 85 passed | 85 |
+
+Обе версии Python РЕАЛЬНО использованы для прогона всех наборов
+(фактические запуски; время — TEST_RESULTS_H6.txt §2/§3).
+
+### 10.8. Известные ограничения
+
+1. Exit-диагностика в трассе — в нормативной схеме записи (8 полей):
+   condition_id несёт rule_id, operator — предикат is_true;
+   priority/position правил — в exit_part (для сработавших).
+   Расширение схемы записи меняло бы публичную схему DecisionResult.
+2. Дедупликация объединённой трассы — по полному равенству записи
+   (8 полей).
+3. Конструкторные ошибки P-13.6 (register_expected_condition_keys)
+   остаются ошибками конструирования (до decide()), как и прежде.
+4. Счётчик набора H.6 в L-06 не проверяется (эталон растёт
+   коррекциями: 147 → 153 → 174); счётчики H.2/H.3/H.5
+   проверяются L-06 как прежде.
