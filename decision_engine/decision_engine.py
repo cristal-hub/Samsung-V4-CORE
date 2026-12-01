@@ -23,8 +23,18 @@
 #
 # DecisionEvaluationError перехватывается на уровне ОДНОГО решения →
 # DECISION_ERROR (обработка независимых последующих событий
-# продолжается). DecisionConfigError/DecisionInputError/
-# DecisionStateError НЕ маскируются под обычный NO_DECISION.
+# продолжается). DecisionConfigError/DecisionInputError НЕ маскируются.
+# DecisionStateError (коррекция H.6.1.1, P-23/P-24) НЕ маскируется и НЕ
+# превращается в DECISION_ERROR: экземпляр приостанавливается до
+# внешнего сброса владельцем (RESET kind="reset" восстанавливает),
+# исходная ошибка выбрасывается дальше; журнал append-only.
+#
+# Q-7 (коррекция H.6.1.1, §6.10): неопределённая exit-логика
+# (INDETERMINATE) при успешном entry даёт NO_DECISION /
+# EXIT_INDETERMINATE; ENTRY_CANDIDATE и EXIT_REJECTED при
+# неопределённости exit запрещены. Отсутствие exit-логики
+# (NOT_EVALUATED) — штатная entry-семантика.
+#
 # Никаких lifecycle-вызовов H.3, I/O, системного времени, случайности,
 # сети, брокера.
 
@@ -396,7 +406,13 @@ class DecisionEngine:
         """Единственная публичная точка вычисления решения.
 
         Для входа kind="reset" выполняет сброс DecisionState и
-        возвращает None (торговое решение не формируется, Q-5)."""
+        возвращает None (торговое решение не формируется, Q-5).
+
+        DecisionStateError при вычислении (коррекция H.6.1.1, P-23/
+        P-24) приостанавливает решения экземпляра и выбрасывается
+        дальше: DECISION_ERROR не создаётся, запись решения в журнал
+        не выполняется; обработка восстанавливается только внешним
+        сбросом владельца (kind="reset")."""
         # --- 1. типовая проверка входа (J-01) ------------------------------
         if not isinstance(decision_input, DecisionInput):
             raise DecisionInputError(
@@ -487,6 +503,17 @@ class DecisionEngine:
             result = self._build_result(
                 decision_input, entry_evaluation, exit_evaluation,
                 tuple(trace))
+        except DecisionStateError as exc:
+            # P-23/P-24 (коррекция H.6.1.1): ошибка состояния решений НЕ
+            # маскируется в DECISION_ERROR и не перехватывается общим
+            # except Exception: обычный DecisionResult не создаётся,
+            # запись решения в журнал не выполняется (журнал остаётся
+            # append-only); экземпляр приостанавливается до явного
+            # внешнего сброса владельцем (P-24/H-07); RESET kind="reset"
+            # сохраняет предусмотренное восстановление; исходная
+            # DecisionStateError выбрасывается дальше без изменения.
+            self._suspend_on_state_error(rid, exc)
+            raise
         except DecisionEvaluationError as exc:
             result = self._build_error_result(
                 decision_input, tuple(trace),
@@ -566,6 +593,19 @@ class DecisionEngine:
                 prev_event_id=event.event_id,
                 prev_sequence_number=event.sequence_number)
 
+    def _suspend_on_state_error(self, runtime_instance_id: str,
+                                exc: DecisionStateError) -> None:
+        """P-24: приостановка решений экземпляра после DecisionStateError.
+
+        Идемпотентно: если экземпляр уже приостановлен, существующая
+        причина сохраняется. Снимается только внешним сбросом владельца
+        (decide(kind="reset") → DecisionState.on_reset); журнал решений
+        при этом не очищается (append-only, P-26)."""
+        if not self._state.is_suspended(runtime_instance_id):
+            self._state.suspend(
+                runtime_instance_id,
+                f"DecisionStateError при вычислении решения: {exc}")
+
     def _build_result(self, decision_input: DecisionInput,
                       entry_evaluation, exit_evaluation,
                       trace) -> DecisionResult:
@@ -616,13 +656,26 @@ class DecisionEngine:
             # Q-7: все правила достоверно оценены, ни одно не сработало
             return DecisionKind.EXIT_REJECTED.value, \
                 tuple(exit_evaluation.reasons)
-        if entry_status == EntryPartStatus.PASSED.value:
-            # exit INDETERMINATE / NOT_EVALUATED: вход полностью
-            # обоснован и не блокируется воздержанием выхода
-            return DecisionKind.ENTRY_CANDIDATE.value, \
-                tuple(entry_evaluation.reasons)
         if entry_status == EntryPartStatus.BLOCKED.value:
             return DecisionKind.ENTRY_REJECTED.value, \
+                tuple(entry_evaluation.reasons)
+        if exit_status == ExitPartStatus.INDETERMINATE.value:
+            # Q-7 (§6.10; коррекция H.6.1.1): exit-логика существует и её
+            # оценка неопределённа → NO_DECISION / EXIT_INDETERMINATE.
+            # Правило имеет приоритет над успешным entry-результатом:
+            # ENTRY_CANDIDATE при неопределённом exit запрещён
+            # (неопределённость не может стать разрешением на вход);
+            # EXIT_REJECTED при неопределённости также запрещён.
+            # Фактические статусы частей сохраняются (entry_part —
+            # PASSED, exit_part — INDETERMINATE), подробности правил —
+            # в trace (P-26).
+            return DecisionKind.NO_DECISION.value, \
+                (DecisionReason(code="EXIT_INDETERMINATE"),)
+        if entry_status == EntryPartStatus.PASSED.value:
+            # exit NOT_EVALUATED: exit-логика отсутствует в definition —
+            # это НЕ неопределённая exit-логика, штатная entry-семантика
+            # сохраняется (Q-7)
+            return DecisionKind.ENTRY_CANDIDATE.value, \
                 tuple(entry_evaluation.reasons)
         # NO_DECISION: агрегация штатных причин (закрытый набор Q-6)
         reasons: list = []

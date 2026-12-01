@@ -1,17 +1,18 @@
-SAMSUNG V4 — STAGE H.6.1
-SHA256_MANIFEST — хеши всех файлов поставки H.6.1
+SAMSUNG V4 — STAGE H.6.1.1
+SHA256_MANIFEST — хеши файлов пакета decision_engine после критических коррекций
 Дата: 2026-12-01
-Исходный HEAD: aa76576adb1c8e77fb1617cfdfc9c45ec9d48142
-Состав: пакет decision_engine/ (26 файлов). Документы поставки
-добавляются в тот же каталог после манифеста и перечислены в
-секции «Документы поставки» (создаются после вычисления этого
-манифеста; их хеши публикуются в контрольной распаковке ZIP и
-CHANGE_REPORT_H6.md §6).
+Исходный HEAD коррекции: 827c001fa824b3c0a8e8b0fb4a6a6a48c1d053c5
+Состав: полный пакет decision_engine/ (27 файлов: 26 файлов H.6.1 +
+новый тестовый файл коррекций). Изменённые/новые файлы поставки
+H.6.1.1 помечены; остальные 25 файлов побитово идентичны поставке
+H.6.1 (ZIP SAMSUNG_V4_STAGE_H6_1_DECISION_ENGINE.zip). Хеши
+обновлённых документов поставки приводятся в CHANGE_REPORT_H6.md §9
+(честное ограничение самоссылочной хешизации).
 
 fe668015cf802e7302c6f03dd2083eb3d58bd1251ce4acff6016b01713a23be9  decision_engine/__init__.py
 c05bf743760cb8fc32cca5423042ba1cece6142bd503a81cce9dbec4683a8d59  decision_engine/condition_evaluator.py
 efd50e5bdd42323c3cec92032ac8c8863fff109d5cd1ca591e3fa774ac6b8d27  decision_engine/decision_config.py
-c4fd8cc5c968adec1d0d206235f435eaa61e0ce4ca6cf6696ec6231fedf102ca  decision_engine/decision_engine.py
+96761e9ecabab9a8a99f149b2227a3a02ef4719d6c8dff95dd29292d8dca8d73  decision_engine/decision_engine.py    # ИЗМЕНЁН в H.6.1.1 (было c4fd8cc5c968adec1d0d206235f435eaa61e0ce4ca6cf6696ec6231fedf102ca)
 d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2  decision_engine/decision_input.py
 94513b8c4bcdf6eb58c40692243bb1811d59e51c8da7b26baef6731cacd6c776  decision_engine/decision_journal.py
 cab1bbd5635e990d4e5a04841bf18c83cb948161868a5cce01107ef5f8f5c45c  decision_engine/decision_model.py
@@ -28,6 +29,7 @@ c76f05f05ab23130e35ffafdf315549f637dc3c4c26b144903a94325498323e5  decision_engin
 832a824bbbf3d81ec40d9ddfa64cb87040e010aa682ec89c99aadf350065e22a  decision_engine/tests/test_e_crosses_state.py
 b45539be9fad7daf8103491a3c09ef6deefb390e958d17167ce480752f9f7dcc  decision_engine/tests/test_f_exit_rules.py
 6ba3f0fe292f191779ad3d08725ca0a3434a6e13120a3c126d78ebc1f454644d  decision_engine/tests/test_g_params_profiles.py
+fa5fce41b2d57550fdab8fa5c1fb791cec6caf206e990bd3d082456d5b99ba7f  decision_engine/tests/test_h611_corrections.py    # НОВЫЙ в H.6.1.1 (регрессионные тесты сверх 146 сценариев)
 f8696da9eac359f46aa864d7f3a95e4244c5197945643baec24883d1637d6158  decision_engine/tests/test_h_events_cadence.py
 3a774c3e8bfe74ea1eb2f9533060dea43696c3a403a6a0c429542360f4bdb7ad  decision_engine/tests/test_i_h5_integration.py
 b26ddf92a68aeb7bbf8cb4c000a7128e04cd9c02dcbe39fb82a7e2b971d47111  decision_engine/tests/test_j_errors_safety.py
@@ -35,4 +37,7 @@ b26ddf92a68aeb7bbf8cb4c000a7128e04cd9c02dcbe39fb82a7e2b971d47111  decision_engin
 2cd073a7ac907d6bae3b2207e0da3e8e71bc2d15e47297d3e66e09354b3c052a  decision_engine/tests/test_l_end_to_end.py
 acbe49faf2af58739831500c75760dcd2e83d9625070aa79779d8649470bd034  decision_engine/tests/test_matrix_completeness.py
 
-Итого файлов decision_engine/: 26
+Итого файлов decision_engine/: 27
+  изменённых в H.6.1.1: 1 (decision_engine/decision_engine.py)
+  новых в H.6.1.1: 1 (decision_engine/tests/test_h611_corrections.py)
+  без изменений относительно H.6.1: 25

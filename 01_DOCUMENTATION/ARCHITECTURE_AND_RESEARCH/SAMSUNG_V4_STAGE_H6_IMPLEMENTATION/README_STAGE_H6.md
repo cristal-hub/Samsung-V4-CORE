@@ -1,11 +1,16 @@
-# SAMSUNG V4 — STAGE H.6.1
+# SAMSUNG V4 — STAGE H.6.1 / H.6.1.1
 # README_STAGE_H6 — Decision Engine (пакет decision_engine/)
 
 **Дата:** 2026-12-01.
-**Статус:** реализация H.6.1 завершена; все 146 acceptance-сценариев
-автоматизированы и проходят на Python 3.11.6 и 3.12.16.
+**Статус:** реализация H.6.1 завершена; критические коррекции
+H.6.1.1 внесены (Q-7 приоритет EXIT_INDETERMINATE; P-23/P-24 без
+маскировки DecisionStateError — §1а); все 146 исходных
+acceptance-сценариев (без изменений) + 6 новых регрессионных тестов
+проходят на Python 3.11.6 и 3.12.16.
 **Исходный HEAD:** `aa76576adb1c8e77fb1617cfdfc9c45ec9d48142`
 (ветка `main`, репозиторий `cristal-hub/Samsung-V4-CORE`).
+**Исходный HEAD коррекции H.6.1.1:**
+`827c001fa824b3c0a8e8b0fb4a6a6a48c1d053c5`.
 **Нормативная база:** пакет документов
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H6_ARCHITECTURE/`
 (H.6.0 / H.6.0.1 / H.6.0.2 — принят и заморожен).
@@ -45,7 +50,9 @@ decision_engine/
     decision_engine.py          # §5.9: оркестратор decide()
     decision_journal.py         # P-22/P-26: append-only журнал решений
     tests/                      # 146 acceptance-сценариев (A-01…L-08) +
-                                #   контроль полноты + fixture-среда
+                                #   контроль полноты + fixture-среда +
+                                #   test_h611_corrections.py (6
+                                #   регрессионных сверх 146, H.6.1.1)
 ```
 
 Зависимости: ТОЛЬКО Python Standard Library и принятые публичные API
@@ -54,6 +61,25 @@ H.2 (`Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/`), H.3
 новых сторонних зависимостей; в вычислительном ядре нет I/O, сети,
 системного времени, случайности, потоков и асинхронности (AST-тесты
 J-09/J-10).
+
+## 1а. Семантика коррекции H.6.1.1
+
+1. **Q-7 (§6.10 матрицы семантики).** Если exit-логика существует и
+   её оценка INDETERMINATE, первичное решение — NO_DECISION с
+   единственной причиной EXIT_INDETERMINATE (приоритет над успешным
+   entry; ENTRY_CANDIDATE и EXIT_REJECTED при неопределённости
+   запрещены). Отсутствие exit-логики (NOT_EVALUATED) — штатная
+   entry-семантика. EXIT_CANDIDATE/EXIT_REJECTED при достоверной
+   оценке — без изменений.
+2. **P-23/P-24.** DecisionStateError при вычислении НЕ превращается
+   в DECISION_ERROR: решение не создаётся, в журнал не пишется
+   (append-only), экземпляр приостанавливается до внешнего сброса
+   владельцем (RESET kind="reset" восстанавливает), ошибка
+   выбрасывается дальше. DecisionEvaluationError → DECISION_ERROR
+   одного события — без изменений.
+
+Детали и регрессионные тесты — IMPLEMENTATION_REPORT_H6.md §7,
+CHANGE_REPORT_H6.md §8, TEST_RESULTS_H6.txt §0.
 
 ## 3. Публичный API
 
@@ -134,7 +160,8 @@ veto → scoring → exit → immutable `DecisionResult` → запись в ж�
 ## 5. Запуск тестов
 
 ```bash
-# H.6 (146 acceptance-сценариев + контроль полноты)
+# H.6: 146 исходных сценариев + контроль полноты + 6 регрессионных H.6.1.1
+#      (ожидается 153 passed)
 python -m pytest decision_engine/tests -q
 
 # Регрессии принятых этапов
