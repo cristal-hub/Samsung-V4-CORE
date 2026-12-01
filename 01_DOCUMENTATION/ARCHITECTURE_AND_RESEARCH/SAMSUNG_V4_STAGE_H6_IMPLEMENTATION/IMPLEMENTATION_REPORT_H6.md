@@ -1,0 +1,255 @@
+# SAMSUNG V4 — STAGE H.6.1
+# IMPLEMENTATION_REPORT_H6 — ОТЧЁТ О РЕАЛИЗАЦИИ DECISION ENGINE
+
+**Дата:** 2026-12-01.
+**Исходный HEAD:** `aa76576adb1c8e77fb1617cfdfc9c45ec9d48142` (ветка
+`main`, репозиторий `cristal-hub/Samsung-V4-CORE`); рабочее дерево
+чистое, получение — точная копия (git clone + checkout).
+**Нормативная база:** принятый пакет H.6.0/H.6.0.1/H.6.0.2
+(9 документов в
+`01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H6_ARCHITECTURE/`).
+**Результат:** пакет `decision_engine/` — 26 файлов, ~8400 строк;
+146 acceptance-сценариев автоматизированы и проходят (147 pytest-тестов
+с учётом контроля полноты матрицы) на Python 3.11.6 и 3.12.16;
+регрессии H.2/H.3/H.5 — эталонные на обеих версиях; защищённая база
+не изменена (23/23 SHA-256 якорей; git status — только новый каталог).
+
+## 1. Реализация компонентов (ТЗ §5, 10 модулей)
+
+### 1.1. `errors.py` (P-23)
+
+Иерархия: `DecisionEngineError` ← {`DecisionConfigError`,
+`DecisionInputError`, `DecisionStateError`, `DecisionEvaluationError`}.
+Информативные сообщения с контекстом; никакого скрытого
+дефолтирования. `DecisionEvaluationError` перехватывается на уровне
+ОДНОГО решения → DECISION_ERROR (обработка продолжается — тест J-03);
+`DecisionStateError` НЕ маскируется: решения экземпляра
+приостанавливаются до внешнего сброса владельцем (H-07, P-24).
+
+### 1.2. `decision_model.py` (P-29, Q-6)
+
+`DecisionKind` — закрытая таксономия из ровно 6 значений
+(ENTRY_APPROVED/EXIT_APPROVED/HOLD не вводятся). `DECISION_REASON_CODES`
+— закрытый словарь из 20 кодов (состав §3.2 ТЗ, ред. H.6.0.1:
+включены ENTRY_GATES_PASSED, CONDITION_OPERAND_MISSING,
+CADENCE_NOT_SELECTED; исключён SCORING_THRESHOLD_MISSING).
+`CATEGORY_REASON_SETS` — закрытые наборы по категориям; для
+ENTRY_CANDIDATE/EXIT_CANDIDATE/EXIT_REJECTED — ровно одна причина.
+`build_decision_result()` — фабрика с fail-closed валидацией:
+неизвестный код (J-11), код вне набора категории (J-13), дубликаты,
+DECISION_ERROR с entry PASSED / exit FIRED (J-04), EXIT_REJECTED при
+INDETERMINATE (Q-7), несоответствие статусов частей — отказ создания.
+`decision_sha256` — `canonical_sha256` payload'а без системного
+времени. Все объекты deep-frozen (J-06).
+
+### 1.3. `decision_config.py` (P-1/P-2, Q-1, Q-5, G-10)
+
+`DecisionOutputBinding` — карты condition_id|rule_id → output_name
+(frozen, валидация при конструировании движка). `DecisionConfig` —
+`scoring_threshold_param` (ЯВНОЕ имя, Q-1: глобальное
+`entry_score_threshold` не вводится — D-13), `cadence_mode`
+(BAR_ONLY умолчание / BAR_AND_TICKS явное — Q-5, H-11), policy_version.
+`compute_decision_config_sha256` — canonical_sha256 payload
+{definition_sha256, profile_hash, config_hash, ЭФФЕКТИВНЫЕ привязки
+(включая вывод одновыходных блоков P-2), scoring_threshold_param,
+cadence_mode, policy_version} — разные привязки/пороги/каденции дают
+разную идентичность (G-04, G-09, H-10).
+
+### 1.4. `decision_input.py` (P-21/P-22)
+
+`DecisionInputAdapter.align(batch, result)` — снимок батча +
+`deterministic_stream_merge` (публичная функция H.5) + zip 1:1 с
+`result.outcomes`; проверка processed_count == len(outcomes) == len(pairs)
+(I-01, I-10). `build_input` — для accepted kind="event": trace readback
+в ПУБЛИЧНОМ append-only `execution_trace()` по тройке
+{event_id, stream_epoch, state_version_after} с курсором ВПЕРЁД на
+каждый runtime_instance_id (I-02); расстройка курсора →
+DecisionStateError + приостановка (J-08); kind="reset" → ResetSignal;
+запреты: private-поля, буферизация между батчами, чтение trace назад.
+`DeliveryFailure` — reason_code ТОЛЬКО из закрытого словаря H.5
+(P-22; коды доставки не смешиваются с DECISION_REASON_CODES).
+
+### 1.5. `condition_evaluator.py` (P-3..P-6, P-13.0, P-14)
+
+Все 10 операторов H.2 по таблицам §6.1.2: IS_TRUE/IS_FALSE (bool
+обязателен), EQ/NE (числа с нормализацией int→float ИЛИ строки), GT/GE/
+LT/LE (только числа), CROSSES_ABOVE/BELOW (prev(v) <=/>= prev(o) И
+v > / < o). Трёхзначная логика: TRUE/FALSE/INDETERMINATE с причинами
+VALUE_MISSING/TYPE_MISMATCH/NON_FINITE/OPERAND_MISSING/
+PRIOR_STATE_MISSING. bool ≠ число (A-12); NaN/Inf → NON_FINITE
+(A-20/A-21 — защита глубины: через принятый конвейер невозможны
+[ФАКТ]); отсутствующий operand не подменяется (A-22). Клини AND/OR
+(6.1.1) с short-circuit только там, где исход уже определён (AND —
+на FALSE, OR — на TRUE), невычисленные листья — NOT_EVALUATED в trace
+(B-09, P-6). `build_condition_key` — ПОЛНЫЙ кортеж P-13.0
+(condition_id, instance_id, output_name, operator, operand_param|NONE);
+сокращённые ключи запрещены. `StateView` — снимок состояния одного
+решения (P-13.10); обновления собираются и применяются после оценки
+(идемпотентно для полных дубликатов кортежа — P-13.9).
+
+### 1.6. `logic_evaluator.py` (P-7/P-8/P-15/P-16; Q-2, Q-4, Q-7)
+
+`EntryLogicEvaluator` — фиксированный порядок гейтов mandatory → veto →
+scoring (P-10): mandatory AND (FALSE блокирует с MANDATORY_NOT_TRUE +
+node_id; INDETERMINATE → воздержание B-03; short-circuit на первом
+FALSE с пометкой остальных B-09); veto OR (TRUE блокирует VETO_TRUE с
+перечнем всех сработавших; INDETERMINATE — воздержание Q-2 с
+сохранением диагностики C-06/C-09; short-circuit на TRUE); scoring
+только при полном проходе предыдущих гейтов. Погейт-статусы в
+диагностике (B-08/C-07: отсутствующие секции — NOT_EVALUATED;
+отсутствие entry_logic целиком — entry_part NOT_EVALUATED, F-09).
+`ExitLogicEvaluator` — все правила в порядке (priority asc, rule_id
+lex asc) [ЗАФИКСИРОВАНО Q-4]; предикат — достоверный bool-true
+привязанного выхода (P-15); None → EXIT_VALUE_MISSING; не-bool →
+EXIT_TYPE_MISMATCH; недостоверные данные не срабатывают; fired_rules
+полный список, primary = первый по порядку; position — позиция в
+definition; все правила достоверно оценены и ни одно не TRUE →
+NOT_FIRED (EXIT_REJECTED, Q-7); любой INDETERMINATE →
+EXIT_INDETERMINATE → NO_DECISION (F-12).
+
+### 1.7. `scoring_evaluator.py` (P-9/P-10, Q-1)
+
+Группа = конъюнкция условий (Клини); INDETERMINATE-группа останавливает
+scoring (воздержание, score не вычислен — D-05); score = Σ weight ×
+group_value в ПОРЯДКЕ ОПРЕДЕЛЕНИЯ (D-01/D-12/K-08); вес из
+normalized_params (int|float, не bool, конечен, ≥ 0 — повторная
+проверка как защита глубины; единственная нормализация — принятый
+validate_profile); нулевой вес вычисляется и вносит 0 (D-06); порог —
+из normalized_params по имени из конфигурации (проверен при
+конструировании Q-1; повторная проверка — защита глубины D-15);
+никаких скрытых порогов/весов по умолчанию.
+
+### 1.8. `decision_state.py` (P-13, P-19)
+
+Только в памяти процесса; без I/O/времени/случайности. Хранение
+prev-наблюдений {prev_value, prev_operand_value, prev_event_id,
+prev_sequence_number} под внешним ключом (runtime_instance_id,
+stream_epoch, condition_key); изоляция экземпляров/эпох структурно
+ключом (E-09, E-14); запись чужого condition_key (вне множества,
+фиксированного при конструировании) → DecisionStateError (P-13.6);
+дедуп (runtime_instance_id, stream_epoch, event_id) →
+DecisionStateError + приостановка (H-07, P-19); on_reset удаляет все
+записи экземпляра и снимает приостановку, журнал не очищает, lifecycle
+H.3 не вызывает (E-07, H-06, K-06); INDETERMINATE сохраняет prev
+(P-13.7, E-05); снимок snapshot() — детерминированный (E-10/K-07).
+
+### 1.9. `decision_engine.py` (§5.9)
+
+Порядок конструктора и decide() — точно по ТЗ §5.9 (см.
+README_STAGE_H6.md §3). Изоляция одного решения: перехват
+DecisionEvaluationError (+DecisionResultError и неожиданных исключений
+как fail-closed) → DECISION_ERROR без ENTRY_*/EXIT_* (J-03/J-04);
+DecisionConfigError/DecisionInputError/DecisionStateError НЕ
+маскируются. Первичное поле decision — приоритет
+DECISION_ERROR > EXIT_* > ENTRY_* > NO_DECISION (F-10, P-27); полная
+картина — в entry_part/exit_part. Привязка решения P-20: полный набор
+identity-полей из входа/исхода; state_version_after не пересчитывается
+(H-09). NO_DECISION — агрегация штатных причин закрытого набора.
+
+### 1.10. `decision_journal.py` (P-22/P-26)
+
+Append-only; отдельная история по runtime_instance_id
+(`journal_for`); записи deep-frozen (мутация → TypeError, J-07);
+никогда не очищается (reset не трогает); kinds: значение таксономии
+для решений (J-12: DECISION_ERROR и NO_DECISION различимы kind'ом и
+причинами), `reset`, `delivery_failure`, `cadence_not_selected`;
+delivery reason_code — только закрытый словарь H.5; digest() —
+canonical_sha256 для воспроизводимости (K-07/L-04).
+
+## 2. Интеграция H.2 → H.3 → H.5 → H.6 (без изменения H.3/H.5)
+
+Канонический glue-сценарий ТЗ §6 реализован в тестовой среде
+(`h6_test_fixtures.run_batch_through_engine`): loop.run → adapter.align
+→ build_input → decide → journal; reset через dispatcher-исход
+kind="reset"; delivery failures — в журнал. Проверено сквозными
+тестами: L-01 (полная цепочка, 2 профиля), L-02 (RESET-цикл с
+reinitialize+activate), L-03 (AMBIGUOUS_TARGET сквозно, по прецеденту
+сценария 43 H.5: второй экземпляр — через ПРИНЯТЫЙ
+manager.create_instance + активация владельцем; сборка второго RunSpec
+под тот же прогон корректно отклонена RunIdentityError), L-04/K-07
+(повторные прогоны — побитово одинаковые журналы), L-07
+(NO_ACTIVE_TARGET), L-08 (verify_passport в цепочке), I-01…I-10.
+
+## 3. Соответствие P-1…P-29 и Q-1…Q-7
+
+| Решение | Реализация | Тесты |
+|---|---|---|
+| P-1/P-2 привязки выходов | `_resolve_bindings` + `_resolve_output` (fail-closed, одновыходное правило) | J-02, F-08, A-25 |
+| P-3 трёхзначная логика | Клини and3/or3 + NOT_EVALUATED | A-*, B-04..B-06, C-05, C-08 |
+| P-4/P-5 операторы/типы | таблицы §6.1.2, bool≠число, NaN/Inf | A-01…A-25 |
+| P-6 порядок/short-circuit | depth-first по определению, пометка NOT_EVALUATED | B-09, C-03 |
+| P-7 mandatory AND | конъюнкция, воздержание при INDETERMINATE | B-01…B-09, J-05 |
+| P-8 veto OR + Q-2 | TRUE блокирует; INDETERMINATE — воздержание с диагностикой | C-01…C-09 |
+| P-9/P-10 scoring/порядок гейтов | Σ weight×fire, порог Q-1, fail-fast | D-01…D-12 |
+| P-13.0..P-13.10 state | канонический ключ, изоляция, RESET, дедуп | E-01…E-14, H-06, H-07, K-06 |
+| P-14 первое наблюдение | FALSE + CONDITION_PRIOR_STATE_MISSING | E-01, E-07, E-14 |
+| P-15/P-16 exit | bool-предикат, (priority asc, rule_id lex) Q-4 | F-01…F-13 |
+| P-17 validate_profile 1× | конструктор движка + кросс-проверка хешей | G-05, G-06, G-08 |
+| P-18 каденция Q-5 | BAR_ONLY/BAR_AND_TICKS, SESSION/RESET без решений | H-01…H-12 |
+| P-19 дедуп | реестр (instance, epoch, event) | H-07, H-08 |
+| P-20 привязка решения | identity + state_version из исхода | H-09 |
+| P-21 trace readback | курсор вперёд по публичному execution_trace | I-01, I-02, J-08 |
+| P-22 не-accepted | DeliveryFailure, коды H.5 | I-04…I-07, H-08 |
+| P-23..P-25 ошибки | иерархия, изоляция, DECISION_ERROR≠ENTRY_* | J-01…J-05, J-12 |
+| P-26 журнал | append-only, deep-frozen, digest | J-06, J-07, K-07 |
+| P-27 приоритет поля | EXIT_* > ENTRY_* > NO_DECISION | F-10 |
+| P-29 модель результата | закрытые наборы, fail-closed сборка | J-11, J-13 |
+| Q-1 порог | явное имя в конфиге, проверка при конструировании | D-08, D-13…D-15, G-09 |
+| Q-2 veto воздержание | + сохранение диагностики | C-06, C-09 |
+| Q-3 fixture-блоки | без изменения каталога/схемы | F-14 |
+| Q-4 priority/tie | меньше=выше, лексикографический rule_id | F-05, F-06, F-13 |
+| Q-5 каденция | BAR_ONLY умолчание; BAR_AND_TICKS явная; сессии/RESET без решений | H-02…H-06, H-10…H-12 |
+| Q-6 таксономия/причины | 6 значений, закрытые наборы | D-01, J-11, J-13 |
+| Q-7 EXIT_REJECTED | только при полном достоверном вычислении | F-02, F-12 |
+
+## 4. Отступление, обусловленное принятым контрактом (F-14)
+
+**Обнаружено:** принятый `validate_references` (H.2) требует для
+exit-правил семейства `position_management_exit` [ФАКТ,
+validate.py:187-193], а все fixture-блоки каталога H.3 имеют семейство
+`entry_confirmation` [ФАКТ каталога]. Следствие: определение с
+exit-правилом на fixture-экземпляре не проходит validate_profile →
+движок на таком определении не конструируется (G-06), E2E-сборка
+отклоняется на верификации паспорта. Одновременные требования
+«exit-правило на fixture-выходе E2E» и «не изменять принятые
+контракты» невыполнимы вместе.
+
+**Решение (в границах задания §12 — без изменения нормативных
+документов и семантики):** F-14 доказан трёхслойно: (1) полный E2E
+через H.3/H.5 с реальными block_outputs fixture-блоков; (2) оценка
+exit-ветки по РЕАЛЬНЫМ outputs сквозного прогона — float не bool-сигнал
+→ EXIT_TYPE_MISMATCH → ни одного TRUE → INDETERMINATE →
+NO_DECISION/EXIT_INDETERMINATE (все ожидания строки F-14);
+(3) фиксация контракта семейства (конструирование exit-правила на
+fixture-экземпляре отклоняется принятым validate_profile). Каталог и
+схема не изменены (Q-3). Производство exit-блоков — отдельный этап.
+
+**Сопутствующее следствие (группа F):** конструирование движка с
+exit-логикой требует объявлений position_management_exit-блоков
+принятого начального каталога (SPECIFIED); они подключаются ТОЛЬКО на
+чтение (`with_initial_catalog=True`) и в Runtime не исполняются
+(все E2E — на fixture-блоках). Прецедент C-4 (fixture-only) относится
+к собственным тестам H.5; здесь начальный каталог — данные, не среда
+исполнения; отличие задокументировано.
+
+## 5. Ограничения и риски
+
+1. Производительность trace readback — вперёд-скан; на длинных
+   прогонах линейна по длине trace (ограничение R-13 архитектуры);
+   оптимизация — отдельное ТЗ (G-6).
+2. Смена семантики в будущих версиях — policy_version в
+   decision_config_sha256 (R-14).
+3. Тест L-06 проверяет эталонные счётчики регрессий на ТЕКУЩЕМ
+   интерпретаторе (subprocess); полная проверка обеих версий выполнена
+   вручную и зафиксирована в TEST_RESULTS_H6.txt.
+4. Скрытых буферизации, look-ahead, приватного доступа, системного
+   времени, случайности, I/O, сети, брокерских символов в ядре нет —
+   доказано AST-тестами J-09/J-10/I-09 и тестами групп K/L.
+
+## 6. Что НЕ сделано (вне скоупа H.6.1)
+
+Стратегии, индикаторы, торговые блоки, значения порогов/весов по
+умолчанию, оптимизация параметров, backtest, historical data loader,
+portfolio/position/risk/order engines, брокерское исполнение, LIVE
+ORDERS, FORCE_TRADE, реализация H.6.2+ — не создавались. Документы
+архитектуры H.6 не изменялись.

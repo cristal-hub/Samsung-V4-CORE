@@ -1,0 +1,81 @@
+SAMSUNG V4 — STAGE H.6.1
+PREVIOUS_STAGES_IMMUTABILITY_REPORT_H6 — НЕИЗМЕННОСТЬ ЗАЩИЩЁННОЙ БАЗЫ
+Дата: 2026-12-01
+Исходный HEAD задачи: aa76576adb1c8e77fb1617cfdfc9c45ec9d48142
+(ветка main, репозиторий cristal-hub/Samsung-V4-CORE); получение —
+точная копия (git clone + checkout), рабочее дерево чистое
+(git status --porcelain — 0 строк до начала работ).
+
+====================================================================
+1. GIT-КОНТРОЛЬ ПОСЛЕ РЕАЛИЗАЦИИ
+====================================================================
+git status --porcelain после реализации — РОВНО ОДНА строка:
+  ?? decision_engine/
+(новый каталог поставки). Ни одного изменённого (M) или удалённого
+(D) файла; ни одного изменения вне разрешённых каталогов:
+  - разрешено: новые файлы decision_engine/ — ДА (единственное)
+  - разрешено: новые документы 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/
+    SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/ — ДА (7 документов, добавлены
+    после снятия git-статуса; фиксируются SHA256_MANIFEST.txt)
+  - Stage A / H.2 / H.3 / H.5 / runtime_orchestration/ /
+    01_DOCUMENTATION (существующие) / корневые файлы: 0 изменений
+
+Удалённых защищённых файлов: 0. Изменённых защищённых файлов: 0.
+
+====================================================================
+2. SHA-256 ЯКОРЕЙ ЗАЩИЩЁННЫХ ФАЙЛОВ (ДО = ПОСЛЕ)
+====================================================================
+Эталон: H6_PROTECTED_BASELINE_REPORT.md §6 (23 якоря, проверены на
+a86a1142… и повторно на c32aadbe… в H.6.0.1). Ниже — фактические
+значения sha256sum на рабочем дереве aa76576… ПОСЛЕ реализации;
+все побитово совпадают с эталоном и со значениями, снятыми ДО
+начала работ (дифф пуст, проверено diff).
+
+94330280e6c64c84aad8c75f1c4bd2099624b8b477e4e7682646ad266b33d3ee  candidate/strategy_api.py
+41da257508c9867862f36947e54f93f9d095202a768cd3250cb3222020871090  H.2 strategy_definitions/model.py  [ПРИНЯТЫЙ ЯКОРЬ H.2.1.1]
+10824c58025b16cab611fb0f26ee82490069ca644beb73225c88a15e3e835b2b  H.2 parameter_profiles/validate.py
+d89f4dac1a711b96410a8868a524a2a08264509c85a31efeabfedf0b281ca487  H.2 parameter_profiles/model.py
+25daf638a0e5b3339ccb588ecd15f2ad24c660420b31f553f842e598384017f5  H.2 block_registry/model.py
+619d2baa9923ddd9005c070dd1ca36e8739da4c35ab76f389fbe5bf36b335cea  H.2 block_registry/registry.py
+527af8e38f613664f4d450880e2e8092486759199494224b24e895bd04bd94f6  H.2 strategy_passports/builder.py
+af1bd4632433f62e32412d40d3bdaa64cf3f6218b7e3683975fd850cf47313f4  H.2 strategy_passports/verify.py
+574beb9d216e53d351b10e3d9a82cf3f18aae3d891e93797469c60f19d96d01a  H.2 active_selection/manager.py
+35e7a28e627906fbeb81bfeba705f6272961ed0484c4df3ea0ae2f9a5cd38e0b  H.2 validators/immutability.py
+7911b8ffbf3d654ec49b3efa746868fa57966993526ebb9db6055da0372e84c0  H.2 validators/canonical.py
+f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb  H.3 strategy_runtime/instance.py
+d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19  H.3 strategy_runtime/events.py
+312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6  H.3 strategy_runtime/state.py
+d1ec5e000c896f17fe7e5f1e1ea1f4ebfac9b78d3fdc93130a298fd2ca102a95  H.3 strategy_runtime/lifecycle.py
+d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800  H.3 strategy_runtime/blocks.py
+8da1a5dc0b40c49f1b7044430b4c56a770692723bddbe8fce2656f1bc5ef2f47  H.3 strategy_runtime/manager.py
+f27019535a5dbda06e2ae186f1aa6841208eb83181b866a2d26ba0a995578c2a  H.5 runtime_orchestration/dispatcher.py
+5e412a27146086a8b15702a543b898d313df72bc11893da5e74dd7150abf237a  H.5 runtime_orchestration/event_loop.py
+1191a54f946be1beb47f24ed25c521e3a55ccabd00f1c97fe168cbaf8460d9ef  H.5 runtime_orchestration/assembler.py
+130bbccb01f7f2f594f071d0f3002ee7d5729fbf5f6077a196eb5caac7cd70bf  H.5 runtime_orchestration/lifecycle_controller.py
+c05a5025f56964bdf57d16e06c960d610db16c8ede30b137120b86748e5ecfdc  H.5 runtime_orchestration/run_registry.py
+41f720ecb58727439d1da1cf5d4597a08becb1e21214121475bd9698f4e9a2de  H.5 runtime_orchestration/errors.py
+
+ИТОГО: 23/23 якоря побитово совпадают. Также в процессе тестирования
+группы I-08 (внутри прогона) и L-05 защищённые хеши проверены
+автоматически — тесты passed.
+
+====================================================================
+3. ДОПОЛНИТЕЛЬНЫЕ КОНТРОЛИ
+====================================================================
+3.1. SHA-гейт conftest H.6: strategy_definitions/model.py, который
+     ФАКТИЧЕСКИ импортируется тестами, обязан лежать внутри корня
+     H.2 и совпадать с принятым якорем H.2.1.1 (прецедент H.3/H.5).
+3.2. runtime_test_blocks/data/runtime_test_fixture_catalog_v1.json —
+     не изменён (F-14/Q-3; проверки в тестах).
+3.3. GitHub не затронут: коммитов, веток, push нет; поставка — ZIP в чат.
+
+====================================================================
+4. ЧЕСТНЫЕ ОГРАНИЧЕНИЯ ЗАЯВЛЕНИЯ
+====================================================================
+Независимая сверка выполнена ТОЛЬКО для 23 перечисленных якорей на
+локальной копии HEAD aa76576… (до и после реализации) плюс
+внутритестовые проверки I-08/L-05. Итоговый git diff на стороне
+владельца после распаковки ZIP в корень репозитория: ожидается
+добавление каталогов decision_engine/ и
+01_DOCUMENTATION/.../SAMSUNG_V4_STAGE_H6_IMPLEMENTATION/ и НИКАКИХ
+иных отличий от HEAD aa76576….
