@@ -24,17 +24,22 @@
 # DecisionEvaluationError перехватывается на уровне ОДНОГО решения →
 # DECISION_ERROR (обработка независимых последующих событий
 # продолжается). DecisionConfigError/DecisionInputError НЕ маскируются.
-# DecisionStateError (коррекции H.6.1.1/H.6.1.2, P-23/P-24) НЕ
-# маскируется и НЕ превращается в DECISION_ERROR: экземпляр
+# DecisionStateError (коррекции H.6.1.1/H.6.1.2/H.6.1.3, P-23/P-24)
+# НЕ маскируется и НЕ превращается в DECISION_ERROR: экземпляр
 # приостанавливается до внешнего сброса владельцем (RESET kind="reset"
 # восстанавливает), исходная ошибка выбрасывается дальше; журнал
-# append-only. Коррекция H.6.1.2 (Blocker №3): единый безопасный
-# механизм обновления состояния (_apply_state_updates_safely) применяет
-# эту семантику НА ЛЮБОМ пути — при успешном вычислении, при обработке
-# DecisionEvaluationError/DecisionResultError/общего Exception и при
-# дедуп-регистрации P-19 (исключение, возникшее внутри обработчика, не
-# перехватывается соседним except того же try — поэтому механизм
-# встроен в каждый путь обновления состояния).
+# append-only; обычный DecisionResult (включая DECISION_ERROR) для
+# такого события НЕ создаётся. Коррекция H.6.1.2 (Blocker №3): единый
+# безопасный механизм обновления состояния (_apply_state_updates_safely)
+# применяет эту семантику НА ЛЮБОМ пути — при успешном вычислении, при
+# обработке DecisionEvaluationError/DecisionResultError/общего Exception
+# и при дедуп-регистрации P-19 (исключение, возникшее внутри
+# обработчика, не перехватывается соседним except того же try — поэтому
+# механизм встроен в каждый путь обновления состояния). Коррекция
+# H.6.1.3: в трёх обработчиках ошибок обновление состояния выполняется
+# ПЕРЕД созданием error-результата — при DecisionStateError объект
+# DECISION_ERROR вообще не строится (порядок операций исключает
+# создание DECISION_ERROR для события, завершившегося StateError).
 #
 # Q-7 (§6.10; коррекции H.6.1.1/H.6.1.2): неопределённая exit-логика
 # (INDETERMINATE) даёт NO_DECISION / EXIT_INDETERMINATE и имеет
@@ -548,28 +553,39 @@ class DecisionEngine:
             self._suspend_on_state_error(rid, exc)
             raise
         except DecisionEvaluationError as exc:
+            # Коррекция H.6.1.3: обновление состояния из обработчика —
+            # тот же безопасный механизм (H.6.1.2, Blocker №3), НО теперь
+            # ПЕРЕД созданием error-результата. Если обновление состояния
+            # выбрасывает DecisionStateError — экземпляр приостанавливается
+            # (_apply_state_updates_safely) и ошибка выбрасывается
+            # вызывающему коду: обычный DecisionResult (включая
+            # DECISION_ERROR) для данного события НЕ создаётся, запись
+            # решения в журнал не выполняется. Исключение, возникшее
+            # внутри обработчика, не перехватывается соседним except
+            # того же try. Только при УСПЕШНОМ обновлении состояния
+            # создаётся предусмотренный DECISION_ERROR.
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR", detail=str(exc))
-            # Коррекция H.6.1.2 (Blocker №3): обновление состояния из
-            # обработчика — тот же безопасный механизм; исключение,
-            # возникшее внутри обработчика, не перехватывается соседним
-            # except того же try, поэтому механизм встроен здесь явно
-            self._apply_state_updates_safely(rid, int(event.stream_epoch),
-                                             updates, event)
         except DecisionResultError as exc:
+            # Коррекция H.6.1.3: тот же порядок операций — состояние
+            # прежде error-результата (см. комментарий выше).
+            self._apply_state_updates_safely(rid, int(event.stream_epoch),
+                                             updates, event)
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR", detail=str(exc))
+        except Exception as exc:   # fail-closed изоляция одного решения
+            # Коррекция H.6.1.3: тот же порядок операций — состояние
+            # прежде error-результата (см. комментарий выше).
             self._apply_state_updates_safely(rid, int(event.stream_epoch),
                                              updates, event)
-        except Exception as exc:   # fail-closed изоляция одного решения
             result = self._build_error_result(
                 decision_input, tuple(trace),
                 reason_code="DECISION_INTERNAL_ERROR",
                 detail=f"{type(exc).__name__}: {exc}")
-            self._apply_state_updates_safely(rid, int(event.stream_epoch),
-                                             updates, event)
 
         # 13: запись в журнал (через согласованный публичный интерфейс)
         self._journal.append_decision(result)

@@ -1,22 +1,30 @@
-# SAMSUNG V4 — STAGE H.6.1 / H.6.1.1 / H.6.1.2
+# SAMSUNG V4 — STAGE H.6.1 / H.6.1.1 / H.6.1.2 / H.6.1.3
 # README_STAGE_H6 — Decision Engine (пакет decision_engine/)
 
-**Дата:** 2026-12-02.
+**Дата:** 2026-12-02 (ревизия H.6.1.3; коммит коррекции H.6.1.2
+опубликован владельцем 2026-12-01).
 **Статус:** реализация H.6.1 завершена; критические коррекции
 H.6.1.1 внесены (Q-7 приоритет EXIT_INDETERMINATE; P-23/P-24 без
 маскировки DecisionStateError — §1а); финальные критические
 коррекции H.6.1.2 внесены (приоритет Q-7 над ЛЮБЫМ исходом entry,
 включая ENTRY_REJECTED; Exit Trace в итоговом conditions_trace;
 DecisionStateError приостановливает экземпляр на ВСЕХ путях
-обновления состояния — §1б); все 146 исходных acceptance-сценариев
+обновления состояния — §1б); финальная коррекция порядка операций
+H.6.1.3 внесена (в трёх обработчиках ошибок decide() обновление
+состояния выполняется ПЕРЕД созданием error-результата — при
+DecisionStateError объект DECISION_ERROR вообще не создаётся —
+§1в); все 146 исходных acceptance-сценариев
 (без изменений) + 6 регрессионных тестов H.6.1.1 + 21
-регрессионный тест H.6.1.2 проходят на Python 3.11.6 и 3.12.16.
+регрессионный тест H.6.1.2 + 6 регрессионных тестов H.6.1.3
+проходят на Python 3.11.6 и 3.12.16.
 **Исходный HEAD:** `aa76576adb1c8e77fb1617cfdfc9c45ec9d48142`
 (ветка `main`, репозиторий `cristal-hub/Samsung-V4-CORE`).
 **Исходный HEAD коррекции H.6.1.1:**
 `827c001fa824b3c0a8e8b0fb4a6a6a48c1d053c5`.
 **Исходный HEAD коррекции H.6.1.2:**
 `e359b5501447b8b298f5ca3e5ce2028003736c23`.
+**Исходный HEAD коррекции H.6.1.3:**
+`38808aa2af78d8d3759de290262058843f0d3492`.
 **Нормативная база:** пакет документов
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H6_ARCHITECTURE/`
 (H.6.0 / H.6.0.1 / H.6.0.2 — принят и заморожен).
@@ -60,7 +68,9 @@ decision_engine/
                                 #   test_h611_corrections.py (6
                                 #   регрессионных сверх 146, H.6.1.1) +
                                 #   test_h612_corrections.py (21
-                                #   регрессионных сверх 147, H.6.1.2)
+                                #   регрессионных сверх 147, H.6.1.2) +
+                                #   test_h613_corrections.py (6
+                                #   регрессионных сверх 174, H.6.1.3)
 ```
 
 Зависимости: ТОЛЬКО Python Standard Library и принятые публичные API
@@ -120,8 +130,33 @@ CHANGE_REPORT_H6.md §8, TEST_RESULTS_H6.txt §0.
    обработку; другие экземпляры не затрагиваются; журнал append-only.
 
 Детали, причины дефектов и 21 новый регрессионный тест —
-H6_1_2_FINAL_CORRECTION_REPORT.md, IMPLEMENTATION_REPORT_H6.md §8,
+H6_1_2_FINAL_CORRECTION_REPORT.md (дата публикации коммита —
+2026-12-01), IMPLEMENTATION_REPORT_H6.md §8,
 CHANGE_REPORT_H6.md §10, TEST_RESULTS_H6.txt §0а.
+
+## 1в. Семантика коррекции H.6.1.3
+
+1. **Порядок операций в трёх обработчиках ошибок decide()**
+   (`except DecisionEvaluationError` / `except DecisionResultError`
+   / `except Exception`). В H.6.1.2 объект DECISION_ERROR создавался
+   (_build_error_result()) ДО обновления состояния
+   (_apply_state_updates_safely()): при DecisionStateError объект
+   DECISION_ERROR УЖЕ БЫЛ СОЗДАН — нарушение требования Blocker №3
+   H.6.1.2 на уровне СОЗДАНИЯ результата. Коррекция H.6.1.3:
+   обновление состояния выполняется ПЕРВЫМ; при DecisionStateError
+   экземпляр приостанавливается и исходная ошибка выбрасывается —
+   обычный DecisionResult (включая DECISION_ERROR) не создаётся
+   ВООБЩЕ, запись результата в журнал не выполняется; только при
+   УСПЕШНОМ обновлении состояния создаётся предусмотренный
+   DECISION_ERROR. Семантика обычного DecisionEvaluationError без
+   StateError не изменена (DECISION_ERROR одного события); основной
+   успешный путь, RESET, дедупликация, Q-7, Exit Trace,
+   _exit_trace_entries(), _merge_trace_unique(),
+   _apply_state_updates_safely() — без изменений.
+
+Детали, причины дефекта и 6 новых регрессионных тестов —
+H6_1_3_FINAL_CORRECTION_REPORT.md, IMPLEMENTATION_REPORT_H6.md §9,
+CHANGE_REPORT_H6.md §11, TEST_RESULTS_H6.txt §0б.
 
 ## 3. Публичный API
 
@@ -203,7 +238,8 @@ veto → scoring → exit → immutable `DecisionResult` → запись в ж�
 
 ```bash
 # H.6: 146 исходных сценариев + контроль полноты + 6 регрессионных
-#      H.6.1.1 + 21 регрессионный H.6.1.2 (ожидается 174 passed)
+#      H.6.1.1 + 21 регрессионный H.6.1.2 + 6 регрессионных H.6.1.3
+#      (ожидается 180 passed)
 python -m pytest decision_engine/tests -q
 
 # Регрессии принятых этапов

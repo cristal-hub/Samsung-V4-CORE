@@ -1,12 +1,14 @@
-# SAMSUNG V4 — STAGE H.6.1.2
+# SAMSUNG V4 — STAGE H.6.1.3
 # TEST_RUN_INSTRUCTIONS — ПОШАГОВЫЕ КОМАНДЫ ЗАПУСКА
 
-**Дата:** 2026-12-02.
+**Дата:** 2026-12-02 (ревизия H.6.1.3; коммит коррекции H.6.1.2
+опубликован 2026-12-01).
 **Предусловие:** репозиторий `Samsung-V4-CORE`, ветка `main`, HEAD
-`e359b5501447b8b298f5ca3e5ce2028003736c23` (или дерево с распакованным
-ZIP-поставкой H.6.1.2 поверх этого HEAD; для проверок принятой базы
-H.6.1.1 — HEAD `827c001fa824b3c0a8e8b0fb4a6a6a48c1d053c5` без
-распаковки коррекции; для H.6.1 — HEAD
+`38808aa2af78d8d3759de290262058843f0d3492` (или дерево с распакованным
+ZIP-поставкой H.6.1.3 поверх этого HEAD; для проверок принятой базы
+H.6.1.2 — HEAD `e359b5501447b8b298f5ca3e5ce2028003736c23` без
+распаковки коррекции; для H.6.1.1 — HEAD
+`827c001fa824b3c0a8e8b0fb4a6a6a48c1d053c5`; для H.6.1 — HEAD
 `aa76576adb1c8e77fb1617cfdfc9c45ec9d48142`). Все команды выполняются
 ИЗ КОРНЯ репозитория. SHA-гейт conftest H.6 запрещает запуск на
 изменённом H.2 (якорь `41da2575…0871090` для
@@ -24,7 +26,8 @@ python -m venv .venv-h6
 python -m pip install --upgrade pip pytest
 
 # 1) Acceptance-матрица H.6 (146 исходных сценариев + контроль полноты
-#    + 6 регрессионных H.6.1.1 + 21 регрессионный H.6.1.2 = 174)
+#    + 6 регрессионных H.6.1.1 + 21 регрессионный H.6.1.2
+#    + 6 регрессионных H.6.1.3 = 180)
 python -m pytest decision_engine\tests -q --no-header
 
 # 2) Регрессия H.2 (эталон: 159 passed, 1 skipped)
@@ -40,11 +43,12 @@ python -m pytest runtime_orchestration\tests -q --no-header
 python -m pytest decision_engine\tests -v --no-header -m infrastructure
 ```
 
-Ожидаемые результаты: H.6 — 174 passed (146 исходных сценариев —
+Ожидаемые результаты: H.6 — 180 passed (146 исходных сценариев —
 без изменений, состав групп A-25…L-8; контроль полноты матрицы;
 6 регрессионных тестов test_h611_corrections.py — ожидание одного
-исправлено по Q-7 в H.6.1.2; 21 новый регрессионный тест
-test_h612_corrections.py); H.2 — 159 passed, 1 skipped; H.3 —
+исправлено по Q-7 в H.6.1.2; 21 регрессионный тест
+test_h612_corrections.py; 6 новых регрессионных тестов
+test_h613_corrections.py); H.2 — 159 passed, 1 skipped; H.3 —
 150 passed; H.5 — 85 passed. Любое расхождение — blocker приёмки.
 
 Отдельный прогон регрессионных тестов коррекций:
@@ -83,6 +87,15 @@ python -m pytest decision_engine\tests\test_h612_corrections.py -v --no-header
 #   test_t12_state_error_reset_restores_processing
 #   test_t12_evaluation_error_control_still_decision_error
 #   test_t12_state_error_no_journal_record
+
+python -m pytest decision_engine\tests\test_h613_corrections.py -v --no-header
+# ожидается 6 passed (коррекция порядка операций H.6.1.3):
+#   test_t13_no_error_result_on_state_error_in_evaluation_handler
+#   test_t13_no_error_result_on_state_error_in_result_error_handler
+#   test_t13_no_error_result_on_state_error_in_generic_handler
+#   test_t13_all_handlers_suspend_raise_and_keep_journal
+#   test_t13_plain_evaluation_error_still_builds_decision_error
+#   test_t13_processing_continues_after_reset
 ```
 
 ## 2. Общие команды pytest (Linux/macOS)
@@ -93,9 +106,10 @@ cd /path/to/Samsung-V4-CORE
 # 1) Acceptance-матрица H.6
 python -m pytest decision_engine/tests -q --no-header
 
-# Регрессионные тесты коррекций H.6.1.1 и H.6.1.2
+# Регрессионные тесты коррекций H.6.1.1, H.6.1.2 и H.6.1.3
 python -m pytest decision_engine/tests/test_h611_corrections.py -v
 python -m pytest decision_engine/tests/test_h612_corrections.py -v
+python -m pytest decision_engine/tests/test_h613_corrections.py -v
 
 # Отдельные группы матрицы
 python -m pytest decision_engine/tests/test_a_condition_evaluator.py -q
