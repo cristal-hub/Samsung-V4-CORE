@@ -1,13 +1,17 @@
-# SAMSUNG V4 — STAGE H.7.0
+# SAMSUNG V4 — STAGE H.7.0 / H.7.0.1
 # IMPLEMENTATION REPORT — DECISION STREAM READER
 
-**Дата:** 2026-12-02
+**Дата:** 2026-12-02 (стадия H.7.0; раздел 5 — целевые коррекции
+H.7.0.1)
 **Область:** самостоятельный package `decision_stream/` (V-8=A); контракты
 DC-1…DC-4; INLINE-потребление и journal replay; идемпотентность; RESET;
-SuspensionNotice; append-only аудит; fail-closed.
+SuspensionNotice; append-only аудит; fail-closed. H.7.0.1 — только
+целевые коррекции (изоляция replay-источника; согласование документации
+V-9=B); архитектура не расширяется, H.7.1 не начинается.
 **Запрещённые изменения:** не выполнены ни одного — decision_engine/,
 runtime_orchestration/, H.2, H.3, H.5, H.6.0.2, H.6.1.3, H.6.2/H.6.2.1
-не изменены (см. PREVIOUS_STAGES_IMMUTABILITY_REPORT.md).
+не изменены (см. PREVIOUS_STAGES_IMMUTABILITY_REPORT.md, повторная
+верификация H.7.0.1 — 269 файлов).
 
 ## 1. Реализованные модули
 
@@ -34,9 +38,13 @@ StateError НЕ маскируется как EvaluationError (запрет ТЗ
 
 ### 1.2. `decision_stream/events.py` — DC-1 DecisionEvent
 
-Frozen dataclass + `as_dict()`; все объекты deep-frozen (прецедент H.2
-validators/immutability.py). Поля — ровно по ТЗ §4: `decision_sha256`
-(первичный ключ идемпотентности), `runtime_instance_id`,
+Допустимое внутреннее разделение DC-1 на отдельный файл (ТЗ §2;
+состав зафиксирован H.7.0.1 без изменения): модуль содержит ТОЛЬКО
+DC-1 DecisionEvent (frozen dataclass + `as_dict()`) и закрытые наборы
+`source` (INLINE/JOURNAL) и kind решения; все объекты deep-frozen
+(прецедент H.2 validators/immutability.py). Поля — ровно по ТЗ §4:
+`decision_sha256` (первичный ключ идемпотентности),
+`runtime_instance_id`,
 `execution_run_id`, `instrument_id`, `event_id`, `event_type`,
 `sequence_number`, `stream_epoch`, `state_version_after`, `decision`,
 `result` (полный DecisionResult.as_dict()), `decision_config_sha256`,
@@ -109,6 +117,22 @@ suspension_observation, reader_evaluation_error.
   ровно один раз по отпечатку canonical_sha256. Повреждённая запись →
   ReaderStateError, курсор не продвигается (fail-closed, возобновление
   после устранения причины).
+* **Привязка replay-источника (H.7.0.1, ТЗ §1)**: первый вызов
+  `replay()`/`replay_instance()` привязывает Reader к конкретному
+  ОБЪЕКТУ DecisionJournal (`_replay_source`, сравнение ссылок `is`);
+  все последующие вызовы обоих методов обязаны использовать тот же
+  объект-источник — другой объект отклоняется `ReaderInputError` ДО
+  обработки, без продвижения курсоров и без записей в журнал Reader'а
+  (в т.ч. другой объект той же длины, равный по содержимому, или
+  более длинный). Механизм — идентичность объекта Python, НЕ digest/
+  содержимое/длина (append-only журнал закономерно растёт; digest не
+  является идентификатором источника). Техническая идентичность
+  объекта НЕ входит в хеши, DC-1…DC-4 и записи журнала Reader'а
+  (в снимке состояния — только булев факт `replay_source_bound`).
+  Привязка — состояние уровня Reader'а: RESET отдельного экземпляра
+  её НЕ очищает; совместное использование `replay()` и
+  `replay_instance()` для одного источника разрешено. Защита
+  «журнал короче курсора» сохранена как глубинная (defense-in-depth).
 * **RESET Reader'а**: очистка изменяемых реестров/курсоров ТОЛЬКО
   экземпляра; reader_epoch+1; epoch_floor=stream_epoch_after; защита от
   записей старой эпохи (прецедент OutOfOrderEvent H.3/N-14); append-only
@@ -131,7 +155,7 @@ ONLY_FOR_DECISION_INFRASTRUCTURE_PROOF / VIRTUAL_EXECUTION_ONLY,
 | Решение | Где реализовано | Подтверждающие тесты |
 | --- | --- | --- |
 | V-8=A | отдельный package `decision_stream/`, обратные импорты отсутствуют (G-5) | G-5, G-8 |
-| V-9=B | processing_timestamp исключён из record_sha256/digest; event_time verbatim; системные часы не используются | F-1…F-4 |
+| V-9=B | processing_timestamp исключён из record_sha256/digest; event_time verbatim; системные часы не используются; при replay метка НЕ восстанавливается из H.6 (поле в DecisionJournal отсутствует [ФАКТ decision_journal.py]) — только метка владельца данного вызова или None | F-1…F-4 |
 | V-12=A | DC-1 для DECISION_ERROR без приостановки; семантика DecisionStateError не изменена | E-5, E-6 |
 | V-11=ACCEPT | имена decision_stream/DecisionStreamReader/DC-классов дословно по H.6.2 | G-8 |
 
@@ -146,7 +170,57 @@ ONLY_FOR_DECISION_INFRASTRUCTURE_PROOF / VIRTUAL_EXECUTION_ONLY,
 `decision_stream/`; защищённые компоненты не затронуты. Подтверждено
 тестом E-2.
 
-## 4. Инструменты контроля
+## 4. Целевые коррекции H.7.0.1
+
+**4.1. Блокер — привязка Replay к источнику (ТЗ H.7.0.1 §1).**
+Методы `replay()`/`replay_instance()` использовали числовые курсоры
+без проверки идентичности источника (защита «журнал короче курсора»
+не ловила подмену журналом той же или большей длины). Реализована
+fail-closed привязка `_bind_replay_source(journal)` (reader.py):
+
+* первый вызов `replay()`/`replay_instance()` привязывает Reader к
+  конкретному ОБЪЕКТУ DecisionJournal;
+* все последующие вызовы обоих методов обязаны использовать тот же
+  объект-источник; другой объект → диагностический `ReaderInputError`
+  («источник replay не совпадает с привязанным объектом
+  DecisionJournal…») ДО обработки, без продвижения курсоров и без
+  записей в журнал Reader'а;
+* механизм — идентичность объекта Python (`is`); полный digest НЕ
+  используется как идентификатор источника (append-only журнал
+  закономерно растёт); техническая идентичность объекта не входит в
+  хеши и выходные контракты (в `reader_state_snapshot()` — только
+  булев факт `replay_source_bound`);
+* тот же продолжающий пополняться append-only журнал обрабатывается
+  корректно; совместное использование `replay()`/`replay_instance()`
+  для одного источника разрешено; RESET отдельного экземпляра
+  привязку НЕ очищает; приватные поля H.6 не используются, изменения
+  H.6 отсутствуют.
+
+Обязательные тесты H-1…H-6 (ТЗ H.7.0.1 §2) + H-7 (привязка переживает
+RESET) — группа H, `decision_stream/tests/test_h_replay_source_binding.py`
+(раздел 5 TEST_RESULTS.md).
+
+**4.2. Согласование документации V-9=B (ТЗ H.7.0.1 §3).** Фактический
+DecisionJournal H.6 не содержит `processing_timestamp`
+([ФАКТ decision_journal.py] — grep по пакету: 0 вхождений). Из
+README (§8), IMPLEMENTATION_REPORT (§2, §4.2), TEST_RESULTS и шапки
+`reader.py` удалены формулировки вида «при replay метка сохраняется
+из исходной записи»: при replay метка НЕ восстанавливается из
+источника — в записях журнала Reader'а сохраняется ТОЛЬКО явно
+переданная владельцем метка ДАННОГО вызова либо `None`; Reader никогда
+не генерирует системное время; `processing_timestamp` остаётся
+не-identity полем и не влияет на `record_sha256`, `digest()` и
+`digest_for()`. Решение владельца V-9=B сохранено без изменения.
+
+**4.3. Не изменено (ТЗ H.7.0.1 §4):** DC-1…DC-4 (поля/порядок/типы),
+закрытые таксономии, семантика DECISION_ERROR / DecisionStateError /
+RESET, `decision_engine/`, `runtime_orchestration/`, H.2/H.3/H.5/H.6,
+документация принятых предыдущих стадий; торговая логика/сигналы/
+позиции/ордера не добавлены; H.7.1 не начинается; `events.py`
+сохранён как допустимое внутреннее разделение DC-1 (назначение
+отражено в README §2 и IMPLEMENTATION_REPORT §1.2).
+
+## 5. Инструменты контроля
 
 * SHA-гейт conftest H.7.0 (прецедент conftest H.3/H.5/H.6): якорь
   `strategy_definitions/model.py` = `41da2575…0871090` — тесты

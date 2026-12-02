@@ -1,16 +1,20 @@
-# SAMSUNG V4 — STAGE H.7.0
+# SAMSUNG V4 — STAGE H.7.0 / H.7.0.1
 # TEST RESULTS — DECISION STREAM READER
 
-**Дата прогона:** 2026-12-02
+**Дата прогона:** 2026-12-02 — ФАКТИЧЕСКИЙ ПРОГОН H.7.0.1 (повтор
+всей матрицы после целевых коррекций; результаты предыдущего запуска
+H.7.0 не переносились). Прогон выполнен на дереве с
+`decision_stream/reader.py` после добавления привязки replay-источника
+и с новым тестовым файлом `test_h_replay_source_binding.py`.
 **Среда:** Python 3.12.16, Linux (pytest, только stdlib-зависимости
 поставки; движки собираются принятой fixture-фабрикой H.6).
 **Команда:** `python -m pytest decision_stream/tests -q --no-header`
 (из корня репозитория Samsung-V4-CORE).
 
-## 1. Итог матрицы H.7.0
+## 1. Итог матрицы H.7.0 (+H.7.0.1)
 
 ```
-decision_stream/tests — 55 passed (0.90s)
+decision_stream/tests — 62 passed (0.97s)
 ```
 
 | Группа | Файл | Тестов | Содержание |
@@ -22,8 +26,9 @@ decision_stream/tests — 55 passed (0.90s)
 | E — Ошибки | test_e_errors.py | 10 | неизвестный rid, неоднозначная привязка, RunSpec-привязка, повреждённая запись, неизвестный kind, недопустимый reason_code, DECISION_ERROR без приостановки (V-12=A), семантика DecisionStateError, fail-closed без маскирования StateError, InputError без приостановки |
 | F — Воспроизводимость | test_f_reproducibility.py | 4 | идентичные записи/digest повторного replay, processing_timestamp вне identity (V-9=B), event_time verbatim, запрет системного времени (AST) |
 | G — AST и безопасность | test_g_ast_security.py | 8 | нет сетевых/брокерских импортов, нет файлового I/O, нет lifecycle-вызовов, нет приватных обращений к H.5/H.6, нет обратных импортов, только stdlib+принятые пакеты, нет LIVE/FORCE_TRADE/sandbox, состав пакета и ограничители |
+| **H — Изоляция replay-источника (H.7.0.1)** | test_h_replay_source_binding.py | **7** | привязка replay к ОБЪЕКТУ DecisionJournal: подмена журналом той же длины (H-1) и более длинным (H-2) отклоняется; подмена через replay_instance (H-3); переключение replay_instance→replay одного источника разрешено (H-4); рост того же append-only журнала обрабатывается (H-5); при отказе курсоры/реестры/журнал Reader'а не меняются (H-6); привязка переживает RESET экземпляра (H-7) |
 
-## 2. Фактический листинг прогона H.7.0
+## 2. Фактический листинг прогона H.7.0.1
 
 `python -m pytest decision_stream/tests -v --no-header`:
 
@@ -83,24 +88,35 @@ decision_stream/tests/test_g_ast_security.py::test_G5_no_reverse_imports_from_ac
 decision_stream/tests/test_g_ast_security.py::test_G6_no_third_party_dependencies PASSED
 decision_stream/tests/test_g_ast_security.py::test_G7_no_live_sandbox_forcetrade_markers PASSED
 decision_stream/tests/test_g_ast_security.py::test_G8_package_composition_and_header_guards PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H1_replay_rejects_other_journal_same_length PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H2_replay_rejects_other_journal_longer PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H3_replay_instance_source_substitution_rejected PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H4_replay_instance_then_replay_same_object_allowed PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H5_same_journal_growth_continues PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H6_rejection_leaves_cursors_and_journal_untouched PASSED
+decision_stream/tests/test_h_replay_source_binding.py::test_H7_reset_does_not_clear_source_binding PASSED
 
-55 passed in 0.90s
+62 passed in 0.97s
 ```
 
-## 3. Регрессионные прогоны (эталонные показатели сохранены)
+## 3. Регрессионные прогоны H.7.0.1 (эталонные показатели сохранены)
 
-| Сьют | Команда | Эталон | Факт | Статус |
+Все прогоны — ФАКТИЧЕСКИЕ, выполнены ПОСЛЕ коррекций H.7.0.1 в
+`decision_stream/` (не перенос результатов предыдущего запуска).
+
+| Сьют | Команда | Эталон | Факт (прогон H.7.0.1) | Статус |
 | --- | --- | --- | --- | --- |
-| H.6 Decision Engine | `python -m pytest decision_engine/tests -q --no-header` | 180 passed | **180 passed (11.7s)** | OK |
-| H.2 Integrated | `python -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q --no-header` | 159 passed, 1 skipped | **159 passed, 1 skipped (0.91s)** | OK |
-| H.3 Strategy Runtime | `python -m pytest Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests -q --no-header` | 150 passed | **150 passed (1.55s)** | OK |
-| H.5 Runtime Orchestration | `python -m pytest runtime_orchestration/tests -q --no-header` | 85 passed | **85 passed (0.96s)** | OK |
+| H.6 Decision Engine | `python -m pytest decision_engine/tests -q --no-header` | 180 passed | **180 passed (12.01s)** | OK |
+| H.2 Integrated | `python -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q --no-header` | 159 passed, 1 skipped | **159 passed, 1 skipped (0.95s)** | OK |
+| H.3 Strategy Runtime | `python -m pytest Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests -q --no-header` | 150 passed | **150 passed (1.62s)** | OK |
+| H.5 Runtime Orchestration | `python -m pytest runtime_orchestration/tests -q --no-header` | 85 passed | **85 passed (0.97s)** | OK |
 
 Расхождений от эталона нет; регрессия пройдена ПОСЛЕ добавления всех
-тестов H.7.0 — тесты H.7.0 не влияют на принятые сьюты (пакет
-`decision_stream` не импортируется принятыми компонентами — G-5).
+коррекций и тестов H.7.0.1 — тесты H.7.0/H.7.0.1 не влияют на принятые
+сьюты (пакет `decision_stream` не импортируется принятыми компонентами
+— G-5 повторно подтверждён прогоном H.7.0.1).
 
-## 4. AST-проверки (группа G — фактические результаты)
+## 4. AST-проверки (группа G — фактические результаты прогона H.7.0.1)
 
 Объект скана: 6 пакетных модулей `__init__.py, errors.py, events.py,
 journal.py, notices.py, reader.py` (исполнительный код поставки).
@@ -114,7 +130,9 @@ journal.py, notices.py, reader.py` (исполнительный код пост
 * G-4 приватные обращения к H.5/H.6 (attr `_…` вне self, кроме
   встроенных `__init__/__setattr__/__name__/__class__/__dict__`):
   **нарушений 0** (фактические dunder-использования: `super().__init__`,
-  `object.__setattr__`, `type(exc).__name__` — встроенные);
+  `object.__setattr__`, `type(exc).__name__` — встроенные); привязка
+  replay-источника (H.7.0.1) сравнением ссылок `is` приватных полей
+  H.6 не читает;
 * G-5 обратные импорты decision_stream из decision_engine/
   runtime_orchestration/H.2/H.3: **нарушений 0**;
 * G-6 сторонние зависимости: все корни импортов ∈ stdlib ∪ {принятые
@@ -133,7 +151,11 @@ journal.py, notices.py, reader.py` (исполнительный код пост
 `runtime_orchestration.dispatcher/.run_registry`;
 `strategy_runtime.events`.
 
-## 5. Дополнительный smoke-контроль сквозного сценария
+## 5. Дополнительный smoke-контроль сквозного сценария (H.7.0.1)
+
+Сквозной smoke-сценарий H.7.0 повторён на скорректированном коде;
+выход идентичен принятому H.7.0 (те же решения, те же digest) +
+новое поведение привязки источника:
 
 ```
 decide1: DecisionResult ENTRY_CANDIDATE
@@ -144,8 +166,17 @@ cadence → audit-only: journal kinds ['cadence_not_selected'], поток пу�
 delivery failure → DeliveryFailureNotice(H3_REJECTED, rid=…)
 replay: [('DecisionEvent','JOURNAL'), ('ResetNotice',None)]; повторный replay: ()
 reader journal digest: f874b8cd2e87…, records: 2
+— H.7.0.1: подмена источника другим объектом DecisionJournal той же
+длины и с тем же содержимым → ReaderInputError «источник replay не
+совпадает с привязанным объектом DecisionJournal…»;
+после отказа: global_cursor без изменений (2), журнал Reader'а без
+изменений (records: 2); тот же исходный журнал продолжает
+обрабатываться; reader_state_snapshot()['replay_source_bound'] = True
 OK
 ```
 
 Все обязательные тесты — реальные исполняемые тесты на принятой
-fixture-фабрике H.6 (никаких заглушек).
+fixture-фабрике H.6 (никаких заглушек). Обязательные тесты
+H.7.0.1 §2 (1–6) покрыты группой H (H-1…H-6); дополнительно H-7 —
+привязка источника переживает RESET отдельного экземпляра
+(требование ТЗ H.7.0.1 §1 «не очищать привязку при RESET»).

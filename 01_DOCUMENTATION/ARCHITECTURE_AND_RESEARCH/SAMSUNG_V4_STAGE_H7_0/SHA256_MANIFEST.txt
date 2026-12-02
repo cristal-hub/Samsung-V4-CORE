@@ -1,26 +1,14 @@
-# SAMSUNG V4 - STAGE H.7.0 - SHA256_MANIFEST
-# Checksums of the delivery files: the decision_stream/ package (15 files: 6 package modules + 9 test files) and the six stage documents of SAMSUNG_V4_STAGE_H7_0/.
-# The manifest itself is excluded (self-reference; its checksum is fixed in the chat delivery protocol at ZIP build time - precedent of SHA256_MANIFEST.txt of H.6.2).
+# SAMSUNG V4 - STAGE H.7.0.1 - SHA256_MANIFEST
+# Checksums of the delivery files of the targeted corrections: decision_stream/reader.py (replay source isolation, H.7.0.1), the new test file of group H (decision_stream/tests/test_h_replay_source_binding.py, mandatory tests H-1..H-7) and the six updated stage documents of SAMSUNG_V4_STAGE_H7_0/.
+# Unchanged package files (5 modules + 9 test files of H.7.0) are not part of this delivery, are not overwritten by it and keep the checksums of the accepted H.7.0 manifest.
+# The manifest itself is excluded (self-reference; its checksum is fixed in the chat delivery protocol at ZIP build time - precedent of SHA256_MANIFEST.txt of H.7.0/H.6.2).
 # Paths are relative to the repository root Samsung-V4-CORE (ZIP is unpacked directly into the repository root).
 
-6681d8629476c032c7a488eb29400c1910ad5dcdff989d5740ab7b41e312dea0  decision_stream/__init__.py
-4d44a811f98da1cefff6b0bf6fc130a2ec3a054701892259b2588871d4fe085b  decision_stream/reader.py
-ced360f2952582f9023e72140b0707315797a8fac062204547f4421e496ad639  decision_stream/events.py
-1a10ae37305857c6d19a56a8187f2d926b23d13e20406b4e8577e832322ee01a  decision_stream/notices.py
-552b0ec5134df1a3c911c2367ba4519e914779eb9d9694e6706469cdf4661db3  decision_stream/journal.py
-013f0519cab9e7452f9bf4bda629d5a84a801e104756fa0cae364d67d08de2f2  decision_stream/errors.py
-fda40ae8ad9cddeb495110da2d5c54b2a155b335dade72b13b3163dfed2307e1  decision_stream/tests/conftest.py
-c3c46d60c4595b9c49ad2dc4891dfefa80b73a6b9c150f00d78236679de3e532  decision_stream/tests/h7_test_fixtures.py
-9bc2df7291ac6c732472611344038947078096e3c94d348c4873ca97d5ceac8b  decision_stream/tests/test_a_inline_typing.py
-8bf778baf2e3986a3fca867752476cf8a2fd5748078b39c391b6da773f415234  decision_stream/tests/test_b_journal_replay.py
-aa2fdd1c403fc9b4a5032c9ee311b004a0dc0ae980c1b34825ac2f0a7aac35e6  decision_stream/tests/test_c_idempotency.py
-bfe6b689be839af8dd056ebcd9667b0f78c9a91aa6c41a75e9571ef6abfcc00d  decision_stream/tests/test_d_reset_isolation.py
-ad72c48383dcd750d10af7feb3b967b0ee8810dbd0ef4053de64869f2faec24a  decision_stream/tests/test_e_errors.py
-cd8f6f4e7ef63822c9ba370eead25fbed0d6c17cdd61bebfdf185e59c28eea18  decision_stream/tests/test_f_reproducibility.py
-265021d70d3c14254aa299cd9da67f95de462c4b340fd69c81a099a5e00746d2  decision_stream/tests/test_g_ast_security.py
-66714238dc707e8d3b385d243467dea1792f2383cc7a3d2516c73b16195439a1  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/README_H7_0.md
-183657310a48c9a41eb872da7a35fbcb6f5359328e12ead21d1efc187525c7c5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/IMPLEMENTATION_REPORT.md
-b294d0a8c1dea2c606cf8dceb2fd1feab2d3c85f959a4c80c9df270d9a4cf515  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/TEST_RESULTS.md
-dfcc22ac38be9a830905893a9343ec5cc67d7e6cf917791c75f6c7679a26d5a9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/PREVIOUS_STAGES_IMMUTABILITY_REPORT.md
-baff1327a6677bf3291960a5505c77c63ab216e891dac6ab6f2ac4af71d06749  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/TEST_RUN_INSTRUCTIONS.md
-36f6d32dfaa8f250177e939a3472309e67d0d5ab95602f1613124e5a65f58ebc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/CHANGE_REPORT.md
+88fa346fb8de101c7bce9081bf402c71d2da5690db4b15a35012106e6497c332  decision_stream/reader.py
+47b4480f617de113bebae3eb42fe86d8b3523e6794e2ef6f465bd71768dd1c0d  decision_stream/tests/test_h_replay_source_binding.py
+98fd6b115655124d5a9362148d990374373360870aea209dac2581488a27ab72  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/README_H7_0.md
+4a2e4de87374969d0f6b9badbc2772ef4063dfa62ef4818aed6a44c7873a7d0a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/IMPLEMENTATION_REPORT.md
+3ec3f1512e329bf32c390f9e65316dcac8cb6ade88c3e2846598a7a7c769a640  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/TEST_RESULTS.md
+a395b4301165b5f942d4b8e47ef39f9d251e939375f19db639fb00239a9bdb86  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/PREVIOUS_STAGES_IMMUTABILITY_REPORT.md
+d65ca9b402ebf7090750306c7711683a9b3cf8fecccb839d7b5d04ccae994d19  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/TEST_RUN_INSTRUCTIONS.md
+afc015d08927f631912ae408fa9c2585d1951aae4cc2fd9ab27345414c786aa6  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_0/CHANGE_REPORT.md

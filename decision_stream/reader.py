@@ -27,6 +27,17 @@
 #     курсор по экземпляру для journal_for-пути, очищаемый RESET'ом
 #     экземпляра и восстанавливаемый лениво по отпечаткам) + реестр
 #     отпечатков обработанных записей источника;
+#   * привязка replay к ОБЪЕКТУ-источнику (H.7.0.1): первый вызов
+#     replay()/replay_instance() привязывает Reader к конкретному
+#     ОБЪЕКТУ DecisionJournal (сравнение ссылок `is`; НЕ digest, НЕ
+#     содержимое, НЕ длина — append-only журнал закономерно растёт,
+#     а равный по содержимому другой объект отклоняется так же);
+#     последующие вызовы replay()/replay_instance() обязаны использовать
+#     тот же объект-источник — другой объект журнала отклоняется
+#     ReaderInputError'ом ДО обработки и продвижения курсоров;
+#     привязка — состояние уровня Reader'а и RESET'ом отдельного
+#     экземпляра не очищается; техническая идентичность объекта НЕ
+#     входит в хеши, DC-1…DC-4 и записи журнала Reader'а;
 #   * переключение INLINE ↔ JOURNAL — общие реестры выданных
 #     (decision_sha256 / (rid, stream_epoch_after) / причины
 #     приостановки / ключи delivery_failure / ключи cadence): запись,
@@ -57,12 +68,16 @@
 # Существующая семантика DecisionStateError H.6 сохраняется без
 # изменений.
 #
-# ВРЕМЯ (ТЗ H.7.0 §7; V-9=B): event_time — только из исходного
-# события; processing_timestamp — допускается как отдельное
-# не-identity поле на границе потребления (передаётся владельцем),
-# не участвует в decision_sha256, identity и хешах записей Reader'а,
-# при replay сохраняется, а не генерируется заново; Reader не
-# обращается к системным часам.
+# ВРЕМЯ (ТЗ H.7.0 §7; V-9=B; уточнение H.7.0.1): event_time — только
+# из исходного события; processing_timestamp — допускается как
+# отдельное не-identity поле на границе потребления (передаётся
+# владельцем), не участвует в decision_sha256, identity и хешах
+# записей Reader'а. ЗАПИСИ ЖУРНАЛА H.6 (DecisionJournal) НЕ СОДЕРЖАТ
+# поля processing_timestamp [ФАКТ decision_journal.py] — при replay
+# оно НЕ восстанавливается из источника: в записях Reader'а
+# сохраняется ТОЛЬКО явно переданная владельцем метка ДАННОГО вызова
+# replay()/replay_instance() либо None. Reader никогда не генерирует
+# системное время.
 #
 # БЕЗОПАСНОСТЬ (ТЗ H.7.0 §10): только stdlib и публичные API принятых
 # компонентов; никаких lifecycle-вызовов H.3/H.5; никаких приватных
@@ -302,6 +317,12 @@ class DecisionStreamReader:
         self._global_cursor: Optional[int] = None
         self._instance_cursor: Dict[str, int] = {}
         self._consumed_source: set = set()
+        # Привязка replay к ОБЪЕКТУ-источнику (H.7.0.1): устанавливается
+        # первым вызовом replay()/replay_instance(); сравнение ссылок
+        # (`is`); RESET отдельного экземпляра её НЕ очищает (состояние
+        # уровня Reader'а); техническая идентичность объекта в хеши и
+        # выходные контракты не входит.
+        self._replay_source: Optional[DecisionJournal] = None
 
     # --- публичные свойства ----------------------------------------------------
 
@@ -398,6 +419,7 @@ class DecisionStreamReader:
         return {
             "global_cursor": self._global_cursor,
             "consumed_source_records": len(self._consumed_source),
+            "replay_source_bound": self._replay_source is not None,
             "instances": instances,
         }
 
@@ -1019,11 +1041,52 @@ class DecisionStreamReader:
     # РЕЖИМ B — JOURNAL replay
     # ==================================================================
 
+    def _bind_replay_source(self, journal: DecisionJournal) -> None:
+        """Привязка replay к ОБЪЕКТУ-источнику (fail-closed, H.7.0.1).
+
+        Первый вызов replay()/replay_instance() привязывает Reader к
+        конкретному ОБЪЕКТУ DecisionJournal. Все последующие вызовы
+        обоих методов обязаны использовать ТОТ ЖЕ объект: передача
+        другого объекта журнала — ReaderInputError с диагностикой ДО
+        любой обработки и без продвижения курсоров (без записей в
+        журнал Reader'а). Проверка — по идентичности ОБЪЕКТА (`is`),
+        НЕ по содержимому/длине/digest: append-only журнал закономерно
+        растёт (digest не является идентификатором источника), а другой
+        объект той же длины и с теми же записями отклоняется так же.
+        Техническая идентичность объекта НЕ входит в хеши, контракты
+        DC-1…DC-4 и записи журнала Reader'а. Привязка — состояние
+        уровня Reader'а: RESET отдельного экземпляра её НЕ очищает;
+        совместное использование replay() и replay_instance() для
+        одного объекта-источника разрешено."""
+        if self._replay_source is None:
+            self._replay_source = journal
+            return
+        if journal is not self._replay_source:
+            raise ReaderInputError(
+                "источник replay не совпадает с привязанным объектом "
+                "DecisionJournal: передан ДРУГОЙ объект журнала "
+                "(привязка — по идентичности объекта, а не по "
+                "содержимому/длине/digest: append-only журнал "
+                "закономерно растёт, равный по содержимому другой "
+                "объект отклоняется так же). Reader привязан к "
+                "источнику первым вызовом replay()/replay_instance(); "
+                "переключение источника между вызовами запрещено "
+                "(fail-closed): обработка не выполнена, курсоры не "
+                "продвинуты, журнал Reader'а не дополнен; продолжайте "
+                "с тем же append-only журналом")
+
     def replay(self, journal: DecisionJournal, *,
                processing_timestamp: Optional[str] = None) -> \
             Tuple[Any, ...]:
         """Повторное чтение DecisionJournal через ПУБЛИЧНЫЙ
         all_records() от глобального курсора (только вперёд).
+
+        Первый вызов replay()/replay_instance() привязывает Reader к
+        объекту источника (см. _bind_replay_source); все последующие
+        вызовы обоих методов обязаны использовать ТОТ ЖЕ объект
+        DecisionJournal — другой объект отклоняется ReaderInputError'ом
+        без обработки и продвижения курсоров. Тот же append-only
+        журнал, продолжающий пополняться, обрабатывается корректно.
 
         Возвращает кортеж выданных элементов потока в порядке записей
         журнала (= порядок доставки H.5, T-1). Повторный вызов по тому
@@ -1031,11 +1094,17 @@ class DecisionStreamReader:
         чтение уже обработанных записей не создаёт повторных
         элементов). Записи delivery_failure с runtime_instance_id=None
         (NO_INSTANCE_FOR_KEY) доступны только на этом пути
-        (journal_for фильтрует по экземпляру)."""
+        (journal_for фильтрует по экземпляру).
+
+        processing_timestamp (V-9=B): метка владельца ДАННОГО вызова
+        или None; запись журнала H.6 этого поля не содержит — из
+        источника оно не восстанавливается; Reader системное время
+        не генерирует."""
         if not isinstance(journal, DecisionJournal):
             raise ReaderInputError(
                 f"journal обязан быть DecisionJournal (H.6, публичный "
                 f"API); получено {type(journal).__name__}")
+        self._bind_replay_source(journal)
         self._require_processing_timestamp(processing_timestamp)
         all_records = journal.all_records()
         if self._global_cursor is None:
@@ -1061,13 +1130,25 @@ class DecisionStreamReader:
         RESET экземпляра курсор очищается и восстанавливается лениво
         по отпечаткам уже обработанных записей).
 
+        Первый вызов replay()/replay_instance() привязывает Reader к
+        объекту источника; подмена объекта в этом методе отклоняется
+        ReaderInputError'ом без обработки и продвижения курсоров
+        (см. _bind_replay_source). Совместное использование с replay()
+        для одного и того же объекта-источника разрешено.
+
         Записи delivery_failure без runtime_instance_id на этом пути
         недостижимы структурно (journal_for фильтрует по экземпляру) —
-        используйте replay() для полной трассы."""
+        используйте replay() для полной трассы.
+
+        processing_timestamp (V-9=B): метка владельца ДАННОГО вызова
+        или None; из записи журнала H.6 не восстанавливается (поле в
+        журнале H.6 отсутствует); Reader системное время не
+        генерирует."""
         if not isinstance(journal, DecisionJournal):
             raise ReaderInputError(
                 f"journal обязан быть DecisionJournal (H.6, публичный "
                 f"API); получено {type(journal).__name__}")
+        self._bind_replay_source(journal)
         self._require_processing_timestamp(processing_timestamp)
         if not isinstance(runtime_instance_id, str) or \
                 not runtime_instance_id:

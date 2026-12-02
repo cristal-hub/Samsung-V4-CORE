@@ -1,8 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.0
+# SAMSUNG V4 — STAGE H.7.0 / H.7.0.1
 # README — DECISION STREAM READER (самостоятельный package decision_stream/)
 
-**Дата:** 2026-12-02
-**Стадия:** H.7.0 — Decision Stream Reader — Implementation
+**Дата:** 2026-12-02 (стадия H.7.0; целевые коррекции H.7.0.1 —
+изоляция replay-источника и согласование документации V-9=B)
+**Стадия:** H.7.0 — Decision Stream Reader — Implementation;
+H.7.0.1 — Targeted Corrections (Replay Source Isolation & V-9
+Documentation). Архитектура H.7.0 не расширяется; H.7.1 не
+начинается.
 **Архитектурная основа:** принятые H.6.2 + H.6.2.1 (пакет
 `decision_stream/`, контракты DC-1…DC-4, DOWNSTREAM_ARCHITECTURE.md §4.1,
 DATA_CONTRACTS.md §3–§6).
@@ -12,7 +16,7 @@ DATA_CONTRACTS.md §3–§6).
 | Решение | Выбор | Смысл | Реализация в H.7.0 |
 | --- | --- | --- | --- |
 | **V-8** | **A** | Reader — отдельный самостоятельный package | `decision_stream/` — изолированный пакет, не подмодуль decision_engine |
-| **V-9** | **B** | event time и processing timestamp — отдельные не-identity поля | `event_time` — verbatim из исходного события; `processing_timestamp` — метка владельца, исключена из `record_sha256` и digest'ов |
+| **V-9** | **B** | event time и processing timestamp — отдельные не-identity поля | `event_time` — verbatim из исходного события; `processing_timestamp` — метка владельца (или None), исключена из `record_sha256` и digest'ов; записи журнала H.6 поля не содержат — при replay метка НЕ восстанавливается из источника (см. §8) |
 | **V-12** | **A** | DECISION_ERROR — в Audit; без автоматической приостановки компонентов | DC-1 выдаётся для DECISION_ERROR как обычного решения; семантика `DecisionStateError` H.6 не изменена |
 | **V-11** | **ACCEPT** | Имена компонентов и Signal Dictionary утверждены | имена пакетов/классов соответствуют H.6.2 дословно |
 
@@ -33,12 +37,17 @@ decision_stream/
     reader.py       — DecisionStreamReader: INLINE-потребление, journal
                       replay, идемпотентность, RESET, курсоры, привязки
     events.py       — DC-1 DecisionEvent (допустимое внутреннее
-                      разделение модулей; ТЗ §2)
+                      разделение модулей DC-1 на отдельный файл;
+                      назначение — только DC-1: frozen dataclass,
+                      as_dict(), закрытые наборы source и kind; ТЗ §2,
+                      зафиксировано H.7.0.1 без изменения состава)
     notices.py      — DC-2 ResetNotice, DC-3 SuspensionNotice,
                       DC-4 DeliveryFailureNotice
     journal.py      — ReaderJournal: append-only журнал потребления
     errors.py       — закрытая иерархия ошибок Reader'а
-    tests/          — независимая матрица H.7.0 (55 тестов, группы A–G)
+    tests/          — независимая матрица H.7.0 (62 теста, группы A–H;
+                      группа H добавлена H.7.0.1 — изоляция
+                      replay-источника)
 ```
 
 ## 3. Два режима потребления (ТЗ §3)
@@ -53,6 +62,21 @@ decision_stream/
   `all_records()`, `journal_for(runtime_instance_id)`,
   `digest()` / `digest_for()`. Обращение к приватным полям H.5/H.6
   запрещено (проверяется тестом G-4).
+* **Привязка replay-источника (H.7.0.1)** — первый вызов
+  `replay()`/`replay_instance()` привязывает Reader к конкретному
+  ОБЪЕКТУ DecisionJournal (сравнение ссылок `is`; НЕ digest, НЕ
+  содержимое, НЕ длина — append-only журнал закономерно растёт). Все
+  последующие вызовы обоих методов обязаны использовать тот же
+  объект-источник: передача другого объекта журнала (в том числе
+  той же длины или более длинного, равного по содержимому)
+  отклоняется `ReaderInputError` ДО обработки, без продвижения
+  курсоров и без записей в журнал Reader'а. Тот же продолжающий
+  пополняться append-only журнал обрабатывается корректно;
+  совместное использование `replay()` и `replay_instance()` для
+  одного источника разрешено; привязка НЕ очищается RESET'ом
+  отдельного экземпляра (состояние уровня Reader'а). Техническая
+  идентичность объекта НЕ входит в хеши, контракты DC-1…DC-4 и
+  записи журнала Reader'а (тесты H-1…H-7).
 
 Оба режима формируют согласованные типизированные записи; повторное
 чтение уже обработанных записей не создаёт повторных элементов (общие
@@ -77,6 +101,8 @@ Reader'а (не сигнал, не решение, не торговое соб�
 DecisionStreamReader(bindings={runtime_instance_id: instance/RunSpec/InstanceBinding})
     .consume(event, outcome, result, engine, decide_error=None, processing_timestamp=None)
     .replay(journal, processing_timestamp=None) / .replay_instance(journal, rid, ...)
+      # первый вызов привязывает Reader к объекту-источнику (H.7.0.1):
+      # последующие вызовы обязаны использовать тот же объект
     .journal → ReaderJournal: all_records()/journal_for()/digest()/digest_for()/count()
     .is_suspended(rid) / .suspension_reason(rid) / .reader_epoch(rid) / .epoch_floor(rid)
     .global_cursor() / .instance_cursor(rid) / .consumed_source_records()
@@ -113,16 +139,25 @@ RESET очищает изменяемые реестры и курсоры ТО�
 локальной приостановкой соответствующего экземпляра Reader'а (не
 команда на изменение DecisionEngine или H.3).
 
-## 8. Время и детерминизм (ТЗ §7, V-9=B)
+## 8. Время и детерминизм (ТЗ §7, V-9=B; уточнение H.7.0.1)
 
 `event_time` — только из исходного события (verbatim). `processing_
 timestamp` — отдельное не-identity поле на границе потребления: не
-участвует в `decision_sha256`, identity и хешах записей Reader'а; не
-вычисляется внутри чистых вычислительных операций; при replay
-сохраняется из исходной записи, не генерируется заново; Reader не
-обращается к системным часам (проверяется AST-тестами F-4/G-2).
-Повторный replay одного журнала при одинаковом входе даёт одинаковые
-записи, порядок, identity и digest (тесты F-1/F-2).
+участвует в `decision_sha256`, identity, `record_sha256`, `digest()`
+и `digest_for()`; не вычисляется внутри чистых вычислительных
+операций; Reader не обращается к системным часам (AST-тесты
+F-4/G-2).
+
+**V-9=B — фактическая семантика при replay (уточнение H.7.0.1):**
+записи журнала H.6 (DecisionJournal) поля `processing_timestamp` НЕ
+содержат, поэтому при replay метка НЕ восстанавливается из
+источника: в записях журнала Reader'а сохраняется ТОЛЬКО явно
+переданная владельцем метка ДАННОГО вызова
+`replay()`/`replay_instance()` либо `None`. Reader никогда не
+генерирует системное время; исходная метка потребления не
+выдаётся из H.6, поскольку источник её не хранит. Повторный replay
+одного журнала при одинаковом входе даёт одинаковые записи,
+порядок, identity и digest (тесты F-1/F-2).
 
 ## 9. Границы безопасности (ТЗ §10 — все пункты проверяются группой G)
 
@@ -138,7 +173,7 @@ H.3/H.5; сигналы/позиции/ордера/торговые решен�
 | Документ | Содержание |
 | --- | --- |
 | `IMPLEMENTATION_REPORT.md` | по-модульный отчёт реализации и соответствие решениям владельца |
-| `TEST_RESULTS.md` | фактические прогоны: 55 тестов H.7.0, регрессии H.2/H.3/H.5/H.6, AST-проверки |
+| `TEST_RESULTS.md` | фактические прогоны: 62 теста H.7.0 (включая группу H H.7.0.1), регрессии H.2/H.3/H.5/H.6, AST-проверки |
 | `PREVIOUS_STAGES_IMMUTABILITY_REPORT.md` | SHA-256 до/после защищённых компонентов (269 файлов) |
 | `TEST_RUN_INSTRUCTIONS.md` | пошаговые команды запуска |
 | `CHANGE_REPORT.md` | перечень созданных файлов и выполненных проверок |
