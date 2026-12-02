@@ -22,13 +22,13 @@ canonical SHA-256; закрытая иерархия ошибок; fail-closed �
 | Модуль | Строк | Содержание |
 | --- | --- | --- |
 | `signal_interpretation/__init__.py` | 119 | публичный API (`__all__`, 33 символа), bootstrap принятых путей, ограничители |
-| `signal_interpretation/policy.py` | 222 | INTERPRETATION_POLICY_VERSION; ЗАКРЫТАЯ таблица DECISION_TO_SIGNAL_KIND (6 ключей = принятый enum DecisionKind); SIGNAL_KIND_VALUES (4 значения, V-11); закрытые наборы ENTRY_STATUS_VALUES/EXIT_STATUS_VALUES [ФАКТ H.6]; POLICY_V1_RULES (10 правил); interpret_decision(); check_status_consistency() — зеркало инвариантов build_decision_result (P-25/J-04) |
+| `signal_interpretation/policy.py` | 299 | INTERPRETATION_POLICY_VERSION; ЗАКРЫТАЯ таблица DECISION_TO_SIGNAL_KIND (6 ключей = принятый enum DecisionKind); SIGNAL_KIND_VALUES (4 значения, V-11); закрытые наборы ENTRY_STATUS_VALUES/EXIT_STATUS_VALUES [ФАКТ H.6]; REASON_CODE_EXIT_INDETERMINATE (член закрытого словаря причин H.6); POLICY_V1_RULES (10 правил); interpret_decision(); check_status_consistency() — зеркало инвариантов build_decision_result (P-25/J-04 и Q-7 — коррекция H.7.1.1) |
 | `signal_interpretation/model.py` | 273 | DC-5 SignalRecord (18 полей, frozen dataclass + as_dict()); IDENTITY_PAYLOAD_FIELDS (17 полей); identity_payload(); fail-closed верификация signal_sha256 в __post_init__; гейт strength_basis=None при v1 |
-| `signal_interpretation/interpreter.py` | 483 | SignalInterpreter: interpret() (DC-1 → DC-5), apply_reset() (DC-2), is_processed()/signal_for()/epoch_floor()/state_snapshot(); реестры по runtime_instance_id; floor-защита S-3; изоляция дефекта сборки (audit-only диагностика) |
+| `signal_interpretation/interpreter.py` | 486 | SignalInterpreter: interpret() (DC-1 → DC-5), apply_reset() (DC-2), is_processed()/signal_for()/epoch_floor()/state_snapshot(); реестры по runtime_instance_id; floor-защита S-3; передача причин exit-части в зеркало Q-7 (коррекция H.7.1.1); изоляция дефекта сборки (audit-only диагностика) |
 | `signal_interpretation/journal.py` | 171 | SignalJournal: append-only; закрытые kind {signal, reset, reset_repeat, interpreter_evaluation_error}; AUDIT_ONLY_RECORD_KINDS; all_records/journal_for/count/count_for/digest/digest_for; V-9=B (processing_timestamp вне identity) |
 | `signal_interpretation/errors.py` | 103 | InterpreterError / InterpreterConfigError / InterpreterInputError / InterpreterStateError / InterpreterEvaluationError |
-| **Итого код** | **1371** | 6 модулей |
-| tests/ (7 файлов) | 1970 | conftest.py + h71_test_fixtures.py + 50 тестов групп A–F |
+| **Итого код** | **1451** | 6 модулей |
+| tests/ (7 файлов) | 2148 | conftest.py + h71_test_fixtures.py + 53 теста групп A–F (вкл. коррекцию H.7.1.1) |
 
 ## 2. Ключевые проектные решения (в границах ТЗ)
 
@@ -45,7 +45,10 @@ canonical SHA-256; закрытая иерархия ошибок; fail-closed �
    [ФАКТ, decision_model.py]: DECISION_ERROR не сосуществует с entry
    PASSED / exit FIRED; ENTRY_CANDIDATE требует entry PASSED и
    запрещает exit FIRED; ENTRY_REJECTED требует BLOCKED;
-   EXIT_CANDIDATE требует FIRED; EXIT_REJECTED требует NOT_FIRED;
+   EXIT_CANDIDATE требует FIRED; EXIT_REJECTED требует NOT_FIRED И
+   ЗАПРЕЩАЕТ EXIT_INDETERMINATE в exit_part.reasons (инвариант Q-7,
+   зеркальная проверка добавлена коррекцией H.7.1.1 — DC-1 не
+   повторяет внутреннюю проверку причин H.6);
    NO_DECISION не допускает entry PASSED + exit FIRED/NOT_FIRED.
    Полная матрица комбинаций — домен H.6; новых правил не изобретено.
 3. **Эпохи** — «в пределах экземпляра и текущей эпохи» (ТЗ §8)
@@ -107,7 +110,11 @@ interpret(event, processing_timestamp=None):
      5.4 score/threshold присутствуют → StateError; конечные числа
          или None → InterpreterInputError
      5.5 interpret_decision(decision) — закрытый lookup → InputError
-     5.6 check_status_consistency(decision, статусы) → StateError
+     5.6 check_status_consistency(decision, статусы,
+         exit_reasons=exit_part["reasons"]) → StateError (зеркало
+         P-25/J-04 и Q-7; отсутствие/непроверяемость reasons при
+         EXIT_REJECTED — StateError, нарушение формы элементов —
+         InputError; коррекция H.7.1.1)
      5.7 identity-payload (17 полей) → signal_sha256 (canonical_sha256)
      5.8 SignalRecord(**payload) — __post_init__ повторно верифицирует
          формат, закрытые словари, sha-соответствие
@@ -132,7 +139,7 @@ notice.as_dict() + cleared_decisions).
 | §5 таблица 6→4 | DECISION_TO_SIGNAL_KIND из DecisionKind | A-1…A-7, F-8 |
 | §5 DECISION_ERROR → ERROR_SIGNAL | строка таблицы + V-12=A | A-6 |
 | §5 неизвестный decision | interpret_decision fail-closed | A-8 |
-| §5 несовместимые статусы | закрытые наборы + зеркало P-25 | A-9, A-9b |
+| §5 несовместимые статусы | закрытые наборы + зеркало P-25 и Q-7 | A-9, A-9b, Q7-1…Q7-3 |
 | §6 политика v1 без параметров | module-константы; конструктор без аргументов | F-8, README §4 |
 | §7 sha от всех полей, без времени | identity_payload (17 полей), V-9=B | B-1…B-5 |
 | §8 идемпотентность decision_sha256 | реестр по rid | C-1…C-5 |
@@ -144,7 +151,7 @@ notice.as_dict() + cleared_decisions).
 | §11 иммутабельность/валидация | frozen + deep_freeze + fail-closed | E-1…E-5 |
 | §12 DECISION_ERROR → ERROR_SIGNAL, без приостановки | таблица + отсутствие suspension | A-6, E-8c |
 | §13 иерархия ошибок | errors.py (5 классов) | группа E |
-| §14 матрица A–F | 50 тестов | TEST_RESULTS.md |
+| §14 матрица A–F | 53 теста (A-17/B-6/C-5/D-6/E-11/F-8) | TEST_RESULTS.md |
 | §15 запрещённая функциональность | AST-гейты | F-1…F-7 |
 | §16 защищённые компоненты | ноль изменений | PREVIOUS_STAGES_IMMUTABILITY_REPORT.md |
 | §19 ZIP без wrapper | корневые signal_interpretation/, 01_DOCUMENTATION/… | CHANGE_REPORT §7 |
@@ -169,3 +176,36 @@ notice.as_dict() + cleared_decisions).
   бинаря) — эталонная пара «3.11.6 + 3.12.16» исполнена как
   «3.12.16 + 3.13.5»; фактические команды и счётчики —
   TEST_RESULTS.md.
+
+## 6. Целевая коррекция H.7.1.1 (Q7) — 2026-12-02
+
+Задание владельца «H.7.1.1 TARGETED CORRECTION» исправило ОДИН дефект:
+`check_status_consistency()` не проверял причины exit-части, поэтому
+структурно допустимый DC-1 с decision=EXIT_REJECTED,
+exit_part.status=NOT_FIRED и EXIT_INDETERMINATE в
+exit_part.reasons (принятый H6 build_decision_result такую комбинацию
+запрещает — [ФАКТ decision_model.py]) интерпретировался в NO_SIGNAL.
+
+После коррекции:
+
+* EXIT_REJECTED допустим ТОЛЬКО при exit_part.status == NOT_FIRED И
+  отсутствии EXIT_INDETERMINATE в exit_part.reasons; нарушение —
+  InterpreterStateError ДО сборки SignalRecord (реестр, журнал,
+  состояние без мутаций; V-12=A — последующие независимые решения
+  обрабатываются).
+* Механика §3 (пункт 5.6) передаёт exit_part.reasons в зеркало;
+  отсутствие/не-последовательность reasons при EXIT_REJECTED →
+  StateError (полный DecisionResult.as_dict() обязателен); элемент
+  не Mapping / code не строка → InputError (форма
+  DecisionReason.as_dict()). Для остальных решений причины не
+  используются — поведение не изменено.
+* Таблица соответствия V-11, семантика DECISION_ERROR/V-12=A, RESET,
+  идемпотентность, структура журнала НЕ изменены. Новых торговых
+  правил/порогов/параметров нет.
+* Тесты: Q7-1 (отрицательный + mixed-вариант + fail-closed
+  непроверяемых причин + прямой вызов политики), Q7-2 (корректный
+  EXIT_REJECTED → NO_SIGNAL), Q7-3 (независимость после отказа).
+  Группа A: 14 → 17; итого матрица: 50 → 53.
+* Фактические прогоны после коррекции — TEST_RESULTS.md (53/62/180/
+  159+1skip/150/85 — обе версии Python); защищённая база — 292 файла,
+  0 изменений (PREVIOUS_STAGES_IMMUTABILITY_REPORT.md §6).

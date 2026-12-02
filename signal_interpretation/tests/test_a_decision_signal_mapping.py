@@ -10,7 +10,10 @@
 # (V-11=ACCEPT); DECISION_ERROR → ИМЕННО ERROR_SIGNAL (V-12=A, не
 # NO_SIGNAL); NO_SIGNAL не создаёт торгового действия; неизвестное
 # значение decision — fail-closed; несовместимые статусы — fail-closed;
-# отсутствие обязательных полей — fail-closed; перенос полей DC-5
+# инвариант Q-7 для EXIT_REJECTED (коррекция H.7.1.1: наличие
+# EXIT_INDETERMINATE в exit_part.reasons делает EXIT_REJECTED
+# недопустимым — зеркало build_decision_result H.6); отсутствие
+# обязательных полей — fail-closed; перенос полей DC-5
 # verbatim (родословная без пересчёта и подмены).
 
 from __future__ import annotations
@@ -238,6 +241,181 @@ def test_A9b_status_decision_contradiction_rejected(h71_env):
                           "primary_rule": exit_dict["primary_rule"]}})
     with pytest.raises(si.InterpreterStateError):
         exit_env.interpreter.interpret(bad_exit)
+
+
+# --- Q7-1…Q7-3: инвариант Q-7 для EXIT_REJECTED (коррекция H.7.1.1) -----
+
+
+def test_Q7_1_exit_rejected_with_indeterminate_reason_rejected():
+    """Q7-1 (коррекция H.7.1.1): EXIT_REJECTED при
+    exit_part.reasons, содержащей EXIT_INDETERMINATE, — fail-closed
+    InterpreterStateError (зеркало build_decision_result H.6, Q-7:
+    «INDETERMINATE не маскируется под EXIT_REJECTED»; DC-1 не
+    повторяет внутреннюю проверку причин H.6, поэтому структурно
+    допустимый, но противоречивый DC-1 отклоняется Interpreter'ом).
+    SignalRecord НЕ создаётся; реестр идемпотентности, журнал и
+    состояние НЕ изменяются (отказ ДО мутаций)."""
+    env = h71f.make_exit_env()
+    fed = h71f.feed_exit(env, h6f.make_bar_event("evt_q7_1_0001",
+                                                 sequence_number=1),
+                         fired=False)
+    assert fed.result.decision == "EXIT_REJECTED"
+    base = fed.items[0]
+    assert base.result["exit_part"]["status"] == "NOT_FIRED"
+    assert base.result["exit_part"]["reasons"] == [
+        {"code": "EXIT_NO_RULE_FIRED", "node_id": None}]
+    # структурно валидный DC-1 (конверт ↔ result согласованы; DC-1 не
+    # проверяет вложенные части — [ФАКТ events.py]) с противоречивой
+    # причиной exit-части
+    bad = h71f.with_unique_sha(h71f.rebuild_dc1(
+        base,
+        result_overrides={
+            "exit_part": {
+                "status": "NOT_FIRED",
+                "reasons": [{"code": "EXIT_INDETERMINATE",
+                             "node_id": None}],
+                "fired_rules": [],
+                "primary_rule": None,
+            }}),
+        "q7_1_indeterminate")
+    assert bad.decision == "EXIT_REJECTED"
+    assert bad.result["exit_part"]["reasons"][0]["code"] == \
+        "EXIT_INDETERMINATE"
+    count_before = env.interpreter.journal.count()
+    digest_before = env.interpreter.journal.digest()
+    with pytest.raises(si.InterpreterStateError) as excinfo:
+        env.interpreter.interpret(bad)
+    assert "EXIT_INDETERMINATE" in excinfo.value.message
+    # отказ ДО мутаций: журнал/реестр/запись — без изменений
+    assert env.interpreter.journal.count() == count_before
+    assert env.interpreter.journal.digest() == digest_before
+    assert env.interpreter.is_processed(
+        env.runtime_instance_id, bad.decision_sha256) is False
+    assert env.interpreter.signal_for(
+        env.runtime_instance_id, bad.decision_sha256) is None
+    # «наличие» причины: EXIT_INDETERMINATE среди нескольких причин
+    # также делает EXIT_REJECTED недопустимым
+    mixed = h71f.with_unique_sha(h71f.rebuild_dc1(
+        base,
+        result_overrides={
+            "exit_part": {
+                "status": "NOT_FIRED",
+                "reasons": [{"code": "EXIT_NO_RULE_FIRED",
+                             "node_id": None},
+                            {"code": "EXIT_INDETERMINATE",
+                             "node_id": None}],
+                "fired_rules": [],
+                "primary_rule": None,
+            }}),
+        "q7_1_mixed")
+    with pytest.raises(si.InterpreterStateError) as excinfo_mixed:
+        env.interpreter.interpret(mixed)
+    assert "EXIT_INDETERMINATE" in excinfo_mixed.value.message
+    assert env.interpreter.journal.count() == count_before
+    # fail-closed на непроверяемых причинах (зеркало контракта полного
+    # DecisionResult.as_dict()):
+    #   (а) exit_part без reasons — StateError (полный result
+    #       обязателен; зеркало отсутствия status);
+    missing = h71f.with_unique_sha(h71f.rebuild_dc1(
+        base, result_overrides={"exit_part": {"status": "NOT_FIRED"}}),
+        "q7_1_missing_reasons")
+    with pytest.raises(si.InterpreterStateError):
+        env.interpreter.interpret(missing)
+    assert env.interpreter.journal.count() == count_before
+    #   (б) элемент reasons не Mapping / code не строка — InputError
+    #       (нарушение формы DecisionReason.as_dict() H.6)
+    for tag, broken_reasons in (
+            ("q7_1_str_entry", ["EXIT_INDETERMINATE"]),
+            ("q7_1_int_code", [{"code": 42, "node_id": None}])):
+        variant = h71f.with_unique_sha(h71f.rebuild_dc1(
+            base,
+            result_overrides={
+                "exit_part": {
+                    "status": "NOT_FIRED",
+                    "reasons": broken_reasons,
+                    "fired_rules": [],
+                    "primary_rule": None,
+                }}),
+            tag)
+        with pytest.raises(si.InterpreterInputError):
+            env.interpreter.interpret(variant)
+    assert env.interpreter.journal.count() == count_before
+    # прямое зеркало: функция политики отклоняет EXIT_INDETERMINATE
+    with pytest.raises(si.InterpreterStateError):
+        si.check_status_consistency(
+            "EXIT_REJECTED", "NOT_EVALUATED", "NOT_FIRED",
+            exit_reasons=[{"code": "EXIT_INDETERMINATE",
+                           "node_id": None}])
+    # прежний контракт (3 аргумента) сохранён: без причин — отказ
+    # только по статусам
+    si.check_status_consistency("EXIT_REJECTED", "NOT_EVALUATED",
+                                "NOT_FIRED")
+
+
+def test_Q7_2_exit_rejected_with_no_rule_fired_interpreted():
+    """Q7-2 (коррекция H.7.1.1): обычный корректный EXIT_REJECTED
+    (exit_part.status = NOT_FIRED, причина EXIT_NO_RULE_FIRED)
+    интерпретируется штатно — NO_SIGNAL; таблица соответствия V-11
+    НЕ изменена коррекцией; EXIT_INDETERMINATE в корректном потоке
+    не встречается (H.6 агрегирует его ТОЛЬКО со статусом
+    INDETERMINATE — [ФАКТ logic_evaluator.py])."""
+    env = h71f.make_exit_env()
+    fed = h71f.feed_exit(env, h6f.make_bar_event("evt_q7_2_0001",
+                                                 sequence_number=1),
+                         fired=False)
+    assert fed.result.decision == "EXIT_REJECTED"
+    assert fed.result.exit_part.status == "NOT_FIRED"
+    assert [reason.code for reason in fed.result.exit_part.reasons] == \
+        ["EXIT_NO_RULE_FIRED"]
+    signal = env.interpreter.interpret(fed.items[0])
+    assert signal.signal_kind == "NO_SIGNAL"
+    assert signal.signal_kind != "ERROR_SIGNAL"
+    assert signal.exit_status == "NOT_FIRED"
+    assert env.interpreter.is_processed(
+        env.runtime_instance_id,
+        fed.items[0].decision_sha256) is True
+
+
+def test_Q7_3_independent_decision_processed_after_q7_rejection():
+    """Q7-3 (коррекция H.7.1.1): после отказа Q7-1 следующий
+    корректный независимый DC-1 обрабатывается ТЕМ ЖЕ экземпляром
+    Interpreter'а (InterpreterStateError не приостанавливает
+    экземпляр — V-12=A; отказ изолирован на одном элементе;
+    состояние при отказе не изменялось)."""
+    env = h71f.make_exit_env()
+    fed = h71f.feed_exit(env, h6f.make_bar_event("evt_q7_3_bad",
+                                                 sequence_number=1),
+                         fired=False)
+    bad = h71f.with_unique_sha(h71f.rebuild_dc1(
+        fed.items[0],
+        result_overrides={
+            "exit_part": {
+                "status": "NOT_FIRED",
+                "reasons": [{"code": "EXIT_INDETERMINATE",
+                             "node_id": None}],
+                "fired_rules": [],
+                "primary_rule": None,
+            }}),
+        "q7_3_indeterminate")
+    with pytest.raises(si.InterpreterStateError):
+        env.interpreter.interpret(bad)
+    assert env.interpreter.is_processed(
+        env.runtime_instance_id, bad.decision_sha256) is False
+    # следующий корректный независимый DC-1 — тот же Interpreter
+    fed_next = h71f.feed_exit(env, h6f.make_bar_event("evt_q7_3_next",
+                                                      sequence_number=2),
+                              fired=False)
+    assert fed_next.result.decision == "EXIT_REJECTED"
+    assert [reason.code for reason in
+            fed_next.result.exit_part.reasons] == ["EXIT_NO_RULE_FIRED"]
+    signal = env.interpreter.interpret(fed_next.items[0])
+    assert signal.signal_kind == "NO_SIGNAL"
+    assert signal.decision_sha256 == fed_next.items[0].decision_sha256
+    assert env.interpreter.is_processed(
+        env.runtime_instance_id,
+        fed_next.items[0].decision_sha256) is True
+    # в журнале — ровно одна signal-запись (отказ Q7-1 записи не создал)
+    assert h71f.signal_kinds(env.interpreter) == ["NO_SIGNAL"]
 
 
 # --- A-10: отсутствие обязательных полей и тип входа --------------------

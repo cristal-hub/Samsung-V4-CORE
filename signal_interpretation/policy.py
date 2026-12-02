@@ -42,17 +42,26 @@
 # (ТЗ H.7.1 §6). Версия политики входит в signal_sha256 (ТЗ §7) —
 # дрейф политики невозможен без смены identity (R-22, H.6.2).
 #
-# Согласованность decision ↔ сигнал ↔ статусы частей (ТЗ H.7.1 §11;
-# DC-5 DATA_CONTRACTS.md §7: «нарушение соответствия kind ↔ decision —
-# INTERPRETER_STATE_ERROR») проверяется по инвариантам сборки
-# build_decision_result H.6 [ФАКТ, decision_model.py] — P-25/J-04:
-# DECISION_ERROR не сосуществует с entry PASSED / exit FIRED;
-# ENTRY_CANDIDATE требует entry PASSED и не допускает exit FIRED;
-# ENTRY_REJECTED требует entry BLOCKED; EXIT_CANDIDATE требует
-# exit FIRED; EXIT_REJECTED требует exit NOT_FIRED; NO_DECISION не
-# допускает полногласную комбинацию entry PASSED + exit FIRED/NOT_FIRED.
+# Согласованность decision ↔ сигнал ↔ статусы ↔ причины частей (ТЗ
+# H.7.1 §11; DC-5 DATA_CONTRACTS.md §7: «нарушение соответствия
+# kind ↔ decision — INTERPRETER_STATE_ERROR») проверяется по
+# инвариантам сборки build_decision_result H.6 [ФАКТ,
+# decision_model.py] — P-25/J-04: DECISION_ERROR не сосуществует с
+# entry PASSED / exit FIRED; ENTRY_CANDIDATE требует entry PASSED и
+# не допускает exit FIRED; ENTRY_REJECTED требует entry BLOCKED;
+# EXIT_CANDIDATE требует exit FIRED; EXIT_REJECTED требует exit
+# NOT_FIRED И НЕ допускает EXIT_INDETERMINATE в exit_part.reasons
+# (инвариант Q-7 build_decision_result [ФАКТ decision_model.py:
+# «EXIT_REJECTED недопустим при неопределённых правилах»]; зеркальная
+# проверка H.7.1.1 — DC-1 не повторяет внутреннюю проверку причин
+# H.6, поэтому некорректный, но структурно допустимый DC-1 отклоня-
+# ется здесь, fail-closed); NO_DECISION не допускает полногласную
+# комбинацию entry PASSED + exit FIRED/NOT_FIRED.
 # Полная матрица комбинаций — домен H.6 (fail-closed сборка); Interpreter
 # зеркалирует ТОЛЬКО эти зафиксированные инварианты принятого кода.
+# Таблица соответствия сигналов НЕ меняется (V-11: EXIT_REJECTED →
+# NO_SIGNAL); EXIT_INDETERMINATE НЕ превращается в NO_SIGNAL —
+# противоречивый DC-1 отклоняется целиком.
 #
 # Только stdlib; никаких I/O, сети, системного времени, случайности.
 
@@ -68,6 +77,18 @@ from decision_engine.decision_model import (
 )
 
 from .errors import InterpreterInputError, InterpreterStateError
+
+# --- инвариант Q-7 (зеркало build_decision_result, decision_model.py
+# --- H.6 [ФАКТ]; целевая коррекция H.7.1.1) ----------------------------
+
+# Причина неопределённости exit-части: литерал принятого инварианта
+# H.6 (decision_model.py: «EXIT_REJECTED недопустим при
+# неопределённых правилах (Q-7: INDETERMINATE не маскируется под
+# EXIT_REJECTED)»); код — член ЗАКРЫТОГО словаря причин
+# DECISION_REASON_CODES [ФАКТ decision_model.py, публичный экспорт
+# decision_engine]. Локальной копии таксономии не создаётся — только
+# ссылка на зафиксированный код принятого словаря.
+REASON_CODE_EXIT_INDETERMINATE = "EXIT_INDETERMINATE"
 
 # --- версия политики (входит в signal_sha256; ТЗ H.7.1 §7) -------------
 
@@ -145,12 +166,26 @@ def interpret_decision(decision: str) -> str:
 
 
 def check_status_consistency(decision: str, entry_status: str,
-                             exit_status: str) -> None:
+                             exit_status: str,
+                             exit_reasons=()) -> None:
     """Зеркало инвариантов сборки build_decision_result H.6 [ФАКТ]
-    (P-25/J-04; DC-5: нарушение соответствия kind ↔ decision —
+    (P-25/J-04 и Q-7; DC-5: нарушение соответствия kind ↔ decision —
     INTERPRETER_STATE_ERROR). Противоречивые комбинации
-    decision ↔ статусы частей fail-closed отклоняются ДО сборки
-    SignalRecord — частично согласованный вход не существует."""
+    decision ↔ статусы ↔ причины частей fail-closed отклоняются ДО
+    сборки SignalRecord — частично согласованный вход не существует.
+
+    exit_reasons — причины exit_part из DC-1 result
+    (DecisionResult.as_dict(): последовательность {"code": …,
+    "node_id": …}; после deep-freeze DC-1 — FrozenList/
+    MappingProxyType). Инвариант Q-7 (зеркало build_decision_result
+    H.6, целевая коррекция H.7.1.1): для EXIT_REJECTED наличие
+    REASON_CODE_EXIT_INDETERMINATE в exit_part.reasons делает
+    decision недопустимым — InterpreterStateError; DC-1 не повторяет
+    внутреннюю проверку причин H.6, поэтому зеркальная проверка
+    обязательна. Для остальных решений exit_reasons не используется
+    (сфера зеркала — только зафиксированные инварианты принятого
+    кода H.6). Значение по умолчанию () сохраняет совместимость с
+    прежними прямыми вызовами по трём аргументам."""
     if decision == DecisionKind.DECISION_ERROR.value:
         if entry_status == EntryPartStatus.PASSED.value:
             raise _status_inconsistent(
@@ -193,6 +228,17 @@ def check_status_consistency(decision: str, entry_status: str,
                 "EXIT_REJECTED требует exit_part NOT_FIRED "
                 "(все правила достоверно оценены, ни одно не "
                 "сработало — Q-7; H.6)")
+        # инвариант Q-7 build_decision_result H.6 [ФАКТ]: INDETERMINATE
+        # не маскируется под EXIT_REJECTED (зеркальная проверка причин,
+        # целевая коррекция H.7.1.1)
+        if REASON_CODE_EXIT_INDETERMINATE in \
+                _exit_part_reason_codes(exit_reasons):
+            raise _status_inconsistent(
+                decision, entry_status, exit_status,
+                "EXIT_REJECTED недопустим при неопределённых правилах: "
+                "exit_part.reasons содержит EXIT_INDETERMINATE "
+                "(Q-7: INDETERMINATE не маскируется под EXIT_REJECTED; "
+                "зеркало build_decision_result H.6)")
         return
     if decision == DecisionKind.NO_DECISION.value:
         if entry_status == EntryPartStatus.PASSED.value and \
@@ -207,6 +253,37 @@ def check_status_consistency(decision: str, entry_status: str,
     raise _status_inconsistent(
         decision, entry_status, exit_status,
         "decision вне закрытой таблицы интерпретации v1 (fail-closed)")
+
+
+def _exit_part_reason_codes(exit_reasons) -> tuple:
+    """Коды причин exit_part.reasons из DC-1 result (форма
+    DecisionResult.as_dict() H.6). Fail-closed (целевая коррекция
+    H.7.1.1):
+      * отсутствие/не-последовательность — InterpreterStateError
+        (полный DecisionResult.as_dict() обязателен; зеркало
+        отсутствия status части; инвариант Q-7 непроверяем);
+      * элемент не Mapping или code не строка —
+        InterpreterInputError (нарушение формы
+        DecisionReason.as_dict() H.6).
+    Структурная валидация полных наборов причин остаётся доменом H.6
+    (fail-closed сборка); здесь извлекаются ТОЛЬКО коды для зеркала
+    инварианта Q-7."""
+    if exit_reasons is None or \
+            not isinstance(exit_reasons, (list, tuple)):
+        raise InterpreterStateError(
+            "DC-1: result.exit_part.reasons отсутствует или не является "
+            "последовательностью причин (полный DecisionResult.as_dict() "
+            "обязателен; инвариант Q-7 непроверяем — fail-closed)")
+    codes = []
+    for entry in exit_reasons:
+        code = entry.get("code") if isinstance(entry, Mapping) else None
+        if not isinstance(code, str):
+            raise InterpreterInputError(
+                "DC-1: result.exit_part.reasons: элементы обязаны быть "
+                "Mapping со строковым кодом причины "
+                f"(DecisionReason.as_dict() H.6); получено {entry!r}")
+        codes.append(code)
+    return tuple(codes)
 
 
 def _status_inconsistent(decision: str, entry_status: str,

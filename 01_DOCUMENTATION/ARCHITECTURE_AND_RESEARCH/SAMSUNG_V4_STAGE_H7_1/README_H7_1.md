@@ -44,8 +44,9 @@ signal_interpretation/
                       signal_interpretation_policy_v1, ЗАКРЫТАЯ таблица
                       шести значений Q-6 → четырёх значений signal_kind,
                       закрытые наборы статусов частей [ФАКТ H.6], зеркало
-                      инвариантов сборки build_decision_result (P-25),
-                      POLICY_V1_RULES (10 правил)
+                      инвариантов сборки build_decision_result (P-25,
+                      J-04 и Q-7 — коррекция H.7.1.1), POLICY_V1_RULES
+                      (10 правил)
     model.py        — DC-5 SignalRecord: frozen dataclass + as_dict(),
                       identity-payload signal_sha256 (все поля, кроме
                       самого sha), fail-closed верификация identity,
@@ -61,7 +62,8 @@ signal_interpretation/
     errors.py       — InterpreterError / InterpreterConfigError /
                       InterpreterInputError / InterpreterStateError /
                       InterpreterEvaluationError
-    tests/          — независимая матрица H.7.1 (50 тестов, группы A–F)
+    tests/          — независимая матрица H.7.1 (53 теста, группы A–F;
+                      вкл. Q7-1…Q7-3 коррекции H.7.1.1)
 
 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/
     README_H7_1.md, IMPLEMENTATION_REPORT.md, TEST_RESULTS.md,
@@ -126,12 +128,18 @@ Frozen dataclass + `as_dict()`; поля:
 
 Собственные расчёты силы сигнала, нормализация, дополнительные пороги,
 коэффициенты, веса и торговые метрики отсутствуют. Согласованность
-decision ↔ signal_kind ↔ статусам частей проверяется зеркалом
-инвариантов сборки build_decision_result H.6 (P-25/J-04) — нарушение
-→ `InterpreterStateError` (правило DC-5: «нарушение соответствия kind
-↔ decision — INTERPRETER_STATE_ERROR»). Полная матрица комбинаций
-статусов — домен H.6 (fail-closed сборка); Interpreter зеркалирует
-только зафиксированные инварианты принятого кода.
+decision ↔ signal_kind ↔ статусам ↔ причинам частей проверяется
+зеркалом инвариантов сборки build_decision_result H.6 (P-25/J-04 и
+Q-7) — нарушение → `InterpreterStateError` (правило DC-5: «нарушение
+соответствия kind ↔ decision — INTERPRETER_STATE_ERROR»). Инвариант
+Q-7 (коррекция H.7.1.1): EXIT_REJECTED допустим ТОЛЬКО при
+exit_part.status == NOT_FIRED И отсутствии EXIT_INDETERMINATE в
+exit_part.reasons — DC-1 не повторяет внутреннюю проверку причин H.6,
+поэтому зеркальная проверка обязательна; противоречивый DC-1
+отклоняется ЦЕЛИКОМ (SignalRecord не создаётся; реестр, журнал и
+состояние не изменяются). Полная матрица комбинаций статусов — домен
+H.6 (fail-closed сборка); Interpreter зеркалирует только зафиксированные
+инварианты принятого кода.
 
 ## 6. Идемпотентность, RESET, журнал (ТЗ §8–§10)
 
@@ -169,9 +177,12 @@ decision ↔ signal_kind ↔ статусам частей проверяетс�
 `InterpreterError` → `InterpreterConfigError` (зарезервирована;
 конструктор v1 без аргументов) / `InterpreterInputError` (тип входа,
 формат идентификаторов, закрытые словари, NaN/Infinity, метка
-владельца) / `InterpreterStateError` (повтор decision_sha256, старая
+владельца, нарушение формы элементов exit_part.reasons) /
+`InterpreterStateError` (повтор decision_sha256, старая
 эпоха, внеочередной RESET, противоречие decision ↔ статусы,
-отсутствие обязательных полей result — состояние при отказе НЕ
+EXIT_INDETERMINATE при EXIT_REJECTED — инвариант Q-7, отсутствие
+обязательных полей result и непроверяемость exit_part.reasons при
+EXIT_REJECTED — состояние при отказе НЕ
 изменяется, собственной приостановки НЕТ по V-12=A) /
 `InterpreterEvaluationError` (дефект сборки ОДНОГО элемента —
 audit-only диагностическая запись, независимые последующие элементы
@@ -179,7 +190,9 @@ audit-only диагностическая запись, независимые �
 коррекций H.6.1.1–H.6.1.3). Машиночитаемых свободных строк-reason
 codes H.7.1 не вводит: причина ошибки определяется КЛАССОМ ошибки
 (закрытая иерархия); новый словарь причин не требуется, поэтому не
-объявляется.
+объявляется (константа REASON_CODE_EXIT_INDETERMINATE — ссылка на
+код ЗАКРЫТОГО словаря причин DECISION_REASON_CODES принятого H.6,
+не новый словарь).
 
 ## 8. Границы зависимостей (ТЗ §3)
 
@@ -204,10 +217,11 @@ FORCE_TRADE — отсутствуют (группа F: AST-гейты F-1…F-7
 
 ## 10. Регрессия и защищённые компоненты
 
-Эталонные результаты фактических прогонов: H.7.1 — 50 passed; H.7.0 —
+Эталонные результаты фактических прогонов: H.7.1 — 53 passed; H.7.0 —
 62 passed; H.6 — 180 passed; H.2 — 159 passed, 1 skipped; H.3 — 150
-passed; H.5 — 85 passed (Python 3.12.16 и 3.13.5; детали —
-TEST_RESULTS.md). Ноль изменений защищённых компонентов
+passed; H.5 — 85 passed (Python 3.12.16 и 3.13.5; после коррекции
+H.7.1.1 — повторные прогоны; детали — TEST_RESULTS.md). Ноль изменений
+защищённых компонентов
 (decision_engine/, decision_stream/, runtime_orchestration/, H.2,
 H.3, Stage A, документация H.6 и H.7.0) — SHA-256 сверка до/после в
 PREVIOUS_STAGES_IMMUTABILITY_REPORT.md.

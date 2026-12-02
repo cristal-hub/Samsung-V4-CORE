@@ -370,9 +370,12 @@ class SignalInterpreter:
         # --- ЗАКРЫТАЯ таблица интерпретации v1 (ТЗ §5) --------------------
         signal_kind = interpret_decision(event.decision)
 
-        # --- согласованность decision ↔ статусы (DC-5: StateError) --------
-        check_status_consistency(event.decision, entry_status,
-                                 exit_status)
+        # --- согласованность decision ↔ статусы ↔ причины exit-части
+        #     (DC-5: StateError; Q-7 — зеркало build_decision_result H.6,
+        #     целевая коррекция H.7.1.1) -----------------------------------
+        check_status_consistency(
+            event.decision, entry_status, exit_status,
+            exit_reasons=exit_part.get("reasons"))
 
         # --- сборка DC-5 (родословная — verbatim из DC-1; strength_basis
         #     v1 = None; ТЗ §4) ------------------------------------------------
