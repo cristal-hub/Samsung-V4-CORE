@@ -1,11 +1,19 @@
 # SAMSUNG V4 — STAGE H.6.2
 # DATA_CONTRACTS — КОНТРАКТЫ ДАННЫХ МЕЖДУ СЛОЯМИ
 
-**Дата:** 2026-12-02.
+**Дата:** 2026-12-02. **Обновление:** H.6.2.1 (2026-12-02) —
+зафиксированы решения владельца V-8=A, V-9=B, V-12=A, V-11=ACCEPT
+(`OWNER_DECISIONS_H6_2_1.md`).
 **База:** HEAD `93e8f10b7bc334817949759887819b0b9b6bcc82`.
-**Статус:** все контракты DC-1…DC-9 — **[ПРЕДЛОЖЕНИЕ]**; поля и
-правила — проект для утверждения владельцем. Всё, что помечено
-**[ФАКТ]**, подтверждено кодом принятых этапов.
+**Статус:** контракты DC-1…DC-9 — **[ПРЕДЛОЖЕНИЕ]**; поля и правила
+утверждаются в ТЗ соответствующих стадий. УТВЕРЖДЕНЫ владельцем
+(H.6.2.1): имена компонентов/пакетов и Signal Dictionary signal_kind
+(V-11=ACCEPT); форма потребления — Reader отдельным самостоятельным
+package (V-8=A); политика времени — event time и processing
+timestamp как отдельные не-identity поля (V-9=B); политика
+DECISION_ERROR downstream — фиксация в Audit без автоматической
+приостановки (V-12=A). Всё, что помечено **[ФАКТ]**, подтверждено
+кодом принятых этапов.
 
 ---
 
@@ -18,6 +26,7 @@
 | Значения — безопасный JSON (NaN/Infinity запрещены) | `validate_json_value` | [ФАКТ] |
 | Закрытые словари причин (никакого свободного текста в машиночитаемых полях) | H.5 REASON_CODES; H.6 DECISION_REASON_CODES | [ПРИНЯТО] |
 | Время — только из данных события (`event_time`, ISO-8601 UTC); системное время не входит в вычислительные поля | H.6 (запрет datetime.now в ядре) | [ПРИНЯТО] |
+| Processing timestamp — отдельное НЕ-identity поле на границах I/O (аудит/экспорт); в identity-хеши записей не входит | решение владельца V-9=B (H.6.2.1) | [ПРИНЯТО ВЛАДЕЛЬЦЕМ] |
 | Ноль I/O/сети/случайности/потоков в вычислительном ядре | H.5/H.6 AST-гейты | [ПРИНЯТО] |
 | `<layer>_config_sha256` для identity конфигурации слоя | прецедент `decision_config_sha256` [ФАКТ, decision_config.py:138-170] | [ПРЕДЛОЖЕНИЕ N-22] |
 
@@ -239,7 +248,7 @@ CADENCE_NOT_SELECTED: не «сигнал отсутствия решения»,
 | `interpretation_policy_version` | str | версия политики интерпретации; входит в signal_sha256 |
 | `runtime_instance_id`, `execution_run_id`, `instrument_id` | str | наследуются |
 | `event_id`, `event_type`, `sequence_number`, `stream_epoch`, `state_version_after` | как в DC-1 | родословная до исходного события |
-| `signal_kind` | str | закрытый набор: `ENTRY_SIGNAL` \| `EXIT_SIGNAL` \| `NO_SIGNAL` \| `ERROR_SIGNAL` |
+| `signal_kind` | str | закрытый набор: `ENTRY_SIGNAL` \| `EXIT_SIGNAL` \| `NO_SIGNAL` \| `ERROR_SIGNAL` — СЛОВАРЬ УТВЕРЖДЁН владельцем (V-11=ACCEPT, H.6.2.1) |
 | `entry_status` / `exit_status` | str | статусы частей DecisionResult [ФАКТ] |
 | `score`, `threshold` | float\|None | без изменений из результата |
 | `strength_basis` | Mapping\|None | ТОЛЬКО производные от score/threshold (например delta), без новых торговых вычислений |
@@ -345,8 +354,9 @@ state_payload [ФАКТ, instance.py:790-794] / политика [V-3]) — до
 signal_sha256 → decision_sha256); `side` (закрытый набор);
 `quantity_basis` (данные владельца [V-2]); `order_policy_version`;
 `created_event_binding` (event_id/epoch/state_version).
-Поля VirtualFill: `fill_sha256`; `order_sha256`; цена/время — по
-политике владельца [V-3/V-9]; без них fill не собирается
+Поля VirtualFill: `fill_sha256`; `order_sha256`; цена — по политике
+владельца [ОТКРЫТО V-3]; время — по принятой политике V-9=B
+(отдельное не-identity поле); без них fill не собирается
 (fail-closed).
 
 Правила: ни один другой слой не создаёт ордероподобные объекты
@@ -372,8 +382,10 @@ EXECUTION/LEDGER); `record_kind`; `record_sha256` (identity записи
 слоя); `decision_sha256` (если применимо); `runtime_instance_id`;
 `event_id`/`stream_epoch` (если применимо); `payload` (полная запись
 слоя); `run_identity` (execution_run_id + run_spec-хеши [ФАКТ,
-run_registry.py:109-127]); `time_policy` — метка времени по политике
-[V-9]; `prev_audit_sha256` — цепочка хешей (tamper-evident).
+run_registry.py:109-127]); `time_policy` — метки времени по принятой
+политике V-9=B (H.6.2.1): event time и processing timestamp как
+отдельные поля, не входящие в identity-хеши; `prev_audit_sha256` —
+цепочка хешей (tamper-evident).
 
 Правила: запись только append; сверка с digest'ами журналов слоёв
 (`DecisionJournal.digest()` [ФАКТ] + digest'ы downstream-журналов)

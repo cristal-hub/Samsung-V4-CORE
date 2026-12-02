@@ -190,3 +190,23 @@ execution_trace); H.5 (включая exactly-one-outcome-per-event и
 сценариев и все регрессионные тесты); публичные API всех принятых
 пакетов. Любое изменение — только отдельным согласованным ТЗ
 владельца (README_CORE_BASELINE.md, правило 2).
+
+## 8. Проверка после коррекции H.6.2.1 (Documentation Consistency Correction)
+
+Коррекция H.6.2.1 (2026-12-02) выполняла ТОЛЬКО документационную
+синхронизацию внутри
+`01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H6_2_ARCHITECTURE/`:
+
+* изменены: `README_H6_2_ARCHITECTURE.md`, `DOWNSTREAM_ARCHITECTURE.md`,
+  `DATA_CONTRACTS.md`, `SAFETY_AND_STATE_MODEL.md`,
+  `IMPLEMENTATION_ROADMAP.md`, `GAP_AND_RISK_REGISTER.md`,
+  `OPEN_DECISIONS.md`, настоящий файл, `CHANGE_REPORT.md`,
+  `SHA256_MANIFEST.txt`;
+* добавлен: `OWNER_DECISIONS_H6_2_1.md` (итоговая фиксация решений
+  владельца V-8=A, V-9=B, V-12=A, V-11=ACCEPT);
+* повторная сверка защищённой базы ПОСЛЕ правок: **354/354 файлов
+  побитово совпадают с базлайном раздела 5 — 0 изменений**;
+* .py-файлы, тесты, контракты и acceptance-матрицы не изменялись
+  и не добавлялись; существующие реализации H.2/H.3/H.5/
+  H.6.0–H.6.1.3 не затронуты; H.7.0 не начиналась; никакие файлы
+  вне указанного каталога H.6.2 не изменялись и не удалялись.
