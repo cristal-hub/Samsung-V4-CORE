@@ -1,10 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # DATA_CONTRACTS_H7_2 — КОНТРАКТЫ ДАННЫХ RISK GATE (ПРЕДЛОЖЕНИЕ)
 
-**Дата:** 2026-12-02. **Статус:** все контракты этого документа —
-**[ПРЕДЛОЖЕНИЕ]**; поля, словари и правила утверждаются владельцем
-до реализации H.7.2 (прецедент: контракты DC-1…DC-5 утверждались в
-ТЗ соответствующих стадий — DATA_CONTRACTS.md H.6.2, шапка).
+**Дата:** 2026-12-02 (редакция H.7.2.1 — адресные корректировки
+EXIT-семантики, свежести контекста и идемпотентности; перечень
+изменений — `CHANGE_REPORT.md` §2). **Статус:** все контракты этого
+документа — **[ПРЕДЛОЖЕНИЕ]**; поля, словари и правила утверждаются
+владельцем до реализации H.7.2 (прецедент: контракты DC-1…DC-5
+утверждались в ТЗ соответствующих стадий — DATA_CONTRACTS.md H.6.2,
+шапка). Решения RQ-1…RQ-12, от которых зависят правила этого
+документа, консолидированы в `OWNER_DECISION_MATRIX.md` и имеют
+статус PROPOSED/ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА.
 Имена `risk_gate/`, `RiskGate`, словарь `signal_kind` УТВЕРЖДЕНЫ
 (V-11=ACCEPT, H.6.2.1) и не пересматриваются. Всё, что помечено
 [ФАКТ], подтверждено фактическим кодом принятых стадий.
@@ -48,16 +53,17 @@
 | `sequence_number` | int ≥ 1 | родословная до исходного события (S-4) |
 | `stream_epoch` | int ≥ 1 | родословная до исходного события (S-4) |
 | `state_version_after` | int | родословная до исходного события (S-4) |
-| `risk_policy_version` | str \| None | версия применённой политики; None ТОЛЬКО в ситуации RISK_POLICY_ABSENT (§5.2 ARCHITECTURE_H7_2.md) |
-| `risk_policy_sha256` | str hex64 \| None | identity применённого `RiskProfile`; None ТОЛЬКО при RISK_POLICY_ABSENT |
-| `risk_context_sha256` | str hex64 | identity использованного `RiskContext` (§3) |
+| `signal_kind` | str | ЗАКРЫТЫЙ словарь `signal_kind` DC-5 [ФАКТ, V-11=ACCEPT]; verbatim из проверяемого SignalRecord; добавлен редакцией H.7.2.1: вердикт самодостаточен для аудита и маршрутизации H.7.3 (ENTRY/EXIT) без повторного чтения DC-5; основа инвариантов §2.3 (правила 10–12) |
+| `risk_policy_version` | str \| None | версия политики, действовавшей на момент проверки (зарегистрированный профиль). None ⇔ профиль НЕ зарегистрирован. Для EXIT профиль к оценке НЕ применяется, но identity действовавшей политики фиксируется для аудита; для ENTRY — применённая политика. Пара (version, sha) согласована: оба None или оба не-None (правило §2.3.7) |
+| `risk_policy_sha256` | str hex64 \| None | identity `RiskProfile`, действовавшего на момент проверки; None ⇔ профиль не зарегистрирован (в т.ч. ENTRY-путь RISK_POLICY_ABSENT — правило §2.3.6) |
+| `risk_context_sha256` | str hex64 \| None | identity `RiskContext`, ПЕРЕДАННОГО в `check()`; None ⇔ контекст не был передан/не использовался. Фиктивный SHA-256 для отсутствующего контекста ЗАПРЕЩЁН (редакция H.7.2.1; правомерно: EXIT без контекста, ENTRY без контекста → INDETERMINATE) |
 | `verdict_status` | str | ЗАКРЫТЫЙ словарь `VERDICT_STATUS_VALUES`: `PERMITTED` \| `BLOCKED` \| `INDETERMINATE` \| `ERROR` |
 | `allowed` | bool | `allowed=True` ⇔ `verdict_status=PERMITTED` (инвариант проверяется конструктором; преемственность DC-6 H.6.2) |
 | `reason_code` | str | ЗАКРЫТЫЙ словарь `RISK_REASON_CODES` (§4.2) — первичная причина |
 | `triggered_constraints` | tuple[Mapping] | структурированные сработавшие ограничения: `{group_code, observed, limit}`; порядок — lex по `group_code`; пусто, если лимиты не срабатывали; только числа и коды закрытого реестра |
-| `not_evaluated_groups` | tuple[str] | коды групп, которые невозможно было достоверно проверить (недостающие данные контекста); порядок — lex; только коды закрытого реестра |
-| `not_applicable_groups` | tuple[str] | коды групп, НЕ подлежавших оценке (EXIT pass-through; группы, отключённые владельцем в профиле); порядок — lex |
-| `evaluation_complete` | bool | признак полноты проверки: True ⇔ все подлежавшие оценке группы оценены достоверно (False — при INDETERMINATE/ERROR/RISK_POLICY_ABSENT) |
+| `not_evaluated_groups` | tuple[str] | коды групп, ПОДЛЕЖАВШИХ оценке (включены владельцем в профиле, для ENTRY), но не проверенных достоверно (недостающие данные контекста); порядок — lex; только коды закрытого реестра; НЕПУСТ ⇒ вердикт INDETERMINATE |
+| `not_applicable_groups` | tuple[str] | коды групп, НЕ ПОДЛЕЖАВШИХ оценке: EXIT pass-through — ВСЕ шесть групп реестра; ENTRY — группы, отсутствующие в профиле или явно отключённые владельцем (`enabled=False`); порядок — lex. Отличие от `not_evaluated_groups`: not_applicable — «проверка не требовалась», not_evaluated — «проверка требовалась, но не состоялась» (определения — FAIL_CLOSED_AND_STATE_MODEL.md §2.1) |
+| `evaluation_complete` | bool | признак полноты проверки: True ⇔ все ПРИМЕНИМЫЕ для данного (signal_kind, профиль, контекст) проверки выполнены достоверно. PERMITTED ⇒ True (инвариант §2.3.2). False — при INDETERMINATE/ERROR/BLOCKED·RISK_POLICY_ABSENT. Для EXIT pass-through — True: отсутствие применимых риск-групп НЕ делает проверку незавершённой (редакция H.7.2.1) |
 
 ### 2.2. Не-identity метаданные
 
@@ -66,24 +72,54 @@
 в записи Risk Journal как не-identity поле записи и исключается из
 `record_sha256` и digest'ов.
 
-### 2.3. Правила согласованности (fail-closed, конструктор)
+### 2.3. Правила согласованности (fail-closed, конструктор; редакция H.7.2.1)
 
-1. `allowed` ⇔ `verdict_status=PERMITTED`.
-2. `verdict_status=PERMITTED` ⇒ `reason_code=RISK_ALLOWED`.
+1. `allowed` ⇔ `verdict_status=PERMITTED` — согласованность
+   allowed/verdict_status едина для ENTRY и EXIT.
+2. `verdict_status=PERMITTED` ⇒ `reason_code=RISK_ALLOWED` И
+   `evaluation_complete=True`. Для EXIT PERMITTED означает ТОЛЬКО:
+   «EXIT-кандидат прошёл применимые (целостностные) проверки и может
+   быть передан следующему инфраструктурному слою» — НЕ создание
+   позиции, НЕ команда закрытия, НЕ исполнение (§2 ТЗ H.7.2.1;
+   преемственность §5.1 ТЗ H.7.2).
 3. `verdict_status=BLOCKED` ⇒ `reason_code ∈ {RISK_POLICY_ABSENT,
-   RISK_POLICY_DENIED, RISK_LIMIT_EXCEEDED}`.
+   RISK_POLICY_DENIED, RISK_LIMIT_EXCEEDED}`; RISK_POLICY_ABSENT
+   возникает ТОЛЬКО для ENTRY (EXIT без профиля — pass-through,
+   вопрос RQ-1).
 4. `verdict_status=INDETERMINATE` ⇒ `reason_code=RISK_STATE_UNAVAILABLE`
-   и `not_evaluated_groups` непуст и `evaluation_complete=False`.
+   и `not_evaluated_groups` непуст и `evaluation_complete=False`;
+   возможен ТОЛЬКО для ENTRY (для EXIT применимых групп нет).
 5. `verdict_status=ERROR` ⇒ `reason_code=RISK_INTEGRITY_VIOLATION` и
-   `evaluation_complete=False`.
+   `evaluation_complete=False`; ERROR-исход — диагностический,
+   НЕ финальный: реестр идемпотентности не занимает, в журнал
+   пишется kind=`risk_gate_integrity_violation` (§6.2), повторная
+   проверка того же signal_sha256 после устранения причины
+   ДОПУСТИМА (§7).
 6. `reason_code=RISK_POLICY_ABSENT` ⇒ `risk_policy_version is None` и
    `risk_policy_sha256 is None`.
-7. `triggered_constraints` непуст ⇒ `verdict_status=BLOCKED`.
-8. Группа не может одновременно находиться в `triggered_constraints`,
-   `not_evaluated_groups` и `not_applicable_groups` (пересечения
-   запрещены).
-9. `EXIT_SIGNAL` ⇒ группы входа отсутствуют в
-   `triggered_constraints` (pass-through — ARCHITECTURE §6).
+7. `risk_policy_version is None` ⇔ `risk_policy_sha256 is None`
+   (пара согласована: оба None или оба не-None); None означает
+   «профиль не зарегистрирован на момент проверки».
+8. `risk_context_sha256 is None` ⇔ RiskContext не был передан в
+   `check()`/не использовался; фиктивный хеш для отсутствующего
+   контекста запрещён.
+9. `triggered_constraints` непуст ⇒ `verdict_status=BLOCKED`
+   (RISK_LIMIT_EXCEEDED).
+10. Группа не может одновременно находиться в `triggered_constraints`,
+    `not_evaluated_groups` и `not_applicable_groups` (пересечения
+    запрещены); `not_evaluated_groups` и `not_applicable_groups`
+    взаимно исключаются для одной группы («не состоялась» vs «не
+    требовалась»).
+11. `signal_kind=EXIT_SIGNAL` ⇒ `not_applicable_groups` = ПОЛНЫЙ
+    реестр шести групп; `not_evaluated_groups` пуст;
+    `triggered_constraints` пуст; `verdict_status ∈ {PERMITTED,
+    ERROR}` — EXIT никогда не блокируется и не делается
+    неопределимым риск-ограничениями (pass-through — ARCHITECTURE §6).
+12. `signal_kind=ENTRY_SIGNAL` ⇒ ни одна ВКЛЮЧЁННАЯ группа профиля
+    не входит в `not_applicable_groups` (включённая группа либо
+    оценена, либо в `not_evaluated_groups`).
+13. `signal_kind` совпадает с `signal_kind` проверяемого DC-5
+    (verbatim; иное — дефект сборки).
 
 Нарушение любого правила → `RiskGateEvaluationError` (дефект сборки
 одного элемента; вердикт не существует).
@@ -94,12 +130,13 @@
 |---|---|---|---|
 | имя | `RiskVerdict` (DC-6) | сохранено | преемственность |
 | `allowed` | bool | сохранено с инвариантом ⇔ PERMITTED | преемственность |
-| `reason_code` | начальный набор из 5 кодов {RISK_POLICY_ABSENT, RISK_POLICY_DENIED, RISK_LIMIT_EXCEEDED, RISK_STATE_UNAVAILABLE, RISK_ALLOWED}, состав [ОТКРЫТО V-5] | сохранены все 5; добавлены `RISK_INTEGRITY_VIOLATION`, `RISK_INTERNAL_ERROR` | ТЗ §7 требует разделять целостность данных и внутренние ошибки; расширение закрытого набора требует решения владельца (RQ-10 контекст, V-5) |
+| `reason_code` | начальный набор из 5 кодов {RISK_POLICY_ABSENT, RISK_POLICY_DENIED, RISK_LIMIT_EXCEEDED, RISK_STATE_UNAVAILABLE, RISK_ALLOWED}, состав [ОТКРЫТО V-5] | сохранены все 5; добавлены `RISK_INTEGRITY_VIOLATION`, `RISK_INTERNAL_ERROR` | ТЗ §7 требует разделять целостность данных и внутренние ошибки; расширение закрытого набора требует решения владельца (V-5; `OWNER_DECISION_MATRIX.md`) |
 | `details` | Mapping без свободного текста | заменён структурой: `triggered_constraints` / `not_evaluated_groups` / `not_applicable_groups` + `evaluation_complete` | ТЗ §8 требует структурированный список сработавших ограничений и признак полноты; закрытая структура точнее открытого Mapping |
 | родословная | signal/decision/config sha | + полный блок события (event_id/event_type/sequence_number/stream_epoch/state_version_after) | S-4 — полная родословная до исходного события |
 | статус проверки | отсутствовал (только allowed) | `verdict_status` {PERMITTED, BLOCKED, INDETERMINATE, ERROR} | ТЗ §7: разделять отказ-по-лимиту, неопределимость и техническую ошибку |
-| связь с контекстом | отсутствовала | `risk_context_sha256` | ТЗ §8: хеш использованного RiskContext |
-| идемпотентность | повторная проверка того же signal_sha256 → тот же вердикт (детерминизм) | + реестр обработанных signal_sha256 (второго вердикта не существует; повтор — RiskGateStateError) | защита глубины S-1; прецедент H.7.1 |
+| связь с контекстом | отсутствовала | `risk_context_sha256` (nullable: None ⇔ контекст не передавался; фиктивный хеш запрещён — редакция H.7.2.1) | ТЗ §8: хеш использованного RiskContext |
+| signal_kind | отсутствовал | `signal_kind` verbatim из DC-5 (редакция H.7.2.1) | самодостаточность аудита; инварианты EXIT/ENTRY §2.3.11–12; маршрутизация H.7.3 |
+| идемпотентность | повторная проверка того же signal_sha256 → тот же вердикт (детерминизм) | + реестр ФИНАЛЬНЫХ вердиктов по signal_sha256 (второго финального вердикта не существует; повтор — RiskGateStateError); ERROR-исходы финальными не являются и реестр не занимают (редакция H.7.2.1) | защита глубины S-1; прецедент H.7.1; §7 ниже |
 
 ## 3. RiskProfile — контракт политики риска
 
@@ -171,12 +208,12 @@
 
 | Код | Статус вердикта | Смысл |
 |---|---|---|
-| `RISK_ALLOWED` | PERMITTED | политика разрешила дальнейшую передачу кандидата |
-| `RISK_POLICY_ABSENT` | BLOCKED | политика не зарегистрирована (fail-closed; преемственность DC-6 H.6.2) |
-| `RISK_POLICY_DENIED` | BLOCKED | РЕЗЕРВ v1: отказ по нечисловому правилу политики (для будущих расширений; в v1 не порождается) |
+| `RISK_ALLOWED` | PERMITTED | применимые проверки пройдены: для ENTRY — политика разрешила дальнейшую передачу кандидата; для EXIT — integrity-only pass-through (целостность подтверждена, применимых групп риска нет; вопрос RQ-1). В обоих случаях вердикт — ТОЛЬКО разрешение передачи кандидата дальше, не позиция/сделка/ордер (§2 ТЗ H.7.2.1) |
+| `RISK_POLICY_ABSENT` | BLOCKED | политика не зарегистрирована — только для ENTRY (fail-closed; преемственность DC-6 H.6.2); для EXIT отсутствие профиля не порождает этот код (RQ-1: integrity-only pass-through) |
+| `RISK_POLICY_DENIED` | BLOCKED | РЕЗЕРВ v1: отказ по нечисловому правилу политики (будущее назначение кода — результаты нечисловых правил политики риска, если владелец введёт их в будущей версии политики; в v1 механизм нечисловых правил НЕ существует и код не порождается) |
 | `RISK_LIMIT_EXCEEDED` | BLOCKED | сработал численный лимит группы (запись в `triggered_constraints`) |
-| `RISK_STATE_UNAVAILABLE` | INDETERMINATE | обязательная проверка невыполнима: данных контекста нет |
-| `RISK_INTEGRITY_VIOLATION` | ERROR | нарушение целостности: чужой/устаревший контекст, расхождение идентификаторов, противоречивые разделы |
+| `RISK_STATE_UNAVAILABLE` | INDETERMINATE | обязательная проверка невыполнима: данных контекста нет (только для ENTRY; судьба реестра — регистрируется, RQ-6) |
+| `RISK_INTEGRITY_VIOLATION` | ERROR | нарушение целостности: чужой/устаревший контекст, расхождение идентификаторов, противоречивые данные переданного контекста; исход НЕ финальный (реестр не занимает; повтор после исправления возможен) |
 | `RISK_INTERNAL_ERROR` | — (только диагностика журнала) | внутренний дефект оценки одного элемента (`RiskGateEvaluationError`; вердикт не существует) |
 
 ### 4.3. Словарь статусов `VERDICT_STATUS_VALUES` (v1)
@@ -240,13 +277,25 @@
 
 * связка: `runtime_instance_id`, `execution_run_id`,
   `instrument_id` контекста == соответствующим полям DC-5;
-* свежесть (без системных часов; РЕКОМЕНДАЦИЯ — предикат F-1,
-  решение владельца RQ-5):
+* свежесть (без системных часов; РЕКОМЕНДАЦИЯ редакции H.7.2.1 —
+  предикат F-1 со СТРОГИМ РАВЕНСТВОМ, решение владельца RQ-5,
+  анализ вариантов — `OWNER_DECISION_MATRIX.md` RQ-5):
   `context.stream_epoch == signal.stream_epoch` И
-  `context.state_version >= signal.state_version_after`;
-* нарушение связки/свежести → ERROR-вердикт
-  `RISK_INTEGRITY_VIOLATION` (отказ; запись в журнале; реестр
-  идемпотентности не изменяется).
+  `context.state_version == signal.state_version_after`
+  (строгое равенство исключает look-ahead: контекст не может быть
+  новее состояния проверяемого сигнала; следствие для glue —
+  контекст строится под КАЖДЫЙ сигнал из версии состояния этого
+  сигнала);
+* нарушение связки/свежести → ERROR-исход
+  `RISK_INTEGRITY_VIOLATION` (отказ; НЕ финальный вердикт: реестр
+  идемпотентности не изменяется — повтор после исправления контекста
+  возможен; запись журнала kind=`risk_gate_integrity_violation`);
+* контекст обязателен тогда, когда он требуется проверкой: ENTRY с
+  включёнными группами — обязателен (отсутствие контекста/разделов
+  → INDETERMINATE, RQ-3/RQ-6); EXIT — НЕ обязателен (если передан —
+  связка и свежесть проверяются так же; нарушение → ERROR; если не
+  передан — integrity-only pass-through, вопрос RQ-1);
+  матрица применимости — `FAIL_CLOSED_AND_STATE_MODEL.md` §3.1.
 
 ## 6. Risk Journal — записи журнала Risk Gate
 
@@ -271,16 +320,21 @@
 
 | kind | Несёт | Назначение |
 |---|---|---|
-| `verdict` | полный `RiskVerdict.as_dict()` | фактическая выдача вердикта (единственный не-audit-only kind) |
+| `verdict` | полный `RiskVerdict.as_dict()` | фактическая выдача ФИНАЛЬНОГО вердикта (PERMITTED/BLOCKED/INDETERMINATE; единственный не-audit-only kind; не более одной записи на signal_sha256 в пределах (rid, эпоха) — §7) |
+| `risk_gate_integrity_violation` | полный `RiskVerdict.as_dict()` (verdict_status=ERROR) + причина нарушения | диагностическая запись ERROR-исхода (чужой/несвежий/противоречивый контекст); НЕ финальный вердикт: реестр не занимает, повторная проверка допустима (редакция H.7.2.1) |
 | `reset` | DC-2 ResetNotice.as_dict() + `cleared_signals` | применение RESET экземпляру |
 | `reset_repeat` | DC-2 + `observation="repeat_noop"` | идемпотентный повтор RESET (прецедент H.7.1 [ФАКТ]) |
 | `risk_gate_evaluation_error` | диагностика дефекта оценки одного элемента | audit-only изоляция (прецедент DECISION_ERROR/P-24 [ФАКТ]) |
 
-`AUDIT_ONLY_RECORD_KINDS` = {reset, reset_repeat,
-risk_gate_evaluation_error}; управляющие записи НЕ являются
-вердиктами, не передаются downstream и не смешиваются со словарём
+`AUDIT_ONLY_RECORD_KINDS` = {risk_gate_integrity_violation, reset,
+reset_repeat, risk_gate_evaluation_error}; управляющие и
+диагностические записи НЕ являются финальными вердиктами, не
+передаются downstream как разрешение и не смешиваются со словарём
 `verdict_status`/`signal_kind` (прецедент разделения словарей H.6
-[ФАКТ]).
+[ФАКТ]). Запись kind=`verdict` для одного signal_sha256 — не более
+одной в пределах (rid, эпоха); для ERROR-исходов допускается
+несколько диагностических записей того же signal_sha256 (все попытки
+аудируются).
 
 ### 6.3. Правила журнала
 
@@ -299,16 +353,23 @@ risk_gate_evaluation_error}; управляющие записи НЕ являю
    выдачи вердиктов и управляющие факты; повторная обработка не
    создаёт дубликатов (прецедент H.7.1 [ФАКТ]).
 
-## 7. Идемпотентность, RESET, родословная — сводка
+## 7. Идемпотентность, RESET, родословная — сводка (редакция H.7.2.1)
 
 | Правило | Значение |
 |---|---|
 | Ключ идемпотентности | `signal_sha256` в пределах (runtime_instance_id, текущая эпоха) [ФАКТ DATA_CONTRACTS §12: DC-6 signal_sha256] |
-| Повтор | RiskGateStateError; ранее созданный вердикт не изменяется; дубликата в журнале нет |
-| RESET (DC-2) | очистка реестра идемпотентности и floor ТОЛЬКО указанного rid; журнал и история сохраняются; repeat-RESET — no-op + audit-запись |
+| Финальный вердикт | PERMITTED / BLOCKED / INDETERMINATE — регистрируется в реестре; «Каждый signal_sha256 порождает не более одной РЕЕСТРОВОЙ записи verdict» |
+| ERROR-исход | НЕ финальный: реестр НЕ занимает; запись kind=`risk_gate_integrity_violation` (audit-only); повторная проверка того же signal_sha256 после исправления контекста ДОПУСТИМА и даёт ровно один финальный вердикт; два различных ФИНАЛЬНЫХ вердикта одного сигнала невозможны; PERMITTED после BLOCKED того же сигнала невозможен |
+| Повтор финально обработанного сигнала | RiskGateStateError; ранее созданный вердикт не изменяется; дубликата kind=verdict в журнале нет |
+| RESET (DC-2) | очистка реестра идемпотентности и floor ТОЛЬКО указанного rid; журнал и история сохраняются; repeat-RESET — no-op + audit-запись; сигналы старой эпохи после RESET не переиспользуются (floor) |
+| Смена профиля | только при пустом реестре идемпотентности текущей эпохи (граница RESET / до первого сигнала эпохи); иное — RiskGateStateError (RQ-9; незаметный дрейф политики исключён) |
 | Старая эпоха | signal.stream_epoch < floor → RiskGateStateError (S-3/N-14; прецедент H.7.1 [ФАКТ]) |
 | Родословная (S-4/N-15) | verdict_sha256 → signal_sha256 → decision_sha256 → (event_id, sequence_number, stream_epoch, state_version_after) → (execution_run_id, instrument_id, config-хеши) — восстановима из любой записи |
 | Isolation | реестры keyed по runtime_instance_id; кросс-экземплярных чтений нет (S-5) |
+
+Полная таблица судьбы реестра и журнала для каждого исхода
+(PERMITTED/BLOCKED/INDETERMINATE/ERROR/InputError/StateError/
+ConfigError/EvaluationError) — `FAIL_CLOSED_AND_STATE_MODEL.md` §4.
 
 ## 8. Сводная таблица контрактов H.7.2
 
@@ -316,6 +377,6 @@ risk_gate_evaluation_error}; управляющие записи НЕ являю
 |---|---|---|---|
 | DC-5 SignalRecord (вход) | H.7.1 → Risk Gate | decision_sha256 (на стороне H.7.1) | очистка реестра сигналов H.7.1 |
 | DC-6 RiskVerdict | Risk Gate → H.7.3/Ledger | signal_sha256 | очистка реестра/счётчиков экземпляра Risk Gate |
-| RiskProfile | владелец → Risk Gate | risk_policy_sha256 (identity, не идемпотентность) | сохраняется (данные владельца; вопрос RQ-9) |
+| RiskProfile | владелец → Risk Gate | risk_policy_sha256 (identity, не идемпотентность) | сохраняется (данные владельца); пустой `constraints` запрещён (RQ-2); смена — только при пустом реестре эпохи (RQ-9) |
 | RiskContext | поставщик → Risk Gate | risk_context_sha256 (identity, не идемпотентность) | не хранится Risk Gate'ом (потребляется в момент проверки) |
 | Запись Risk Journal | Risk Gate → аудит | (record_index, identity-часть) | не очищается (append-only) |

@@ -1,10 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ ПОСЛЕ УТВЕРЖДЕНИЯ (ПРЕДЛОЖЕНИЕ)
 
-**Дата:** 2026-12-02. **Статус:** [ПРЕДЛОЖЕНИЕ] — настоящий план
+**Дата:** 2026-12-02 (редакция H.7.2.1 — обновлены предусловия,
+матрица тестов и критерии приёмки под скорректированные контракты:
+EXIT pass-through, опциональный контекст, строгое равенство F-1,
+финальные/ERROR-исходы; перечень — `CHANGE_REPORT.md` §2).
+**Статус:** [ПРЕДЛОЖЕНИЕ] — настоящий план
 АКТИВИРУЕТСЯ только после (1) независимой проверки архитектурного
-пакета, (2) утверждения владельцем решений `OPEN_DECISIONS.md`
-(RQ-1…RQ-12; V-5) и (3) отдельного ТЗ владельца на реализацию H.7.2
+пакета, (2) заполнения владельцем матрицы решений
+`OWNER_DECISION_MATRIX.md` (RQ-1…RQ-12) и утверждения V-5 и (3)
+отдельного ТЗ владельца на реализацию H.7.2
 (§«Финальное условие» ТЗ; прецедент конвейера H.6 [ФАКТ
 IMPLEMENTATION_ROADMAP.md §1 H.6.2]). До того момента реализация
 кода ЗАПРЕЩЕНА (RESEARCH ONLY).
@@ -15,12 +20,13 @@ IMPLEMENTATION_ROADMAP.md §1 H.6.2]). До того момента реализ
 
 | № | Предусловие | Источник |
 |---|---|---|
-| 1 | Приняты архитектурный пакет H.7.2 и решения RQ-1…RQ-12 | настоящая поставка + владелец |
-| 2 | Зафиксирован активный состав групп v1 и правило обязательного набора | RQ-2 |
-| 3 | Зафиксирован контракт RiskContext и предикат свежести | RQ-3/RQ-5 |
-| 4 | Зафиксировано поведение EXIT без профиля | RQ-1 |
-| 5 | Правило смены профиля (граница эпохи или свободная) | RQ-9 |
-| 6 | База: H.7.1.1 принята; эталоны регрессий подтверждены (53/62/180/159+1sk/150/85) | TEST_RESULTS.md H.7.1.1 [ФАКТ] |
+| 1 | Принят архитектурный пакет H.7.2 (редакция H.7.2.1); заполнена владельцем матрица `OWNER_DECISION_MATRIX.md` (RQ-1…RQ-12) | настоящая поставка + владелец |
+| 2 | Зафиксирован активный состав групп v1, правило непустого профиля и (при решении владельца) обязательный набор | RQ-2 |
+| 3 | Зафиксирован контракт RiskContext (динамическая обязательность) и предикат свежести (рекомендация: строгое равенство F-1) | RQ-3/RQ-5 |
+| 4 | Зафиксировано поведение EXIT без профиля и без контекста (рекомендация: integrity-only pass-through) | RQ-1 |
+| 5 | Правило смены профиля (граница эпохи/RESET — рекомендация A) | RQ-9 |
+| 6 | Зафиксирована судьба реестра для ERROR/INDETERMINATE (ERROR — не финальный; INDETERMINATE — финальный) | RQ-6; FAIL_CLOSED §4 |
+| 7 | База: H.7.1.1 принята; эталоны регрессий подтверждены (53/62/180/159+1sk/150/85) | TEST_RESULTS.md H.7.1.1 [ФАКТ] |
 
 ## 2. Состав реализации (после утверждения)
 
@@ -33,7 +39,9 @@ risk_gate/
     verdict.py       — DC-6 RiskVerdict, VERDICT_STATUS_VALUES,
                        RISK_REASON_CODES, инварианты §2.3
                        DATA_CONTRACTS_H7_2
-    journal.py       — RiskJournal (4 kind записей)
+    journal.py       — RiskJournal (5 kind записей: verdict,
+                       risk_gate_integrity_violation, reset,
+                       reset_repeat, risk_gate_evaluation_error)
     gate.py          — RiskGate: конвейер check(), set_profile,
                        apply_reset, реестры, floor, snapshot
     tests/           — матрица групп A–F (§3)
@@ -50,11 +58,11 @@ RESEARCH_ONLY / VIRTUAL_EXECUTION_ONLY в каждом файле.
 
 | Группа | Сценарии | Закрывает |
 |---|---|---|
-| **A. Протокол и маршрутизация** | check() только для ENTRY_SIGNAL/EXIT_SIGNAL; NO_SIGNAL/ERROR_SIGNAL → RiskGateInputError без записи; профиль отсутствует → BLOCKED/RISK_POLICY_ABSENT (ENTRY) и вариант RQ-1 (EXIT); типовые ошибки входа; метка processing_timestamp (V-9=B) | §5 ARCHITECTURE; RQ-1 |
-| **B. Группы ограничений** | для каждой утверждённой группы: сработал лимит (BLOCKED/RISK_LIMIT_EXCEEDED, triggered_constraints {group_code, observed, limit}); не сработал (PERMITTED); данных нет (INDETERMINATE/RISK_STATE_UNAVAILABLE, not_evaluated_groups); отключённая группа (not_applicable); канонический порядок оценки; строгая валидация профиля (NaN/Infinity/типы/неизвестная группа → ConfigError) | RQ-2; RISK_POLICY_MODEL §3–§4 |
-| **C. EXIT-семантика** | EXIT игнорирует лимиты входа (группы в not_applicable_groups); EXIT при валидном контексте → PERMITTED; EXIT при чужом/устаревшем контексте → ERROR/RISK_INTEGRITY_VIOLATION; EXIT не содержит полей команды (нет цены/количества) | §6 ARCHITECTURE; §5.2 ТЗ |
-| **D. Детерминизм и identity** | одинаковые (сигнал, профиль, контекст) → бит-в-бит вердикт и verdict_sha256; самоверификация хешей профиля/контекста/вердикта (fail-closed подмена); replay: повторный прогон по тем же данным → те же вердикты и digest журнала | N-23; §7 ТЗ |
-| **E. Идемпотентность/RESET/изоляция** | повтор signal_sha256 → RiskGateStateError без второй записи; RESET: очистка реестра rid, floor, audit-записи reset/reset_repeat, журнал не очищается, другие экземпляры не затронуты; запись старой эпохи → StateError; кросс-экземплярные одинаковые сигналы не конфликтуют | S-1/S-3/S-5/S-6; §5 FAIL_CLOSED |
+| **A. Протокол и маршрутизация** | check() только для ENTRY_SIGNAL/EXIT_SIGNAL; NO_SIGNAL/ERROR_SIGNAL → RiskGateInputError без записи; ENTRY при отсутствии профиля → BLOCKED/RISK_POLICY_ABSENT (финальный, регистрируется); EXIT при отсутствии профиля → PERMITTED integrity-only pass-through (RQ-1 A — по утверждённому варианту); check(signal, context=None) легален (EXIT pass-through; ENTRY → INDETERMINATE при включённых группах); типовые ошибки входа; метка processing_timestamp (V-9=B) | §5 ARCHITECTURE; RQ-1/RQ-3; FAIL_CLOSED §3.1 |
+| **B. Группы ограничений** | для каждой утверждённой группы: сработал лимит (BLOCKED/RISK_LIMIT_EXCEEDED, triggered_constraints {group_code, observed, limit}); не сработал (PERMITTED); данных нет (INDETERMINATE/RISK_STATE_UNAVAILABLE, not_evaluated_groups); отключённая/отсутствующая группа (not_applicable); канонический порядок оценки; строгая валидация профиля (NaN/Infinity/типы/неизвестная группа/ПУСТОЙ constraints → ConfigError) | RQ-2; RISK_POLICY_MODEL §3–§4 |
+| **C. EXIT-семантика** | EXIT игнорирует лимиты входа (группы в not_applicable_groups = все шесть); EXIT без профиля и без контекста → PERMITTED (evaluation_complete=True, risk_policy_*/risk_context_sha256=None — без фиктивных хешей); EXIT с валидным контекстом → PERMITTED; EXIT с чужим/несвежим (F-1: строгое равенство) контекстом → ERROR-исход RISK_INTEGRITY_VIOLATION (не занимает реестр); EXIT не содержит полей команды (нет цены/количества); EXIT никогда BLOCKED/INDETERMINATE | §6 ARCHITECTURE; §3/§5 ТЗ H.7.2.1 |
+| **D. Детерминизм и identity** | одинаковые (сигнал, профиль, контекст) → бит-в-бит вердикт и verdict_sha256; самоверификация хешей профиля/контекста/вердикта (fail-closed подмена); инвариант PERMITTED ⇔ evaluation_complete=True; инварианты EXIT §2.3.11–13 DC-6; replay: повторный прогон по тем же данным → те же вердикты и digest журнала | N-23; §7 ТЗ; §3.3 ТЗ H.7.2.1 |
+| **E. Идемпотентность/RESET/изоляция** | повтор signal_sha256 с финальным вердиктом → RiskGateStateError без второй записи kind=verdict; ERROR-исход НЕ занимает реестр: после исправления контекста повтор даёт ровно один финальный вердикт (журнал: несколько integrity-диагностик + один verdict); INDETERMINATE регистрируется (повтор запрещён даже после доставки данных); смена профиля при непустом реестре эпохи → StateError (RQ-9); RESET: очистка реестра rid, floor, audit-записи reset/reset_repeat, журнал не очищается, другие экземпляры не затронуты; запись старой эпохи → StateError; кросс-экземплярные одинаковые сигналы не конфликтуют | S-1/S-3/S-5/S-6; §7 ТЗ H.7.2.1; FAIL_CLOSED §4–§5 |
 | **F. AST-безопасность** | запрет I/O/сети/файлов (open/os/socket/subprocess/…); запрет datetime/now/time.time/random/secrets; запрет потоков/asyncio; запрет импортов virtual_position/virtual_execution/audit_ledger; отсутствие упоминаний risk_gate в принятых пакетах; запрет брокерских/торговых вычислений; маркеры NOT_TRADING_LOGIC | §12 ТЗ; S-7/S-9/S-12 |
 
 Объём и нумерация тестов уточняются в ТЗ реализации (прецедент
@@ -71,9 +79,12 @@ RESEARCH_ONLY / VIRTUAL_EXECUTION_ONLY в каждом файле.
    runtime_orchestration/, decision_engine/, decision_stream/,
    signal_interpretation/, документация H.6/H.7.0/H.7.1) неизменен
    до/после (прецедент PREVIOUS_STAGES_IMMUTABILITY_REPORT).
-4. Инвариант DC-6: allowed=True ⇔ PERMITTED; fail-closed
+4. Инварианты DC-6: allowed=True ⇔ PERMITTED и
+   PERMITTED ⇒ evaluation_complete=True; EXIT-исходы ⊆
+   {PERMITTED, ERROR}; fail-closed
    профиля/контекста подтверждён тестами; вердикты — только через
-   RiskJournal (append-only).
+   RiskJournal (append-only; не более одной kind=verdict записи на
+   signal_sha256 в пределах (rid, эпоха)).
 5. ZIP-поставка в чат (код + тесты + документы стадии + manifest);
    GitHub/commit/push не выполняются.
 

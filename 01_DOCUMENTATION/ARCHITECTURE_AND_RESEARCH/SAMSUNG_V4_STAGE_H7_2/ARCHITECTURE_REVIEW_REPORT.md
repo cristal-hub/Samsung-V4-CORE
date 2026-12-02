@@ -1,10 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # ARCHITECTURE_REVIEW_REPORT — ОТЧЁТ АРХИТЕКТУРНОГО АУДИТА
 
-**Дата:** 2026-12-02. **Тип:** отчёт о фактических проверках,
-выполненных при подготовке пакета H.7.2 (§18 ТЗ). Каждая проверка
-выполнена фактически; там, где проверка невозможна, это указано
-прямо (без записи «PASS» для не выполненных проверок).
+**Дата:** 2026-12-02 (редакция H.7.2.1 — добавлен §8: аудит
+редакции H.7.2, обнаруженные противоречия и их устранение;
+перечень — `CHANGE_REPORT.md` §2). **Тип:** отчёт о фактических
+проверках, выполненных при подготовке пакета H.7.2 (§18 ТЗ) и его
+корректировке H.7.2.1 (§11 ТЗ H.7.2.1). Каждая проверка выполнена
+фактически; там, где проверка невозможна, это указано прямо (без
+записи «PASS» для не выполненных проверок).
 
 ---
 
@@ -51,13 +54,17 @@ H.7.1.1):
 | `RISK_CONSTRAINT_GROUPS` (6 групп) | DATA_CONTRACTS §4.1; RISK_POLICY_MODEL §2; RISK_CONTEXT_MODEL §2; ARCHITECTURE §6; IMPLEMENTATION_ROADMAP §3-B; OPEN_DECISIONS RQ-2/RQ-12 | идентичны коды, требуемые разделы, семантики сравнения (MAX_* vs MIN_PERIOD_PNL) |
 | `RISK_CONTEXT_SECTIONS` (5 разделов) | DATA_CONTRACTS §5.1; RISK_CONTEXT_MODEL §2-3; RISK_POLICY_MODEL §2 | идентичны |
 | ключ идемпотентности `signal_sha256` | ARCHITECTURE §7; DATA_CONTRACTS §7; FAIL_CLOSED §4; DOWNSTREAM §3 | единый ключ; согласован с DATA_CONTRACTS §12 H.6.2 |
-| предикат свежести F-1 | RISK_CONTEXT_MODEL §5; ARCHITECTURE §4.6b; OPEN_DECISIONS RQ-5; DATA_CONTRACTS §5.3 | единая формулировка (epoch ==, state_version >=) |
+| предикат свежести F-1 | RISK_CONTEXT_MODEL §5; ARCHITECTURE §4.6b; OPEN_DECISIONS RQ-5; DATA_CONTRACTS §5.3 | единая формулировка: epoch ==, state_version == (строгое равенство — обновлено редакцией H.7.2.1; в H.7.2 был «>=» — устранён look-ahead) |
 | полная родословная вердикта | DATA_CONTRACTS §2.1; DOWNSTREAM §2; FAIL_CLOSED §8 (S-4) | единый состав полей |
-| kind записей Risk Journal (4) | DATA_CONTRACTS §6.2; FAIL_CLOSED §6; PUBLIC_API §3 | идентичны |
+| kind записей Risk Journal (5) | DATA_CONTRACTS §6.2; FAIL_CLOSED §6; PUBLIC_API §3 | идентичны: verdict / risk_gate_integrity_violation / reset / reset_repeat / risk_gate_evaluation_error (integrity-kind добавлен редакцией H.7.2.1) |
+| матрица применимости Signal × Profile × Context | FAIL_CLOSED §3.1; ARCHITECTURE §4/§6; DATA_CONTRACTS §5.3; OWNER_DECISION_MATRIX RQ-1/RQ-3 | единые исходы для всех комбинаций (редакция H.7.2.1) |
+| судьба реестра по исходам | FAIL_CLOSED §4; DATA_CONTRACTS §7; ARCHITECTURE §7; OWNER_DECISION_MATRIX RQ-6 | единая: финальные вердикты регистрируются, ERROR-исход — нет (редакция H.7.2.1) |
 | API RiskGate (set_profile/profile_for/check/apply_reset/is_processed/verdict_for/epoch_floor/state_snapshot/journal) | PUBLIC_API §4; ARCHITECTURE §4; IMPLEMENTATION_ROADMAP §2 | единый состав |
 | решения V-8/V-9/V-11/V-12 | README §0; ARCHITECTURE §9; COMPATIBILITY §3; DOWNSTREAM; OPEN_DECISIONS (шапка) | дословно согласованы с OWNER_DECISIONS_H6_2_1.md |
 
-Противоречий между документами не обнаружено.
+Противоречий между документами в редакции H.7.2.1 не обнаружено
+(повторный скан — §8.3). Редакция H.7.2 содержала противоречия,
+перечисленные в §8.1 — устранены корректировками §8.2.
 
 ## 3. Проверка отсутствия противоречий с H.6.2.1 (§18.3 ТЗ) —
 ВЫПОЛНЕНА
@@ -128,7 +135,79 @@ H.7.1.1):
 * Пакет согласован внутренне (§2) и с принятыми решениями H.6.2.1
   (§3); ссылки [ФАКТ] воспроизводимы (§1); защищённые файлы не
   изменены (§4); расхождения задокументированы без правок
-  принятых документов (§5); ограничения проверок указаны (§6).
+  принятых документов (§5); ограничения проверок указаны (§6);
+  редакция H.7.2.1 устраняет противоречия первоначальной редакции
+  и повторно проверяет согласованность (§8).
 * Пакет готов к независимой проверке владельцем; реализация
-  H.7.2 возможна только после утверждения RQ-1…RQ-12 и отдельного
-  ТЗ (`IMPLEMENTATION_ROADMAP.md` §1).
+  H.7.2 возможна только после заполнения владельцем
+  `OWNER_DECISION_MATRIX.md` (RQ-1…RQ-12) и отдельного ТЗ
+  (`IMPLEMENTATION_ROADMAP.md` §1).
+
+## 8. Редакция H.7.2.1 — аудит корректировок (§11 ТЗ H.7.2.1)
+
+### 8.1. Обнаруженные противоречия редакции H.7.2 (устранены)
+
+| № | Противоречие | Где было | Как устранено |
+|---|---|---|---|
+| 1 | «EXIT не проходит ENTRY-ограничения» + «EXIT без профиля разрешать» + «RISK_POLICY_ABSENT = BLOCKED» одновременно | ARCHITECTURE §5.2; DATA_CONTRACTS §4.2; FAIL_CLOSED §2/§3 | RISK_POLICY_ABSENT — только ENTRY (инвариант DC-6 §2.3.3); EXIT без профиля — integrity-only pass-through (RQ-1 A, PROPOSED) |
+| 2 | PERMITTED требует evaluation_complete=True vs «EXIT pass-through с evaluation_complete=False» | DATA_CONTRACTS §2.1; ARCHITECTURE §5.2; OPEN_DECISIONS RQ-1(a) | evaluation_complete определён как «все ПРИМЕНИМЫЕ проверки»; EXIT pass-through → PERMITTED + evaluation_complete=True (инвариант §2.3.2) |
+| 3 | risk_context_sha256 объявлен обязательным (не-null) при EXIT без контекста | DATA_CONTRACTS §2.1 | поле nullable: None ⇔ контекст не передавался; фиктивный SHA-256 запрещён (§2.3.8) |
+| 4 | Контекст обязателен в check() («InputError») против «отсутствие RiskContext не блокирует EXIT» | ARCHITECTURE §4.1; FAIL_CLOSED §3 | context=None легален; применимость — матрица FAIL_CLOSED §3.1 (Signal × Profile × Context) |
+| 5 | Предикат F-1 «state_version >= state_version_after» допускает look-ahead | ARCHITECTURE §4.6b; DATA_CONTRACTS §5.3; RISK_CONTEXT_MODEL §5; OPEN_DECISIONS RQ-5 | строгое равенство (рекомендация RQ-5 A, PROPOSED); варианты A/B/C с критериями — OWNER_DECISION_MATRIX RQ-5 |
+| 6 | Инвариант «не более одной записи kind=verdict на signal_sha256» нарушался: ERROR-исходы писались kind=verdict + повтор после исправления давал второй verdict | FAIL_CLOSED §3/§4; DATA_CONTRACTS §6.2 | ERROR-исход — НЕ финальный: audit-only kind=`risk_gate_integrity_violation`; реестр не занимает; инвариант «не более одной РЕЕСТРОВОЙ записи» восстановлен |
+| 7 | Внутренняя несогласованность FAIL_CLOSED: «отсутствующий RiskProfile → реестр без изменений» против §4 «BLOCKED (policy-absent) → РЕГИСТРИРУЕТСЯ» | FAIL_CLOSED §3 vs §4 | BLOCKED/RISK_POLICY_ABSENT — финальный вердикт, РЕГИСТРИРУЕТСЯ (§3/§4 согласованы) |
+| 8 | Не определено различение NOT_APPLICABLE / NOT_EVALUATED | весь пакет | определения — FAIL_CLOSED §2.1; описания полей DC-6 §2.1; инварианты §2.3.10–12 |
+| 9 | EXIT-вердикт не самодостаточен (нет signal_kind: EXIT/ENTRY различим только по контексту профиля) | DATA_CONTRACTS §2.1 | добавлен `signal_kind` (verbatim из DC-5; инварианты §2.3.11–13; маршрутизация H.7.3) |
+| 10 | Повтор после INDETERMINATE (может ли сигнал быть переигран) не был сведён с ERROR-моделью | DATA_CONTRACTS §7; FAIL_CLOSED §4 | единая судьба реестра для 8 классов исходов — FAIL_CLOSED §4 (таблица); INDETERMINATE — финальный (RQ-6 A), ERROR — нет |
+| 11 | Периодическая неопределённость «что происходит с EXIT при некорректном переданном контексте» | ARCHITECTURE §4/§6 | строгое поведение: ERROR-исход RISK_INTEGRITY_VIOLATION (отказ по целостности, не по лимиту; PROPOSED) — ARCHITECTURE §5.5/§6 |
+
+### 8.2. Перечень корректирующих правок (все — внутри каталога H.7.2)
+
+DATA_CONTRACTS_H7_2 (§2.1/§2.3/§2.4/§4.2/§5.3/§6.2/§7/§8);
+ARCHITECTURE_H7_2 (§1/§4/§5.2/§5.5/§6/§7/§8);
+FAIL_CLOSED_AND_STATE_MODEL (§1/§2/§2.1/§3/§3.1/§4/§5/§6/§7/§9);
+RISK_CONTEXT_MODEL (шапка/§3/§5/§5.1/§8); RISK_POLICY_MODEL
+(шапка/§1.2/§4/§5/§6); PUBLIC_API_AND_DEPENDENCIES (шапка/§3/§4/§5/
+§8); DOWNSTREAM_INTEGRATION_H7_3 (шапка/§1/§3/§4/§6);
+OPEN_DECISIONS (шапка/RQ-1/RQ-2/RQ-4/RQ-5/RQ-6/RQ-7…RQ-12/сводная
+таблица); IMPLEMENTATION_ROADMAP (шапка/§1/§2/§3/§4);
+SAFETY_AND_SECURITY_REVIEW (шапка/§4/§6); README_H7_2 (шапка/§1/§2/
+§3/§6); COMPATIBILITY_AND_PROTECTED_FILES (шапка/§1/§2/§4);
+ARCHITECTURE_REVIEW_REPORT (этот документ). Создан новый документ
+OWNER_DECISION_MATRIX.md. Содержание правок — `CHANGE_REPORT.md` §2.
+
+### 8.3. Повторно выполненные проверки редакции H.7.2.1
+
+1. Проверены все 15 документов предыдущей поставки H.7.2
+   (полное чтение) — противоречия §8.1 подтверждены по тексту и
+   устранены; ни один документ не изменён «ради формальности».
+2. Контрольный скан согласованности имён/кодов
+   (RiskVerdict/RiskProfile/RiskContext/RiskJournal,
+   VERDICT_STATUS_VALUES, RISK_REASON_CODES, RISK_CONSTRAINT_GROUPS,
+   RISK_CONTEXT_SECTIONS, evaluation_complete, allowed,
+   triggered_constraints, not_evaluated_groups,
+   not_applicable_groups, risk_gate_integrity_violation) по всем 16
+   файлам — расхождений нет.
+3. Скан EXIT-семантики во всех документах — единая модель
+   (integrity-only pass-through; исходы ⊆ {PERMITTED, ERROR};
+   контекст/профиль не обязательны; не команда исполнения).
+4. Скан RiskContext/F-1 — строгое равенство во всех вхождениях;
+   None-ность risk_context_sha256 без фиктивных хешей.
+5. Проверка RQ-1…RQ-12 — каждый вопрос имеет варианты, плюсы/минусы,
+   последствия API/H.7.3, рекомендацию PROPOSED, пустое поле решения
+   владельца и статус ОЖИДАЕТ РЕШЕНИЯ ВЛАДЕЛЬЦА
+   (OWNER_DECISION_MATRIX.md).
+6. Проверка идемпотентности/RESET — судьба реестра для PERMITTED/
+   BLOCKED/INDETERMINATE/ERROR/InputError/StateError/ConfigError/
+   EvaluationError согласована; «не более одной РЕЕСТРОВОЙ записи»
+   совместима с повторной проверкой ERROR; RESET сохраняет журнал;
+   повторное использование сигнала старой эпохи исключено.
+7. Защищённые компоненты — повторная сверка SHA-256 (§4 и
+   COMPATIBILITY §2): 481/481 OK.
+8. SHA256_MANIFEST.txt — пересчитан для 15 документов поставки
+   (после финализации текстов; протокол — CHANGE_REPORT §4).
+9. НЕ выполнялись (указано прямо): динамические тестовые прогоны
+   (реализация запрещена); сверка с GitHub (запрещена);
+   побайтовая сверка защищённых файлов выполнялась по
+   SHA-256-снимку (481 файл) — эквивалентна побайтовой идентичности
+   для зафиксированного множества путей; git diff не использовался.

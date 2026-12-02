@@ -1,7 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # SAFETY_AND_SECURITY_REVIEW — ОБЗОР БЕЗОПАСНОСТИ (ПРЕДЛОЖЕНИЕ)
 
-**Дата:** 2026-12-02. **Статус:** [ПРЕДЛОЖЕНИЕ] — обязательные
+**Дата:** 2026-12-02 (редакция H.7.2.1 — уточнены защита от
+«дожимания» вердикта и состав audit-записей; перечень —
+`CHANGE_REPORT.md` §2). **Статус:** [ПРЕДЛОЖЕНИЕ] — обязательные
 требования безопасности будущей реализации H.7.2. Прецеденты
 [ФАКТ]: README_CORE_BASELINE.md (запреты проекта), группы J/F AST-
 гейтов H.5/H.6/H.7.0/H.7.1, SAFETY_AND_STATE_MODEL.md H.6.2.
@@ -66,7 +68,7 @@
 | свободный текст в машиночитаемых полях | закрытые словари групп/причин/статусов; triggered_constraints — только {group_code, observed, limit} |
 | скрытые разрешающие умолчания | отсутствуют: нет групп — нет ограничений, что видно по risk_policy_sha256; отсутствие данных → INDETERMINATE (не нулевой риск) |
 | смешение отказа-по-лимиту с ошибкой | раздельные статусы BLOCKED/INDETERMINATE/ERROR и коды причин (§7 ТЗ) |
-| «дожимание» вердикта повторами | идемпотентность signal_sha256 → RiskGateStateError |
+| «дожимание» вердикта повторами | идемпотентность ФИНАЛЬНЫХ вердиктов по signal_sha256 → RiskGateStateError; BLOCKED/INDETERMINATE не переигрываются; retry возможен только после ERROR-исхода (дефект данных), и каждая попытка аудируется (kind=`risk_gate_integrity_violation`) |
 | tamper журнала | append-only + deep-freeze + record_sha256/digest (S-11); tamper-обнаружение — будущий Audit Ledger (DC-9) |
 
 ## 5. Изоляция и границы
@@ -93,6 +95,7 @@
 | на какой политике и контексте | risk_policy_version/risk_policy_sha256 + risk_context_sha256 в каждом вердикте |
 | полнота проверки | evaluation_complete + not_evaluated_groups/not_applicable_groups |
 | технические ошибки | kind=`risk_gate_evaluation_error` записи журнала (изолированный элемент) |
+| нарушения целостности переданного контекста | kind=`risk_gate_integrity_violation` записи журнала (ERROR-исход; реестр не занимает; редакция H.7.2.1) |
 | история RESET | kind=`reset`/`reset_repeat` записи; история не очищается |
 | производные digest'ы | digest()/digest_for(rid) RiskJournal — для будущей сверки Audit Ledger (DC-9) |
 

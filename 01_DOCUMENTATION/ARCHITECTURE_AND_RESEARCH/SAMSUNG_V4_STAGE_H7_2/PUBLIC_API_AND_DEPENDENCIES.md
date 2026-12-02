@@ -1,7 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ (ПРЕДЛОЖЕНИЕ)
 
-**Дата:** 2026-12-02. **Статус:** [ПРЕДЛОЖЕНИЕ] — signatures API
+**Дата:** 2026-12-02 (редакция H.7.2.1 — `context` в `check()` стал
+опциональным, зафиксировано правило смены профиля, добавлен
+kind-константа integrity-записи журнала; перечень —
+`CHANGE_REPORT.md` §2). **Статус:** [ПРЕДЛОЖЕНИЕ] — signatures API
 утверждаются владельцем до реализации. Имя пакета `risk_gate/`
 УТВЕРЖДЕНО (V-11=ACCEPT, H.6.2.1). Все ссылки [ФАКТ] проверены по
 фактическому коду.
@@ -54,7 +57,7 @@ risk_gate/
 | `RISK_ALLOWED` … `RISK_INTERNAL_ERROR` | str-константы | члены словаря причин |
 | `MAX_ACTIVE_POSITIONS`, `MAX_POSITIONS_PER_INSTRUMENT`, `MAX_INSTRUMENT_EXPOSURE`, `MAX_TOTAL_EXPOSURE`, `MIN_PERIOD_PNL`, `MAX_CONSECUTIVE_LOSSES` | str-константы | члены реестра групп |
 | `PORTFOLIO_POSITIONS`, `INSTRUMENT_EXPOSURE`, `TOTAL_EXPOSURE`, `CUMULATIVE_RESULT`, `CONSECUTIVE_LOSSES` | str-константы | члены реестра разделов |
-| `RECORD_KIND_VERDICT`, `RECORD_KIND_RESET`, `RECORD_KIND_RESET_REPEAT`, `RECORD_KIND_RISK_GATE_EVALUATION_ERROR`, `ALLOWED_RECORD_KINDS`, `AUDIT_ONLY_RECORD_KINDS` | константы | закрытые kind записей журнала |
+| `RECORD_KIND_VERDICT`, `RECORD_KIND_RISK_GATE_INTEGRITY_VIOLATION`, `RECORD_KIND_RESET`, `RECORD_KIND_RESET_REPEAT`, `RECORD_KIND_RISK_GATE_EVALUATION_ERROR`, `ALLOWED_RECORD_KINDS`, `AUDIT_ONLY_RECORD_KINDS` | константы | закрытые kind записей журнала (5 kinds; integrity-запись — редакция H.7.2.1) |
 | `RiskGateError`, `RiskGateConfigError`, `RiskGateInputError`, `RiskGateStateError`, `RiskGateEvaluationError` | исключения | иерархия ошибок |
 
 Экспорт — дословно через `__init__.py` (прецедент
@@ -74,19 +77,30 @@ class RiskGate:
     def set_profile(self, runtime_instance_id: str,
                     profile: RiskProfile) -> None:
         """Регистрация/замена профиля экземпляра. Некорректный
-        профиль — RiskGateConfigError ДО любых мутаций. Поведение
-        при замене действующего профиля — RQ-9 (рекомендация:
-        разрешать только на границе эпохи/RESET)."""
+        профиль — RiskGateConfigError ДО любых мутаций. Правило
+        смены (RQ-9 A, PROPOSED): профиль с ИНЫМ risk_policy_sha256
+        регистрируется только при пустом реестре идемпотентности
+        текущей эпохи (граница RESET / до первого сигнала); иначе —
+        RiskGateStateError, состояние не изменяется. Повторная
+        регистрация того же профиля (совпадение sha) — no-op."""
 
     def profile_for(self, runtime_instance_id: str) -> Optional[RiskProfile]:
         """Зарегистрированный профиль экземпляра (или None)."""
 
     # --- основная проверка ----------------------------------------------
-    def check(self, signal: SignalRecord, context: RiskContext, *,
+    def check(self, signal: SignalRecord,
+              context: Optional[RiskContext], *,
               processing_timestamp: Optional[str] = None) -> RiskVerdict:
-        """Конвейер §4 ARCHITECTURE_H7_2.md. Fail-closed: отказ до
-        успешной оценки не мутирует состояние. Повтор signal_sha256
-        — RiskGateStateError. processing_timestamp — метка владельца
+        """Конвейер §4 ARCHITECTURE_H7_2.md. context опционален
+        (редакция H.7.2.1): для EXIT не требуется (integrity-only
+        pass-through, RQ-1); для ENTRY с включёнными группами
+        отсутствие контекста/разделов → INDETERMINATE (RQ-3/RQ-6);
+        переданный контекст проходит связку и предикат свежести
+        F-1 (строгое равенство, RQ-5). Fail-closed: отказ до
+        успешной оценки не мутирует состояние. Повтор
+        signal_sha256 с финальным вердиктом — RiskGateStateError
+        (ERROR-исходы реестр не занимают — повтор после исправления
+        контекста возможен). processing_timestamp — метка владельца
         (V-9=B): не-identity поле записи журнала; Risk Gate часы
         не читает."""
 
@@ -141,8 +155,10 @@ RiskGateError(Exception)
  │                               прецедент ReaderInputError/
  │                               InterpreterInputError [ФАКТ])
  ├─ RiskGateStateError         — расстройка состояния: повтор
- │                               signal_sha256, запись старой эпохи,
- │                               устаревший/внеочередной RESET.
+ │                               signal_sha256 с финальным вердиктом,
+ │                               запись старой эпохи, устаревший/
+ │                               внеочередной RESET, смена профиля
+ │                               при непустом реестре эпохи (RQ-9).
  │                               Состояние НЕ изменяется; собственной
  │                               приостановки НЕТ (V-12=A); решение
  │                               владельцу (прецедент
@@ -224,9 +240,16 @@ for item in stream:                                  # поток H.7.0
         signal = interpreter.interpret(item)
         if signal.signal_kind in ("ENTRY_SIGNAL", "EXIT_SIGNAL"):
             context = build_owner_context(signal)    # glue: RiskContext
+                                                     # ИЛИ None: для EXIT
+                                                     # контекст не обязателен
+                                                     # (RQ-1); для ENTRY —
+                                                     # обязателен динамически (RQ-3)
             verdict = gate.check(signal, context,
                                  processing_timestamp=owner_ts)  # опц.
-            if verdict.allowed:                      # fail-closed
+            if verdict.allowed:                      # fail-closed;
+                                                     # PERMITTED — только
+                                                     # разрешение передачи,
+                                                     # не позиция/сделка
                 position_manager.apply(signal, verdict)  # H.7.3 (будущее)
         else:
             pass  # NO_SIGNAL/ERROR_SIGNAL: фиксирует Audit Ledger (V-12=A)

@@ -1,8 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.2
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
 # README — RISK GATE: ARCHITECTURE & CONTRACTS PACKAGE (RESEARCH ONLY)
 
-**Дата:** 2026-12-02.
-**Стадия:** H.7.2 — Risk Gate — Architecture & Contracts Package.
+**Дата:** 2026-12-02 (редакция H.7.2.1 — адресная корректировка
+архитектурного пакета H.7.2: устранены внутренние противоречия
+EXIT-семантики/свежести RiskContext/идемпотентности, добавлена
+матрица решений владельца RQ-1…RQ-12; полный перечень изменений —
+`CHANGE_REPORT.md` §2).
+**Стадия:** H.7.2 — Risk Gate — Architecture & Contracts Package
+(редакция H.7.2.1 — Architecture Corrections & Owner Decision
+Resolution, DOCUMENTATION ONLY / RESEARCH ONLY).
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
@@ -59,13 +65,16 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
    все численные пороги — явные данные владельца в `RiskProfile`;
    в архитектуре нет значений по умолчанию, незаметно разрешающих
    рискованные действия.
-3. Успешная проверка ENTRY-кандидата означает ТОЛЬКО: «риск-политика
-   разрешила дальнейшую передачу ENTRY-кандидата». Это НЕ означает,
-   что позиция создана, сделка исполнена, рассчитан размер позиции
-   или разрешена отправка ордера брокеру.
+3. Успешная проверка кандидата (PERMITTED — для любого signal_kind)
+   означает ТОЛЬКО: «кандидат прошёл применимые проверки Risk Gate и
+   может быть передан следующему инфраструктурному слою» (§2 ТЗ
+   H.7.2.1). Это НЕ означает, что позиция создана, сделка исполнена,
+   рассчитан размер позиции или разрешена отправка ордера брокеру;
+   PERMITTED для EXIT — НЕ команда закрытия позиции и НЕ ордер.
 4. Риск-контроль новых входов не препятствует управлению уже
    открытой виртуальной позицией (EXIT pass-through — §5.2 ТЗ;
-   `ARCHITECTURE_H7_2.md` §6).
+   `ARCHITECTURE_H7_2.md` §6; EXIT не блокируется отсутствием
+   профиля/контекста — RQ-1 A, PROPOSED).
 5. Fail-closed: неопределимость обязательной проверки — отказ
    разрешения входа; отсутствие данных не считается нулевым риском;
    отказ по лимиту не смешивается с технической ошибкой.
@@ -83,10 +92,11 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
     DATA_CONTRACTS_H7_2.md                — контракты DC-6 RiskVerdict, RiskProfile, RiskContext, Risk Journal (identity-поля, валидация, родословная)
     RISK_POLICY_MODEL.md                  — модель политики риска: реестр групп ограничений, строгая валидация, версионирование, запрет умолчаний
     RISK_CONTEXT_MODEL.md                 — модель контекста риска: поля, источники, обоснование, свежесть/происхождение, регистр зависимостей
-    FAIL_CLOSED_AND_STATE_MODEL.md        — таксономия отказов (BLOCKED/INDETERMINATE/ERROR), состояние слоя, идемпотентность, RESET
+    FAIL_CLOSED_AND_STATE_MODEL.md        — таксономия отказов (BLOCKED/INDETERMINATE/ERROR), матрица применимости, состояние слоя, идемпотентность, RESET
     PUBLIC_API_AND_DEPENDENCIES.md        — публичный API risk_gate/, иерархия ошибок, направления зависимостей, AST-гейты
     DOWNSTREAM_INTEGRATION_H7_3.md        — граница с будущим Virtual Position Manager, исключение циклических зависимостей
     OPEN_DECISIONS.md                     — RQ-1…RQ-12: варианты, плюсы/минусы, рекомендации, что решает владелец
+    OWNER_DECISION_MATRIX.md              — (новое в H.7.2.1) единая матрица решений владельца RQ-1…RQ-12: рекомендации PROPOSED, поля решений, статусы
     IMPLEMENTATION_ROADMAP.md             — план последующей реализации: группы тестов A–F, критерии приёмки, регрессии
     SAFETY_AND_SECURITY_REVIEW.md         — обзор безопасности: запрещённая функциональность, защитные маркеры, аудит
     COMPATIBILITY_AND_PROTECTED_FILES.md  — защищённые компоненты, совместимость с принятыми стадиями, сверка SHA-256 до/после
@@ -103,10 +113,10 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
 
 | Объект | Роль | Статус |
 | --- | --- | --- |
-| **DC-6 `RiskVerdict`** | выходной контракт проверки (frozen dataclass + `as_dict()`; identity `verdict_sha256`) | [ПРЕДЛОЖЕНИЕ] — развитие §8 `DATA_CONTRACTS.md` H.6.2; состав утверждается владельцем до реализации |
+| **DC-6 `RiskVerdict`** | выходной контракт проверки (frozen dataclass + `as_dict()`; identity `verdict_sha256`; правила None-ности risk_policy_*/risk_context_sha256 и поле signal_kind — редакция H.7.2.1) | [ПРЕДЛОЖЕНИЕ] — развитие §8 `DATA_CONTRACTS.md` H.6.2; состав утверждается владельцем до реализации |
 | **`RiskProfile`** | неизменяемая политика риска владельца (identity `risk_policy_sha256`) | [ПРЕДЛОЖЕНИЕ] — V-5 |
 | **`RiskContext`** | внешний контекст риска, передаваемый в Risk Gate извне (identity `risk_context_sha256`) | [ПРЕДЛОЖЕНИЕ] |
-| **`RiskJournal`** | append-only журнал проверок (kind: verdict/reset/reset_repeat/risk_gate_evaluation_error) | [ПРЕДЛОЖЕНИЕ] |
+| **`RiskJournal`** | append-only журнал проверок (kind: verdict/risk_gate_integrity_violation/reset/reset_repeat/risk_gate_evaluation_error) | [ПРЕДЛОЖЕНИЕ] |
 | **`RiskGate`** | компонент-класс пакета `risk_gate/` | [ПРЕДЛОЖЕНИЕ] — имя пакета утверждено (V-11=ACCEPT) |
 | Ошибки | `RiskGateError` / `RiskGateConfigError` / `RiskGateInputError` / `RiskGateStateError` / `RiskGateEvaluationError` | [ПРЕДЛОЖЕНИЕ] — зеркало P-23 |
 | Статус вердикта | `PERMITTED` / `BLOCKED` / `INDETERMINATE` / `ERROR` — закрытый словарь | [ПРЕДЛОЖЕНИЕ] |
@@ -168,8 +178,9 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
    `FAIL_CLOSED_AND_STATE_MODEL.md`; API —
    `PUBLIC_API_AND_DEPENDENCIES.md`.
 5. Граница с H.7.3 — `DOWNSTREAM_INTEGRATION_H7_3.md`.
-6. Решения владельца — `OPEN_DECISIONS.md`; план реализации —
-   `IMPLEMENTATION_ROADMAP.md`.
+6. Решения владельца — `OPEN_DECISIONS.md` + `OWNER_DECISION_MATRIX.md`
+   (формат принятия решений, статус PROPOSED до подтверждения); план
+   реализации — `IMPLEMENTATION_ROADMAP.md`.
 7. Проверки поставки — `ARCHITECTURE_REVIEW_REPORT.md`,
    `SAFETY_AND_SECURITY_REVIEW.md`,
    `COMPATIBILITY_AND_PROTECTED_FILES.md`, `CHANGE_REPORT.md`,
