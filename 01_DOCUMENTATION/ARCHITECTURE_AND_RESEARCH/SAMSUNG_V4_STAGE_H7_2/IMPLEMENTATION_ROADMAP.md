@@ -1,7 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.1)
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.3)
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ ПОСЛЕ УТВЕРЖДЕНИЯ (ПРЕДЛОЖЕНИЕ)
 
-**Дата:** 2026-12-02 (редакция H.7.2.1 — обновлены предусловия,
+**Дата:** 2026-12-02 (редакция H.7.2.3 — группа A матрицы тестов
+дополнена каноническим порядком оценки: классы A/B переданного
+RiskContext до развилки по signal_kind и до проверки наличия
+RiskProfile; контрольные сценарии —
+`H7_2_3_INTEGRATION_PATCH_MAP.md`; перечень — `CHANGE_REPORT.md`
+§10. Редакция H.7.2.1 — обновлены предусловия,
 матрица тестов и критерии приёмки под скорректированные контракты:
 EXIT pass-through, опциональный контекст, строгое равенство F-1,
 финальные/ERROR-исходы; перечень — `CHANGE_REPORT.md` §2).
@@ -58,7 +63,7 @@ RESEARCH_ONLY / VIRTUAL_EXECUTION_ONLY в каждом файле.
 
 | Группа | Сценарии | Закрывает |
 |---|---|---|
-| **A. Протокол и маршрутизация** | check() только для ENTRY_SIGNAL/EXIT_SIGNAL; NO_SIGNAL/ERROR_SIGNAL → RiskGateInputError без записи; ENTRY при отсутствии профиля → BLOCKED/RISK_POLICY_ABSENT (финальный, регистрируется); EXIT при отсутствии профиля → PERMITTED integrity-only pass-through (RQ-1 A — по утверждённому варианту); check(signal, context=None) легален (EXIT pass-through; ENTRY → INDETERMINATE при включённых группах); типовые ошибки входа; метка processing_timestamp (V-9=B) | §5 ARCHITECTURE; RQ-1/RQ-3; FAIL_CLOSED §3.1 |
+| **A. Протокол и маршрутизация** | check() только для ENTRY_SIGNAL/EXIT_SIGNAL; NO_SIGNAL/ERROR_SIGNAL → RiskGateInputError без записи; канонический порядок оценки: класс A (шаг 4) → класс B (шаг 5) → развилка по signal_kind (шаг 6) → наличие профиля для ENTRY (шаг 7) → оценка групп (шаг 8) — переданный RiskContext проходит A и B при любом signal_kind и при любом состоянии профиля; ENTRY при отсутствии профиля (после успешных A/B или при context=None) → BLOCKED/RISK_POLICY_ABSENT (финальный, регистрируется); ENTRY при отсутствии профиля и переданном чужом/несвежем контексте → ERROR/RISK_INTEGRITY_VIOLATION (audit-only, слот свободен); EXIT при отсутствии профиля → PERMITTED integrity-only pass-through (RQ-1 A — по утверждённому варианту); check(signal, context=None) легален (EXIT pass-through; ENTRY → INDETERMINATE при включённых группах); типовые ошибки входа; метка processing_timestamp (V-9=B) | §4/§5 ARCHITECTURE; §2 H7_2_3_CANONICAL_EVALUATION_PRECEDENCE; контрольные сценарии 1–12 — H7_2_3_INTEGRATION_PATCH_MAP; RQ-1/RQ-3; FAIL_CLOSED §3.1 |
 | **B. Группы ограничений** | для каждой утверждённой группы: сработал лимит (BLOCKED/RISK_LIMIT_EXCEEDED, triggered_constraints {group_code, observed, limit}); не сработал (PERMITTED); данных нет (INDETERMINATE/RISK_STATE_UNAVAILABLE, not_evaluated_groups); отключённая/отсутствующая группа (not_applicable); канонический порядок оценки; строгая валидация профиля (NaN/Infinity/типы/неизвестная группа/ПУСТОЙ constraints → ConfigError) | RQ-2; RISK_POLICY_MODEL §3–§4 |
 | **C. EXIT-семантика** | EXIT игнорирует лимиты входа (группы в not_applicable_groups = все шесть); EXIT без профиля и без контекста → PERMITTED (evaluation_complete=True, risk_policy_*/risk_context_sha256=None — без фиктивных хешей); EXIT с валидным контекстом → PERMITTED; EXIT с чужим/несвежим (F-1: строгое равенство) контекстом → ERROR-исход RISK_INTEGRITY_VIOLATION (не занимает реестр); EXIT не содержит полей команды (нет цены/количества); EXIT никогда BLOCKED/INDETERMINATE | §6 ARCHITECTURE; §3/§5 ТЗ H.7.2.1 |
 | **D. Детерминизм и identity** | одинаковые (сигнал, профиль, контекст) → бит-в-бит вердикт и verdict_sha256; самоверификация хешей профиля/контекста/вердикта (fail-closed подмена); инвариант PERMITTED ⇔ evaluation_complete=True; инварианты EXIT §2.3.11–13 DC-6; replay: повторный прогон по тем же данным → те же вердикты и digest журнала | N-23; §7 ТЗ; §3.3 ТЗ H.7.2.1 |
