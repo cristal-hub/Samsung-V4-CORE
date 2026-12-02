@@ -1,0 +1,29 @@
+# SAMSUNG V4 - STAGE H.7.1 - SHA256_MANIFEST
+# Checksums of all delivery files of the Signal Interpreter stage:
+# the package signal_interpretation/ (6 modules + 7 test files, 50 tests, groups A-F)
+# and the stage documentation 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/ (6 documents).
+# The manifest itself is excluded (self-reference; its checksum is fixed in the chat delivery protocol at ZIP build time - precedent of SHA256_MANIFEST.txt of H.7.0/H.7.0.1/H.6.2).
+# Paths are relative to the repository root Samsung-V4-CORE (ZIP is unpacked directly into the repository root).
+# Protected components (decision_engine/, decision_stream/, runtime_orchestration/, H.2, H.3, Stage A, docs H.6/H.7.0) are NOT part of this delivery and keep the SHA-256 of the accepted H.7.0.1 baseline (verified: 292 files, 0 changes - see PREVIOUS_STAGES_IMMUTABILITY_REPORT.md).
+# Generated: 2026-12-02
+
+e8096ff14827e6757e378ae8da9a59fe0c6fd9622f2ceb124ab2e9aa08b8be39  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/CHANGE_REPORT.md
+5db7ec3dbdbffe021229da3f72ba68b4a5c341d43d5a72d8ce16454c954dfce7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/IMPLEMENTATION_REPORT.md
+09640a9d98e12a30416bba671c497f32bd2406504fd39abf984037766fb90c44  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/PREVIOUS_STAGES_IMMUTABILITY_REPORT.md
+e1043ceaa75e85c1381666f617683dc50d1430a65ca987003610c067a94cff41  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/README_H7_1.md
+891057b9f8916acec6801d4d70457d695e1fa148be2cb3b6ba76617c31b55546  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/TEST_RESULTS.md
+0703537d8e51c36d9a89fbc3871df8f4eaa2e00ef41d145abb4d6e90590154b3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_1/TEST_RUN_INSTRUCTIONS.md
+9d71d7397c4d525e743c7e201b3d26ad6cdc3eae55ea59acd6d83806063ccbb2  signal_interpretation/__init__.py
+43eacee2b6b69dc854c6f5c30b7183f1a4c5fbf4790839b2891963419afafe14  signal_interpretation/errors.py
+f747adba93d31876be7b6c442f968cfcdeacb7f040a3824a735bf450b6410940  signal_interpretation/interpreter.py
+bfd9a85382a36c279cab64d1fe658529140a0514392c6f7245749a681bbc7deb  signal_interpretation/journal.py
+f86199e2e638527067911b4b6a69763ddf59249d124a89c2f8a47044cae71437  signal_interpretation/model.py
+9d9f91d050813c9d958fed6616694c78c02f0fa6b68a14299e6ccf337093f302  signal_interpretation/policy.py
+21ab5c57c9ec640990e13ac51666d45afc3b130181116f8faff2f96b52695429  signal_interpretation/tests/conftest.py
+0e87f5a75b9adaf52f7d29ca18bfdc1a41d130178b3273ae484b8a39e14c40ed  signal_interpretation/tests/h71_test_fixtures.py
+f8f56fc0e7ce063c5e8de33aa883c0216c7f65190b8285c6319b06b970fadf86  signal_interpretation/tests/test_a_decision_signal_mapping.py
+ff0e6ba1a4fc37d03d2f25e48163d1571974f6464f69904eb504d5c8936a9f55  signal_interpretation/tests/test_b_determinism_sha256.py
+43cbfa03d55209172d0f02a174b9e29fdb006ece07c2c4b4d67d0e975e4ba56a  signal_interpretation/tests/test_c_idempotency.py
+ceb5e6907e7ad34ee758c27c526ceceb7b52bca5ac47a1103e2fc3b5b9e2dbe1  signal_interpretation/tests/test_d_reset_isolation.py
+9ef68a6a2f85b9d82d5f5b15de2d8f14b1600ad37ac114ee5e4fb53ddc7a111e  signal_interpretation/tests/test_e_immutability_errors.py
+07020d1ca9c3c30b1d767eb13848921ecc9e9ebad8aeae6e1f17111bf12421ef  signal_interpretation/tests/test_f_ast_security.py
