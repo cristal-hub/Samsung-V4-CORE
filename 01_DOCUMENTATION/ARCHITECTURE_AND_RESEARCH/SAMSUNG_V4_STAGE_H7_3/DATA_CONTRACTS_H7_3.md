@@ -1,10 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # DATA_CONTRACTS_H7_3 — КОНТРАКТЫ ДАННЫХ VIRTUAL POSITION MANAGER
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY / ARCHITECTURE
-ONLY — только документы; ноль кода, ноль тестов).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY / ARCHITECTURE ONLY — только
+документы; ноль кода, ноль тестов).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** контракты детализируют DC-7 (`DATA_CONTRACTS.md` §9
 H.6.2 [ФАКТ документа]) с учётом РЕШЁННЫХ решений владельца
 PD-1…PD-20 и коррекций H.7.3.3 (CORRECTION-1…CORRECTION-4 —
@@ -138,7 +138,7 @@ INCREASED/DECREASED — **UNSUPPORTED_IN_V1** (PD-5); `REJECTED_DUPLICATE`
 | `position_policy_version` | str | метка владельца |
 | `position_config_sha256` | str hex64 | N-22 |
 | `data_unavailable_reason` / `rejection_reason` | str \| None | закрытые словари (PD-15; PD-5) |
-| `watermark_after` | Mapping | {applied: (epoch, version) \| None, confirmed: (epoch, version) \| "OPEN", reset_version_anchor: int \| None} — watermark'ы и якорь сброса A на момент перехода (PD-20; CORRECTION-1: confirmed="OPEN" — эпоха открыта, обычных подтверждений ещё нет; первое событие эпохи == A+2 — H7_3_3_RESET_VERSION_TRACE §5.1) |
+| `watermark_after` | Mapping | {applied: (epoch, version) \| None, confirmed: (epoch, version) \| "OPEN", reset_version_anchor: int \| None} — watermark'ы и якорь сброса A на момент перехода (PD-20; CORRECTION-1: confirmed="OPEN" — эпоха открыта, обычных подтверждений ещё нет; первое событие эпохи == A+2 ТОЛЬКО в сценарии A — H7_3_3_RESET_VERSION_TRACE §5.1; сценарий B — K+1 от восстановленного watermark, H.7.3.4) |
 | `processing_timestamp` | str \| None | НЕ-identity (V-9=B) |
 
 Правила (нарушение → `PositionEvaluationError`): диагностические
@@ -213,7 +213,7 @@ H.7.3.2). Сводка:
 | `period_pnl` | float | CUMULATIVE_RESULT | Σ realized_pnl_delta CLOSED-переходов текущей эпохи (обе комиссии внутри delta — Блокер №3); всегда определено |
 | `consecutive_losses` | int | CONSECUTIVE_LOSSES | правила PD-14 |
 | `unrealized_pnl` | float \| None | — (диагностика; PD-9) | только при валидном mark; формула с обеими комиссиями (ACCOUNTING §3) |
-| `freshness` | Mapping | — | {stream_epoch, confirmed_watermark: (epoch, version) \| "OPEN", applied_watermark: (epoch, version) \| None, reset_version_anchor: int \| None, reset_seen: bool} — якоря PD-20 (CORRECTION-1: confirmed="OPEN" до первого события эпохи; первое событие == A+2) |
+| `freshness` | Mapping | — | {stream_epoch, confirmed_watermark: (epoch, version) \| "OPEN", applied_watermark: (epoch, version) \| None, reset_version_anchor: int \| None, reset_seen: bool} — якоря PD-20 (CORRECTION-1: confirmed="OPEN" до первого события эпохи; первое событие == A+2 ТОЛЬКО в сценарии A; сценарий B — K+1 от восстановленного watermark) |
 | `completeness` | Mapping | — | закрытый словарь причин {MARK_NOT_PROVIDED, MARK_STALE, MARK_EPOCH_MISMATCH, UNITS_INCOMPATIBLE, NO_OPEN_POSITION, PNL_UNRESOLVED_PRESENT} |
 
 Инварианты: значение либо надёжно вычислено, либо None с причиной
@@ -288,5 +288,6 @@ PREFIX_NOT_CONFIRMED, WATERMARK_INCONSISTENT} (PROTOCOL-протокол §5).
 | entry fee | вычиталась только exit в realized | accrued_entry_fee на позиции (OPENED); realized = gross − entry − exit (обе, РОВНО один раз; погашение при CLOSED); **H.7.3.3 (CORRECTION-3)**: разделены accrued_entry_fee (непогашенная), fees_paid_total (историческая сумма, никогда не уменьшается; сохраняется при RESET_CLEARING) и exit_fee_amount (конкретного перехода); fees_paid удалён | №3 → CORRECTION-3 |
 | VirtualPosition | без accrued_entry_fee | + accrued_entry_fee (валидация: CLOSED ⇒ 0) | №3 |
 | watermark_after | {applied, confirmed} | + reset_version_anchor (A); confirmed допускает "OPEN" | CORRECTION-1 |
+| recovery-гейт | — | H.7.3.4: согласование H3 restored (K, эпоха, identity) ↔ VPM journal (J) — ТОЧНОЕ равенство K == J при совпадении identity/epoch; J≠K → fail-closed (без автоподгонки); статус RECOVERY_CONSISTENCY_UNPROVEN; данные через публичные state_snapshot()/recover() | CORRECTION-2 H.7.3.4 |
 | словарь причин цены | PRICE_STALE-класс | + PRICE_CAUSALITY_REJECTED (точная семантика) | №2 |
 | словарь protocol_violation | 5 причин | + BASELINE_UNRESOLVED | №1 |

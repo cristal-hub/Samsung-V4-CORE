@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # AUDIT_AND_EVENT_MODEL — МОДЕЛЬ СОБЫТИЙ И АУДИТА ПОЗИЦИЙ
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-11/PD-13/PD-17/
 PD-19/PD-20 с коррекциями H.7.3.2. Словарь исходов — `transition_kind`
 DC-7 [ФАКТ DATA_CONTRACTS.md §9 H.6.2]; журнальная модель — зеркало
@@ -79,8 +79,10 @@ identity-хеш (V-9=B; PD-19).
   accrued_entry_fee И fees_paid_total — СОХРАНЕНЫ без реанимации
   (CORRECTION-3)) + `position_reset_observation`
   (trigger, stream_epoch_after, state_version_after — ЯКОРЬ A новой
-  эпохи: первое обычное событие == A+2 (CORRECTION-1); event_id
-  nullable при trigger="api" [ФАКТ notices.py:134-143]).
+  эпохи: первое обычное событие == A+2 ТОЛЬКО в сценарии A
+  (CORRECTION-1; сценарий B — K+1 от восстановленного watermark,
+  H.7.3.4); event_id nullable при trigger="api" [ФАКТ
+  notices.py:134-143]).
 * **RESET при FLAT:** только `position_reset_observation`.
 * **Повтор RESET (защита глубины):** `position_reset_observation`
   (audit-only; no-op).
@@ -89,15 +91,22 @@ identity-хеш (V-9=B; PD-19).
   signal_sha256; без количественных подмен.
 * **`position_evaluation_error`:** дефект сборки ОДНОГО элемента;
   изолируется; причина из закрытого словаря.
-* **`protocol_violation`** (PD-20; H.7.3.2-словарь причин):
-  GAP_DETECTED / OUT_OF_ORDER / EPOCH_MISMATCH /
+* **`protocol_violation`** (PD-20; словарь причин H.7.3.2,
+  расширенный H.7.3.4): GAP_DETECTED / OUT_OF_ORDER / EPOCH_MISMATCH /
   **BASELINE_UNRESOLVED** / PREFIX_NOT_CONFIRMED /
-  WATERMARK_INCONSISTENT — фиксируются при PositionStateError-отказах
-  протокола (advance/apply/on_reset/guard-ы).
+  WATERMARK_INCONSISTENT / **CONFLICTING_RESET** (повторный notice
+  той же эпохи с другим якорем — F-11/R13) /
+  **RECOVERY_CONSISTENCY_UNPROVEN** (гейт согласованности
+  восстановления не пройден/невыполним — F-12/R14) — фиксируются при
+  PositionStateError-отказах протокола
+  (advance/apply/on_reset/recovery gate).
 * **`position_recovery_completed`** (PD-13): фиксирует успешный
   recover() с digest-якорем журнала (восстановлены состояния,
-  агрегаты, реестры, ОБА watermark'а и epoch_baseline_version всех
-  эпох).
+  агрегаты, реестры, ОБА watermark'а НЕЗАВИСИМО и reset_version_anchor
+  всех эпох; подтверждённые OPENED/CLOSED/RESET_CLEARING повторно не
+  применяются). Возобновление доставки после восстановления — только
+  после RECOVERY_CONSISTENCY gate (H7_3_4_CROSS_RECOVERY_CONSISTENCY_
+  PROTOCOL §2); несоответствие → recovery-наблюдение/protocol_violation.
 
 ## 5. Audit Ledger (H.7.4) — граница (не реализуется)
 

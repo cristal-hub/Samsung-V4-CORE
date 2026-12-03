@@ -1,11 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # ARCHITECTURE — VIRTUAL POSITION MANAGER (RESEARCH ONLY / ARCHITECTURE ONLY)
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; документация, ноль кода, ноль
-тестов).
-**База:** коммит `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2;
-проверено: = 5f91686 + 26 файлов H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; документация, ноль кода, ноль тестов).
+**База:** коммит `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.4;
+проверено: = b90e2f79 + 31 файл H.7.3.3).
 **Стадия:** H.7.3 — Virtual Position Manager (VPM) — архитектура
 H.7.3.2: решения PD-1…PD-20 RESOLVED (H.7.3.1) + устранены три
 блокирующих противоречия (watermark/RESET; циклическая зависимость
@@ -239,19 +238,29 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md.)
   устаревший → StateError; повтор → no-op+observation); якорь A =
   ResetNotice.state_version_after (None → BASELINE_UNRESOLVED —
   fail-closed; CORRECTION-1: первое обычное событие эпохи == A+2 —
-  обязательный initialize потребляет A+1; доказано
-  H7_3_3_RESET_VERSION_TRACE); confirmed := "OPEN";
+  ТОЛЬКО сценарий A (обычный RESET; обязательный initialize потребляет
+  A+1; доказано H7_3_3_RESET_VERSION_TRACE); confirmed := "OPEN";
   RESET_CLEARING при OPEN — без цены/комиссии/PnL,
   pnl_unresolved=True, pre-reset снимок (вкл. accrued_entry_fee и
   fees_paid_total), CLEARED; журнал сохраняется.
 * Recovery (PD-13): replay восстанавливает состояния/агрегаты/
-  реестры/водяные знаки/baseline всех эпох; дефект журнала →
-  UNRECOVERED; «притворное» состояние невозможно.
-* Порядок (PD-20, H.7.3.3): advance-only (подтверждение события —
+  реестры/водяные знаки/якорь всех эпох (ОБА watermark НЕЗАВИСИМО;
+  подтверждённые переходы повторно не применяются); дефект журнала →
+  UNRECOVERED; «притворное» состояние невозможно; восстановление
+  ТОЛЬКО из СВОЕГО PositionJournal (H3 snapshot не источник/доказательство;
+  trace H.3 ≠ PositionJournal). После RECOVERED возобновление доставки —
+  только после RECOVERY_CONSISTENCY gate (identity; epoch; H3 restored
+  version == confirmed РОВНО; J≠K → fail-closed без автоподгонки;
+  RECOVERY_CONSISTENCY_UNPROVEN при недоступности данных) —
+  H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §2; сценарии R1…R16 —
+  H7_3_4_RECOVERY_SCENARIO_MATRIX. Сценарий B (snapshot/restore после
+  событий новой эпохи): следующее событие == K+1 от восстановленного
+  watermark — НЕ A+2.
+* Порядок (PD-20, H.7.3.4): advance-only (подтверждение события —
   до контекста; повтор — идемпотентный no-op; первое событие эпохи
-  == A+2; GAP при нарушении); applied продвигается ТОЛЬКО успешным
-  state-changing переходом (CORRECTION-2); applied ≤ confirmed; цена
-  от watermark'ов не зависит.
+  == A+2 ТОЛЬКО в сценарии A; GAP при нарушении); applied продвигается
+  ТОЛЬКО успешным state-changing переходом (CORRECTION-2); applied ≤
+  confirmed; цена от watermark'ов не зависит.
 
 ## 11. Явные не-цели
 

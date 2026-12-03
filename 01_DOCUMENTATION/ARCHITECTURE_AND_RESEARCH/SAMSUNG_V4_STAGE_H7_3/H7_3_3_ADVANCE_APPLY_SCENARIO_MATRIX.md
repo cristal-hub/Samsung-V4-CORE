@@ -4,6 +4,9 @@
 **Дата:** 2026-12-02 (стадия H.7.3.3 — Targeted Critical Corrections &
 Protocol Consistency Verification; DOCUMENTATION ONLY).
 **База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+
+> **АННОТАЦИЯ H.7.3.4:** матрица H.7.3.3 действует; УТОЧНЕНИЕ H.7.3.4: правило первого события эпохи «v == A+2» в §1 применяется ТОЛЬКО к сценарию A (обычный RESET без snapshot-восстановления); для восстановления из snapshot после событий новой эпохи действует «K+1 от восстановленного watermark» и RECOVERY_CONSISTENCY gate — H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md; recovery-сценарии — H7_3_4_RECOVERY_SCENARIO_MATRIX.md (R1…R16).
+
 **Назначение:** ответ на CORRECTION-2 ТЗ — один канонический порядок,
 единые предусловия advance/context/Risk Gate/apply во ВСЕХ документах
 пакета и полная матрица сценариев. Канонический текст протокола —
@@ -18,7 +21,8 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md §3 (редакция H.7.3.3).
  2. Структурная валидация S (DC-5; self-hash; signal_kind).
  3. advance(rid, S.stream_epoch, S.state_version_after)
     — ЕДИНСТВЕННОЕ подтверждение события (первое событие эпохи:
-    v == A+2; далее v == confirmed+1; повтор — идемпотентный no-op).
+    v == A+2 [H.7.3.4: только сценарий A]; далее v == confirmed+1;
+    повтор — идемпотентный no-op).
  4. confirmed == (S.stream_epoch, S.state_version_after) РОВНО
     (после шага 3 — по построению; проверка «== version − 1»
     ЗАПРЕЩЕНА; неравенства «≥» в адаптере удалены).
@@ -57,7 +61,7 @@ v = S.state_version_after, slot FLAT (если не указано).
 
 | Сценарий | advance | RiskContext | Risk Gate | apply | confirmed (после) | applied (после) |
 |---|---|---|---|---|---|---|
-| 1. Обычный разрешённый ENTRY (FLAT) | advance(S): v == A+2/confirmed+1 → подтверждено (no-op при повторе) | построен: F-1 строго (S-якоря); confirmed == v | verdict.allowed = True | OPENED: accrued/fees_paid_total пополнены; applied := (S.epoch, v) внутри apply | (S.epoch, v) | (S.epoch, v) |
+| 1. Обычный разрешённый ENTRY (FLAT) | advance(S): v == A+2 [H.7.3.4: только сценарий A]/confirmed+1 → подтверждено (no-op при повторе) | построен: F-1 строго (S-якоря); confirmed == v | verdict.allowed = True | OPENED: accrued/fees_paid_total пополнены; applied := (S.epoch, v) внутри apply | (S.epoch, v) | (S.epoch, v) |
 | 2. Обычный запрещённый ENTRY (allowed=False) | advance(S): подтверждено | построен: F-1 строго | verdict.allowed = False → БЕЗ apply | НЕ вызывается (вызов → PositionStateError) | (S.epoch, v) | без изменений |
 | 3. EXIT при открытой позиции | advance(S): подтверждено | построен (F-1) | allowed = True | CLOSED: realized = gross − accrued − exit_fee; fees_paid_total += exit; accrued → 0; applied := (S.epoch, v) | (S.epoch, v) | (S.epoch, v) |
 | 4. EXIT при FLAT | advance(S): подтверждено | построен (F-1) | allowed = True | EXIT_IGNORED_NO_POSITION (диагностика; diag dedup; состояние не меняется; applied НЕ двигается) | (S.epoch, v) | без изменений |
@@ -91,7 +95,7 @@ v = S.state_version_after, slot FLAT (если не указано).
 
 | Точка | PROTOCOL §3 | PUBLIC_API §3 | LIFECYCLE §3 | MATRIX (этот документ) |
 |---|---|---|---|---|
-| advance: первое событие эпохи v == A+2; далее +1; повтор no-op; чужая эпоха → StateError | §1.2-§1.3, §5 | advance() docstring | страж 3 | строки 1-12 |
+| advance: первое событие эпохи v == A+2 [H.7.3.4: только сценарий A]; далее +1; повтор no-op; чужая эпоха → StateError | §1.2-§1.3, §5 | advance() docstring | страж 3 | строки 1-12 |
 | apply предусловие: confirmed == (S.epoch, S.version_after) РОВНО | §3 шаг 4, §3.1 | apply() docstring | страж 3 | строки 1-12 |
 | applied: только успешный state-changing, внутри apply | §3 шаг 9 | apply() docstring | страж 9 | строки 1/3/11 |
 | цена: без watermark-зависимости; якоря сигнала | §4 | apply() docstring | страж 5 | строка 7 |

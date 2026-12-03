@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # IDEMPOTENCY_REPLAY_AND_RESET — ИДЕМПОТЕНТНОСТЬ, ПОВТОРЫ, RESET
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-13/PD-17/PD-20
 с коррекциями H.7.3.3 (CORRECTION-1/2/3). Прецеденты [ФАКТ]: P-19,
 реестр Reader'а по decision_sha256 с очисткой при RESET
@@ -110,11 +110,25 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
    записей в record_index-порядке: state-changing переходы (с
    перепроверкой transition_sha256/record_sha256 и инвариантов)
    восстанавливают slot-состояния (вкл. accrued_entry_fee и
-   fees_paid_total — CORRECTION-3), агрегаты, ОБА watermark'а,
+   fees_paid_total — CORRECTION-3), агрегаты, ОБА watermark'а
+   (НЕЗАВИСИМО — приравнивание applied←confirmed запрещено),
    **reset_version_anchor** (из on_reset-записей: A =
    notice.state_version_after; CORRECTION-1) и статус эпохи
    OPEN/подтверждено, state-registry; диагностические записи — diag
-   dedup; RESET-записи — смена эпох по правилам §5. Завершение →
+   dedup; RESET-записи — смена эпох по правилам §5. Подтверждённые
+   OPENED/CLOSED/RESET_CLEARING НЕ применяются повторно
+   (state-registry + терминальность). Восстановление — ТОЛЬКО из
+   СВОЕГО append-only PositionJournal: H3 snapshot не является
+   источником или доказательством восстановления VPM, а
+   execution_trace() H.3 не является заменой PositionJournal
+   (разделение ответственности — протокол
+   H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §6). После RECOVERED
+   возобновление доставки — только после RECOVERY_CONSISTENCY gate
+   (§2 протокола): identity; epoch; H3 restored state_version ==
+   confirmed РОВНО (J < K и K < J — BLOCK без автоподгонки;
+   противоречие/недоступность данных → RECOVERY_CONSISTENCY_UNPROVEN,
+   fail-closed). Матрица сценариев —
+   H7_3_4_RECOVERY_SCENARIO_MATRIX.md (R1…R16). Завершение →
    position_recovery_completed (digest-якорь).
 3. **Replay нескольких эпох (§8 ТЗ):** журнал содержит все эпохи
    подряд; replay обрабатывает их в порядке записей: каждая
@@ -147,7 +161,7 @@ ResetNotice (DC-2 [ФАКТ]) — единственный управляющи�
    watermark'а (confirmed → "OPEN"; applied → None);
    reset_version_anchor = notice.state_version_after (BASELINE_UNRESOLVED
    при None — CORRECTION-1: якорь = версия самого сброса; первое
-   обычное событие эпохи == A+2).
+   обычное событие эпохи == A+2 ТОЛЬКО в сценарии A — H.7.3.4).
 2. **(б)** Append-only аудит сохраняется: журнал НЕ очищается;
    RESET-факт — position_reset_observation + (при OPEN)
    RESET_CLEARING с pre-reset снимком (вкл. accrued_entry_fee —
@@ -176,6 +190,10 @@ streak не меняются; RiskContext новой эпохи — с нуля
 | S-8 | Replay с отсутствующим фрагментом | §4.4: StateError; UNRECOVERED | частичное «восстановление» |
 | S-9 | Повторное получение старого события после RESET | epoch-страж → StateError (EPOCH_MISMATCH); advance старой эпохи не подтверждает ничего | воскресение позиции/ложный префикс |
 | S-10 | Перезапуск при неполном журнале | §4.5: UNRECOVERED; все операции → StateError; fees_paid_total восстанавливается только из полного журнала | «притворное» состояние |
+| S-12 | Snapshot/restore после событий новой эпохи (сценарий B) | следующий event == K+1 от ВОССТАНОВЛЕННОГО watermark (K == J строго; гейт C-1…C-10); НЕ A+2 | автоперескок/автооткат watermark (R5/R6) |
+| S-13 | Повторный RESET той же эпохи с другим якорем | CONFLICTING_RESET → PositionStateError (F-11/R13) | «мягкий» no-op по эпохе без проверки якоря |
+| S-14 | Дубль последнего event после recovery | идемпотентный no-op (F-2); H3 сам отклоняет дубли (курсоры verbatim [S-5]) | повторный apply через реестр |
+| S-15 | Гейт согласованности невыполним (данные недоступны) | RECOVERY_CONSISTENCY_UNPROVEN — доставка запрещена (F-12/R14) | продолжение «по умолчанию» |
 | S-11 | api-RESET без state_version_after | BASELINE_UNRESOLVED (fail-closed) до RESET с якорем/recover | произвольный baseline/GAP-риск |
 
 Ни один сценарий не приводит к: восстановлению старой позиции;
@@ -188,7 +206,7 @@ v > confirmed+1).
 
 | Слой | RESET-поведение [ФАКТ] | Согласование |
 |---|---|---|
-| H.3 | RESET: состояние сброшено, epoch+1, state_version монотонно (+1; event/api); далее ОБЯЗАТЕЛЬНЫЙ initialize() — version+1, эпоха сохранена [ФАКТ instance.py:307-311,375-381,575-596; lifecycle.py:33-34/70-71] | reset_version_anchor = state_version_after (A); первое обычное событие эпохи == A+2 (CORRECTION-1; протокол §1.3) |
+| H.3 | RESET: состояние сброшено, epoch+1, state_version монотонно (+1; event/api); далее ОБЯЗАТЕЛЬНЫЙ initialize() — version+1, эпоха сохранена [ФАКТ instance.py:307-311,375-381,575-596; lifecycle.py:33-34/70-71] | reset_version_anchor = state_version_after (A); первое обычное событие эпохи == A+2 ТОЛЬКО в сценарии A (CORRECTION-1; протокол §1.3; H.7.3.4) |
 | H.6 | decide(kind="reset") → reset_record (state_version_after, stream_epoch_after) [ФАКТ decision_journal.py:84-106] | якорь сохраняется при replay |
 | H.7.0 Reader | очистка реестров; floor=epoch_after; журнал сохранён; повторный RESET не выдаётся [ФАКТ] | VPM зеркалит |
 | H.7.1/H.7.2 | очистка реестров; floor; повтор → no-op+audit; устаревший → StateError | VPM зеркалит |

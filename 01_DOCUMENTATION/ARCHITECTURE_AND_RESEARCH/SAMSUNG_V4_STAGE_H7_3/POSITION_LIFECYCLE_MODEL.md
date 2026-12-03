@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # POSITION_LIFECYCLE_MODEL — МОДЕЛЬ ЖИЗНЕННОГО ЦИКЛА ПОЗИЦИИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-2/PD-5/
 PD-6/PD-11/PD-15/PD-17/PD-18/PD-20 с коррекциями H.7.3.3
 (CORRECTION-1/2/3). Словари — `DATA_CONTRACTS_H7_3.md` §4; ошибки —
@@ -152,4 +152,5 @@ UNSUPPORTED_IN_V1 (PD-2/PD-5/PD-6); order-like — домен H.7.5 (N-12
 | apply() (PUBLIC_API §3) ↔ стражи §3 | идентичный порядок шагов 0–9; advance-only протокол (confirm_transition_applied удалён — Блокер №2) |
 | accounting (ACCOUNTING §2) | OPENED — начисление accrued_entry_fee и fees_paid_total без realized; CLOSED — обе комиссии РОВНО один раз (fees_paid_total == entry+exit сохраняет обе); CLEARED — вне статистики, accrued/fees_paid_total сохранены |
 | закрытая позиция под старым id | невозможна (терминальность + новый seq/id — PD-1) |
-| watermark/baseline (протокол §1) | advance-подтверждение до контекста (первое событие эпохи == A+2 — CORRECTION-1); applied — только успешный state-changing переход (CORRECTION-2); BASELINE_UNRESOLVED — fail-closed |
+| watermark/baseline (протокол §1) | advance-подтверждение до контекста (первое событие эпохи == A+2 — ТОЛЬКО сценарий A; сценарий B — K+1 от восстановленного watermark, H.7.3.4); applied — только успешный state-changing переход (CORRECTION-2); BASELINE_UNRESOLVED — fail-closed |
+| recovery (протокол H7_3_4 §2) | recover() из СВОЕГО журнала; оба watermark независимо; возобновление доставки — только после RECOVERY_CONSISTENCY gate (K == J; J≠K → fail-closed) |

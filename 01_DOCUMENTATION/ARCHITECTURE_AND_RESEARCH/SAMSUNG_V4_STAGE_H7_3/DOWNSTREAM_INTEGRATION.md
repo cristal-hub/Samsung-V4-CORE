@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # DOWNSTREAM_INTEGRATION — ИНТЕГРАЦИЯ СО СЛОЯМИ НИЖЕ И ПРЕДЫДУЩИМИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** границы реализуют РЕШЁННЫЕ решения владельца PD-6/PD-13/
 PD-16/PD-20 с коррекциями H.7.3.2 (Блокеры №1/№2). Границы: Risk
 Gate (сверху), glue-протокол порядка (PD-20), Audit Ledger H.7.4
@@ -58,7 +58,26 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md):
    ослабляется); mark для снимков — ReferencePrice (PD-9/PD-10).
 4. **RESET:** glue доставляет ResetNotice до элементов новой эпохи;
    ОБЯЗАТЕЛЬНО выполняет reinitialize() + activate() (H.5 R-5) до
-   первого события. НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.3: для api-сбросов
+   первого события.
+4b. **Восстановление snapshot/restore (H.7.3.4 — ОБЯЗАТЕЛЬСТВО GLUE):
+   RECOVERY_CONSISTENCY gate.** Restore H3 и recover() VPM — решения
+   владельца/glue (restore НЕ входит в orchestration H.5 [ФАКТ S-7]).
+   До возобновления доставки событий glue обязан на ПУБЛИЧНЫХ API
+   доказать согласованность (C-1…C-10 — протокол
+   H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §2): identity (8 полей
+   конверта; H3 restore сам отклоняет чужой identity [S-3]); epoch
+   (state_payload()/state_sha256() H3 [S-10] ↔ state_snapshot() VPM);
+   **H3 restored state_version (возвращаемое значение
+   restore_snapshot() [S-3]) == VPM confirmed watermark РОВНО**;
+   оба recovery завершены (RECOVERED); нет пропусков/конфликтных
+   RESET/незавершённых операций. H3 restored K > VPM confirmed J →
+   BLOCK (без автоперескока VPM); K < J → BLOCK (без автоотката;
+   snapshot устарел); данные недоступны/противоречивы →
+   RECOVERY_CONSISTENCY_UNPROVEN (fail-closed; доставка запрещена).
+   Подмены запрещены: H3 snapshot не восстанавливает VPM; VPM journal
+   не восстанавливает H3; execution_trace() H.3 не заменяет
+   PositionJournal. Сценарии — H7_3_4_RECOVERY_SCENARIO_MATRIX
+   (R1…R16). НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.3: для api-сбросов
    передавать в ResetNotice фактическую H.3-версию (поле
    state_version_after существует и Optional [ФАКТ notices.py];
    данные есть в DispatchOutcome api-сброса [ФАКТ

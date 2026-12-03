@@ -1,23 +1,26 @@
-# SAMSUNG V4 — STAGE H.7.3.3
-# README — VIRTUAL POSITION MANAGER: TARGETED CRITICAL CORRECTIONS & PROTOCOL CONSISTENCY VERIFICATION (RESEARCH ONLY)
+# SAMSUNG V4 — STAGE H.7.3.4
+# README — VIRTUAL POSITION MANAGER: RESET / SNAPSHOT-RESTORE / VPM RECOVERY CONSISTENCY (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (стадия H.7.3.3 — Targeted Critical Corrections &
-Protocol Consistency Verification: после независимой проверки H.7.3.2
-выполнены четыре адресных коррекции — CORRECTION-1 (baseline новой
-эпохи подтверждён фактическим поведением H.3/H.5: первое обычное
-событие эпохи == ResetNotice.state_version_after + 2), CORRECTION-2
-(единый канонический порядок advance/context/Risk Gate/apply + матрица
-12 сценариев), CORRECTION-3 (разделение accrued_entry_fee /
-fees_paid_total / exit_fee_amount), CORRECTION-4 (пересчёт количества
-документов манифеста); полный кросс-документальный аудит 30
-.md-документов; решения PD-1…PD-20 сохранены).
+**Дата:** 2026-12-02 (стадия H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency — Targeted Architecture Correction: после
+независимого review H.7.3.3 выполнена адресная коррекция протокола
+версий — правило «первое событие эпохи == ResetNotice.state_version_
+after + 2» ОГРАНИЧЕНО сценарием A (обычный RESET без
+snapshot-восстановления); для сценария B (snapshot после нескольких
+событий новой эпохи) введён протокол согласования трёх состояний
+(H3 restored state / VPM recover() из PositionJournal / event stream):
+следующее событие == K+1 от ВОССТАНОВЛЕННОГО подтверждённого
+watermark при строгом равенстве K == J (гейт RECOVERY_CONSISTENCY
+C-1…C-10); 16 fail-closed сценариев (R1…R16); разделение
+ответственности H3 snapshot ↔ VPM journal; advance/apply и fees из
+H.7.3.3 — без регрессий (NO CHANGE). Решения PD-1…PD-20 сохранены).
 **Стадия:** H.7.3 — Virtual Position Manager (VPM) — архитектура
-H.7.3.3, DOCUMENTATION ONLY / RESEARCH ONLY.
+H.7.3.4, DOCUMENTATION ONLY / RESEARCH ONLY.
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
-**База поставки:** коммит `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8`
-(проверено: = 5f91686 + ровно 26 файлов H.7.3.2 — поставка H.7.3.2,
+**База поставки:** коммит `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`
+(проверено: = b90e2f79 + ровно 31 файл H.7.3.3 — поставка H.7.3.3,
 загруженная владельцем; других изменений нет).
 **Архитектурная основа (проверена по фактическому коду, [ФАКТ]):**
 H.6.2+H.6.2.1, H.5, H.6, H.7.0, H.7.1, H.7.2.3. Пакет `risk_gate/`
@@ -84,7 +87,7 @@ VPM НЕ: генерирует сигналы; считает индикатор
 (N-12 — H.7.5); поддерживает partial close/пирамидинг (PD-2/PD-5);
 конвертирует валюты (PD-12); агрегирует кросс-экземплярно (PD-10).
 
-## 2. Состав поставки (31 файл: 30 .md + manifest)
+## 2. Состав поставки (36 файлов: 35 .md + manifest)
 
 ```
 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/
@@ -113,21 +116,27 @@ VPM НЕ: генерирует сигналы; считает индикатор
     H7_3_2_CORRECTION_REPORT.md             — ИСТОРИЧЕСКИЙ протокол H.7.3.2 (аннотация H.7.3.3)
     H7_3_2_CROSS_DOCUMENT_AUDIT.md          — ИСТОРИЧЕСКИЙ аудит H.7.3.2 (аннотация H.7.3.3)
     H7_3_2_OWNER_DECISION_RESOLUTION.md     — ИСТОРИЧЕСКОЕ соответствие решений (аннотация)
-    H7_3_3_CORRECTION_REPORT.md             — НОВЫЙ: протокол коррекций CORRECTION-1…4
-    H7_3_3_CROSS_DOCUMENT_AUDIT.md          — НОВЫЙ: полный аудит 30 .md-документов
-    H7_3_3_RESET_VERSION_TRACE.md           — НОВЫЙ: фактическая трассировка версий/эпох
-    H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md — НОВЫЙ: матрица 12 сценариев протокола
-    H7_3_3_FEES_ACCOUNTING_VERIFICATION.md  — НОВЫЙ: проверка модели комиссий
-    SHA256_MANIFEST.txt                     — 30 записей (manifest исключён)
+    H7_3_3_CORRECTION_REPORT.md             — протокол H.7.3.3 (аннотация H.7.3.4)
+    H7_3_3_CROSS_DOCUMENT_AUDIT.md          — аудит H.7.3.3 (исторический)
+    H7_3_3_RESET_VERSION_TRACE.md           — трассировка H.7.3.3 (аннотация H.7.3.4)
+    H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md — матрица H.7.3.3 (аннотация H.7.3.4)
+    H7_3_3_FEES_ACCOUNTING_VERIFICATION.md  — проверка комиссий H.7.3.3
+    H7_3_4_CORRECTION_REPORT.md             — НОВЫЙ: протокол коррекции H.7.3.4
+    H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md  — НОВЫЙ: трассировка snapshot/restore (S-1…S-10)
+    H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md — НОВЫЙ: гейт RECOVERY_CONSISTENCY C-1…C-10
+    H7_3_4_RECOVERY_SCENARIO_MATRIX.md      — НОВЫЙ: матрица R1…R16
+    H7_3_4_CROSS_DOCUMENT_AUDIT.md          — НОВЫЙ: аудит редакции H.7.3.4
+    SHA256_MANIFEST.txt                     — 35 записей (manifest исключён)
 ```
 
 ## 3. Порядок чтения
 
 1. Этот README (статус и границы).
-2. `H7_3_3_CORRECTION_REPORT.md` (что и почему исправлено — главная
-   точка входа H.7.3.3) → `H7_3_3_RESET_VERSION_TRACE.md` (доказательства
-   CORRECTION-1) → `H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md` (CORRECTION-2)
-   → `H7_3_3_FEES_ACCOUNTING_VERIFICATION.md` (CORRECTION-3).
+2. `H7_3_4_CORRECTION_REPORT.md` (что и почему исправлено — главная
+   точка входа H.7.3.4) → `H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md`
+   (факты кода snapshot/restore) →
+   `H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md` (гейт C-1…C-10) →
+   `H7_3_4_RECOVERY_SCENARIO_MATRIX.md` (R1…R16).
 3. `H7_3_2_OWNER_DECISION_RESOLUTION.md` (сохранение решений) →
    `OWNER_DECISION_MATRIX.md` → `H7_3_1_OWNER_DECISIONS.md`
    (первоначальные формулировки).
@@ -145,20 +154,23 @@ VPM НЕ: генерирует сигналы; считает индикатор
 ## 4. Статус и границы
 
 * Архитектура — [ФИНАЛИЗИРОВАНА: PD-1…PD-20 RESOLVED + коррекции
-  H.7.3.2/H.7.3.3 выполнены]; все 30 документов описывают одну
-  архитектуру H.7.3.3 (проверка — H7_3_3_CROSS_DOCUMENT_AUDIT.md;
+  H.7.3.2…H.7.3.4 выполнены]; все 35 документов описывают одну
+  архитектуру H.7.3.4 (проверка — H7_3_4_CROSS_DOCUMENT_AUDIT.md;
   вердикт PASS).
 * Изменённые файлы вне каталога H7.3: **0** (CHANGE_REPORT §5);
   код/тесты/секреты: отсутствуют; H2/H3/H5/H6/H7.0/H7.1/H7.2 не
   менялись; DC-1…DC-6 не менялись.
-* Прецеденты [ФАКТ] ссылаются на код баз 1237f7e/5f91686/b90e2f79.
+* Прецеденты [ФАКТ] ссылаются на код баз 1237f7e/5f91686/b90e2f79/
+b8d7314.
 * Оставшиеся зависимости (обязательства glue/provider, вне VPM) —
-  H7_3_3_CORRECTION_REPORT §5: (1) правило A+2 опирается на
-  публичные контракты жизненного цикла H.3/H.5 (переопределение —
-  только при их изменении владельцем); (2) bootstrap-версия эпохи 1
-  (first-observation, нижняя граница v ≥ 2); (3) api-ResetNotice-якорь
-  версии; (4) provider-политика same-event цен; (5) будущие стадии
-  (H.7.4/H.7.5/H.7.6).
+  H7_3_4_CORRECTION_REPORT §5: (1) RECOVERY_CONSISTENCY gate —
+  обязательство glue на публичных API (новый контракт H3/H5 не
+  требуется); RECOVERY_CONSISTENCY_UNPROVEN при недоступности данных;
+  (2) правило A+2 (сценарий A) опирается на публичные контракты
+  жизненного цикла H.3/H.5; (3) bootstrap-версия эпохи 1
+  (first-observation, v ≥ 2); (4) api-ResetNotice-якорь версии;
+  (5) provider-политика same-event цен; (6) CONFLICTING_RESET требует
+  владельческого разрешения; (7) будущие стадии (H.7.4/H.7.5/H.7.6).
 * Данная поставка — архитектурная редакция для последующей
   независимой проверки владельцем (не «принятая» и не «протестированная
   локально» стадия).

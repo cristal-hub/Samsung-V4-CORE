@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
 коррекциями H.7.3.3 (CORRECTION-1: якорь A = ResetNotice.state_version_after,
 первое событие эпохи == A+2 — доказано H7_3_3_RESET_VERSION_TRACE;
@@ -75,11 +75,18 @@ class VirtualPositionManager:
         """Подтверждение обработки обычного события конвейером (БЕЗ
         позиционных действий) — ЕДИНСТВЕННЫЙ канал подтверждения
         (CORRECTION-2). Правила (протокол §1/§5):
-        - ПЕРВОЕ событие после RESET: v == reset_version_anchor + 2
-          РОВНО, где anchor = ResetNotice.state_version_after
-          (доказано: сброс потребил A, обязательный initialize — A+1,
-          эпоха сохранена; H7_3_3_RESET_VERSION_TRACE §5.1);
+        - ПЕРВОЕ событие после RESET (сценарий A — обычный RESET без
+          snapshot-восстановления; статус эпохи "OPEN"): v ==
+          reset_version_anchor + 2 РОВНО, где anchor =
+          ResetNotice.state_version_after (доказано: сброс потребил A,
+          обязательный initialize — A+1, эпоха сохранена;
+          H7_3_3_RESET_VERSION_TRACE §5.1);
         - последующие: v == confirmed+1;
+        - СЦЕНАРИЙ B (после snapshot/restore, эпоха уже имеет
+          подтверждения): v == confirmed + 1 от ВОССТАНОВЛЕННОГО
+          watermark (K+1 при восстановленном K) — НЕ A+2; возобновление
+          доставки — только после RECOVERY_CONSISTENCY gate
+          (H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §2/§4);
         - ПЕРВАЯ эпоха (bootstrap, сброса не было): first-observation
           с нижней границей v ≥ 2 (точное значение зависит от
           bootstrap владельца — задокументированная зависимость);
@@ -129,9 +136,11 @@ class VirtualPositionManager:
         → StateError; повтор → no-op+observation); якорь новой эпохи:
         reset_version_anchor = notice.state_version_after (None →
         BASELINE_UNRESOLVED — fail-closed; CORRECTION-1: якорь — ВЕРСИЯ
-        САМОГО СБРОСА; первое обычное событие эпохи == A+2, т.к.
-        обязательный initialize() потребляет A+1 — доказано
-        H7_3_3_RESET_VERSION_TRACE); confirmed := "OPEN" (обычных
+        САМОГО СБРОСА; первое обычное событие эпохи == A+2 ТОЛЬКО в
+        сценарии A (обычный RESET), т.к. обязательный initialize()
+        потребляет A+1 — доказано H7_3_3_RESET_VERSION_TRACE;
+        сценарий B — K+1 от восстановленного watermark,
+        H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL); confirmed := "OPEN" (обычных
         подтверждений ещё нет); applied → None; при OPEN —
         RESET_CLEARING (PD-11: без цены/комиссии/PnL;
         pnl_unresolved=True; pre-reset снимок с accrued_entry_fee и
@@ -141,12 +150,23 @@ class VirtualPositionManager:
     # --- восстановление (PD-13) -------------------------------------
     def recover(self) -> None:
         """Детерминированный replay журнала: state-changing переходы
-        (перепроверка хешей/инвариантов), диагностические записи,
-        ОБА watermark'а И reset_version_anchor каждой эпохи (якорь A
-        = ResetNotice.state_version_after; CORRECTION-1; из
-        on_reset-записей — протокол §1.3.6). Успех → RECOVERED +
-        position_recovery_completed;
-        дефект → PositionStateError (UNRECOVERED; fail-closed)."""
+        (перепроверка хешей/инвариантов; БЕЗ повторного применения
+        подтверждённых OPENED/CLOSED/RESET_CLEARING — state-registry),
+        диагностические записи, ОБА watermark'а И reset_version_anchor
+        каждой эпохи (якорь A = ResetNotice.state_version_after;
+        CORRECTION-1; из on_reset-записей — протокол §1.3.6); оба
+        watermark восстанавливаются НЕЗАВИСИМО (приравнивание
+        applied←confirmed запрещено). Успех → RECOVERED +
+        position_recovery_completed; ВОССТАНОВЛЕНИЕ ТОЛЬКО ИЗ
+        СОБСТВЕННОГО PositionJournal — H3 snapshot не является
+        источником или доказательством восстановления VPM (протокол
+        H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §6). После
+        RECOVERED возобновление доставки событий — только после
+        RECOVERY_CONSISTENCY gate (C-1…C-10: identity 8 полей; epoch;
+        H3 restored state_version == confirmed РОВНО; протокол §2);
+        несоответствие или недоступность данных →
+        RECOVERY_CONSISTENCY_UNPROVEN (fail-closed).
+        Дефект → PositionStateError (UNRECOVERED; fail-closed)."""
 
     # --- чтение состояния -------------------------------------------
     def is_applied(self, rid: str, decision_sha256: str) -> bool: ...
@@ -166,8 +186,8 @@ class VirtualPositionManager:
 
     def state_snapshot(self) -> Mapping[str, Any]:
         """Детерминированный JSON-снимок (реестры, watermark'и,
-        reset_version_anchor, slot-состояния, статус
-        восстановления)."""
+        reset_version_anchor, slot-состояния, статус восстановления;
+        данные RECOVERY_CONSISTENCY gate — протокол §2)."""
 
     @property
     def journal(self) -> PositionJournal: ...
@@ -175,7 +195,10 @@ class VirtualPositionManager:
     def config_sha256(self) -> str: ...
     @property
     def recovery_status(self) -> str:
-        """UNRECOVERED | RECOVERED_EMPTY | RECOVERED (PD-13)."""
+        """UNRECOVERED | RECOVERED_EMPTY | RECOVERED (PD-13);
+        RECOVERY_CONSISTENCY_UNPROVEN — гейт согласованности с
+        восстановленным H3 state не пройден/невыполним (H.7.3.4:
+        протокол §2/§7; доставка запрещена)."""
 ```
 
 **Изменение H.7.3.3 (CORRECTION-1/2):** якорь новой эпохи —

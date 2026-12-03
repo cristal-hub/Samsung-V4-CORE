@@ -7,6 +7,8 @@ ONLY — только документы; ноль кода, ноль тесто
 **База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2;
 проверено: = 5f91686 + ровно 26 файлов H.7.3.2 — поставка H.7.3.2,
 загруженная владельцем).
+> **АННОТАЦИЯ H.7.3.4:** документ — ИСТОРИЧЕСКИЙ протокол коррекций H.7.3.3. УТОЧНЕНИЕ (CORRECTION-1 H.7.3.4): правило A+2 §1.2 ограничено сценарием A (обычный RESET без snapshot-восстановления); для сценария B (snapshot после событий новой эпохи) действует правило восстановленного watermark (K+1) с гейтом RECOVERY_CONSISTENCY — H7_3_4_CORRECTION_REPORT.md и H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md.
+
 **Назначение:** протокол четырёх адресных коррекций после независимой
 проверки H.7.3.2, с каскадными правками и полным кросс-документальным
 аудитом (`H7_3_3_CROSS_DOCUMENT_AUDIT.md`). Решения PD-1…PD-20 НЕ
@@ -57,6 +59,10 @@ ONLY — только документы; ноль кода, ноль тесто
 ОБЫЧНОЕ событие новой эпохи несёт state_version_after == A + 2,
 где A = ResetNotice.state_version_after. Версии A (сброс) и A+1
 (обязательный initialize) DecisionEvent не порождают →
+[H.7.3.4: правило действует ТОЛЬКО для сценария A — обычный RESET
+без snapshot-восстановления; для сценария B действует K+1 от
+восстановленного watermark — H7_3_4_CROSS_RECOVERY_CONSISTENCY_
+PROTOCOL]
 DecisionEvent-цепочка эпохи начинается с A+2. VPM НЕ принимает
 «первую наблюдённую версию» в пост-reset эпохах; отсутствие якоря
 (api-ResetNotice с None) → BASELINE_UNRESOLVED (fail-closed).
@@ -90,7 +96,8 @@ S.version_after − 1)» при advance-first-порядке, а PUBLIC_API — 
 Единый канонический порядок (10 шагов — EVENT_ORDERING §3;
 проверяемая матрица — H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX):
 1) SignalRecord → 2) структурная валидация → 3) advance(S) (первое
-событие эпохи == A+2; далее +1; повтор — no-op) → 4) confirmed ==
+событие эпохи == A+2 [H.7.3.4: только сценарий A]; далее +1; повтор —
+no-op) → 4) confirmed ==
 (S.epoch, S.version_after) РОВНО → 5) RiskContext строго F-1 → Risk
 Gate → 6) allowed=False — без позиционного изменения → 7) allowed=True
 — цена+стражи → 8) apply() → 9) applied продвигается ТОЛЬКО успешным

@@ -1,15 +1,18 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # EVENT_ORDERING_AND_FRESHNESS_PROTOCOL — СТРОГИЙ ПРОТОКОЛ ПОРЯДКА СОБЫТИЙ И СВЕЖЕСТИ (PD-20)
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections &
-Protocol Consistency Verification; DOCUMENTATION ONLY / ARCHITECTURE
-ONLY).
-**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY / ARCHITECTURE ONLY).
+**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 **Статус:** [УТВЕРЖДЕНО РЕШЕНИЕМ ВЛАДЕЛЬЦА PD-20; редакция H.7.3.3
 устраняет CORRECTION-1 (baseline новой эпохи подтверждён фактическим
 поведением H.3/H.5 — см. `H7_3_3_RESET_VERSION_TRACE.md`) и
 CORRECTION-2 (единый канонический порядок advance/context/Risk Gate/
-apply — см. `H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md`)]. Реализует
+apply — см. `H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md`); редакция
+H.7.3.4 разделяет сценарий A (обычный RESET: первое событие == A+2)
+и сценарий B (snapshot/restore после событий новой эпохи: следующее
+событие == K+1 от восстановленного watermark) — см.
+`H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md`)]. Реализует
 строгую per-event advancement model. НЕ ослабляет H7.2.3 (F-1:
 строгое равенство `context.stream_epoch == signal.stream_epoch` И
 `context.state_version == signal.state_version_after` [ФАКТ
@@ -48,10 +51,15 @@ DATA_CONTRACTS_H7_2 §F-1]). Изменения против H.7.3.2 — §9.
    pre_reset+2; динамической трассировкой
    scripts/h733_reset_trace.py): **первый ОБЫЧНЫЙ event/DecisionEvent
    новой эпохи несёт state_version_after = A + 2, где A =
-   ResetNotice.state_version_after**. Версии A (сам сброс) и A+1
+   ResetNotice.state_version_after — ТОЛЬКО в сценарии A (обычный
+   RESET без snapshot-восстановления; правило действует для первого
+   OPEN→подтверждение перехода эпохи)**. Версии A (сам сброс) и A+1
    (обязательный initialize) потребляются БЕЗ DecisionEvent — они
    невидимы downstream (сброс виден через ResetNotice; initialize —
-   только через ReinitializeResult на стороне glue).
+   только через ReinitializeResult на стороне glue). После того как
+   эпоха имеет хотя бы одно подтверждение, действует правило
+   confirmed+1 — в том числе после snapshot/restore (сценарий B:
+   следующее событие == K+1 при восстановленном K; §1.3.9).
 6. `ResetNotice` (DC-2): `stream_epoch_after: int`,
    `state_version_after: Optional[int]` [ФАКТ notices.py:108-115;
    reader.py:961-968 заполняет из DispatchOutcome]. Для
@@ -62,6 +70,17 @@ DATA_CONTRACTS_H7_2 §F-1]). Изменения против H.7.3.2 — §9.
    при bootstrap из snapshot-restore, snapshot_version + 1
    (restore заменяет состояние VERBATIM, instance.py:736-742;
    трассировка D: restore=3, первое событие=4).
+8. **Snapshot/restore [ФАКТ, H.7.3.4]:** restore_snapshot() заменяет
+   состояние VERBATIM и возвращает восстановленную версию
+   (instance.py:688-756); identity конверта — 8 иммутабельных полей
+   (identity.py:17-23), побитовая проверка restore'ом; снапшоты
+   статусов INITIALIZED/ACTIVE/PAUSED; trace H.3 не очищается и
+   записи restore не создаёт; restore НЕ вызывается компонентами
+   H.5 (уровень владельца/glue); cross-epoch restore откатывает эпоху
+   verbatim и H.3 принимает события старой эпохи (опасный путь —
+   fail-closed downstream по эпохе). Полная трассировка —
+   H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md; протокол восстановления —
+   H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md.
 8. start/pause/resume/snapshot состояние НЕ меняют; restore_snapshot
    заменяет состояние verbatim (без потребления версии); fail()
    состояние сохраняет; повторный RESET возможен только через
@@ -100,7 +119,8 @@ A (сброс) и A+1 (обязательный initialize) в подтверж�
 
 ```
 E.stream_epoch == confirmed.stream_epoch
-И (первое событие эпохи: E.state_version_after == A + 2, см. §1.3)
+И (первое событие эпохи сценария A: E.state_version_after == A + 2,
+    см. §1.3; сценарий B — §1.3.9: K+1 от восстановленного watermark)
 ИЛИ (последующие:   E.state_version_after == confirmed.version + 1)
 ```
 
@@ -111,29 +131,34 @@ E.stream_epoch == confirmed.stream_epoch
 
 1. **Как VPM узнаёт исходную версию первой записи новой эпохи.**
    Из публичного якоря DC-2: `A = ResetNotice.state_version_after`.
-   Детерминированное правило (ДОКАЗАНО, §0.3-§0.5): первое обычное
-   событие эпохи несёт `state_version_after == A + 2`. Доказательство:
+   Детерминированное правило сценария A (ДОКАЗАНО, §0.3-§0.5): первое
+   обычное событие эпохи несёт `state_version_after == A + 2`
+   (сценарий B — §1.3.9). Доказательство:
    (а) сброс потребляет A [instance.py:577-579, 379-383]; (б)
    единственный выход из RESET — initialize() [lifecycle.py:70-71,
    33-34], который потребляет ровно A+1 и сохраняет эпоху
    [instance.py:307-311]; (в) start() состояние не меняет; (г)
    process_event только в ACTIVE [instance.py:405-407] и потребляет
    +1; (д) никакая другая операция не потребляет версию, оставаясь
-   в эпохе E+1 (restore заменяет состояние verbatim —
-   instance.py:736-742 — и любой снапшот этой же эпохи может иметь
-   версию только A+1, снят после обязательного initialize; снапшоты
-   статуса RESET запрещены [lifecycle.py:37-40]); (е) подтверждено
-   тестами принятых стадий (test_b_lifecycle.py:88-152;
-   test_f_event_loop.py:393-398) и динамической трассировкой
-   (H7_3_3_RESET_VERSION_TRACE.md, сценарии A/B/C/E).
+   в эпохе E+1 ДО ПЕРВОГО СОБЫТИЯ ЭПОХИ (restore заменяет состояние
+   verbatim — instance.py:736-742 — и снапшот этой же эпохи, снятый
+   до первого события, может иметь версию только A+1 [после
+   обязательного initialize]; снапшоты статуса RESET запрещены
+   [lifecycle.py:37-40]); (е) подтверждено тестами принятых стадий
+   (test_b_lifecycle.py:88-152; test_f_event_loop.py:393-398) и
+   динамической трассировкой (H7_3_3_RESET_VERSION_TRACE.md,
+   сценарии A/B/C/E). Доказательство охватывает только окно до
+   первого события: ПОСЛЕ начала событийной цепочки эпохи снапшоты
+   легально несут версии K > A+1 (сценарий B, §1.3.9).
 2. **Как ResetNotice связывается с новой эпохой и состоянием H.3.**
    `notice.stream_epoch_after` — новая эпоха [ФАКТ];
    `notice.state_version_after` — якорь A. on_reset(): epoch :=
    stream_epoch_after (смежность +1 обязательна — §1.3.5);
    reset_version_anchor := A; confirmed := OPEN; applied := None.
-3. **Как устанавливается начальная точка подтверждения.** Первое
-   подтверждение новой эпохи: `advance(rid, epoch_after, v)` с
-   `v == A + 2` РОВНО (первый ОБЫЧНЫЙ event). v == A или v == A+1
+3. **Как устанавливается начальная точка подтверждения (сценарий
+   A).** Первое подтверждение новой эпохи: `advance(rid, epoch_after,
+   v)` с `v == A + 2` РОВНО (первый ОБЫЧНЫЙ event). v == A или
+   v == A+1
    невозможны от обычного события (эти версии потреблены сбросом и
    initialize и DecisionEvent не порождают) → такое advance
    отклоняется как протокольное нарушение (GAP-класс). Версии
@@ -163,11 +188,12 @@ E.stream_epoch == confirmed.stream_epoch
    (epoch_after ≤ текущей) и «перепрыгивающий» (≥ +2) →
    EPOCH_MISMATCH. Последовательные сбросы без событий между ними:
    каждая пара reset+initialize потребляет 2 версии; правило
-   «первое событие == A+2» действует для КАЖДОГО notice своей эпохи
-   (трассировка C: notice 15 → первое событие 17).
+   «первое событие == A+2» (сценарий A) действует для КАЖДОГО notice
+   своей эпохи (трассировка C: notice 15 → первое событие 17).
 8. **Как исключается принятие произвольной начальной версии.** VPM
    НЕ принимает «первую наблюдённую версию» как baseline в
-   пост-reset эпохах (никакого first-observation-anchoring там) —
+   пост-reset эпохах СЦЕНАРИЯ A (никакого first-observation-anchoring
+   там) —
    правило A+2 детерминировано публичными контрактами H.3/H.5
    (§1.3.1). Если `notice.state_version_after is None` (api-сброс
    без якоря) → **BASELINE_UNRESOLVED**: экземпляр блокирован
@@ -191,6 +217,23 @@ E.stream_epoch == confirmed.stream_epoch
    (рекомендация: glue фиксирует версию состояния до первого события
    из публичного state_payload H.3 и передаёт её владельцу/аудиту;
    VPM-параметр не требуется).
+9. **Сценарий B — snapshot/restore после событий новой эпохи
+   (H.7.3.4).** Если эпоха открыта on_reset (якорь A), получила
+   подтверждения A+2 … K (VPM journal: confirmed = (E+1, K)), затем
+   H3 snapshot снят (ACTIVE, версия K) и восстановлен verbatim
+   [ФАКТ §0.8], а VPM восстановлен через recover() из СВОЕГО журнала
+   (confirmed = (E+1, K), applied — независимо) — то следующее
+   обычное событие проверяется относительно ВОССТАНОВЛЕННОГО
+   ПОДТВЕРЖДЁННОГО watermark: **K+1** (НЕ A+2; правило действует
+   при любом K > A+1). Возобновление доставки — только после
+   RECOVERY_CONSISTENCY gate (identity 8 полей; epoch; **K == J
+   точное равенство** H3 restored vs VPM confirmed; оба recovery
+   завершены; нет пропусков/конфликтных RESET/незавершённых
+   операций): J < K → BLOCK (без автоперескока), K < J → BLOCK
+   (без автоотката), противоречие → RECOVERY_CONSISTENCY_UNPROVEN
+   (fail-closed). A+2 остаётся правилом ТОЛЬКО сценария A. Полный
+   протокол — H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md §2-§4;
+   матрица R1…R16 — H7_3_4_RECOVERY_SCENARIO_MATRIX.md.
 
 ### 1.4. Инварианты watermark
 
@@ -225,8 +268,9 @@ E.stream_epoch == confirmed.stream_epoch
 Шаг 1  glue: получить SignalRecord S (элемент потока H.7.0)
 Шаг 2  glue: структурная валидация S (DC-5; self-hash; signal_kind)
 Шаг 3  glue: vpm.advance(rid, S.stream_epoch, S.state_version_after)
-           — ЕДИНОЕ подтверждение события (для первого события эпохи:
-           v == A+2; далее v == confirmed+1; повтор — no-op)
+           — ЕДИНОЕ подтверждение события (для первого события эпохи
+           сценария A: v == A+2; сценарий B — K+1 от восстановленного
+           watermark, §1.3.9; далее v == confirmed+1; повтор — no-op)
 Шаг 4  glue: проверить confirmed == (S.stream_epoch, S.state_version_after)
            РОВНО (после шага 3 выполнено по построению); иначе —
            протокольное нарушение glue, контекст не строится
@@ -312,14 +356,20 @@ EXECUTION_PRICE_PROVENANCE_CONTRACT.md §3.)
 | F-6 | REPLAY_INCOMPLETE | recover() | UNRECOVERED: fail-closed |
 | F-7 | WATERMARK_INCONSISTENT: applied > confirmed | инвариант после перехода | `PositionEvaluationError` |
 | F-8 | apply при confirmed ≠ (S.epoch, S.version_after) | apply() страж | `PositionStateError` (PREFIX_NOT_CONFIRMED) |
-| F-9 | RESET в середине последовательности | on_reset() | RESET_CLEARING при OPEN; epoch/якорь/watermark'и новой эпохи; сплошность от A+2 |
+| F-9 | RESET в середине последовательности | on_reset() | RESET_CLEARING при OPEN; epoch/якорь/watermark'и новой эпохи; сплошность от A+2 (сценарий A) / от восстановленного watermark (сценарий B, §1.3.9) |
 | F-10 | Цена: причинность нарушена (§4) | apply() | EXECUTION_PRICE_REJECTED (диагностика; retry допустим) |
+| F-11 | CONFLICTING_RESET: повторный notice той же эпохи с ДРУГИМ якорем (A' ≠ A) | on_reset() | `PositionStateError`; fail-closed (две версии одного сброса; R13) |
+| F-12 | RECOVERY_CONSISTENCY_UNPROVEN: гейт восстановления не пройден/невыполним (J ≠ K; identity/epoch mismatch; recover не завершён) | recovery gate (до возобновления доставки) | `PositionStateError`; доставка запрещена до внешнего RESET/нового согласованного восстановления (R4-R8, R12, R14) |
 
-Инварианты: I-1 applied ≤ confirmed; I-2 сплошность от A+2 / от
-bootstrap-якоря эпохи 1; I-3 событие подтверждается ровно один раз
-(повтор — no-op); I-4 applied двигается только успешным
-state-changing переходом; I-5 watermark'и/якорь восстановимы из
-журнала бит-в-бит.
+Инварианты: I-1 applied ≤ confirmed; I-2 сплошность от A+2 (сценарий
+A) / от восстановленного watermark (сценарий B) / от bootstrap-якоря
+эпохи 1; I-3 событие подтверждается ровно один раз (повтор — no-op);
+I-4 applied двигается только успешным state-changing переходом;
+I-5 watermark'и/якорь восстановимы из журнала бит-в-бит; I-6
+восстановление обеих сторон — только из СВОИХ полных данных (H3
+snapshot ↔ VPM journal не подменяют друг друга; trace H.3 ≠
+PositionJournal); I-7 восстановленный watermark не подгоняется
+автоматически (J ≠ K → fail-closed).
 
 ## 6. RESET-взаимодействие (сводка)
 
@@ -331,8 +381,13 @@ state-changing переходом; I-5 watermark'и/якорь восстано�
 2. glue: обязательная цепочка reinitialize() + activate() (H.5 R-5)
    до первого события новой эпохи.
 3. Первое событие эпохи подтверждается advance с v == A+2 РОВНО
-   (§1.3.1-§1.3.3); последующие — +1.
+   (§1.3.1-§1.3.3; сценарий A); последующие — +1.
 4. RESET не обходит контроль последовательности (§1.4.4).
+5. После snapshot/restore (сценарий B) возобновление доставки —
+   только после RECOVERY_CONSISTENCY gate; следующее событие ==
+   восстановленный confirmed + 1 (§1.3.9).
+6. Повторный notice той же эпохи с другим якорем → CONFLICTING_RESET
+   (F-11) — не является идемпотентным повтором.
 
 ## 7. Восстановление после ошибки
 
@@ -367,3 +422,4 @@ state-changing переходом; I-5 watermark'и/якорь восстано�
 | 3 | «confirmed ≥ (S.epoch, S.version_after − 1)» в §3.1/адаптере | Точное равенство confirmed == (S.epoch, S.version_after) везде (advance-first); «−1»-семантика удалена из всех документов пакета | CORRECTION-2 |
 | 4 | applied продвигается apply() (формулировка) | Явно зафиксировано: applied продвигается ТОЛЬКО успешным state-changing переходом, внутри apply, ровно один раз; диагностические исходы applied не двигают | CORRECTION-2 |
 | 5 | BASELINE_UNRESOLVED (было) | Сохранён; условие уточнено (отсутствие якоря A); добавлена явная архитектурная зависимость bootstrap-якоря эпохи 1 | CORRECTION-1 |
+| 6 | Правило «первое событие == A+2» без скоупинга; формулировка (д) о снапшотах эпохи чрезмерно широка | A+2 ограничен сценарием A (первый OPEN→подтверждение переход); сценарий B: следующее событие == K+1 от восстановленного watermark (K == J строго; J≠K → fail-closed); RECOVERY_CONSISTENCY gate C-1…C-10; F-11 CONFLICTING_RESET; F-12 UNPROVEN | CORRECTION-1/2 H.7.3.4 |

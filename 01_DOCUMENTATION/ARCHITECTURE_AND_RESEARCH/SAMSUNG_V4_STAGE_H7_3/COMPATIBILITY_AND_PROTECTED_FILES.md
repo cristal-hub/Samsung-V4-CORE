@@ -1,8 +1,8 @@
-# SAMSUNG V4 — STAGE H.7.3.3
+# SAMSUNG V4 — STAGE H.7.3.4
 # COMPATIBILITY_AND_PROTECTED_FILES — СОВМЕСТИМОСТЬ И ЗАЩИЩЁННЫЕ ФАЙЛЫ
 
-**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
-& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
+Recovery Consistency; DOCUMENTATION ONLY).
 **Тип поставки:** ТОЛЬКО документы (RESEARCH ONLY / ARCHITECTURE
 ONLY). Фиксирует: (а) перечень защищённых компонентов и правило их
 неприкосновенности; (б) метод и факт сверки базы/поставки; (в)
@@ -26,11 +26,13 @@ ONLY). Фиксирует: (а) перечень защищённых компо
 
 Единственный изменяемый каталог —
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/`:
-25 .md-документов H.7.3.2 ОБНОВЛЕНЫ до редакции H.7.3.3, 5 документов
-ДОБАВЛЕНЫ (H7_3_3_CORRECTION_REPORT.md, H7_3_3_CROSS_DOCUMENT_AUDIT.md,
-H7_3_3_RESET_VERSION_TRACE.md, H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md,
-H7_3_3_FEES_ACCOUNTING_VERIFICATION.md), SHA256_MANIFEST.txt
-перегенерирован (31 файл в каталоге: 30 .md + manifest; 30 записей). Кода/тестов нет и не добавляется. Изменения
+30 .md-документов H.7.3.3 ОБНОВЛЕНЫ до редакции H.7.3.4 (адресные
+правки RESET/snapshot/recovery), 5 документов ДОБАВЛЕНЫ
+(H7_3_4_CORRECTION_REPORT.md, H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md,
+H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md,
+H7_3_4_RECOVERY_SCENARIO_MATRIX.md, H7_3_4_CROSS_DOCUMENT_AUDIT.md),
+SHA256_MANIFEST.txt перегенерирован (36 файлов в каталоге: 35 .md +
+manifest; 35 записей). Кода/тестов нет и не добавляется. Изменения
 файлов вне каталога H7.3 — НОЛЬ (проверка — §2).
 
 ## 2. Фактическая сверка (база → поставка)
@@ -40,7 +42,7 @@ H7_3_3_FEES_ACCOUNTING_VERIFICATION.md), SHA256_MANIFEST.txt
 = 5f91686 + ровно 26 файлов H.7.3.2 — поставка H.7.3.2, загруженная
 владельцем). Побайтовая сверка всех файлов вне каталога H7.3 против
 git-объектов базового коммита: изменений вне H7.3 — 0. В ZIP входят
-ТОЛЬКО файлы каталога H7.3 (31 файл). Протокол команд и результаты
+ТОЛЬКО файлы каталога H7.3 (36 файлов). Протокол команд и результаты
 — CHANGE_REPORT §5.
 
 [ФАКТ репозитория на базе]: пакеты `risk_gate/`, `virtual_position/`,
