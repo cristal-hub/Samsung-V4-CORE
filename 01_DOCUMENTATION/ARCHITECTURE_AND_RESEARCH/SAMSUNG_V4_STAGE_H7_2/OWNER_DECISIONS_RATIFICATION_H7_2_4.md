@@ -2,7 +2,9 @@
 # OWNER_DECISIONS_RATIFICATION_H7_2_4 — ПРОТОКОЛ РАТИФИКАЦИИ РЕШЕНИЙ ВЛАДЕЛЬЦА RQ-1…RQ-12 И ЗАКРЫТИЯ V-5
 
 **Дата:** 2026-12-03. **Стадия:** H.7.2.4 — Owner Decisions
-Ratification & Documentation Alignment (DOCUMENTATION ONLY /
+Ratification & Documentation Alignment (редакция H.7.2.4.1: формулировка
+RQ-1 уточнена — разведение Class A/Class B; решение RQ-1 A не
+изменялось) (DOCUMENTATION ONLY /
 RESEARCH ONLY — ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION).
 **Фактический baseline:** актуальный HEAD origin/main репозитория
 Samsung-V4-CORE на момент начала работы — коммит
@@ -33,10 +35,20 @@ Samsung-V4-CORE на момент начала работы — коммит
 **RQ-1 — EXIT без RiskProfile: A — APPROVED.** EXIT без профиля и
 без RiskContext проходит integrity-only pass-through. Риск-группы не
 оцениваются. Результат — PERMITTED / RISK_ALLOWED. Отсутствующие
-policy/context hashes остаются None, фиктивные SHA не создаются. Если
-контекст передан, но он структурно некорректен, чужой или несвежий,
-возвращается ERROR / RISK_INTEGRITY_VIOLATION. allowed=True для EXIT
-не является командой закрытия позиции.
+policy/context hashes остаются None, фиктивные SHA не создаются.
+Если контекст передан, применяется утверждённая классификация
+H.7.2 (FAIL_CLOSED §3.2 — классы A/B; формулировка уточнена
+редакцией H.7.2.4.1 без изменения решения RQ-1 A):
+* **Class A — структурно некорректный RiskContext** (нарушение
+  СОБСТВЕННОГО контракта RiskContext: типы/NaN/разделы/хеш):
+  `RiskGateInputError`; RiskVerdict НЕ создаётся; journal НЕ
+  изменяется; idempotency registry НЕ изменяется.
+* **Class B — структурно валидный, но чужой или несвежий
+  RiskContext** (несвязка идентификаторов / нарушение строгого
+  равенства F-1): ERROR / `RISK_INTEGRITY_VIOLATION`; audit-only
+  запись журнала (kind=`risk_gate_integrity_violation`); слот
+  идемпотентности НЕ занимает; retry после исправления допустим.
+allowed=True для EXIT не является командой закрытия позиции.
 
 **RQ-2 — группы ограничений v1: A — APPROVED.** Реализуются все
 шесть групп: MAX_ACTIVE_POSITIONS, MAX_POSITIONS_PER_INSTRUMENT,

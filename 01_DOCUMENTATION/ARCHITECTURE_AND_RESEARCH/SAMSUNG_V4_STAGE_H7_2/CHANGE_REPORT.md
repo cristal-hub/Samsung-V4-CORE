@@ -1,9 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.4)
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.4.1)
 # CHANGE_REPORT — ОТЧЁТ ОБ ИЗМЕНЕНИЯХ И ПРОТОКОЛ ПРОВЕРОК ПОСТАВКИ
 
-**Дата:** 2026-12-03. **Стадия (новейшая):** H.7.2.4 — Owner
-Decisions Ratification & Documentation Alignment — протокол в
-§H.7.2.4 ниже. Предыдущая стадия H.7.2.3 — Canonical Risk Gate
+**Дата:** 2026-12-03. **Стадия (новейшая):** H.7.2.4.1 — RQ-1
+Semantic Boundary & Status Cleanup — протокол в §H.7.2.4.1 ниже.
+Предыдущая стадия H.7.2.4 — Owner Decisions Ratification &
+Documentation Alignment — протокол в §H.7.2.4. Предыдущая стадия H.7.2.3 — Canonical Risk Gate
 Evaluation Precedence & Full Documentation Synchronization
 (DOCUMENTATION ONLY / RESEARCH ONLY — только документы; ноль кода,
 ноль тестов); её протокол — §10, сохранён без изменений. **Предыдущая поставка:**
@@ -17,7 +18,63 @@ H.7.2.2 — RiskContext Validation Boundary Clarification
 
 ---
 
-## H.7.2.4 — OWNER DECISIONS RATIFICATION & DOCUMENTATION ALIGNMENT (новейшая редакция)
+## H.7.2.4.1 — RQ-1 SEMANTIC BOUNDARY & STATUS CLEANUP (новейшая редакция)
+
+**Дата:** 2026-12-03. **Стадия:** H.7.2.4.1 — устранение оставшихся
+противоречий редакции H.7.2.4 БЕЗ изменения принятых решений
+владельца и архитектурных контрактов.
+
+**База:** фактический HEAD origin/main на момент начала работы —
+`e292b8d43470b6c53a20773536858b6aba1376a3` (проверено fetch'ем;
+более новых коммитов нет; e292b8d = интегрированная владельцем
+поставка H.7.2.4 — сверка побайтовая).
+
+**Исправления:**
+1. `OWNER_DECISIONS_RATIFICATION_H7_2_4.md` — §2 RQ-1: разведены
+   Class A (структурно некорректный RiskContext → `RiskGateInputError`;
+   вердикт НЕ создаётся; journal/idempotency registry НЕ изменяются)
+   и Class B (структурно валидный, но чужой/несвежий → ERROR /
+   `RISK_INTEGRITY_VIOLATION`; audit-only запись; слот
+   идемпотентности НЕ занимает; retry после исправления допустим).
+   Классификация A/B/C/D и канонический порядок оценки НЕ изменены;
+   решение RQ-1 A НЕ изменено.
+2. `OWNER_DECISION_MATRIX.md` — RQ-1: «Рекомендация» и «Статус
+   решения» приведены к той же границе Class A/B (ранее формулировка
+   допускала трактовку, что Class A превращается в ERROR-вердикт).
+3. `FAIL_CLOSED_AND_STATE_MODEL.md` — §3.1 (EXIT × Class B):
+   «retry после исправления — PROPOSED» → утверждённая семантика
+   Class B (APPROVED, H.7.2.4); §3.2 (Class D): «RQ-1 A, PROPOSED» →
+   «RQ-1 A — APPROVED». Таблицы §3.1/§3.2 и остальные нормативные
+   таблицы согласованы с протоколом ратификации.
+4. `README_H7_2.md` — §3 строка `RiskGate`: устранено противоречие —
+   имя пакета/компонента УТВЕРЖДЕНО (V-11=ACCEPT, H.6.2.1), компонент
+   ЕЩЁ НЕ РЕАЛИЗОВАН, структура реализации — предмет утверждённой
+   архитектуры и ОТДЕЛЬНОГО implementation SOW владельца (утверждённое
+   имя более не помечено как неутверждённое предложение).
+5. `CHANGE_REPORT.md` — настоящий раздел.
+6. `SHA256_MANIFEST.txt` — перегенерирован (20 записей) и проверен
+   независимым повторным вычислением.
+
+**Consistency audit (все 19 .md):** смешений Class A/Class B не
+осталось (нормативные таблицы FAIL_CLOSED §3.1/§3.2, DATA_CONTRACTS
+§словарь причин, ARCHITECTURE §6 формулируют A → InputError и
+B → ERROR корректно); противоречий RQ-1 нет; в действующих
+нормативных статусах нет PROPOSED (исторические формулировки явно
+помечены как относящиеся к прошлым редакциям); утверждений, что Risk
+Gate уже реализован, нет; направление RQ-11 везде virtual_position/
+→ risk_gate/; расхождений по V-5 и RQ-12 нет.
+
+**Не изменены:** решения RQ-1…RQ-12, V-5, V-8/V-9/V-11/V-12,
+контракты DC-1…DC-6, классификация классов A/B/C/D, канонический
+порядок оценки (H7_2_3_CANONICAL_EVALUATION_PRECEDENCE.md — без
+изменений), исторические отчёты предыдущих редакций (кроме явных
+пометок). Код, тесты, пакет risk_gate/ не создавались; реализация
+не запускалась. Статус: DOCUMENTATION CORRECTION COMPLETE — READY
+FOR OWNER REVIEW.
+
+---
+
+## H.7.2.4 — OWNER DECISIONS RATIFICATION & DOCUMENTATION ALIGNMENT (редакция H.7.2.4)
 
 **Дата:** 2026-12-03. **Стадия:** H.7.2.4 — документационная фиксация
 решений владельца RQ-1…RQ-12 и закрытие над-решения V-5. Владелец

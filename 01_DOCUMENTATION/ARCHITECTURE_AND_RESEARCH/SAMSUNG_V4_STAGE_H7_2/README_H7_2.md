@@ -136,7 +136,7 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
 | **`RiskProfile`** | неизменяемая политика риска владельца (identity `risk_policy_sha256`) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4; V-5 APPROVED] |
 | **`RiskContext`** | внешний контекст риска, передаваемый в Risk Gate извне (identity `risk_context_sha256`) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
 | **`RiskJournal`** | append-only журнал проверок (kind: verdict/risk_gate_integrity_violation/reset/reset_repeat/risk_gate_evaluation_error) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
-| **`RiskGate`** | компонент-класс пакета `risk_gate/` | [ПРЕДЛОЖЕНИЕ] — имя пакета утверждено (V-11=ACCEPT) |
+| **`RiskGate`** | компонент-класс пакета `risk_gate/` | имя пакета `risk_gate/` и компонента `RiskGate` УТВЕРЖДЕНЫ (V-11=ACCEPT, H.6.2.1); программный компонент ЕЩЁ НЕ РЕАЛИЗОВАН (`risk_gate/` отсутствует в репозитории); структура реализации — предмет утверждённой архитектуры (`ARCHITECTURE_H7_2.md`) и ОТДЕЛЬНОГО implementation SOW владельца |
 | Ошибки | `RiskGateError` / `RiskGateConfigError` / `RiskGateInputError` / `RiskGateStateError` / `RiskGateEvaluationError` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — зеркало P-23 |
 | Статус вердикта | `PERMITTED` / `BLOCKED` / `INDETERMINATE` / `ERROR` — закрытый словарь | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
 | Причины | закрытый словарь `RISK_REASON_CODES`: `RISK_ALLOWED`, `RISK_POLICY_ABSENT`, `RISK_POLICY_DENIED` (резерв v1), `RISK_LIMIT_EXCEEDED`, `RISK_STATE_UNAVAILABLE`, `RISK_INTEGRITY_VIOLATION`, `RISK_INTERNAL_ERROR` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — расширение начального набора DC-6 (V-5 APPROVED) |

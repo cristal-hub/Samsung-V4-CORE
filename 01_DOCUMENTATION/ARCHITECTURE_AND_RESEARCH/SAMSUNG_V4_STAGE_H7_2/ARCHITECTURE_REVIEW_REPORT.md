@@ -154,17 +154,17 @@ H.7.1.1):
 
 | № | Противоречие | Где было | Как устранено |
 |---|---|---|---|
-| 1 | «EXIT не проходит ENTRY-ограничения» + «EXIT без профиля разрешать» + «RISK_POLICY_ABSENT = BLOCKED» одновременно | ARCHITECTURE §5.2; DATA_CONTRACTS §4.2; FAIL_CLOSED §2/§3 | RISK_POLICY_ABSENT — только ENTRY (инвариант DC-6 §2.3.3); EXIT без профиля — integrity-only pass-through (RQ-1 A, PROPOSED) |
+| 1 | «EXIT не проходит ENTRY-ограничения» + «EXIT без профиля разрешать» + «RISK_POLICY_ABSENT = BLOCKED» одновременно | ARCHITECTURE §5.2; DATA_CONTRACTS §4.2; FAIL_CLOSED §2/§3 | RISK_POLICY_ABSENT — только ENTRY (инвариант DC-6 §2.3.3); EXIT без профиля — integrity-only pass-through (RQ-1 A — APPROVED, H.7.2.4) |
 | 2 | PERMITTED требует evaluation_complete=True vs «EXIT pass-through с evaluation_complete=False» | DATA_CONTRACTS §2.1; ARCHITECTURE §5.2; OPEN_DECISIONS RQ-1(a) | evaluation_complete определён как «все ПРИМЕНИМЫЕ проверки»; EXIT pass-through → PERMITTED + evaluation_complete=True (инвариант §2.3.2) |
 | 3 | risk_context_sha256 объявлен обязательным (не-null) при EXIT без контекста | DATA_CONTRACTS §2.1 | поле nullable: None ⇔ контекст не передавался; фиктивный SHA-256 запрещён (§2.3.8) |
 | 4 | Контекст обязателен в check() («InputError») против «отсутствие RiskContext не блокирует EXIT» | ARCHITECTURE §4.1; FAIL_CLOSED §3 | context=None легален; применимость — матрица FAIL_CLOSED §3.1 (Signal × Profile × Context) |
-| 5 | Предикат F-1 «state_version >= state_version_after» допускает look-ahead | ARCHITECTURE §4.6b; DATA_CONTRACTS §5.3; RISK_CONTEXT_MODEL §5; OPEN_DECISIONS RQ-5 | строгое равенство (рекомендация RQ-5 A, PROPOSED); варианты A/B/C с критериями — OWNER_DECISION_MATRIX RQ-5 |
+| 5 | Предикат F-1 «state_version >= state_version_after» допускает look-ahead | ARCHITECTURE §4.6b; DATA_CONTRACTS §5.3; RISK_CONTEXT_MODEL §5; OPEN_DECISIONS RQ-5 | строгое равенство (RQ-5 A — APPROVED, H.7.2.4); варианты A/B/C с критериями — OWNER_DECISION_MATRIX RQ-5 |
 | 6 | Инвариант «не более одной записи kind=verdict на signal_sha256» нарушался: ERROR-исходы писались kind=verdict + повтор после исправления давал второй verdict | FAIL_CLOSED §3/§4; DATA_CONTRACTS §6.2 | ERROR-исход — НЕ финальный: audit-only kind=`risk_gate_integrity_violation`; реестр не занимает; инвариант «не более одной РЕЕСТРОВОЙ записи» восстановлен |
 | 7 | Внутренняя несогласованность FAIL_CLOSED: «отсутствующий RiskProfile → реестр без изменений» против §4 «BLOCKED (policy-absent) → РЕГИСТРИРУЕТСЯ» | FAIL_CLOSED §3 vs §4 | BLOCKED/RISK_POLICY_ABSENT — финальный вердикт, РЕГИСТРИРУЕТСЯ (§3/§4 согласованы) |
 | 8 | Не определено различение NOT_APPLICABLE / NOT_EVALUATED | весь пакет | определения — FAIL_CLOSED §2.1; описания полей DC-6 §2.1; инварианты §2.3.10–12 |
 | 9 | EXIT-вердикт не самодостаточен (нет signal_kind: EXIT/ENTRY различим только по контексту профиля) | DATA_CONTRACTS §2.1 | добавлен `signal_kind` (verbatim из DC-5; инварианты §2.3.11–13; маршрутизация H.7.3) |
 | 10 | Повтор после INDETERMINATE (может ли сигнал быть переигран) не был сведён с ERROR-моделью | DATA_CONTRACTS §7; FAIL_CLOSED §4 | единая судьба реестра для 8 классов исходов — FAIL_CLOSED §4 (таблица); INDETERMINATE — финальный (RQ-6 A), ERROR — нет |
-| 11 | Периодическая неопределённость «что происходит с EXIT при некорректном переданном контексте» | ARCHITECTURE §4/§6 | строгое поведение: ERROR-исход RISK_INTEGRITY_VIOLATION (отказ по целостности, не по лимиту; PROPOSED) — ARCHITECTURE §5.5/§6 |
+| 11 | Периодическая неопределённость «что происходит с EXIT при некорректном переданном контексте» | ARCHITECTURE §4/§6 | строгое поведение: ERROR-исход RISK_INTEGRITY_VIOLATION (отказ по целостности, не по лимиту; Class B — структурно валидный, но чужой/несвежий; Class A → RiskGateInputError без вердикта; RQ-1 A — APPROVED, H.7.2.4) — ARCHITECTURE §5.5/§6 |
 
 ### 8.2. Перечень корректирующих правок (все — внутри каталога H.7.2)
 
