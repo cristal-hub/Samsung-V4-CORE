@@ -1,51 +1,52 @@
-# SAMSUNG V4 — STAGE H.7.3.1
+# SAMSUNG V4 — STAGE H.7.3.2
 # OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА (PD-1…PD-20) — RESOLVED
 
-**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
-Resolution & Consistency Finalization; DOCUMENTATION ONLY).
-**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
-**Правила:** решения владельца PD-1…PD-20 ПОЛУЧЕНЫ стадией H.7.3.1
-как обязательные и внедрены во все документы пакета; все статусы —
-**RESOLVED**; формулировки решений — verbatim-суть задания владельца
-H.7.3.1 (полный протокол внедрения — `H7_3_1_OWNER_DECISIONS.md`).
+**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
+Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
+**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Правила:** решения владельца PD-1…PD-20 — RESOLVED (H.7.3.1);
+редакция H.7.3.2 УСТРАНЯЕТ три блокирующих противоречия ВНУТРИ
+принятых решений (значения решений сохранены; уточнена их
+непротиворечивая реализация — `H7_3_2_OWNER_DECISION_RESOLUTION.md`).
 Открытые решения V-1…V-7/V-10 (H.6.2) закрыты в части H.7.3
-соответствующими PD; формальное снятие V-x — в реестре владельца
-(документы принятых стадий не изменяются).
+соответствующими PD.
 
 ---
 
-## 1. Сводная матрица RESOLVED
+## 1. Сводная матрица RESOLVED (H.7.3.2 — реализация уточнена)
 
-| ID | Вопрос | Решение владельца (RESOLVED) | Внедрение | Статус |
+| ID | Вопрос | Решение владельца (RESOLVED) | Реализация H.7.3.2 | Статус |
 |---|---|---|---|---|
-| PD-1 | Position identity: схема идентичности | Детерминированная идентичность: runtime_instance_id + stream_epoch + последовательность создания + канонический SHA-256; без UUID/системного времени/случайных счётчиков; RESET-устойчивость (позиция после RESET не получает идентичность предыдущей) | position_id = canonical_sha256({rid, run, instrument, definition_sha256, profile_hash, epoch, seq}); терминальность + эпоха в payload | RESOLVED |
-| PD-2 | Одна/несколько активных позиций; ENTRY при открытой | v1: только одна активная на slot; ENTRY@OPEN — не увеличивает, не создаёт вторую, не меняет среднюю цену; диагностическое событие ENTRY_IGNORED_POSITION_OPEN; без пирамидинга/усреднения; состояние не меняется | open_position_policy=ENTRY_IGNORED_POSITION_OPEN; словарь kinds | RESOLVED |
-| PD-3 | Направление позиции | Только явный OWNER_MAPPING {LONG, SHORT} по runtime/instrument/config scope; автопредположение LONG и вывод из типа сигнала запрещены; отсутствие/противоречивость/невалидность mapping → позиция не открывается | direction_policy (OWNER_MAPPING; LONG_ONLY удалён); DIRECTION_UNAVAILABLE-диагностика | RESOLVED |
-| PD-4 | Количество позиции | Только явная конфигурация: фиксированное значение или owner mapping; скрытые sizing-алгоритмы запрещены (объём свечи, баланс, % капитала, риск на сделку, ATR, волатильность, размер стопа, расчётные показатели); положительное, конечное, валидируемое | quantity_policy + FORBIDDEN_QUANTITY_SOURCES | RESOLVED |
-| PD-5 | Частичное закрытие | v1: НЕ поддерживается; EXIT закрывает всю активную позицию; без DECREASED/частичного выхода/исполнения/распределения количества; неподдерживаемая операция — явное отклонение | kinds без INCREASED/DECREASED (UNSUPPORTED_IN_V1); UNSUPPORTED_OPERATION + reasons | RESOLVED |
-| PD-6 | Execution price model | DIRECT + обязательная явно подтверждённая execution price (OWNER_EXPLICIT) от доверенного orchestration/execution-price provider (валидированный объект: цена, basis, source, timestamp/явное отсутствие, epoch, state version, связь с сигналом, причинная последовательность); VPM не выбирает цену; fallback запрещены (last known, previous/current candle close, произвольная из view, ноль, предыдущая операция); look-ahead контроль; без pending orders/fill engine; next-bar-open/tick — provider/H7.5 | ExecutionPrice (VP-5); FORBIDDEN_PRICE_FALLBACKS; причинная валидация; EXECUTION_PRICE_PROVENANCE_CONTRACT.md | RESOLVED |
-| PD-7 | Price rounding | Автоматическое округление запрещено; ROUNDING_POLICY=NONE; несоответствие точности/tick size → отклонение либо явная нормализация доверенным upstream с отражением в provenance; VPM незаметно цену не меняет | precision_policy (NONE; проверка без округления); PRICE_PRECISION_MISMATCH; normalization-provenance | RESOLVED |
-| PD-8 | Комиссия и проскальзывание | Комиссия явная на уровне перехода; PER_TRANSITION_AMOUNT; явный 0 допустим; отсутствующее значение ≠ 0 при требовании явности; slippage сам не моделируется (только provenance отражение); без скрытых ставок/тарифов/автомоделей | fees_policy (обязательные entry/exit суммы; None→ConfigError); slippage-поле provenance | RESOLVED |
-| PD-9 | Unrealized PnL | Только диагностическое значение/snapshot; НЕ новая группа Risk Gate; НЕ расширение H.7.2.3 schema; не для автоматических решений; missing/stale mark → явный unavailable/indeterminate, не ноль | PortfolioView.unrealized_pnl (None+причина); вне RISK_CONTEXT_SECTIONS | RESOLVED |
-| PD-10 | Exposure scope | На основе mark price; scope = один runtime_instance_id; total_exposure — совокупность внутри инстанса (не глобальный счёт/приложение); мульти-инструмент — только в пределах инстанса и при совместимых единицах; кросс-инстанс — не реализуется (отдельная будущая задача); FLAT ⇒ 0 при подтверждённых данных; missing ≠ 0 | valuation_policy (MARK_PRICE/RUNTIME_INSTANCE/ZERO_WHEN_CONFIRMED); UNITS_INCOMPATIBLE | RESOLVED |
-| PD-11 | RESET при открытой позиции | Без фиктивного закрытия: позиция → состояние очистки/сброса по lifecycle; без искусственной цены/фиктивной комиссии/вымышленного realized PnL; pnl_unresolved=true; диагностическая информация о незавершённой позиции сохраняется; не обычная закрытая сделка; вне win/loss статистики; согласовано с period PnL/streak/RiskContext | RESET_CLEARING → статус CLEARED; price/fees/delta=None; pre-reset снимок в payload; вне streak/period_pnl | RESOLVED |
-| PD-12 | Units and currency | Арифметика unitless; единицы/валюта явно определены в policy/config scope; автоконвертация запрещена; суммирование несовместимых валют/единиц запрещено (агрегат недоступен/indeterminate либо отклонение); без новых полей в принятых upstream-контрактах (units-метаданные — в policy/adapter contract) | units_policy {quantity_unit, price_currency, value_unit}; UNITS_INCOMPATIBLE | RESOLVED |
-| PD-13 | Persistence | v1: in-memory state + append-only journals + детерминированное восстановление через replay; snapshot restoration — H.7.6; при перезапуске нельзя притворяться, что состояние сохранилось; до полного корректного replay — fail-closed | recover(); статус UNRECOVERED до завершения; position_recovery_completed | RESOLVED |
-| PD-14 | Period PnL and loss streak | Период = stream_epoch; RESET разделяет эпохи, PnL не смешиваются; streak: +1 только после полного закрытия с realized<0; положительный — сброс по явному правилу; нулевой — не увеличивает и не сбрасывает; RESET_CLEARING — не обычный торговый результат, вне streak; история — в append-only journal; без wall-clock (если не предусмотрен отдельным контрактом) | period_policy (STREAM_EPOCH; LOSS/WIN/BREAKEVEN/RESET_CLEARING-правила) | RESOLVED |
-| PD-15 | Missing/stale data | Отсутствие/устаревание обязательной цены/данных → переход отклоняется; fallback к нулю/последней известной/авто-восстановление/молчаливое принятие неполного view запрещены; причина диагностируема | POSITION_DATA_UNAVAILABLE-словарь (9 причин); EXECUTION_PRICE_REJECTED | RESOLVED |
-| PD-16 | RiskContext adapter ownership | RiskContext формирует внешний glue/orchestration adapter; VPM — состояние позиций, переходы, учёт, snapshots, read-only views; VPM не владеет построением RiskContext; Risk Gate остаётся независимым проверяющим | RCP §1 (таблица ролей); адаптер — glue | RESOLVED |
-| PD-17 | Idempotency | Чёткое разделение state-changing и diagnostic/no-op исходов; повтор state-changing не меняет состояние повторно (PositionStateError — согласованно с контрактом); ENTRY_IGNORED… не занимает state-slot; диагностические события — собственная защита от дублирования (детерминированный diagnostic dedup key); реестры не смешивать; ошибочная операция не занимает успешный slot; все проверки до мутации и записи успешного перехода | Два реестра: state-registry (rid, epoch, decision) + diag dedup (rid, epoch, decision, kind); стражи 0–9 до мутаций | RESOLVED |
-| PD-18 | EXIT association | EXIT относится к единственной активной позиции slot; без дополнительного position_id в DC-5 (контракт не меняется); EXIT при отсутствии позиции — без создания позиции/фиктивной сделки, диагностический no-op/rejection по lifecycle policy | slot-связь (PD-2 гарантирует единственность); EXIT_IGNORED_NO_POSITION | RESOLVED |
-| PD-19 | Hash and audit model | Собственные детерминированные hashes + append-only journal; без конкурирующих глобальных audit hash chains (единая — будущий Ledger stage); ancestry transition→verdict→signal→decision с чётким scope/составом полей каждого хеша; processing timestamp вне identity | transition_sha256/record_sha256/execution_price_sha256; плоские хеши + digest; PD-19-составы | RESOLVED |
-| PD-20 | Event ordering and freshness | Строгая per-event advancement model; VPM не предполагает обработку всех предыдущих событий; glue обязан явный последовательный протокол; H7.2.3 F-1 (строгое равенство epoch/state_version) НЕ ослабляется; нельзя присваивать контексту state_version сигнала без фактического соответствия состояния; шаги 1–8 (сигнал → подтверждение префикса → контекст → вердикт → применение → watermark); gap/out-of-order/epoch mismatch/duplicate/incomplete replay/watermark-несогласованность → без ложного подтверждения свежести, контекст недоступен/INDETERMINATE, fail-closed, причина в диагностику | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md (advance/confirm; два watermark'а; сплошной префикс; failure cases F-1…F-8) | RESOLVED |
+| PD-1 | Position identity | Детерминированная идентичность: rid + epoch + seq + canonical SHA-256; RESET-устойчивость; без UUID/часов/случайных счётчиков | position_id = canonical_sha256({rid, run, instrument, definition_sha256, profile_hash, epoch, seq}); терминальность + эпоха в payload — без изменений H.7.3.1 | RESOLVED |
+| PD-2 | Одна активная позиция; ENTRY@OPEN | Одна на slot; ENTRY_IGNORED_POSITION_OPEN; без пирамидинга | open_position_policy; словарь kinds — без изменений H.7.3.1 | RESOLVED |
+| PD-3 | Направление | Только OWNER_MAPPING {LONG, SHORT} | direction_policy — без изменений H.7.3.1 | RESOLVED |
+| PD-4 | Количество | Только явная конфигурация; FORBIDDEN-источники | quantity_policy — без изменений H.7.3.1 | RESOLVED |
+| PD-5 | Частичное закрытие | v1: НЕ поддерживается; EXIT закрывает всё | UNSUPPORTED_IN_V1 — без изменений H.7.3.1 | RESOLVED |
+| PD-6 | Execution price model | DIRECT + обязательная явно подтверждённая цена (OWNER_EXPLICIT) от доверенного provider; без fallback; look-ahead контроль; без pending/fill engine | ExecutionPrice; причинность ПО ЯКОРЯМ СИГНАЛА + price_source_policy {SAME_EVENT_LATER_POINT, LATER_EVENT} (Блокер №2: watermark-зависимость устранена) | RESOLVED (коррекция реализации) |
+| PD-7 | Price rounding | ROUNDING_POLICY=NONE; отклонение или явная upstream-нормализация | precision_policy — без изменений H.7.3.1 | RESOLVED |
+| PD-8 | Комиссии/проскальзывание | Явные суммы на переход; PER_TRANSITION_AMOUNT; явный 0 допустим; отсутствие ≠ 0; slippage — provenance | fees_policy (обязательные суммы) + МОДЕЛЬ v1.2: accrued_entry_fee (начисление при OPENED; погашение в CLOSED; обе комиссии в realized РОВНО один раз — Блокер №3) | RESOLVED (коррекция реализации) |
+| PD-9 | Unrealized PnL | Только диагностика; schema не расширяется; missing → unavailable | PortfolioView.unrealized (с обеими комиссиями в оценке) — без изменений H.7.3.1 по сути | RESOLVED |
+| PD-10 | Exposure scope | mark-based; один runtime_instance_id; FLAT⇒0 при подтверждении | valuation_policy — без изменений H.7.3.1 | RESOLVED |
+| PD-11 | RESET при открытой позиции | Без фиктивного закрытия; pnl_unresolved; вне win/loss | RESET_CLEARING→CLEARED; pre-reset снимок (вкл. accrued_entry_fee — sunk cost) — без изменений H.7.3.1 по сути | RESOLVED |
+| PD-12 | Units/currency | Явные метки; без автоконвертации | units_policy — без изменений H.7.3.1 | RESOLVED |
+| PD-13 | Persistence | in-memory + append-only + replay; fail-closed до восстановления | recover() восстанавливает также watermark'и и epoch_baseline_version всех эпох (Блокер №1) | RESOLVED (уточнение) |
+| PD-14 | Period PnL / streak | Период=epoch; streak по полным закрытиям; нулевой — без изменения; RESET_CLEARING вне | period_pnl = Σ CLOSED-delta (обе комиссии внутри — Блокер №3) | RESOLVED (коррекция реализации) |
+| PD-15 | Missing/stale data | Fail-closed / диагностический отказ | Словарь причин (+PRICE_CAUSALITY_REJECTED; stale-семантика по watermark удалена — Блокер №2) | RESOLVED (уточнение) |
+| PD-16 | RiskContext adapter | Внешний glue-адаптер | RCP §1 — без изменений H.7.3.1 | RESOLVED |
+| PD-17 | Idempotency | Два реестра; проверки до мутации | + идемпотентность advance-подтверждений (повтор — no-op); synthetic decision-ключ RESET_CLEARING | RESOLVED (уточнение) |
+| PD-18 | EXIT association | EXIT → активная позиция slot; EXIT@FLAT — no-op | slot-связь — без изменений H.7.3.1 | RESOLVED |
+| PD-19 | Hash/audit | Собственные хеши; без глобальных цепочек; ancestry; processing_ts вне identity | + price_source_policy в identity цены — без изменений H.7.3.1 по сути | RESOLVED |
+| PD-20 | Event ordering/freshness | Строгая per-event advancement; F-1 не ослабляется; шаги 1–8 | BASELINE-модель: epoch_baseline = ResetNotice.state_version_after − 1; advance-only (подтверждение ДО контекста); первый advance новой эпохи = baseline+1; монотонность H.3 сохранена; BASELINE_UNRESOLVED (fail-closed); смежность эпох +1 (Блокер №1); цена от watermark'ов не зависит (Блокер №2) | RESOLVED (коррекция реализации) |
 
 ## 2. Статус реализации решений
 
-Все 20 решений внедрены в архитектуру H.7.3.1 (карта «решение →
-документы» — `H7_3_1_OWNER_DECISIONS.md` §1). Ни одно решение не
-осталось без архитектурного воплощения; противоречия между
-матрицей и остальными документами устранены (проверка —
-ARCHITECTURE_REVIEW_REPORT §4).
+Все 20 решений внедрены в архитектуру H.7.3.2; ни одно решение не
+пересмотрено по существу (§7 ТЗ: «сохранить без изменений» —
+выполнено); три блокера устранены ВНУТРИ семантики решений как
+уточнения реализации (полное обоснование —
+H7_3_2_OWNER_DECISION_RESOLUTION.md; протокол коррекции —
+H7_3_2_CORRECTION_REPORT.md). Противоречий между матрицей и
+остальными документами нет (проверка — H7_3_2_CROSS_DOCUMENT_AUDIT.md).
 
 ## 3. Связь с V-1…V-12 (H.6.2)
 
@@ -53,14 +54,14 @@ ARCHITECTURE_REVIEW_REPORT §4).
 |---|---|---|
 | V-1 | PD-1 | закрыто в части H.7.3 |
 | V-2 | PD-4 | закрыто в части H.7.3 |
-| V-3 | PD-6 | закрыто в части H.7.3 |
-| V-4 | PD-8 | закрыто в части H.7.3 |
+| V-3 | PD-6 (+ H.7.3.2 price_source_policy) | закрыто в части H.7.3 |
+| V-4 | PD-8 (+ H.7.3.2 accrued-модель) | закрыто в части H.7.3 |
 | V-6 | PD-2/PD-5/PD-15/PD-17 | закрыто в части H.7.3 |
 | V-7 | PD-13 | закрыто в части H.7.3 (H.7.6 — будущее) |
-| V-10 | PD-10 | подтверждено отложенным (кросс-инстанс — будущая задача) |
+| V-10 | PD-10 | подтверждено отложенным |
 | V-5/V-8/V-9/V-11/V-12 | не переоткрывались; действуют принятые значения [ФАКТ] | — |
 
-## 4. Оставшиеся ограничения v1 (осознанные; не решения, а границы)
+## 4. Оставшиеся ограничения v1 (осознанные границы)
 
 Кросс-инстансный портфель; partial close/пирамидинг; pending
 orders/fill engine; slippage-моделирование; snapshot restoration;

@@ -1,100 +1,127 @@
-# SAMSUNG V4 — STAGE H.7.3.1
+# SAMSUNG V4 — STAGE H.7.3.2
 # ACCOUNTING_AND_PNL_MODEL — ДЕТЕРМИНИРОВАННАЯ МОДЕЛЬ УЧЁТА И PNL
 
-**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
-Resolution & Consistency Finalization; DOCUMENTATION ONLY).
-**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
-**Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-4/PD-5/
-PD-8/PD-9/PD-10/PD-11/PD-12/PD-14/PD-15 (протокол —
-`H7_3_1_OWNER_DECISIONS.md`). Принципы: missing ≠ 0; никакого
-двойного счёта; никакого скрытого sizing/partial mechanics; никакой
-маржи/левериджа.
+**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
+Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
+**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Статус:** реализует РЕШЁННЫЕ решения владельца PD-4/PD-5/PD-8/
+PD-9/PD-10/PD-11/PD-12/PD-14/PD-15 (протокол —
+`H7_3_1_OWNER_DECISIONS.md`); редакция H.7.3.2 устраняет **Блокер №3**
+(комиссия за вход не полностью учитывалась в realized PnL и
+period_pnl). Принципы: missing ≠ 0; никакого двойного счёта;
+никакого скрытого sizing/partial mechanics; никакой маржи/левериджа.
 
 ---
 
-## 1. Инвентаризация учётных величин (v1)
+## 1. Инвентаризация учётных величин (v1.2)
 
 | Величина | Где | Как считается | Решение |
 |---|---|---|---|
 | `opened_qty`, `remaining_qty` | вхождение | политика (PD-4); v1: remaining == opened до CLOSED/CLEARED → 0 | PD-5 |
 | `avg_entry_price` | вхождение | цена ExecutionPrice открытия; НЕ пересчитывается (нет INCREASED) | PD-2/PD-5 |
+| `accrued_entry_fee` | вхождение | entry_fee_amount, начисленный при OPENED; погашается при CLOSED (вычитается из realized РОВНО ОДИН раз) | PD-8 (Блокер №3) |
 | `realized_pnl` (вхождение) | вхождение | единственный член CLOSED-перехода (v1 без partial) | PD-5 |
-| `fees_paid` | вхождение | entry_fee_amount + exit_fee_amount из политики | PD-8 |
-| `period_pnl` (экземпляр) | мутабельный агрегат эпохи | Σ realized_pnl_delta CLOSED-переходов текущей эпохи | PD-14 |
+| `fees_paid` | вхождение | accrued_entry_fee + exit_fee_amount (по завершённому циклу) | PD-8 |
+| `period_pnl` (экземпляр) | мутабельный агрегат эпохи | Σ realized_pnl_delta CLOSED-переходов текущей эпохи (обе комиссии уже внутри каждого delta) | PD-14 (Блокер №3) |
 | `consecutive_losses` | мутабельный агрегат эпохи | правила исходов PD-14 | PD-14 |
 | `instrument_exposure` | снимок | remaining_qty × mark × sign — при валидном mark | PD-10 |
 | `total_exposure` | снимок | Σ по инструментам инстанса; совместимость единиц обязательна | PD-10/PD-12 |
-| `unrealized_pnl` | снимок (не хранится) | (mark − avg_entry) × remaining_qty × sign − unpaid_fees_share | PD-9 |
+| `unrealized_pnl` | снимок (не хранится) | (mark − avg_entry) × remaining_qty × sign − accrued_entry_fee − exit_fee_amount | PD-8/PD-9 |
 | entry/current notional | снимок | qty × цена (entry или mark) | PD-10 |
 
-## 2. Реализованный PnL (realized) — строгое определение
+## 2. Реализованный PnL — строгое определение (Блокер №3 — РЕШЕНИЕ)
+
+**Модель учёта комиссий v1.2 (аккумулирование):** entry fee
+начисляется на ПОЗИЦИЮ при OPENED (как `accrued_entry_fee`; НЕ как
+реализованный убыток — OPENED не создаёт торгового результата);
+при CLOSED обе комиссии вычитаются из gross РОВНО ОДИН раз. Закрытие
+потребляет (обнуляет) accrued_entry_fee — повторное вычитание
+структурно невозможно (v1: одно открытие ↔ одно закрытие; PD-2/PD-5).
 
 Для вхождения p с направлением d ∈ {LONG=+1, SHORT=−1} (d — только
 из direction_policy OWNER_MAPPING, PD-3):
 
 ```
-realized_pnl_delta(CLOSED-переход t):
-  gross = (execution_price(t) − avg_entry_price(p)) × opened_qty(p) × d
-  fees  = exit_fee_amount (policy)      # PD-8: явная сумма; явный 0 допустим
-  delta = gross − fees
-realized_pnl(p) = delta                 # v1: один член (PD-5 — нет partial)
+OPENED-переход:
+  fees_amount        = entry_fee_amount (policy)     # начисление на позицию
+  accrued_entry_fee  = entry_fee_amount              # накоплено на вхождении
+  realized_pnl_delta = None                          # НЕТ торгового результата
+  fees_paid(вхождение) = accrued_entry_fee           # промежуточное
+
+CLOSED-переход:
+  gross = (execution_price − avg_entry_price) × opened_qty × d
+  fees_amount(перехода)        = exit_fee_amount (policy)
+  realized_pnl_delta = gross − accrued_entry_fee − exit_fee_amount
+                                              # ОБЕ комиссии, РОВНО ОДИН РАЗ
+  accrued_entry_fee → 0 (погашено закрытием)
+  fees_paid(вхождение) = entry_fee_amount + exit_fee_amount (итог цикла)
 ```
 
-* Полное закрытие — единственный реализующий переход v1 (PD-5:
-  EXIT закрывает всё; частичных членов нет — двойной счёт исключён
-  структурно).
-* `execution_price(t)` — ТОЛЬКО из валидной ExecutionPrice (PD-6);
-  CLOSED без валидной цены невозможен (EXECUTION_PRICE_REJECTED);
-  нулевая/вымышленная цена запрещена.
-* `fees_paid(p) = entry_fee_amount + exit_fee_amount` (обе суммы —
-  обязательные явные поля политики; отсутствие → PositionConfigError;
-  None ≠ 0 — PD-8).
-* **Zero PnL** (delta == 0): законное значение — исход BREAKEVEN
-  (streak не меняется — PD-14); НЕ «нет данных».
-* **RESET**: RESET_CLEARING НЕ начисляет realized (price=None,
-  fees=None, delta=None; pnl_unresolved=True — PD-11); вхождение
-  CLEARED не входит в period_pnl и win/loss статистику (PD-14).
-* Направление d: LONG → +1, SHORT → −1 (SHORT: gross =
-  (avg_entry − execution_price) × qty; формула симметрична через
-  множитель d).
+Свойства модели (все 10 требований §5.2 ТЗ):
+
+1. Entry fee учитывается ровно один раз (начислен при OPENED,
+   вычтен при CLOSED; погашение закрывает начисление).
+2. Exit fee учитывается ровно один раз (в CLOSED-переходе).
+3. OPENED не создаёт ложного реализованного результата
+   (realized_pnl_delta=None; period_pnl не меняется; в журнале —
+   факт начисления комиссии, не убыток).
+4. CLOSED содержит итоговый realized PnL с ОБЕИМИ комиссиями
+   (формула выше).
+5. `period_pnl` == Σ realized_pnl_delta CLOSED-переходов эпохи —
+   точно соответствует CLOSED-результатам (тождество по построению).
+6. Replay восстанавливает те же значения (журнал содержит оба
+   перехода с fees_amount и delta; порядок операций фиксирован;
+   N-23; контрольная сверка — ROADMAP группа D).
+7. RESET_CLEARING — без фиктивных комиссий/PnL: fees_amount=None,
+   realized_pnl_delta=None; НЕ-погашенный accrued_entry_fee
+   фиксируется в pre-reset снимке как sunk cost (не реализуется);
+   pnl_unresolved=True (PD-11).
+8. Явная комиссия 0 допустима (fees_policy допускает 0.0).
+9. Отсутствующая комиссия ≠ нулю: отсутствие обязательного поля
+   fees_policy (entry/exit) → PositionConfigError (fail-closed;
+   PD-8).
+10. Никаких скрытых ставок/автотарифов (единственный режим
+    PER_TRANSITION_AMOUNT; RATE_OF_NOTIONAL удалён решением PD-8).
+
+* `execution_price` закрытия — ТОЛЬКО из валидной ExecutionPrice
+  (PD-6); CLOSED без валидной цены невозможен.
+* **Zero PnL** (delta == 0): законное значение — BREAKEVEN (streak
+  не меняется — PD-14); НЕ «нет данных».
+* Направление d: LONG → +1, SHORT → −1 (формула симметрична через
+  множитель d; SHORT: gross = (avg_entry − execution_price) × qty).
+* `fees_amount` перехода — КОПИЯ явной суммы политики (данные
+  владельца, не расчёт VPM).
 
 ## 3. Нереализованный PnL (PD-9 — только диагностика)
 
 ```
-unrealized_pnl = (mark − avg_entry_price) × remaining_qty × d − unpaid_fees_share
+unrealized_pnl = (mark − avg_entry_price) × remaining_qty × d
+                 − accrued_entry_fee − exit_fee_amount
 ```
 
-* **mark** — ТОЛЬКО валидная `ReferencePrice` (VP-6), явно переданная
-  в снимок; якоря (epoch, state_version) обязаны удовлетворять
-  PD-20-протоколу свежести.
-* Вычисляется ТОЛЬКО в PortfolioView (диагностическое поле); НЕ
-  входит в RISK_CONTEXT_SECTIONS [ФАКТ H7.2.3 — шесть групп
-  фиксированы]; НЕ расширяет Risk Gate schema (PD-9); НЕ используется
-  для автоматических решений (VPM решений не принимает).
-* mark отсутствует/устарел/чужая эпоха → `unrealized_pnl=None` +
-  причина {MARK_NOT_PROVIDED | MARK_STALE | MARK_EPOCH_MISMATCH} —
-  ЯВНЫЙ unavailable/indeterminate, НЕ ноль (PD-9/PD-15).
-* fees в unrealized: v1 — gross-вычисление; неоплаченная доля
-  комиссий не вычитается (fees учитываются в realized на переходах;
-  факт фиксируется в completeness-диагностике; PD-8).
+Оценка «если закрыть сейчас по mark»: обе комиссии вычитаются
+(entry — начисленная, exit — текущая сумма политики). mark —
+ТОЛЬКО валидная ReferencePrice (VP-6) с корректными якорями.
+Вычисляется ТОЛЬКО в PortfolioView; НЕ входит в RISK_CONTEXT_SECTIONS
+[ФАКТ H7.2.3 — шесть групп фиксированы]; schema не расширяется
+(PD-9); НЕ используется для решений. Mark отсутствует/устарел/чужая
+эпоха → None + причина {MARK_NOT_PROVIDED | MARK_STALE |
+MARK_EPOCH_MISMATCH} — ЯВНЫЙ unavailable, НЕ ноль.
 
-## 4. Period PnL и loss streak (PD-14 — RESOLVED)
+## 4. Period PnL и loss streak (PD-14)
 
 ### 4.1. Period PnL
 
-* Период = `stream_epoch` (PD-14): RESET начинает новую эпоху; PnL
-  разных эпох НЕ смешиваются; агрегат новой эпохи стартует с 0
-  (истинное значение, не подстановка).
-* `period_pnl` = Σ realized_pnl_delta переходов CLOSED текущей эпохи.
-  RESET_CLEARING НЕ входит (не торговый результат — PD-11/PD-14).
-  unrealized НЕ входит (диагностика — PD-9).
-* История прошлых эпох — в append-only journal (PD-13/DC-2(б));
-  кросс-эпохальная кумулятивность — вне v1 (при потребности —
-  пересчёт из журнала владельцем вне VPM).
-* Wall-clock периоды отсутствуют (если не предусмотрены отдельным
-  контрактом — PD-14).
+* Период = `stream_epoch` (PD-14): RESET разделяет эпохи; PnL разных
+  эпох НЕ смешиваются; агрегат новой эпохи стартует с 0 (истина).
+* `period_pnl` = Σ realized_pnl_delta CLOSED-переходов текущей эпохи
+  (обе комиссии внутри каждого delta — Блокер №3). RESET_CLEARING
+  НЕ входит; unrealized НЕ входит; OPENED-комиссии НЕ входят как
+  самостоятельные члены (только внутри CLOSED-delta).
+* История прошлых эпох — в append-only journal; wall-clock периоды
+  отсутствуют.
 
-### 4.2. Loss streak (правила — закрытый словарь исходов)
+### 4.2. Loss streak (закрытый словарь исходов)
 
 | Исход (переход) | Условие | streak |
 |---|---|---|
@@ -103,101 +130,139 @@ unrealized_pnl = (mark − avg_entry_price) × remaining_qty × d − unpaid_fee
 | `BREAKEVEN` | CLOSED с realized_pnl_delta == 0 | БЕЗ изменения |
 | `RESET_CLEARING` | любой | БЕЗ изменения (не обычный торговый результат — PD-11/PD-14) |
 
-* Streak увеличивается ТОЛЬКО после ПОЛНОГО закрытия с отрицательным
-  realized (частичных закрытий в v1 нет — PD-5; DECREASED-исходов
-  не существует).
-* Streak scoped на эпоху (история — в журнале); счётчик — мутабельное
-  состояние, очищается при RESET (DC-2(а) [ФАКТ]).
+Streak увеличивается ТОЛЬКО после ПОЛНОГО закрытия с отрицательным
+realized; scoped на эпоху; счётчик очищается при RESET.
 
-## 5. RESET-учёт (PD-11 — RESOLVED)
+## 5. RESET-учёт (PD-11)
 
 При RESET с открытой позицией — БЕЗ фиктивного закрытия:
 
-1. `RESET_CLEARING`: exit_price=None; fees_amount=None;
+1. RESET_CLEARING: exit_price=None; fees_amount=None;
    realized_pnl_delta=None; pnl_unresolved=True; статус вхождения →
-   CLEARED (не CLOSED — «не обычная закрытая сделка»).
-2. Никакой искусственной цены, фиктивной комиссии, вымышленного
-   realized PnL (все три поля None — не ноль!).
-3. Диагностическая информация о незавершённой позиции СОХРАНЯЕТСЯ:
-   payload записи RESET_CLEARING содержит полный pre-reset снимок
-   {remaining_qty, avg_entry_price, opened_qty, direction,
-   opened-якоря, родословная, unrealized на момент сброса (если
-   mark передан)} — append-only навсегда.
-4. Согласование со статистикой: period_pnl без изменений (не
-  начисляется); streak без изменений (RESET_CLEARING-исход);
-  RiskContext новой эпохи: active_positions_count=0 (FLAT-истина),
-  exposure=0 при подтверждённом FLAT (PD-10), period_pnl=0 (новая
-  эпоха), consecutive_losses=0 (сброс при очистке состояния —
-  DC-2(а)); completeness-диагностика PNL_UNRESOLVED_PRESENT
-  информирует адаптер о наличии незавершённых вхождений в истории.
+   CLEARED. accrued_entry_fee НЕ реализуется (sunk cost) и
+   фиксируется в pre-reset снимке записи (диагностическая информация
+   о незавершённой позиции — PD-11).
+2. period_pnl/streak НЕ меняются (не начисляется ничего).
+3. RiskContext новой эпохи: счётчики с нуля (FLAT-истина;
+   PNL_UNRESOLVED_PRESENT в completeness-диагностике информирует
+   адаптер о незавершённых вхождениях в истории).
 
-## 6. Экспозиция (PD-10 — RESOLVED)
+## 6. Экспозиция (PD-10) — без изменений против H.7.3.1
 
-| Правило | Значение |
-|---|---|
-| базис | MARK_PRICE: exposure = remaining_qty × mark × direction_sign |
-| scope | один runtime_instance_id (total_exposure = Σ внутри инстанса; НЕ глобальный счёт/приложение) |
-| мульти-инструмент | агрегирование только в пределах инстанса И при совместимых единицах (units_policy — PD-12); несовместимость → total_exposure=None + UNITS_INCOMPATIBLE (не ноль) |
-| FLAT | exposure = 0 — ИСТИННОЕ значение, только если состояние подтверждает отсутствие активной позиции И данные валидны (PD-10) |
-| missing mark | instrument_exposure=None + причина (MARK_NOT_PROVIDED/STALE/EPOCH_MISMATCH); НИКОГДА не ноль |
-| кросс-инстанс | НЕ реализуется (PD-10: отдельная будущая задача; V-10 подтверждён отложенным) |
+MARK_PRICE-базис: remaining_qty × mark × sign; scope = один
+runtime_instance_id; FLAT ⇒ 0 при подтверждённых данных; missing
+mark → None + причина (не ноль); несовместимые единицы → None +
+UNITS_INCOMPATIBLE; кросс-инстанс — вне v1.
 
-`direction_sign`: LONG → +1; SHORT → −1 (знаковая экспозиция;
-нетто-семантика внутри инстанса — PD-10 допускает только при
-совместимых единицах).
+## 7. Комиссии и проскальзывание (PD-8)
 
-## 7. Комиссии и проскальзывание (PD-8 — RESOLVED)
+fees_policy = {mode: PER_TRANSITION_AMOUNT, entry_fee_amount:
+float ≥ 0 (ОБЯЗАТЕЛЬНО), exit_fee_amount: float ≥ 0 (ОБЯЗАТЕЛЬНО),
+fee_policy_version}. Отсутствие поля ≠ 0 → PositionConfigError.
+Модель начисления/погашения — §2. RESET_CLEARING — без комиссии.
+Slippage — только provenance-поле ExecutionPrice (VPM не применяет);
+никаких скрытых ставок/тарифов/автомоделей.
 
-* `fees_policy` = {mode: PER_TRANSITION_AMOUNT, entry_fee_amount:
-  float ≥ 0 (ОБЯЗАТЕЛЬНО), exit_fee_amount: float ≥ 0 (ОБЯЗАТЕЛЬНО),
-  fee_policy_version}. Отсутствие значения ≠ 0: нет поля в
-  конфигурации → `PositionConfigError` (fail-closed). Явный 0
-  допустим.
-* Комиссия применяется в том же переходе, который она сопровождает
-  (OPENED — entry_fee; CLOSED — exit_fee); входит в
-  realized_pnl_delta CLOSED (§2); RESET_CLEARING — без комиссии.
-* Никаких скрытых ставок/тарифов/автомоделей издержек (PD-8);
-  RATE_OF_NOTIONAL-режим H.7.3.0 удалён.
-* Slippage: НЕ моделируется VPM; только provenance-поле
-  ExecutionPrice (provider помечает скорректированную цену — PD-8);
-  VPM фиксирует факт в журнале перехода.
+## 8. Единицы и валюта (PD-12) — без изменений против H.7.3.1
 
-## 8. Единицы и валюта (PD-12 — RESOLVED)
-
-* Арифметика unitless (float); единицы/валюта — ЯВНЫЕ метки
-  `units_policy` = {quantity_unit, price_currency, value_unit,
-  units_policy_version} в policy scope (НЕ в принятых upstream-
-  контрактах — задание PD-12 запрещает добавление полей в DC-5/DC-6/
-  RiskContext; метаданные — в H.7.3-контракте политики).
-* Автоконвертация ЗАПРЕЩЕНА (нет источника курсов [ФАКТ]); суммирование
-  несовместимых валют/единиц ЗАПРЕЩЕНО: агрегат → None +
-  UNITS_INCOMPATIBLE (или отклонение операции при явном конфликте в
-  политике).
-* По построению slot-scope единицы всех позиций инстанса идентичны
-  (одна политика) — проверка совместимости является контролем
-  целостности конфигурации, не расчётом.
+unitless-арифметика; units_policy {quantity_unit, price_currency,
+value_unit} в policy scope; без конвертации; несовместимость →
+агрегат недоступен (UNITS_INCOMPATIBLE); upstream-поля не тронуты.
 
 ## 9. Точность и детерминизм (PD-7)
 
-* IEEE-754 double; порядок операций фиксирован (§2/§3 формулы +
-  порядок потока) → побитовая воспроизводимость (N-23).
-* Округления НЕТ (ROUNDING_POLICY=NONE — PD-7); квантование —
-  только upstream с provenance; хеши — canonical_json
-  (allow_nan=False) [ФАКТ].
-* Валидация чисел: конечные float; bool запрещён; NaN/±Infinity
-  запрещены; qty > 0; price > 0; fees ≥ 0 (нарушение —
-  PositionInputError/PositionConfigError по контуру).
+IEEE-754 double; фиксированный порядок операций (§2 формулы +
+порядок потока) → побитовая воспроизводимость (N-23). Округления
+НЕТ (ROUNDING_POLICY=NONE); NaN/±Infinity запрещены; валидация
+чисел: конечные float; bool запрещён; qty > 0; price > 0; fees ≥ 0.
 
-## 10. Отсутствующие данные (сводка; PD-15)
+## 10. Отсутствующие данные (PD-15; сводка)
 
 | Данные | Ситуация | Поведение | Запрещено |
 |---|---|---|---|
-| execution price | нет/невалидна/stale/чужая эпоха | переход отклонён (EXECUTION_PRICE_REJECTED + reason) | сделка по 0/last-known/авто-цене |
-| direction/qty | политика неполна | POSITION_DATA_UNAVAILABLE + reason; позиция не открывается | молчаливый LONG/расчётный qty |
+| execution price | нет/невалидна/причинность нарушена | переход отклонён (EXECUTION_PRICE_REJECTED + reason) | сделка по 0/last-known/авто-цене |
+| direction/qty | политика неполна | POSITION_DATA_UNAVAILABLE; позиция не открывается | молчаливый LONG/расчётный qty |
+| fees (политика) | поле отсутствует | PositionConfigError | молчаливый 0 |
 | mark (снимки) | нет/stale/чужая эпоха | unrealized=None, exposure=None + причина | подстановка 0 |
 | единицы | несовместимы | total_exposure=None + UNITS_INCOMPATIBLE | суммирование |
 
-Инвариант: realized_pnl любого вхождения == Σ realized_pnl_delta
-его CLOSED-переходов (v1: один член); period_pnl == Σ delta
-CLOSED-переходов эпохи; пересчёт из журнала — бит-в-бит тот же
-результат (контрольная проверка ROADMAP группа D; PD-13).
+## 11. Числовые примеры (обязательные проверочные; §5.3 ТЗ)
+
+Все значения вычислены и проверены кодом (scripts/h732_fee_examples.py;
+assertions пройдены). Общие параметры: qty=10, если не указано иное;
+d — знак направления.
+
+### Сценарий A — LONG с прибылью
+
+| Величина | Значение |
+|---|---|
+| Параметры | qty=10; entry=100; exit=110; entry_fee=2; exit_fee=3; d=+1 |
+| OPENED | fees_amount=2 (accrued_entry_fee=2); realized_pnl_delta=None; period_pnl Δ=0; streak без изменений |
+| gross PnL | (110−100)×10×(+1) = **+100** |
+| entry fee | **2** |
+| exit fee | **3** |
+| итоговый realized PnL (CLOSED) | 100 − 2 − 3 = **+95** |
+| period_pnl Δ | **+95** |
+| consecutive_losses Δ | WIN → сброс в **0** |
+| unrealized на mark=110 (до закрытия) | (110−100)×10 −2 −3 = +95 (диагностика) |
+
+### Сценарий B — LONG с убытком
+
+| Величина | Значение |
+|---|---|
+| Параметры | qty=10; entry=100; exit=95; entry_fee=2; exit_fee=3; d=+1 |
+| gross PnL | (95−100)×10×(+1) = **−50** |
+| entry fee | **2** |
+| exit fee | **3** |
+| итоговый realized PnL | −50 − 2 − 3 = **−55** |
+| period_pnl Δ | **−55** |
+| consecutive_losses Δ | LOSS → streak **+1** |
+
+### Сценарий C — SHORT с прибылью
+
+| Величина | Значение |
+|---|---|
+| Параметры | qty=10; entry=100; exit=90; entry_fee=2; exit_fee=3; d=−1 |
+| gross PnL | (90−100)×10×(−1) = **+100** |
+| entry fee | **2** |
+| exit fee | **3** |
+| итоговый realized PnL | 100 − 2 − 3 = **+95** |
+| period_pnl Δ | **+95** |
+| consecutive_losses Δ | WIN → сброс в **0** |
+
+### Сценарий D — нулевые комиссии
+
+| Величина | Значение |
+|---|---|
+| Параметры | qty=10; entry=100; exit=110; entry_fee=0; exit_fee=0; d=+1 (LONG) |
+| gross PnL | **+100** |
+| entry fee | **0** |
+| exit fee | **0** |
+| итоговый realized PnL | 100 − 0 − 0 = **+100** |
+| period_pnl Δ | **+100** |
+| consecutive_losses Δ | WIN → сброс в **0** |
+
+### Сценарий E — RESET при открытой позиции
+
+| Величина | Значение |
+|---|---|
+| Параметры | позиция LONG qty=10 @100; accrued_entry_fee=2; RESET до закрытия |
+| RESET_CLEARING | exit_price=**None** (фиктивной цены НЕТ); fees_amount=**None** (фиктивной комиссии НЕТ); realized_pnl_delta=**None** (PnL не выдумывается) |
+| pnl_unresolved | **true**; статус вхождения → CLEARED (не «обычная закрытая сделка») |
+| period_pnl Δ | **0** (ничего не начисляется; accrued_entry_fee=2 — sunk cost, только в pre-reset снимке) |
+| consecutive_losses Δ | БЕЗ изменения (RESET_CLEARING — не торговый результат) |
+| диагностика | pre-reset снимок {qty=10, entry=100, accrued_entry_fee=2, якоря} — в append-only журнале навсегда |
+
+### Сводная таблица (A–D)
+
+| Сценарий | entry | exit | entry_fee | exit_fee | gross | realized | period_pnl Δ | streak |
+|---|---|---|---|---|---|---|---|---|
+| A LONG прибыль | 100 | 110 | 2 | 3 | +100 | **+95** | +95 | WIN → 0 |
+| B LONG убыток | 100 | 95 | 2 | 3 | −50 | **−55** | −55 | LOSS → +1 |
+| C SHORT прибыль | 100 | 90 | 2 | 3 | +100 | **+95** | +95 | WIN → 0 |
+| D нулевые комиссии | 100 | 110 | 0 | 0 | +100 | **+100** | +100 | WIN → 0 |
+
+Инвариант двойного счёта (проверяется replay'ем и тестами группы D):
+`realized_pnl(вхождения) == gross − entry_fee − exit_fee` (ровно
+один вычет каждой комиссии); `period_pnl == Σ CLOSED-delta` (бит-в-бит;
+N-23).

@@ -1,80 +1,83 @@
-# SAMSUNG V4 — STAGE H.7.3.1
+# SAMSUNG V4 — STAGE H.7.3.2
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ (АРХИТЕКТУРА ФИНАЛИЗИРОВАНА)
 
-**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
-Resolution & Consistency Finalization; DOCUMENTATION ONLY).
-**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
-**Статус:** решения PD-1…PD-20 — RESOLVED и внедрены в архитектуру;
-план отражает ФИНАЛЬНУЮ архитектуру H.7.3.1. Предусловие запуска
-остаётся одно: реализация и приёмка H.7.2 Risk Gate (пакет
-`risk_gate/` ещё отсутствует [ФАКТ состава репозитория]) + ТЗ
-владельца на реализацию H.7.3. Реализация кода в H.7.3.x
-документационных стадиях запрещена.
+**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
+Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
+**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Статус:** решения PD-1…PD-20 — RESOLVED; коррекции H.7.3.2
+устраняют три блокера (watermark/RESET; циклическая зависимость
+ExecutionPrice; учёт entry fee). План отражает ФИНАЛЬНУЮ архитектуру
+H.7.3.2. Предусловия запуска: реализация и приёмка H.7.2 Risk Gate
+(пакет `risk_gate/` ещё отсутствует [ФАКТ состава репозитория]) + ТЗ
+владельца на реализацию H.7.3. Реализация кода в документационных
+стадиях H.7.3.x запрещена.
 
 ---
 
 ## 1. Предусловия реализации
 
-1. Архитектура H.7.3.1 принята владельцем (решения PD-1…PD-20 уже
-   RESOLVED — OWNER_DECISION_MATRIX).
+1. Архитектура H.7.3.2 принята владельцем (PD-1…PD-20 RESOLVED +
+   коррекции трёх блокеров — H7_3_2_CORRECTION_REPORT).
 2. Реализован и принят H.7.2 Risk Gate (зависимость по публичному
    RiskVerdict — PUBLIC_API §2).
 3. ТЗ владельца на реализацию H.7.3 (состав тестов, критерии
    приёмки).
 4. Glue-контур владельца обязан обеспечить (PD-6/PD-20):
-   доверенный execution-price provider (объекты ExecutionPrice),
-   reference-price provider (ReferencePrice), адаптер RiskContext,
-   advance/confirm-оркестрацию (протокол
-   EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md).
-5. Прогон регресса принятых стадий (эталонные метки: H.7.1 = 53
-   passed, H.7.0 = 62 passed, H.6 = 180 passed, H.2 = 159 passed +
-   1 skipped, H.3 = 150 passed, H.5 = 85 passed [ФАКТ TEST_RESULTS];
-   актуальные — по репозиторию на момент ТЗ).
+   доверенный execution-price provider (объекты ExecutionPrice с
+   price_source_policy), reference-price provider, адаптер
+   RiskContext, advance-only-оркестрацию (протокол
+   EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md); РЕКОМЕНДАЦИЯ: передавать
+   state_version_after в api-ResetNotice (иначе BASELINE_UNRESOLVED —
+   fail-closed; протокол §1.4).
+5. Прогон регресса принятых стадий (эталонные метки [ФАКТ
+   TEST_RESULTS]; актуальные — по репозиторию на момент ТЗ).
 
 ## 2. Порядок работ
 
 | Шаг | Содержание | Решения |
 |---|---|---|
-| 1 | errors.py + словари (model.py константы: kinds, статусы, причины, FORBIDDEN-словари) | PD-2/5/11/15/17 |
-| 2 | policy.py: PositionOperationPolicy со всеми блоками (direction/quantity/price/precision/fees/units/period/reset/valuation) + валидация + position_config_sha256 | PD-3/4/6/7/8/12/14 |
-| 3 | pricing.py: ExecutionPrice, ReferencePrice, MarketDataView (валидация, identity-хеши, причинность) | PD-6/7/9 |
-| 4 | model.py: VirtualPosition, PositionTransition, Views + canonical-хеши | PD-1/19 |
+| 1 | errors.py + словари (kinds, статусы, причины, FORBIDDEN-словари, PROTOCOL_VIOLATION_REASONS с BASELINE_UNRESOLVED) | PD-2/5/11/15/17/20 |
+| 2 | policy.py: PositionOperationPolicy (все блоки; обязательные fees-суммы) + валидация + position_config_sha256 | PD-3/4/6/7/8/12/14 |
+| 3 | pricing.py: ExecutionPrice (с price_source_policy; причинность ПО ЯКОРЯМ СИГНАЛА — без watermark-зависимости), ReferencePrice, MarketDataView | PD-6/7/9 (Блокер №2) |
+| 4 | model.py: VirtualPosition (с accrued_entry_fee), PositionTransition, Views + canonical-хеши | PD-1/8/19 (Блокер №3) |
 | 5 | journal.py: PositionJournal (6 kind; digest) | PD-13/19/20 |
-| 6 | state_machine.py: FSM (FLAT/OPEN/CLOSED/CLEARED; 8 kinds) + стражи 0–9 | PD-2/5/11/17/18 |
-| 7 | manager.py: фасад (apply/advance/confirm_transition_applied/on_reset/recover; два реестра; watermark'и; UNRECOVERED-статусы) | PD-13/17/20 |
-| 8 | views.py: PortfolioView builder (freshness/completeness) | PD-9/10/14/16 |
+| 6 | state_machine.py: FSM (FLAT/OPEN/CLOSED/CLEARED; 8 kinds; начисление/погашение accrued_entry_fee) + стражи 0–9 | PD-2/5/8/11/17/18 (Блокер №3) |
+| 7 | manager.py: фасад (apply/advance/on_reset/recover — advance-only; ДВА реестра; watermark'и + epoch_baseline; UNRECOVERED/BASELINE_UNRESOLVED) | PD-13/17/20 (Блокеры №1/№2) |
+| 8 | views.py: PortfolioView builder (freshness с epoch_baseline; completeness) | PD-9/10/14/16 |
 | 9 | интеграционная стыковка glue (provider/адаптер/advance-оркестрация — вне пакета) | PD-6/16/20 |
 | 10 | тесты (группы A–G ниже) + регресс принятых стадий | все |
 
-## 3. Матрица тестов (план)
+## 3. Матрица тестов (план; H.7.3.2)
 
 | Группа | Сценарии | Решения |
 |---|---|---|
-| **A. Протокол и маршрутизация** | apply только при allowed=True (иначе StateError); signal_kind ∈ {ENTRY, EXIT}; связка пары; self-hash верификация DC-5/DC-6/ExecutionPrice; UNSUPPORTED_OPERATION при partial/increase-маркерах | PD-5/6/17 |
-| **B. Жизненный цикл** | ENTRY@FLAT→OPENED; ENTRY@OPEN→ENTRY_IGNORED_POSITION_OPEN (состояние не меняется; повтор — без новой строки); EXIT@OPEN→CLOSED; EXIT@FLAT→EXIT_IGNORED_NO_POSITION; терминальность CLOSED/CLEARED; повтор решения→StateError | PD-1/2/5/17/18 |
-| **C. Цена и данные** | ExecutionPrice: отсутствует/невалидна/stale/чужая эпоха/чужой сигнал/precision-несоответствие → EXECUTION_PRICE_REJECTED (reason-словарь); направление/qty недоступны → POSITION_DATA_UNAVAILABLE; отсутствие fees-сумм в политике → ConfigError; все FORBIDDEN-механизмы отсутствуют | PD-3/4/6/7/8/15 |
-| **D. Учёт и детерминизм** | LONG/SHORT формулы; zero-PnL=BREAKEVEN; period_pnl=Σ CLOSED-эпохи; streak-правила (LOSS/WIN/BREAKEVEN/RESET_CLEARING); unrealized только с mark (None+причина); exposure mark-based/FLAT=0/UNITS_INCOMPATIBLE; replay бит-в-бит; recovery из журнала | PD-9/10/12/13/14 |
-| **E. Идемпотентность/RESET** | RESET@OPEN→RESET_CLEARING (без цены/fees/PnL; pnl_unresolved; pre-reset снимок; CLEARED); RESET@FLAT→observation; реестры/watermark'и очищены; журнал сохранён (digest стабилен); повтор RESET→no-op; устаревший→StateError; старая эпоха→StateError; изоляция экземпляров | PD-11/17 |
-| **F. Протокол порядка (PD-20)** | advance: confirmed+1 (GAP/OUT_OF_ORDER/EPOCH_MISMATCH→StateError+protocol_violation); повтор advance→no-op; apply без префикса→PREFIX_NOT_CONFIRMED; confirm после apply; applied ≤ confirmed (WATERMARK_INCONSISTENT→EvaluationError); адаптер: контекст не строится без префикса; fail-closed UNRECOVERED до recover; recover: полный/дефектный журнал | PD-13/20 |
-| **G. Границы/безопасность** | AST-гейты: импорты только разрешённые; отсутствие I/O/часов/случайности; отсутствие order-like; отсутствие FORBIDDEN_PRICE_FALLBACKS/QUANTITY_SOURCES-механизмов; отсутствие RiskContext-конструирования; отсутствие DC-9-записей | PD-4/6/16/19 |
+| **A. Протокол и маршрутизация** | apply только при allowed=True; signal_kind ∈ {ENTRY, EXIT}; связка пары; self-hash верификация DC-5/DC-6/ExecutionPrice; UNSUPPORTED_OPERATION при partial/increase-маркерах | PD-5/6/17 |
+| **B. Жизненный цикл** | ENTRY@FLAT→OPENED (accrued_entry_fee начислен; realized=None); ENTRY@OPEN→ENTRY_IGNORED (состояние не меняется; повтор — без новой строки); EXIT@OPEN→CLOSED (обе комиссии; accrued погашен); EXIT@FLAT→EXIT_IGNORED; терминальность; повтор решения→StateError | PD-1/2/5/8/17/18 (Блокер №3) |
+| **C. Цена и данные** | ExecutionPrice: отсутствует/невалидна/чужая эпоха/чужой сигнал/причинность (state_version < signal.state_version_after; предшествующее событие; несогласованная price_source_policy) → EXECUTION_PRICE_REJECTED (reason-словарь, вкл. PRICE_CAUSALITY_REJECTED); direction/qty недоступны → POSITION_DATA_UNAVAILABLE; отсутствие fees-сумм → ConfigError; ЦЕНА НЕ ЗАВИСИТ ОТ WATERMARK'ОВ (регресс Блокера №2) | PD-3/4/6/7/8/15 (Блокер №2) |
+| **D. Учёт и детерминизм** | Сценарии A–E (ACCOUNTING §11: LONG/SHORT прибыль, LONG убыток, нулевые комиссии, RESET@open); LONG/SHORT формулы; zero-PnL=BREAKEVEN; period_pnl=Σ CLOSED-delta (обе комиссии внутри); streak-правила; unrealized только с mark (None+причина); exposure; replay бит-в-бит (вкл. accrued-погашение); recovery из журнала | PD-8/9/10/12/13/14 (Блокер №3) |
+| **E. Идемпотентность/RESET** | RESET@OPEN→RESET_CLEARING (без цены/fees/PnL; pnl_unresolved; pre-reset снимок с accrued — sunk cost; CLEARED); RESET@FLAT→observation; повторный RESET→no-op; устаревший→StateError; RESET «вперёд» (≥+2)→StateError; старая эпоха→StateError; изоляция экземпляров; полная матрица S-1…S-11 (IDEMPOTENCY §5.3) | PD-11/17 |
+| **F. Протокол порядка (PD-20; Блокер №1)** | advance: confirmed+1 (GAP при v > confirmed+1 → StateError+protocol_violation); ПОВТОРНЫЙ advance (v ≤ confirmed) → идемпотентный no-op; первый advance после RESET = baseline+1 (baseline из ResetNotice.state_version_after − 1; напр. baseline=153 → первый advance 154, НЕ 1); api-RESET без state_version_after → BASELINE_UNRESOLVED (fail-closed); смежность эпох (+1); apply без подтверждённого префикса → PREFIX_NOT_CONFIRMED; applied ≤ confirmed (WATERMARK_INCONSISTENT); recover: полный/дефектный журнал/мультиэпохальный replay/восстановление baseline | PD-13/20 (Блокер №1) |
+| **G. Границы/безопасность** | AST-гейты: импорты только разрешённые; отсутствие I/O/часов/случайности/order-like/FORBIDDEN-механизмов/RiskContext-конструирования/DC-9-записей/watermark-зависимости цены | PD-4/6/16/19 (Блокер №2-регресс) |
 
 ## 4. Критерии приёмки
 
 1. Группы A–G зелёные; полный регресс принятых стадий без изменений
-   (защищённые пакеты не затронуты — PREVIOUS_STAGES_IMMUTABILITY-
-   протокол прецедентов H.7.0/H.7.1).
+   (защищённые пакеты не затронуты).
 2. Детерминизм: повторный прогон → бит-в-бит журнал и digest (N-23).
 3. PD-проверки: каждый RESOLVED-вердикт имеет подтверждающий тест
    (трассировка PD → группы A–G).
-4. Протокол PD-20: сценарии «signal → advance → context → verdict →
-   apply → confirm» и все failure cases F-1…F-8 покрыты.
+4. Блокер-регрессы: (№1) после RESET первый advance = baseline+1 —
+   ложный GAP отсутствует; (№2) валидация цены проходит при любом
+   состоянии watermark'ов (зависимость отсутствует); (№3) сценарии
+   A–E дают ровно значения ACCOUNTING §11; period_pnl == Σ
+   CLOSED-delta.
 5. Отсутствие запрещённой функциональности (SAFETY §2) — листинг/AST.
 
 ## 5. Оценка объёма (ориентир)
 
-Сопоставимо с decision_stream (reader/journal/errors ~1.5–2 тыс.
-строк + тесты); добавились протоколные методы (advance/confirm/
-recover) и pricing-контракты. Точная оценка — в ТЗ реализации.
+Сопоставимо с decision_stream (~1.5–2 тыс. строк + тесты);
+добавились baseline-модель протокола, price_source_policy-валидация
+и accrued-fee-механика. Точная оценка — в ТЗ реализации.
 
 ## 6. Что НЕ входит в реализацию H.7.3
 

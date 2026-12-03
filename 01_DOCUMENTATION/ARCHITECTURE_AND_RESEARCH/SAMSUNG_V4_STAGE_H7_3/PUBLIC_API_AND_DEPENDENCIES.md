@@ -1,13 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.3.1
+# SAMSUNG V4 — STAGE H.7.3.2
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
-Resolution & Consistency Finalization; DOCUMENTATION ONLY).
-**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
-**Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20
-(протокол — `H7_3_1_OWNER_DECISIONS.md`); реализация появится в ТЗ
-реализации H.7.3 после приёмки архитектуры H.7.3.1. Зеркало
-структуры PUBLIC_API H.7.2.3. Протокол порядка —
+**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
+Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
+**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
+коррекциями H.7.3.2 (Блокеры №1/№2/№3: advance-only протокол;
+baseline-модель; accrued entry fee). Реализация появится в ТЗ
+реализации H.7.3 после приёмки H.7.3.2. Зеркало структуры PUBLIC_API
+H.7.2.3. Протокол порядка —
 `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`; ценовой контракт —
 `EXECUTION_PRICE_PROVENANCE_CONTRACT.md`.
 
@@ -20,13 +21,13 @@ virtual_position/
     __init__.py      — публичные экспорты (единственная точка импорта;
                        mirror decision_stream/__init__.py [ФАКТ])
     manager.py       — VirtualPositionManager: apply()/advance()/
-                       confirm_transition_applied()/on_reset()/recover(),
-                       два реестра, watermark'ы, views
+                       on_reset()/recover(), два реестра, watermark'и
+                       + epoch_baseline, views
     state_machine.py — PositionStateMachine: переходы slot/вхождения
     policy.py        — PositionOperationPolicy (+units/precision/
-                       fees/period-блоки PD-3/4/7/8/12/14)
+                       fees/period-блоки)
     pricing.py       — ExecutionPrice, ReferencePrice, MarketDataView
-                       (валидация + identity-хеши)
+                       (валидация + identity-хеши + price_source_policy)
     model.py         — VirtualPosition, PositionTransition, Views,
                        словари, canonical-хеши
     journal.py       — PositionJournal (append-only, digest)
@@ -41,55 +42,48 @@ virtual_position/
 virtual_position/ ──импортирует──▶ signal_interpretation (DC-5 [ПРИНЯТО])
                    ──импортирует──▶ risk_gate (публичный RiskVerdict DC-6)
                    ──импортирует──▶ decision_stream (публичный ResetNotice)
-virtual_position/ ──НЕ импортирует──▶ decision_engine (родословная — хеши;
-                                      N-11-аналог)
+virtual_position/ ──НЕ импортирует──▶ decision_engine (родословная — хеши)
                    ──НЕ импортирует──▶ runtime_orchestration, H.3
                                       strategy_runtime (данные — только
-                                      через glue-объекты VP-1/VP-5/VP-6;
-                                      запрет N-8 [ФАКТ])
-все upstream-пакеты ──НЕ импортируют──▶ virtual_position (НИКОГДА;
-                                      AST-гейт — прецеденты групп F/J)
+                                      через glue-объекты VP-1/VP-5/VP-6)
+все upstream-пакеты ──НЕ импортируют──▶ virtual_position (НИКОГДА)
 audit_ledger/ (H.7.4) ──читает──▶ публичные записи/журнал/digest VPM
-virtual_execution/ (H.7.5) ──шов──▶ future fill→transition (§4 DOWNSTREAM)
+virtual_execution/ (H.7.5) ──шов──▶ future fill→transition
 ```
 
-До реализации `risk_gate/` (пакета ещё нет [ФАКТ состава репозитория])
-реализация H.7.3 не стартует (ROADMAP §1). Только публичные API;
-приватные поля запрещены (§13/§16 ТЗ-прецедентов).
+До реализации `risk_gate/` реализация H.7.3 не стартует (ROADMAP §1).
+Только публичные API; приватные поля запрещены.
 
-## 3. Публичный API VirtualPositionManager [PD-6/PD-13/PD-17/PD-20]
+## 3. Публичный API VirtualPositionManager [H.7.3.2]
 
 ```python
 class VirtualPositionManager:
     def __init__(self, *, policy: PositionOperationPolicy,
                  journal: PositionJournal | None = None) -> None:
         """fail-closed: неполная/некорректная политика →
-        PositionConfigError (Q-1-прецедент [ФАКТ]); policy frozen,
-        position_config_sha256 вычисляется и верифицируется.
-        При переданном непустом журнале стартует в статусе
-        UNRECOVERED (PD-13): до recover() операции недоступны."""
+        PositionConfigError (вкл. отсутствие обязательных fees-сумм —
+        PD-8); policy frozen; position_config_sha256 верифицируется.
+        При непустом журнале стартует в статусе UNRECOVERED (PD-13):
+        до recover() операции недоступны. Пустой журнал — статус
+        RECOVERED_EMPTY."""
 
-    # --- протокол порядка (PD-20; обязателен для glue) -----------
+    # --- протокол порядка (PD-20; advance-only; Блокеры №1/№2) -----
     def advance(self, runtime_instance_id: str, stream_epoch: int,
                 state_version: int) -> None:
-        """Подтверждение обработки события БЕЗ позиционных действий.
-        Инвариант сплошного префикса: state_version ==
-        confirmed+1 (той же эпохи) → confirmed_watermark += 1;
-        повтор == confirmed → no-op (dedup подтверждений);
-        пропуск/отставание/чужая эпоха → PositionStateError
-        (GAP_DETECTED / OUT_OF_ORDER / EPOCH_MISMATCH) +
-        журнальная protocol_violation; слой экземпляра
-        приостанавливается до RESET (P-24)."""
-
-    def confirm_transition_applied(self, runtime_instance_id: str,
-                                   stream_epoch: int,
-                                   state_version_after: int) -> None:
-        """Шаг 8 протокола: фиксирует полную обработку события сигнала
-        (переход применён ИЛИ диагностический исход зафиксирован) —
-        продвигает confirmed_watermark до state_version_after сигнала.
-        applied_watermark продвигается самим apply() только после
-        успешного state-changing перехода (инвариант applied ≤
-        confirmed проверяется)."""
+        """Подтверждение обработки события конвейером (БЕЗ позиционных
+        действий). Правила (протокол §1/§5):
+        - та же эпоха, v == confirmed+1 → confirmed += 1;
+        - та же эпоха, v ≤ confirmed → ИДЕМПОТЕНТНЫЙ no-op (повторная
+          доставка; без журнальной записи);
+        - та же эпоха, v > confirmed+1 → PositionStateError
+          (GAP_DETECTED) + protocol_violation; слой экземпляра
+          приостанавливается до RESET (P-24);
+        - чужая эпоха → PositionStateError (EPOCH_MISMATCH);
+        - первая эпоха/после RESET: v обязан == epoch_baseline+1
+          (baseline = ResetNotice.state_version_after − 1; первая
+          эпоха — baseline 0);
+        - BASELINE_UNRESOLVED-статус → PositionStateError
+          (BASELINE_UNRESOLVED)."""
 
     # --- основная операция ----------------------------------------
     def apply(self, signal: SignalRecord, verdict: RiskVerdict,
@@ -99,43 +93,53 @@ class VirtualPositionManager:
               ) -> PositionTransition:
         """Применение разрешённого кандидата (стражи 0–9 —
         POSITION_LIFECYCLE §3; все проверки ДО мутаций — PD-17).
-        Требования: verdict.allowed=True (иначе PositionStateError —
-        протокол DC-7 [ФАКТ]); signal_kind ∈ {ENTRY_SIGNAL,
-        EXIT_SIGNAL}; связка пары; подтверждённый префикс (иначе
-        PREFIX_NOT_CONFIRMED — PD-20); decision_sha256 не в
-        state-registry (иначе PositionStateError); execution_price —
-        ОБЯЗАТЕЛЕН для OPENED/CLOSED (PD-6: его отсутствие/
-        невалидность → диагностический EXECUTION_PRICE_REJECTED,
-        повтор допустим); direction/qty из политики (отсутствие →
-        POSITION_DATA_UNAVAILABLE). Возврат — frozen
-        PositionTransition (state-changing ИЛИ диагностический);
-        диагностические повторы управляются diag dedup (PD-17)."""
+        Требования: verdict.allowed=True (иначе StateError —
+        протокол DC-7 [ФАКТ]); связка пары; префикс-страж: confirmed
+        == (signal.stream_epoch, signal.state_version_after)
+        (событие подтверждено advance'ем ДО контекста — протокол §3
+        шаг 3; иначе PREFIX_NOT_CONFIRMED); decision_sha256 не в
+        state-registry; execution_price — ОБЯЗАТЕЛЕН для OPENED/
+        CLOSED (PD-6): валидация ТОЛЬКО по якорям сигнала (эпоха,
+        decision-связь, state_version ≥ signal.state_version_after,
+        price_source_policy-согласованность — БЕЗ watermark-зависимости,
+        Блокер №2); отсутствие/невалидность → диагностический
+        EXECUTION_PRICE_REJECTED (retry допустим). Успешный
+        state-changing переход продвигает applied_watermark →
+        (signal.stream_epoch, signal.state_version_after).
+        OPENED: fees_amount = entry_fee (начисление
+        accrued_entry_fee; realized= None). CLOSED: fees_amount =
+        exit_fee; realized_pnl_delta = gross − accrued_entry_fee −
+        exit_fee (обе комиссии РОВНО один раз — Блокер №3); accrued
+        погашен. Возврат — frozen PositionTransition."""
 
     # --- RESET ------------------------------------------------------
     def on_reset(self, notice: ResetNotice, *,
                  processing_timestamp: str | None = None
                  ) -> PositionTransition | None:
-        """DC-2 (а)(б)(в): очистка мутабельного состояния + оба
-        watermark'а → (epoch_after, 0); при OPEN — RESET_CLEARING
-        (PD-11: без цены/комиссии/PnL; pnl_unresolved=True; pre-reset
-        снимок в payload); журнал сохраняется; повтор (rid,
-        epoch_after) → no-op+observation; устаревший →
-        PositionStateError. Возврат: RESET_CLEARING-переход | None."""
+        """DC-2 (а)(б)(в): валидация эпохи (смежность +1; устаревший
+        → StateError; повтор → no-op+observation); baseline =
+        notice.state_version_after − 1 (None → BASELINE_UNRESOLVED —
+        fail-closed; протокол §1.4); watermark'и → (epoch_after,
+        baseline); applied → None; при OPEN — RESET_CLEARING (PD-11:
+        без цены/комиссии/PnL; pnl_unresolved=True; pre-reset снимок
+        с accrued_entry_fee); журнал сохраняется. Возврат:
+        RESET_CLEARING-переход | None."""
 
     # --- восстановление (PD-13) -------------------------------------
     def recover(self) -> None:
-        """Детерминированный replay журнала (record_index-порядок;
-        перепроверка хешей/инвариантов; восстановление slot-состояний,
-        агрегатов, ОБОИХ watermark'ов, двух реестров). Успех →
-        позиция manager RECOVERED + запись position_recovery_completed
-        (digest-якорь); дефект журнала → PositionStateError (статус
-        остаётся UNRECOVERED; fail-closed)."""
+        """Детерминированный replay журнала: state-changing переходы
+        (перепроверка хешей/инвариантов), диагностические записи,
+        ОБА watermark'а И epoch_baseline_version каждой эпохи
+        (восстановление baseline из on_reset-записей — протокол
+        §1.3.6). Успех → RECOVERED + position_recovery_completed;
+        дефект → PositionStateError (UNRECOVERED; fail-closed)."""
 
     # --- чтение состояния -------------------------------------------
     def is_applied(self, rid: str, decision_sha256: str) -> bool: ...
     def transition_for(self, rid: str,
                        decision_sha256: str) -> PositionTransition | None: ...
     def epoch_floor(self, rid: str) -> int | None: ...
+    def epoch_baseline(self, rid: str) -> int | None: ...
     def confirmed_watermark(self, rid: str) -> tuple[int, int] | None: ...
     def applied_watermark(self, rid: str) -> tuple[int, int] | None: ...
     def position_view(self, rid: str) -> PositionView | None: ...
@@ -143,14 +147,13 @@ class VirtualPositionManager:
                        mark: ReferencePrice | None = None,
                        ) -> PortfolioView:
         """Read-only снимок для адаптера RiskContext (PD-16).
-        mark-зависимые поля — только от валидной ReferencePrice
-        (якоря проверяются); иначе None + completeness-причина
-        (PD-9/PD-10/PD-15). VPM НЕ строит RiskContext."""
+        mark-зависимые поля — только от валидной ReferencePrice;
+        иначе None + completeness-причина. VPM НЕ строит RiskContext."""
 
     def state_snapshot(self) -> Mapping[str, Any]:
-        """Детерминированный JSON-снимок (реестры, watermark'ы,
-        slot-состояния, статус восстановления) — прецедент
-        state_snapshot H.7.0/H.7.1 [ФАКТ]."""
+        """Детерминированный JSON-снимок (реестры, watermark'и,
+        epoch_baseline_version, slot-состояния, статус
+        восстановления)."""
 
     @property
     def journal(self) -> PositionJournal: ...
@@ -161,99 +164,106 @@ class VirtualPositionManager:
         """UNRECOVERED | RECOVERED_EMPTY | RECOVERED (PD-13)."""
 ```
 
-Замечания: keyword-only стиль — прецеденты `risk_gate.check(signal,
-context, *, processing_timestamp)` [архитектура H.7.2.3] и
-`reader.consume(*, ...)` [ФАКТ H.7.0]; `execution_price` —
-позиционный обязательный контекст с None-допуском для будущих
-неценовых операций (v1: OPENED/CLOSED требуют не-None; передача
-None для них → EXECUTION_PRICE_REJECTED/PRICE_UNAVAILABLE —
-диагностика, не исключение, чтобы retry после получения цены был
-возможен); никакой перегрузки режимов (DIRECT единственный; FILL —
-H.7.5).
+**Изменение H.7.3.2 (Блокер №2):** метод
+`confirm_transition_applied()` УДАЛЁН — подтверждение события
+выполняется единым `advance()` (до построения контекста; протокол
+§3 шаг 3), а продвижение applied_watermark — самим `apply()` после
+успешного перехода. Добавлен читатель `epoch_baseline()` (Блокер №1).
+Никакой цикличности: цена не зависит от watermark'ов; apply требует
+только подтверждённого события сигнала.
+
+Замечания: keyword-only стиль — прецеденты [ФАКТ]; `execution_price`
+позиционный с None-допуском (отсутствие для OPENED/CLOSED →
+диагностика EXECUTION_PRICE_REJECTED, не исключение — retry после
+получения цены); DIRECT единственный (FILL — H.7.5).
 
 ## 4. Объекты контрактов
 
-`VirtualPosition`, `PositionTransition`, `ExecutionPrice`,
-`ReferencePrice`, `MarketDataView`, `PositionOperationPolicy`,
-`PositionView`, `PortfolioView` + закрытые словари
-(DATA_CONTRACTS §9) — frozen dataclass с валидацией при
-конструировании, as_dict(), canonical identity-хеши (прецеденты
-DC-5/RiskProfile [ФАКТ]).
+`VirtualPosition` (с accrued_entry_fee), `PositionTransition`,
+`ExecutionPrice` (с price_source_policy), `ReferencePrice`,
+`MarketDataView`, `PositionOperationPolicy`, `PositionView`,
+`PortfolioView` + закрытые словари (DATA_CONTRACTS §9) — frozen
+dataclass с валидацией при конструировании, as_dict(),
+canonical identity-хеши [ФАКТ-прецеденты].
 
 ## 5. Иерархия ошибок (зеркало P-23; S-8)
 
 ```
 PositionError(Exception)
- ├─ PositionConfigError        — политика: неполнота (включая
- │                               отсутствие обязательных fees-
- │                               сумм — PD-8, units — PD-12),
- │                               невалидные значения, смена
+ ├─ PositionConfigError        — политика: неполнота (вкл.
+ │                               отсутствие обязательных fees-сумм —
+ │                               PD-8), невалидные значения, смена
  │                               policy_sha256 при непустом реестре
- ├─ PositionInputError         — структурная некорректность входа
- │                               (класс A-аналог): типы/поля,
- │                               self-hash, RESET неизвестного rid;
- │                               НОЛЬ побочных эффектов
+ ├─ PositionInputError         — структурно некорректный вход
+ │                               (класс A): типы/поля, self-hash,
+ │                               RESET неизвестного rid; НОЛЬ
+ │                               побочных эффектов
  ├─ PositionStateError         — протокол/состояние: allowed=False;
  │                               невязка пары; повтор state-changing
- │                               (PD-17); чужая/старая эпоха;
- │                               PREFIX_NOT_CONFIRMED / GAP_DETECTED
- │                               / OUT_OF_ORDER / EPOCH_MISMATCH /
- │                               WATERMARK_INCONSISTENT (PD-20);
- │                               UNRECOVERED-операции (PD-13);
- │                               устаревший RESET; приостанавливает
- │                               слой экземпляра до ResetNotice
- │                               (P-24-прецедент)
- └─ PositionEvaluationError    — дефект сборки одного элемента
-                                 (инварианты перехода); audit-only;
-                                 обработка продолжается; маскирование
-                                 запрещено (прецедент коррекций
-                                 H.6.1.x [ПРИНЯТО])
+ │                               (PD-17); EPOCH_MISMATCH /
+ │                               GAP_DETECTED / BASELINE_UNRESOLVED /
+ │                               PREFIX_NOT_CONFIRMED /
+ │                               WATERMARK_INCONSISTENT (PD-20;
+ │                               H.7.3.2-словарь); UNRECOVERED-
+ │                               операции (PD-13); устаревший RESET;
+ │                               приостанавливает слой экземпляра до
+ │                               RESET (P-24)
+ └─ PositionEvaluationError    — дефект сборки ОДНОГО элемента;
+                                 audit-only; обработка продолжается
 ```
 
 Retryable vs fail-closed (задание §4.6): **retryable** —
 диагностические исходы apply (EXECUTION_PRICE_REJECTED /
 POSITION_DATA_UNAVAILABLE / UNSUPPORTED_OPERATION / *_IGNORED):
-состояние не менялось, повтор после исправления данных допустим
-(diag dedup разрешает новый вид исхода); **fail-closed (до RESET)** —
-PositionStateError: экземпляр приостановлен на слое; **fail-closed
-(до recover)** — UNRECOVERED-отказы; **изолированные** —
-PositionEvaluationError (один элемент, обработка продолжается).
+состояние не менялось, повтор после исправления допустим;
+**fail-closed (до RESET)** — PositionStateError; **fail-closed (до
+recover/RESET с якорем)** — UNRECOVERED / BASELINE_UNRESOLVED;
+**изолированные** — PositionEvaluationError.
 
 ## 6. Ограничения зависимостей
 
 ### 6.1. Разрешённые импорты
 
-stdlib (dataclasses, typing, math, functools, hashlib [ФАКТ-прецеденты])
-+ публичные API signal_interpretation/, risk_gate/, decision_stream/.
+stdlib (dataclasses, typing, math, functools, hashlib [ФАКТ]) +
+публичные API signal_interpretation/, risk_gate/, decision_stream/.
 Никаких сторонних библиотек, I/O, времени, случайности, потоков в
 ядре [ФАКТ конвенций/AST-гейты].
 
-### 6.2. Запрещённые (AST-гейт будущей реализации; ROADMAP группа F)
+### 6.2. Запрещённые (AST-гейт будущей реализации; ROADMAP группа G)
 
-Импорты decision_engine, runtime_orchestration, H.3 strategy_runtime,
-Stage A candidate; сетевые/брокерские библиотеки; файловая система;
-datetime.now/time.* в identity-путях; order-like объекты; любые
-механизмы из FORBIDDEN_PRICE_FALLBACKS / FORBIDDEN_QUANTITY_SOURCES
-(PD-6/PD-4); RiskContext-конструирование (PD-16); запись DC-9.
+Импорты decision_engine, runtime_orchestration, H.3
+strategy_runtime, Stage A candidate; сетевые/брокерские библиотеки;
+файловая система; datetime.now/time.* в identity-путях; order-like
+объекты; механизмы FORBIDDEN_PRICE_FALLBACKS /
+FORBIDDEN_QUANTITY_SOURCES (PD-6/PD-4); RiskContext-конструирование
+(PD-16); запись DC-9.
 
-### 6.3. Кто что вызывает (задание §4.6 — фиксация)
+### 6.3. Кто что вызывает (задание §4.6 — фиксация H.7.3.2)
 
 | Вопрос | Ответ |
 |---|---|
 | кто вызывает VPM | glue/оркестрация владельца (единственный вызывающий контур) |
-| когда вызывается Risk Gate | glue: ПОСЛЕ build_context и ДО apply (шаги 4–6 протокола PD-20) |
-| кто формирует RiskContext | внешний glue-адаптер (PD-16) из PortfolioView + ReferencePrice |
+| когда вызывается Risk Gate | glue: ПОСЛЕ build_context и ДО apply (протокол §3 шаги 4–6) |
+| кто формирует RiskContext | внешний glue-адаптер (PD-16) из PortfolioView + ReferencePrice; ТОЛЬКО при подтверждённом префиксе |
 | когда применяется переход | glue: apply() только после RiskVerdict с allowed=True (шаг 6) |
-| кто предоставляет execution price | доверенный orchestration/execution-price provider (glue-контур; PD-6) |
-| кто управляет event ordering | glue: advance()/confirm_transition_applied() по протоколу PD-20 |
-| кто обрабатывает RESET | glue доставляет ResetNotice → VPM.on_reset() |
+| кто предоставляет execution price | доверенный orchestration/execution-price provider (PD-6); цена передаётся В apply() |
+| кто управляет event ordering | glue: advance() на каждое обработанное событие (вкл. события без вердикта) до контекста следующего сигнала |
+| кто обрабатывает RESET | glue доставляет ResetNotice → VPM.on_reset() (baseline-модель) |
 | какие ошибки retryable | диагностические исходы apply (§5) |
-| какие требуют остановки | PositionStateError (до RESET), UNRECOVERED (до recover) |
+| какие требуют остановки | PositionStateError (до RESET); UNRECOVERED (до recover); BASELINE_UNRESOLVED (до RESET с якорем/recover) |
 
 ### 6.4. Bootstrap-паттерн
 
-Конфигурация glue: PositionOperationPolicy (данные владельца) →
-конструктор (валидация, position_config_sha256, статус RECOVERED_EMPTY
-при пустом журнале / UNRECOVERED при непустом) → при необходимости
-recover() → только после этого apply/advance легальны. Зеркало
-bootstrap Risk Gate H.7.2.3 (профиль до check).
+Конфигурация glue: PositionOperationPolicy → конструктор (валидация;
+position_config_sha256; RECOVERED_EMPTY при пустом журнале /
+UNRECOVERED при непустом) → при необходимости recover() → только
+после этого apply/advance легальны. Зеркало bootstrap Risk Gate
+H.7.2.3.
+
+## 7. Согласованность сигнатур (H.7.3.2-сверка)
+
+Сигнатуры §3 согласованы с: POSITION_LIFECYCLE §3 (стражи 0–9);
+EVENT_ORDERING_AND_FRESHNESS_PROTOCOL §1/§3/§5 (advance-only;
+baseline; failure cases); DATA_CONTRACTS §4/§7/§8 (переходы/снимки/
+журнал); EXECUTION_PRICE_PROVENANCE_CONTRACT §2-§3 (поля цены).
+Полная таблица сверки — H7_3_2_CROSS_DOCUMENT_AUDIT.md.
