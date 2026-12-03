@@ -9,7 +9,11 @@ Python-кода запрещена. В поставке — ТОЛЬКО док�
 принятие — исключительная компетенция владельца проекта).
 **Статус Risk Gate:** реализация H.7.2.5 (`risk_gate/`) присутствует в
 репозитории и находится на ПРЕДВАРИТЕЛЬНОЙ проверке владельцем
-(коммит `ac95359`). Архитектура H.7.3 в этом пакете опирается на
+(коммит `ac95359`; историческая формулировка статуса — до
+H.7.3.5: локальная проверка владельца ВЫПОЛНЕНА и зафиксирована
+в H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md —
+LOCAL_VERIFICATION_PASSED — OWNER REVIEWED; формальное разрешение
+на реализацию H.7.3 этим статусом НЕ подменяется). Архитектура H.7.3 в этом пакете опирается на
 УТВЕРЖДЁННУЮ спецификацию H.7.2 (`DATA_CONTRACTS_H7_2.md`,
 `RISK_CONTEXT_MODEL.md`, `H7_2_3_CANONICAL_EVALUATION_PRECEDENCE.md`,
 решения RQ-1…RQ-12 — APPROVED, H.7.2.4) и использует фактическую
@@ -60,6 +64,25 @@ NQ-9 — DEFERRED (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE).
 `virtual_position/` НЕ начата и ратификацией не разрешается.
 Защищённые файлы H.7.3.1 и исходный набор 38 файлов — без
 изменений.
+**Правка H.7.3.5 — PD10 GROSS EXPOSURE + H7.2.5 LOCAL
+VERIFICATION RECORD (2026-12-03):** владелец утвердил новую
+семантику PD-10 для H7.3 v1 — GROSS NON-NEGATIVE EXPOSURE
+(`instrument_exposure = remaining_qty × mark`; `total_exposure =
+Σ instrument_exposure`; без знака направления; взаимозачёт
+LONG/SHORT запрещён; направление сохранено в PnL-модели; старая
+формула со sign(direction) — SUPERSEDED). Противоречие с
+контрактом H.7.2 RiskContext (конечное ≥ 0 | None) устранено;
+нормативная запись —
+H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md. Локальная проверка
+владельца H7.2.5 зафиксирована
+(H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md: 782 passed,
+1 skipped — LOCAL_VERIFICATION_PASSED — OWNER REVIEWED).
+Условие NQ-9 выполнено: LOCAL_ACCEPTANCE_GATE_SATISFIED —
+IMPLEMENTATION_SOW_NOT_AUTHORIZED (запуск SOW — отдельное
+решение владельца; реализация virtual_position/ не начинается).
+Состав каталога: 61 файл = исходный ратифицированный набор (38)
++ supplement-пакет (23). Защищённые файлы и исходный набор
+38 файлов — без изменений; старые манифесты не перезаписывались.
 
 ---
 
@@ -176,7 +199,7 @@ VPM НЕ ДЕЛАЕТ: не генерирует сигналы; не счита
 не добавляет сетевого взаимодействия. Концепция Force Trade в
 проекте отсутствует.
 
-## 2. Состав документации H.7.3 после консолидации H.7.3.2 (57 файлов)
+## 2. Состав документации H.7.3 после консолидации H.7.3.2 и коррекции H.7.3.5 (61 файл)
 
 Каталог содержит ЕДИНУЮ консолидированную документацию стадии
 (NQ-1 — OPTION B — MERGE, ратифицировано H.7.3.2): исходный
@@ -191,7 +214,8 @@ H.7.3.1–H.7.3.4.2.1 (исторические материалы) и четы�
 `OWNER_DECISION_MATRIX.md`, `IMPLEMENTATION_ROADMAP.md`,
 `SHA256_MANIFEST.txt`) — НЕ изменяются.
 
-**(b) Supplement-пакет (структура задания H.7.3) — 19 файлов:**
+**(b) Supplement-пакет (структура задания H.7.3 + коррекция
+H.7.3.5) — 23 файла:**
 
 ```
 README.md                              — этот файл: обзор; уведомление §0;
@@ -219,12 +243,29 @@ THREAT_AND_FAILURE_ANALYSIS.md         — угрозы/отказы
 IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md — план реализации;
                                          §1 — ратифицированная
                                          последовательность запуска
-                                         (NQ-9 DEFERRED)
+                                         (NQ-9 DEFERRED —
+                                         историческое; H.7.3.5:
+                                         гейт выполнен, SOW не
+                                         авторизован)
 ARCHITECTURE_CHANGELOG.md              — изменения (§5 — правка H.7.3.2)
 PREEXISTING_H7_3_RECONCILIATION.md     — сверка с исходным набором
                                          (историческое описание)
 SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt — манифест supplement-пакета
-                                         (18 записей .md; сам исключён)
+                                         (18 записей .md; сам исключён;
+                                         историческая редакция H.7.3.2)
+H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md — НОРМАТИВНАЯ запись
+                                         решения владельца: PD-10
+                                         GROSS NON-NEGATIVE
+                                         EXPOSURE (H.7.3.5)
+H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md — фиксация локальной
+                                         проверки владельца H7.2.5
+                                         (782 passed, 1 skipped;
+                                         H.7.3.5)
+H7_3_5_CROSS_DOCUMENT_AUDIT.md         — сквозной аудит
+                                         согласованности (H.7.3.5)
+SHA256_MANIFEST_H7_3_5_PD10_ACCEPTANCE.txt — манифест хешей
+                                         новых/изменённых файлов
+                                         H.7.3.5 (сам исключён)
 ```
 
 Все supplement-документы — ДОПОЛНЕНИЯ и уточнения к исходному
@@ -259,6 +300,11 @@ SUPPLEMENT.)
    `TRACEABILITY_MATRIX.md` → `THREAT_AND_FAILURE_ANALYSIS.md` →
    `IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md` →
    `ARCHITECTURE_CHANGELOG.md`.
+8. `H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md` (решение
+   владельца PD-10, H.7.3.5) +
+   `H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md` (локальная
+   проверка H7.2.5) + `H7_3_5_CROSS_DOCUMENT_AUDIT.md` (сквозной
+   аудит H.7.3.5).
 
 ## 4. Главный принцип
 
@@ -283,12 +329,19 @@ SUPPLEMENT.)
   автоматически: их статус определяется исходным ратифицированным
   набором H.7.3.4.2.1. NQ-1…NQ-8 ратифицированы владельцем
   (H.7.3.2); NQ-9 — DEFERRED
-  (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE).
+  (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE) [историческая
+  формулировка H.7.3.2; актуальный статус NQ-9 — H.7.3.5:
+  LOCAL_ACCEPTANCE_GATE_SATISFIED —
+  IMPLEMENTATION_SOW_NOT_AUTHORIZED, см. ниже].
 * Реализация `risk_gate/` (H.7.2.5) использована как СПРАВОЧНАЯ:
   соответствие ей проверено и зафиксировано
   (RISK_GATE_INTEGRATION_CONTRACT.md §10), но окончательное принятие
   реализации остаётся за владельцем; архитектура H.7.3 опирается на
-  утверждённую спецификацию H.7.2.
+  утверждённую спецификацию H.7.2. Локальная проверка владельца
+  ВЫПОЛНЕНА (H.7.3.5: H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md
+  — LOCAL_VERIFICATION_PASSED — OWNER REVIEWED; 782 passed,
+  1 skipped); формальное разрешение на реализацию H.7.3 этим
+  статусом НЕ подменяется.
 * Изменяемые файлы вне каталога H.7.3: НЕТ. Изменения H.2/H.3/H.5/
   H.6/H.7.0/H.7.1/H.7.2 и `risk_gate/`: НЕТ. Код/тесты/секреты/.env:
   ОТСУТСТВУЮТ.
@@ -302,12 +355,17 @@ SUPPLEMENT.)
   38 файлов не изменялись.
 * Локальное тестирование реализации и окончательная приёмка кода
   НЕ выполнялись и НЕ заявляются (реализация `virtual_position/`
-  не начата — NQ-9 DEFERRED). Статус: **READY FOR OWNER REVIEW**.
+  не начата). Статус: **READY FOR OWNER REVIEW**.
   Решения NQ-1…NQ-9 ратифицированы (H.7.3.2): NQ-1…NQ-8 —
-  APPROVED, NQ-9 — DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE
-  (запуск implementation SOW — отдельное решение владельца после
-  локальной приёмки H.7.2.5); PD-1…PD-20 автоматически
-  не переутверждаются.
+  APPROVED; NQ-9 — гейт локальной приёмки H7.2.5 ВЫПОЛНЕН
+  (H.7.3.5: LOCAL_ACCEPTANCE_GATE_SATISFIED —
+  IMPLEMENTATION_SOW_NOT_AUTHORIZED; запуск implementation SOW —
+  ОТДЕЛЬНОЕ решение владельца; исторический статус
+  DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE сохранён как
+  исторический); PD-1…PD-20 автоматически не переутверждаются;
+  PD-10 — семантика экспозиции обновлена владельцем (H.7.3.5,
+  GROSS NON-NEGATIVE EXPOSURE —
+  H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md).
 
 
 ## 6. DOCUMENT AUTHORITY AND NAVIGATION (NQ-1, H.7.3.2)
@@ -357,7 +415,16 @@ supplement-документов возникает ТОЛЬКО из явных 
 * Сверка наборов (история): `PREEXISTING_H7_3_RECONCILIATION.md`.
 * Манифест supplement-пакета:
   `SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt` (18 записей .md;
-  сам исключён).
+  сам исключён; историческая редакция H.7.3.2 — текущие хеши
+  изменённых в H.7.3.5 файлов — манифест H.7.3.5).
+* Коррекция H.7.3.5 (PD-10 GROSS; локальная проверка H7.2.5):
+  `H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md` (нормативная
+  запись решения владельца);
+  `H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md` (фиксация
+  результатов локальной проверки);
+  `H7_3_5_CROSS_DOCUMENT_AUDIT.md` (сквозной аудит);
+  `SHA256_MANIFEST_H7_3_5_PD10_ACCEPTANCE.txt` (текущие хеши
+  новых/изменённых файлов H.7.3.5; сам исключён).
 
 ### 6.3 Исторические материалы (не являются действующими контрактами)
 
@@ -377,19 +444,29 @@ supplement-документов возникает ТОЛЬКО из явных 
 * V-1…V-12 — H.6.2.1.
 * NQ-1…NQ-8 — APPROVED (H.7.3.2;
   `NQ_OWNER_DECISION_RATIFICATION_20261203.md` §1–§9);
-  NQ-9 — DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE (§10).
+  NQ-9 — гейт локальной приёмки ВЫПОЛНЕН (H.7.3.5:
+  LOCAL_ACCEPTANCE_GATE_SATISFIED —
+  IMPLEMENTATION_SOW_NOT_AUTHORIZED); исторический статус
+  DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE (§10) сохранён
+  как исторический; запуск SOW — отдельное решение владельца.
+* PD-10 (H.7.3.5) — GROSS NON-NEGATIVE EXPOSURE
+  (`H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md`); остальные
+  PD-1…PD-20 — без изменений, без переоткрытия.
 
 ### 6.5 Статус H.7.2.5 и путь к implementation SOW
 
-* `risk_gate/` (H.7.2.5) — реализация на ПРЕДВАРИТЕЛЬНОЙ проверке
-  владельца; технический reference (NQ-2 — OPTION A); нормативный
-  источник — утверждённая спецификация H.7.2
-  (RISK_GATE_INTEGRATION_CONTRACT §11).
-* implementation SOW H.7.3 — НЕ начат (NQ-9 — DEFERRED,
-  DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE). Запуск —
-  ОТДЕЛЬНОЕ решение владельца ПОСЛЕ локальной приёмки H.7.2.5;
-  реализация `virtual_position/` — только после отдельного
-  разрешения владельца
+* `risk_gate/` (H.7.2.5) — технический reference (NQ-2 —
+  OPTION A); локальная проверка владельца ВЫПОЛНЕНА
+  (H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md —
+  LOCAL_VERIFICATION_PASSED — OWNER REVIEWED; историческая
+  формулировка «предварительная проверка, приёмка не выполнена» —
+  до H.7.3.5); нормативный источник — утверждённая спецификация
+  H.7.2 (RISK_GATE_INTEGRATION_CONTRACT §11).
+* implementation SOW H.7.3 — НЕ начат
+  (IMPLEMENTATION_SOW_NOT_AUTHORIZED). Условие NQ-9 — локальная
+  приёмка H.7.2.5 — ВЫПОЛНЕНО (H.7.3.5); запуск SOW — ОТДЕЛЬНОЕ
+  явное решение владельца; реализация `virtual_position/` —
+  только после отдельного разрешения владельца
   (IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md §1). Будущий SOW
   появится как новый документ владельца в каталоге H.7.3; имя и
   форма — за владельцем.

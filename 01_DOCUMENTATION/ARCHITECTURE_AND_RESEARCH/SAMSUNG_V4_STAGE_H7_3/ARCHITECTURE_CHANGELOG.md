@@ -25,6 +25,16 @@ NQ_OWNER_DECISION_RATIFICATION_20261203.md; обновлены шесть
 supplement-документов (перечень — §5); манифест supplement-пакета
 обновлён (18 записей). Защищённые файлы H.7.3.1 и исходный набор
 38 файлов не изменялись. Подробности — §5.
+**Правка H.7.3.5 — PD10 GROSS EXPOSURE + H7.2.5 LOCAL
+VERIFICATION RECORD (2026-12-03):** владелец утвердил новую
+семантику PD-10 (GROSS NON-NEGATIVE EXPOSURE; прежняя формула —
+SUPERSEDED) и зафиксировал результаты локальной проверки H7.2.5
+(782 passed, 1 skipped). Гейт NQ-9 выполнен
+(LOCAL_ACCEPTANCE_GATE_SATISFIED —
+IMPLEMENTATION_SOW_NOT_AUTHORIZED). Созданы четыре новых
+документа, обновлены семь supplement-документов (перечень — §6);
+защищённые файлы, исходный набор 38 файлов и старые манифесты —
+без изменений. Подробности — §6.
 
 ---
 
@@ -232,3 +242,63 @@ H.5/H.6/H.7.0/H.7.1 — без переоткрытия; перекрёстна�
 выявила; Risk Gate API, DecisionEvent/SignalRecord, жизненный
 цикл H.5 не изменялись; код `risk_gate/` не объявлен нормативным
 источником; H.7.2.5 не объявлен owner-accepted.
+
+
+---
+
+## 6. Правка H.7.3.5 — PD10 GROSS EXPOSURE + H7.2.5 LOCAL VERIFICATION RECORD (2026-12-03)
+
+Владелец утвердил новую семантику PD-10 для H7.3 v1 — GROSS
+NON-NEGATIVE EXPOSURE — и зафиксировал результаты локальной проверки
+H7.2.5. Настоящая правка вносит это в документацию нормативно и
+согласованно (никакого кода, никакой реализации).
+
+**Новые документы (4):**
+
+| Файл | Назначение |
+|---|---|
+| H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md | нормативная запись решения владельца: instrument_exposure = remaining_qty × mark; total_exposure = Σ instrument_exposure; свойства, числовые примеры, fail-closed, scope, разделение Exposure/PnL; прежняя формула — SUPERSEDED |
+| H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md | фиксация локальной проверки владельца H7.2.5: Python 3.11.6/Pytest 9.2.0; 782 passed, 1 skipped; обязательные оговорки; статус LOCAL_VERIFICATION_PASSED — OWNER REVIEWED |
+| H7_3_5_CROSS_DOCUMENT_AUDIT.md | сквозной аудит согласованности: поиск старой формулы, проверки по §8 задания, итоговый статус |
+| SHA256_MANIFEST_H7_3_5_PD10_ACCEPTANCE.txt | манифест хешей всех новых/изменённых файлов H.7.3.5 (сам исключён) |
+
+**Обновлённые документы (7):**
+
+| Файл | Изменение |
+|---|---|
+| ACCOUNTING_MODEL.md | шапка; §6 — формула GROSS, свойства, числовые примеры, пометка SUPERSEDED исторической формулы |
+| RISK_GATE_INTEGRATION_CONTRACT.md | шапка; §2 — строки INSTRUMENT_EXPOSURE/TOTAL_EXPOSURE (GROSS); §1 — статус NQ-9; §11.3 — статус H.7.2.5 |
+| README.md | шапка — блок H.7.3.5; §2 — состав 61 файл; §3 — порядок чтения; §5 — статусы; §6 — навигация |
+| OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md | шапка; §5 — примечания H.7.3.5 (NQ-9 гейт; PD-10) |
+| IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md | шапка; §1 — шаг 1 выполнен; гейт NQ-9; SOW не авторизован |
+| TRACEABILITY_MATRIX.md | шапка; строка PD-10 §1; НОВЫЙ §2.б — строки H.7.3.5 |
+| ARCHITECTURE_CHANGELOG.md | этот раздел (§6); шапка |
+
+**Суть решения PD-10 (H.7.3.5):** instrument_exposure =
+remaining_qty × mark; total_exposure = Σ instrument_exposure;
+GROSS-свойства: ≥ 0; LONG и SHORT дают положительную валовую
+экспозицию; взаимозачёт запрещён; направление НЕ участвует в знаке
+экспозиции и ПО-ПРЕЖНЕМУ участвует в realized/unrealized PnL;
+область суммирования — один runtime_instance_id; кросс-инстанс —
+вне v1 (V-10 отложен); fail-closed без mark (None + причина);
+FLAT⇒0 при подтверждении; несовместимые единицы → None +
+UNITS_INCOMPATIBLE. Прежняя формула со sign(direction) —
+SUPERSEDED (исторические вхождения сохранены; перечень —
+H7_3_5_CROSS_DOCUMENT_AUDIT.md §2).
+
+**H7.2.5:** локальная проверка владельца зафиксирована
+(LOCAL_VERIFICATION_PASSED — OWNER REVIEWED; 782 passed, 1 skipped;
+оговорки — запись §3). Условие NQ-9 выполнено:
+LOCAL_ACCEPTANCE_GATE_SATISFIED — IMPLEMENTATION_SOW_NOT_AUTHORIZED;
+запуск implementation SOW — отдельное решение владельца; реализация
+`virtual_position/` не начата; код `risk_gate/` остаётся
+техническим reference (NQ-2).
+
+**Сохранность:** защищённые файлы (ARCHITECTURE_H7_3.md,
+OWNER_DECISION_MATRIX.md, IMPLEMENTATION_ROADMAP.md,
+SHA256_MANIFEST.txt), исходный набор 38 файлов и старые манифесты
+(SHA256_MANIFEST.txt; SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt)
+— БЕЗ изменений; исторические вхождения прежней формулы в исходном
+наборе сохранены и перечислены в аудите (§2); никакие другие
+документы не изменялись; NQ_OWNER_DECISION_RATIFICATION_20261203.md
+— без изменений (историческая запись ратификации H.7.3.2).

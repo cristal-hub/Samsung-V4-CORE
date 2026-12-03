@@ -24,6 +24,14 @@ NQ_OWNER_DECISION_RATIFICATION_20261203.md; нормативный статус
 **Запрет задания:** не изменять существующие контракты Risk Gate
 ради удобства VPM — соблюдён: настоящий контракт ТОЛЬКО читает
 публичный API `risk_gate/` и фиксирует обязанности H.7.3.
+**Коррекция H.7.3.5 (2026-12-03):** владелец утвердил новую
+семантику PD-10 — GROSS NON-NEGATIVE EXPOSURE (§2, строки
+INSTRUMENT_EXPOSURE/TOTAL_EXPOSURE); H7.2 и RiskContext НЕ
+изменялись. Локальная проверка владельца H7.2.5 зафиксирована
+(H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md:
+LOCAL_VERIFICATION_PASSED — OWNER REVIEWED; гейт NQ-9 выполнен,
+запуск SOW — отдельное решение владельца). Нормативная запись —
+H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md.
 
 ---
 
@@ -48,7 +56,9 @@ virtual_position/ (AI-11; RQ-11; AST-гейт H.7.2 группа F).
 переносится внутрь VPM; PD-16 НЕ меняется; НЕ становится частью
 `risk_gate/`; циклические зависимости НЕ создаются. Контракт
 адаптера будет ЯВНО описан в будущем implementation SOW H.7.3
-(SOW НЕ запущен — NQ-9 DEFERRED). Направление зависимости:
+(SOW НЕ запущен — LOCAL_ACCEPTANCE_GATE_SATISFIED —
+IMPLEMENTATION_SOW_NOT_AUTHORIZED, H.7.3.5). Направление
+зависимости:
 `virtual_position/ → risk_gate/`; Risk Gate НЕ импортирует Virtual
 Position Manager; VPM НЕ подменяет Risk Gate и НЕ реализует его
 проверки самостоятельно.
@@ -64,8 +74,8 @@ Risk Gate потребляет РОВНО шесть наблюдаемых по
 |---|---|---|---|---|---|
 | `PORTFOLIO_POSITIONS` | `active_positions_count` | int ≥ 0 \| — (обязателен при объявлении раздела) | len(OPEN-вхождений) слотов экземпляра | v1 ∈ {0, 1} (PD-2); 0 при FLAT — ИСТИННОЕ значение; после RESET — 0 (CLEARED) | всегда доступно |
 | `PORTFOLIO_POSITIONS` | `instrument_positions_count` | int ≥ 0 | len(OPEN-вхождений) по instrument_id в пределах rid | v1 == active_positions_count (кросс-экземплярный счёт вне v1, PD-10) | всегда доступно |
-| `INSTRUMENT_EXPOSURE` | `instrument_exposure` | конечное ≥ 0 \| None | VPM (qty) + ReferencePrice (mark) | remaining_qty × mark × sign(direction); ТОЛЬКО с валидным mark, иначе None + причина полноты (PD-10/PD-15); FLAT ⇒ 0 при подтверждении; после RESET — 0 | с валидным mark |
-| `TOTAL_EXPOSURE` | `total_exposure` | конечное ≥ 0 \| None | VPM | Σ instrument_exposure по инструментам ЭКЗЕМПЛЯРА (scope = runtime_instance_id, PD-10); несовместимые единицы → None + UNITS_INCOMPATIBLE (PD-12) | instance-scope, валидные mark/units |
+| `INSTRUMENT_EXPOSURE` | `instrument_exposure` | конечное ≥ 0 \| None | VPM (qty) + ReferencePrice (mark) | remaining_qty × mark — GROSS NON-NEGATIVE EXPOSURE (PD-10 в редакции H.7.3.5 — H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md; знак направления НЕ участвует; LONG и SHORT дают положительную валовую экспозицию; взаимозачёт LONG/SHORT запрещён; историческая формула со sign(direction) — SUPERSEDED); ТОЛЬКО с валидным mark, иначе None + причина полноты (PD-10/PD-15); FLAT ⇒ 0 при подтверждении; после RESET — 0 | с валидным mark |
+| `TOTAL_EXPOSURE` | `total_exposure` | конечное ≥ 0 \| None | VPM | Σ instrument_exposure (GROSS, каждая ≥ 0; взаимозачёт исключён) по инструментам ЭКЗЕМПЛЯРА (scope = runtime_instance_id, PD-10); несовместимые единицы → None + UNITS_INCOMPATIBLE (PD-12) | instance-scope, валидные mark/units |
 | `CUMULATIVE_RESULT` | `period_pnl` | конечное число (может быть < 0) | VPM | Σ realized_pnl_delta CLOSED-переходов ТЕКУЩЕЙ эпохи (period = stream_epoch, PD-14); каждая delta включает ОБЕ комиссии (gross − accrued_entry_fee − exit_fee_amount); RESET_CLEARING исключён; unrealized исключён (PD-9); новая эпоха начинается с 0 (0 — истинное значение) | всегда доступно |
 | `CONSECUTIVE_LOSSES` | `consecutive_losses` | int ≥ 0 | VPM | правила PD-14: LOSS (delta<0) → +1; WIN (delta>0) → 0; BREAKEVEN (delta==0) → без изменений; RESET_CLEARING → без изменений; epoch-scoped; после RESET — 0 | всегда доступно |
 
@@ -245,9 +255,16 @@ NQ-2 — OPTION A — IMPLEMENTATION AS REFERENCE):
    может использоваться при проектировании VPM; код НЕ становится
    автоматически новым нормативным контрактом; обнаруженные в коде
    особенности НЕ превращаются автоматически в требования H.7.3.
-3. **Статус H.7.2.5** — ПРЕДВАРИТЕЛЬНАЯ проверка владельцем
-   (локальная приёмка не выполнена); H.7.2.5 НЕ объявляется
-   owner-accepted ни настоящим контрактом, ни ратификацией NQ.
+3. **Статус H.7.2.5** — локальная проверка владельца ВЫПОЛНЕНА
+   и зафиксирована (H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md:
+   LOCAL_VERIFICATION_PASSED — OWNER REVIEWED, 2026-12-03;
+   историческая формулировка «предварительная проверка, локальная
+   приёмка не выполнена» — редакция до H.7.3.5, сохранена как
+   историческая). Формальное разрешение на реализацию H.7.3 этим
+   статусом НЕ подменяется: запуск implementation SOW — отдельное
+   явное решение владельца (LOCAL_ACCEPTANCE_GATE_SATISFIED —
+   IMPLEMENTATION_SOW_NOT_AUTHORIZED); H.7.2.5 НЕ объявляется
+   owner-accepted ни настоящим контрактом, ни правкой H.7.3.5.
 4. **Расхождения** между спецификацией и реализацией разрешаются
    В ПОЛЬЗУ утверждённой спецификации до отдельного решения
    владельца. Проверка соответствия §10 — справочный аудит, НЕ

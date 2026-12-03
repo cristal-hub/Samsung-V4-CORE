@@ -10,6 +10,16 @@ PD-8 (комиссии), PD-9 (unrealized), PD-10 (экспозиция), PD-12
 или оптимизацию параметров; для расчётов без утверждённого
 источника данных — помечать ОТКРЫТЫМ РЕШЕНИЕМ, не придумывать
 значения (§9).
+**Коррекция H.7.3.5 (2026-12-03):** владелец утвердил новую
+семантику PD-10 — GROSS NON-NEGATIVE EXPOSURE
+(`instrument_exposure = remaining_qty × mark`; `total_exposure
+= Σ instrument_exposure`; без знака направления; взаимозачёт
+LONG/SHORT запрещён; направление сохранено в PnL-модели).
+Нормативная запись —
+H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md; историческая
+формула со `sign(direction)` — SUPERSEDED. §6 приведён к новой
+формуле; разделы PnL (§2–§5), комиссии, RESET, единицы — БЕЗ
+изменений.
 
 ---
 
@@ -114,12 +124,31 @@ mark/stale/чужой-эпохи mark → None + причина
   MARK_PRICE`); scope — ОДИН `runtime_instance_id`
   (`valuation_policy.scope = RUNTIME_INSTANCE`); кросс-экземплярное
   агрегирование НЕ реализовано (V-10 подтверждено отложенным).
-* `instrument_exposure = remaining_qty × mark × sign(direction)`;
+* НОРМАТИВНАЯ формула (утверждена владельцем, H.7.3.5; запись
+  решения — H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md):
+  `instrument_exposure = remaining_qty × mark`;
   `total_exposure = Σ instrument_exposure` по инструментам
   экземпляра.
+* GROSS-свойства: `instrument_exposure ≥ 0` и `total_exposure
+  ≥ 0`; LONG и SHORT формируют ПОЛОЖИТЕЛЬНУЮ валовую
+  экспозицию; взаимозачёт LONG и SHORT ЗАПРЕЩЁН; направление
+  НЕ участвует в знаке экспозиции; направление ПО-ПРЕЖНЕМУ
+  участвует в realized/unrealized PnL (§2–§5 — без изменений).
+* Числовые проверки (утверждены владельцем): LONG 10 × 100 →
+  1000; SHORT 10 × 100 → 1000; LONG 5 × 200 → 1000; SHORT
+  5 × 200 → 1000; одновременные LONG 10 × 100 и SHORT 10 × 100
+  → total_exposure = 2000 (НЕ 0).
+* Историческая формула `instrument_exposure = remaining_qty ×
+  mark × sign(direction)` — SUPERSEDED (H.7.3.5): знак SHORT
+  давал отрицательное значение и нарушал контракт RiskContext
+  H.7.2 (конечное ≥ 0 | None). В активной документации не
+  применяется.
 * FLAT ⇒ 0 ТОЛЬКО при подтверждённых данных
-  (`ZERO_WHEN_CONFIRMED`); нет валидного mark → None + причина;
-  несовместимые единицы → None + UNITS_INCOMPATIBLE (PD-12).
+  (`ZERO_WHEN_CONFIRMED`); нет валидного mark → None + причина
+  (MARK_NOT_PROVIDED | MARK_STALE | MARK_EPOCH_MISMATCH);
+  ноль вместо отсутствующей цены запрещён; ExecutionPrice НЕ
+  заменяет ReferencePrice; несовместимые единицы → None +
+  UNITS_INCOMPATIBLE (PD-12).
 * Экспозиции — вход группы INSTRUMENT_EXPOSURE / TOTAL_EXPOSURE
   RiskContext (RISK_GATE_INTEGRATION_CONTRACT §2); лимиты — домен
   RiskProfile (Risk Gate), VPM лимитов не содержит.

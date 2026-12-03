@@ -15,6 +15,13 @@ NQ-9 — DEFERRED (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE).
 Нормативная запись — NQ_OWNER_DECISION_RATIFICATION_20261203.md;
 статусы — §5 настоящего документа. PD-1…PD-20, RQ-1…RQ-12,
 V-1…V-12 сохранены без переоткрытия.
+**Коррекция H.7.3.5 (2026-12-03):** владелец утвердил новую
+семантику PD-10 — GROSS NON-NEGATIVE EXPOSURE — нормативная
+запись H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md; строка
+PD-10 §1 ниже описывает scope-свойства и остаётся действующей;
+формула экспозиции — в нормативной записи. NQ-9: гейт локальной
+приёмки H7.2.5 выполнен (LOCAL_ACCEPTANCE_GATE_SATISFIED —
+IMPLEMENTATION_SOW_NOT_AUTHORIZED; примечания H.7.3.5 — §5).
 
 ---
 
@@ -262,3 +269,16 @@ NQ_OWNER_DECISION_RATIFICATION_20261203.md.
 3. Изменение кода H.7.2.5, Risk Gate API, DecisionEvent/
    SignalRecord, жизненного цикла H.5 настоящей ратификацией
    НЕ производится.
+4. Обновление H.7.3.5: условие NQ-9 — локальная приёмка H7.2.5 —
+   ВЫПОЛНЕНО владельцем (H7_2_5_LOCAL_VERIFICATION_RECORD_20261203.md
+   — LOCAL_VERIFICATION_PASSED — OWNER REVIEWED). Статус NQ-9:
+   LOCAL_ACCEPTANCE_GATE_SATISFIED —
+   IMPLEMENTATION_SOW_NOT_AUTHORIZED; запуск implementation SOW —
+   отдельное явное решение владельца; реализация
+   `virtual_position/` не начата. Статусная строка NQ-9 в таблице
+   выше (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE) —
+   ИСТОРИЧЕСКАЯ (редакция H.7.3.2), сохраняется без изменений.
+   Также H.7.3.5: PD-10 — семантика экспозиции обновлена
+   владельцем (GROSS NON-NEGATIVE EXPOSURE —
+   H7_3_5_PD10_GROSS_EXPOSURE_OWNER_DECISION.md); строки PD-10
+   §1 и §2 описывают scope-свойства и остаются действующими.
