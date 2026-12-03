@@ -1,50 +1,63 @@
-# SAMSUNG V4 - STAGE H.7.2 (REVISION H.7.2.3) - SHA256_MANIFEST
-# Checksums of the delivery files of the Risk Gate Architecture &
-# Contracts Package (DOCUMENTATION ONLY / RESEARCH ONLY): 19 delivered
-# files in SAMSUNG_V4_STAGE_H7_2/ (18 documents + SHA256_MANIFEST_H7_2_3.txt;
-# this manifest itself is excluded).
-# Revision H.7.2.3 (Canonical Risk Gate Evaluation Precedence & Full
-# Documentation Synchronization) fixes the single remaining H.7.2.2
-# contradiction: the evaluation order of a SUPPLIED RiskContext versus
-# RiskProfile absence. Canonical order (H7_2_3_CANONICAL_EVALUATION_
-# PRECEDENCE.md section 2): (1) SignalRecord validation per DC-5;
-# (2) signal_kind closed-dictionary check; (3) epoch/idempotency guards;
-# (4) class A structural validation of a supplied RiskContext
-# (RiskGateInputError: no verdict, no journal record, no idempotency
-# mutation); (5) class B signal-binding/freshness validation (ERROR /
-# RISK_INTEGRITY_VIOLATION, audit-only, no final idempotency slot);
-# (6) branch by signal_kind; (7) ENTRY: RiskProfile presence
-# (absent -> final BLOCKED / RISK_POLICY_ABSENT, registered);
-# (8) ENTRY: enabled-group evaluation (missing required data ->
-# final INDETERMINATE / RISK_STATE_UNAVAILABLE, never zero);
-# (9) outcome fixation. RiskProfile absence never bypasses integrity
-# validation of a supplied RiskContext; EXIT stays integrity-only
-# pass-through (no RiskProfile, no RiskContext required, but a supplied
-# context still passes A and B); F-1 strict equality (stream_epoch,
-# state_version) preserved unchanged. Classes A/B/C/D, DC-5/DC-6,
-# verdict/reason dictionaries, idempotency, journal, RESET semantics and
-# RQ-1..RQ-12 remain unchanged (OWNER_DECISION_MATRIX.md byte-identical
-# to baseline commit 266179a1eed2e79ede2184099ac6d51c586be261).
-# The delivery contains NO source code, NO tests, NO configuration.
-# Paths are relative to the repository root Samsung-V4-CORE (ZIP is
-# unpacked directly into the repository root).
-# Generated: 2026-12-02
-ec899a425ff310cd1df5a4eb791f123111d95143f166cefe735e023778fa4acb  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/ARCHITECTURE_H7_2.md
-f451957ee12adeae19c3df49d24dc9d9c4de32f77e51cdb188d52e681330ed9d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/ARCHITECTURE_REVIEW_REPORT.md
-5154d170c488cc41cc01a3b991f17b93c0cde3a2da734e611fea23aa46a9f836  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/CHANGE_REPORT.md
-49d516f9883d444b9796c86e2a8348ffd2c172f964df0c4152a7d2b341f3f886  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/COMPATIBILITY_AND_PROTECTED_FILES.md
-52ba74b30248837e0dc3b41cbeade661d26c2b613ee2ce665d2841c2b229e584  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/DATA_CONTRACTS_H7_2.md
-aa8c41127c4941a3bdefb25d86c6edcf423419e3ed9f27c157a06c2780c940ee  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/DOWNSTREAM_INTEGRATION_H7_3.md
-c964aeabae71feaeeb7c15bf5570b2e95ee4b75d394cce0979e1f0e1709f635b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/FAIL_CLOSED_AND_STATE_MODEL.md
+# SAMSUNG V4 - STAGE H.7.2 (REVISION H.7.2.4) - SHA256_MANIFEST
+# Checksums of the delivery files of the Risk Gate Owner Decisions
+# Ratification & Documentation Alignment package (DOCUMENTATION ONLY /
+# RESEARCH ONLY - ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION): 20
+# delivered files in SAMSUNG_V4_STAGE_H7_2/ (19 documents incl. the new
+# OWNER_DECISIONS_RATIFICATION_H7_2_4.md + SHA256_MANIFEST_H7_2_3.txt;
+# this manifest itself is excluded, 20 entries below; no additional or
+# missing files; NO documents deleted).
+# Revision H.7.2.4 ratifies the owner's direct 100% approval of all
+# technical recommendations: every decision RQ-1..RQ-12 and the
+# super-decision V-5 are now APPROVED OWNER DECISIONS (protocol:
+# OWNER_DECISIONS_RATIFICATION_H7_2_4.md). V-8=A, V-9=B, V-11=ACCEPT,
+# V-12=A (H.6.2.1) stay final and unchanged. Synced documents:
+# OWNER_DECISION_MATRIX.md (all 12 decision fields APPROVED; the
+# RQ-11 dependency-direction inversion in the summary table fixed:
+# H7.3 imports the public RiskVerdict from risk_gate/, Risk Gate
+# NEVER imports H7.3; RiskContext is supplied from outside),
+# OPEN_DECISIONS.md (RQ-1..RQ-12 closed - APPROVED, historical
+# analysis preserved), README_H7_2.md (owner decisions closed;
+# risk_gate/ NOT implemented - implementation only via a separate
+# owner SOW), IMPLEMENTATION_ROADMAP.md (preconditions (1)/(2) done,
+# separate owner SOW requirement preserved, no automatic
+# implementation), FAIL_CLOSED_AND_STATE_MODEL.md,
+# RISK_POLICY_MODEL.md (production requires >=1 enabled group;
+# disabling all groups only for acceptance/test scenarios with
+# visible audit fixation), RISK_CONTEXT_MODEL.md,
+# ARCHITECTURE_H7_2.md, ARCHITECTURE_REVIEW_REPORT.md,
+# DATA_CONTRACTS_H7_2.md, PUBLIC_API_AND_DEPENDENCIES.md,
+# DOWNSTREAM_INTEGRATION_H7_3.md, COMPATIBILITY_AND_PROTECTED_FILES.md,
+# CHANGE_REPORT.md (section H.7.2.4). F-1 strict equality
+# (context.stream_epoch == signal.stream_epoch AND
+# context.state_version == signal.state_version_after) approved;
+# INDETERMINATE occupies the idempotency slot, ERROR does not;
+# missing enabled-group data -> INDETERMINATE, allowed=False, never
+# zero-substituted, no permissive defaults in production;
+# acceptance/test may explicitly disable groups with profile/hash/
+# audit visibility; profile change only at the RESET boundary with an
+# empty idempotency registry, same-hash re-registration is a no-op;
+# no numeric limits invented. NO source code, NO tests, NO
+# configuration, NO secrets; changes ONLY inside the H7.2 directory;
+# ZIP unpacks directly into the repository root.
+# SHA256 over LF-normalized file content.
+# Generated: 2026-12-03
+345484a8fcabed5fd5df9b5a5cd69cac07a377f4bbc968e2acce2eb0e7178ec2  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/ARCHITECTURE_H7_2.md
+3e099dcc52ac1c00f11f86ad3732050a55e310f5d1bac7af49669c6af8e7cc0d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/ARCHITECTURE_REVIEW_REPORT.md
+995fc8e34fd625f59c83dcbc657c99828261c0da67f965de6f6193ce09331b26  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/CHANGE_REPORT.md
+231fb552cf47d4068c3216353377c960b6c03a664b68075f2314b1702c69f03b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/COMPATIBILITY_AND_PROTECTED_FILES.md
+b5fb499a30008e95aaf8f189f5ece63648cedc654f84c3cbf26e725769e50c52  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/DATA_CONTRACTS_H7_2.md
+bb4bec9e266fa8090c428c6d286b33a6a2eef60041f6207bfbcd9669c89ece6e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/DOWNSTREAM_INTEGRATION_H7_3.md
+14313e44d90c2aba49f7ec406f7794035cd112e51242642146fd1fd9ec7105bf  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/FAIL_CLOSED_AND_STATE_MODEL.md
 615d60cb0b5d1b835cb3ffcd0f59fa3ccd35d23cb3d22cf35e7aaf4f38af490a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_3_CANONICAL_EVALUATION_PRECEDENCE.md
 54e0d60f36e60c5efc461275dabe7344f466fb2d5134a2e98886b810b8fe36b9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_3_CHANGE_REPORT.md
 3e39c80f15db26c90214c287e49bbe885d6f69839e061c6843999f09fc8f08e6  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_3_INTEGRATION_PATCH_MAP.md
-d1030bf03532526a045501772444d49f1c5697f604ab73dfeeaac3759cc1da63  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/IMPLEMENTATION_ROADMAP.md
-e1eeeb8c7396d007ceff85bc46304bcd225400fabbd4d016d29e8531eeec4028  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/OPEN_DECISIONS.md
-fd5a2b4dca663058cb5c2b216b2c7879d08f2ea74cf563e571967069d2e42b8e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/OWNER_DECISION_MATRIX.md
-5b8dbcdfbae65bad0a97bbfbb8155bb7252f6dd904a4dc8159d597899a613229  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/PUBLIC_API_AND_DEPENDENCIES.md
-8ba09a5b6ee8a0d1884133237a1fd09043693740d2360cf66933533077238bf5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/README_H7_2.md
-98679e5d182ff13d07c973f3f1bfe1c71f6416ca8ef67fdd095364c6fde6ceea  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/RISK_CONTEXT_MODEL.md
-a912d20e509fa9b87af1d1062a157d9119c065f031a6901d2ab7aae2f8dc71e5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/RISK_POLICY_MODEL.md
+e928d2acd7fea51a17e560800fa5a1328da41625c84751ada8743654de61b28e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/IMPLEMENTATION_ROADMAP.md
+d6bfa9d20c918acb551be74c5894e11f78ec15c42126102583da21f1a0ad2f08  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/OPEN_DECISIONS.md
+5914e184b11b6947a212f4601da49339ed8563a89beb456ff0bb65a0b036f6cc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/OWNER_DECISIONS_RATIFICATION_H7_2_4.md
+a151510dd7349a055794dd91ddae39c4dac052dd6f1b28d41d35942949484389  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/OWNER_DECISION_MATRIX.md
+b3d717d211650a52a8710eff92586dffe0f13c976de715738dfed46a98c21b40  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/PUBLIC_API_AND_DEPENDENCIES.md
+51862fa0ef132a3ecad8468344366aeb4a52c3a5aae8e9e3a781cadf737cadf3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/README_H7_2.md
+9a135898619d460126c5c43ead2218b2cd0864f6b1eb8ca9803eed9d54098002  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/RISK_CONTEXT_MODEL.md
+00915a8082bd5371894d2ed7725b0afeeffdccde8b2ec2081bfdb4421f5e1370  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/RISK_POLICY_MODEL.md
 eb0bc3ebde8e4576a66630d99c010ae68a19b72c05e4589666693c3e8990eade  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/SAFETY_AND_SECURITY_REVIEW.md
 8c05437c8f756136d66390161b1ac78d4b6f251e9e7f700b42e86c2817242e9b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/SHA256_MANIFEST_H7_2_3.txt

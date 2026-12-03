@@ -78,7 +78,7 @@ class RiskGate:
                     profile: RiskProfile) -> None:
         """Регистрация/замена профиля экземпляра. Некорректный
         профиль — RiskGateConfigError ДО любых мутаций. Правило
-        смены (RQ-9 A, PROPOSED): профиль с ИНЫМ risk_policy_sha256
+        смены (RQ-9 A — APPROVED): профиль с ИНЫМ risk_policy_sha256
         регистрируется только при пустом реестре идемпотентности
         текущей эпохи (граница RESET / до первого сигнала); иначе —
         RiskGateStateError, состояние не изменяется. Повторная

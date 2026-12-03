@@ -1,7 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.3)
+# SAMSUNG V4 — STAGE H.7.2 (РЕДАКЦИЯ H.7.2.4)
 # README — RISK GATE: ARCHITECTURE & CONTRACTS PACKAGE (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (редакция H.7.2.3 — канонический порядок оценки
+**Дата:** 2026-12-03 (редакция H.7.2.4 — Owner Decisions Ratification &
+Documentation Alignment: владелец ПРЯМО подтвердил принятие
+предложенных технических рекомендаций на 100% — все решения
+RQ-1…RQ-12 и над-решение V-5 переведены в **APPROVED**; протокол —
+`OWNER_DECISIONS_RATIFICATION_H7_2_4.md`; перечень изменений —
+`CHANGE_REPORT.md` §H.7.2.4. risk_gate/ НЕ реализован — реализация
+только по отдельному ТЗ владельца. Редакция H.7.2.3 — канонический порядок оценки
 Risk Gate: переданный RiskContext проходит класс A (структурная
 валидация) и класс B (привязка/свежесть) ДО развилки по signal_kind
 и ДО проверки наличия RiskProfile; отсутствие профиля не обходит
@@ -13,8 +19,8 @@ EXIT-семантики/свежести RiskContext/идемпотентнос�
 матрица решений владельца RQ-1…RQ-12; полный перечень изменений —
 `CHANGE_REPORT.md` §2).
 **Стадия:** H.7.2 — Risk Gate — Architecture & Contracts Package
-(редакция H.7.2.1 — Architecture Corrections & Owner Decision
-Resolution, DOCUMENTATION ONLY / RESEARCH ONLY).
+(текущая редакция H.7.2.4 — Owner Decisions Ratification,
+DOCUMENTATION ONLY / RESEARCH ONLY; предшественники — H.7.2.1/2/3).
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
@@ -46,10 +52,12 @@ H.3 = 150 passed, H.5 = 85 passed; Python 3.12.16 и 3.13.5 —
 | **V-8** | **A** | Reader — отдельный самостоятельный package | Risk Gate потребляет ТОЛЬКО публичные DC-5 (из `signal_interpretation/`) и DC-2 (из `decision_stream/`); приватные поля принятых компонентов не используются |
 
 Решение **V-5** (состав правил риска и fail-closed умолчание) —
-**ОТКРЫТО** (H.6.2 `OPEN_DECISIONS.md`; блокирует реализацию H.7.2,
-но НЕ блокирует проектирование контрактов). Настоящий пакет готовит
-проектные решения для V-5 через `OPEN_DECISIONS.md` (вопросы RQ-1…
-RQ-12); ни одно из них не считается принятым без владельца.
+**APPROVED** (ратифицировано владельцем 2026-12-03, H.7.2.4;
+каноническая позиция — `OWNER_DECISIONS_RATIFICATION_H7_2_4.md` §4).
+Вопросы RQ-1…RQ-12 также ратифицированы владельцем (все — APPROVED;
+матрица — `OWNER_DECISION_MATRIX.md`, редакция H.7.2.4; исторический
+анализ — `OPEN_DECISIONS.md`). Открытых вопросов RQ-* не осталось;
+реализация кода — только по отдельному ТЗ владельца.
 
 ## 1. Назначение Risk Gate
 
@@ -80,7 +88,7 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
 4. Риск-контроль новых входов не препятствует управлению уже
    открытой виртуальной позицией (EXIT pass-through — §5.2 ТЗ;
    `ARCHITECTURE_H7_2.md` §6; EXIT не блокируется отсутствием
-   профиля/контекста — RQ-1 A, PROPOSED).
+   профиля/контекста — RQ-1 A, APPROVED).
 5. Fail-closed: неопределимость обязательной проверки — отказ
    разрешения входа; отсутствие данных не считается нулевым риском;
    отказ по лимиту не смешивается с технической ошибкой.
@@ -102,7 +110,8 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
     PUBLIC_API_AND_DEPENDENCIES.md        — публичный API risk_gate/, иерархия ошибок, направления зависимостей, AST-гейты
     DOWNSTREAM_INTEGRATION_H7_3.md        — граница с будущим Virtual Position Manager, исключение циклических зависимостей
     OPEN_DECISIONS.md                     — RQ-1…RQ-12: варианты, плюсы/минусы, рекомендации, что решает владелец
-    OWNER_DECISION_MATRIX.md              — (новое в H.7.2.1) единая матрица решений владельца RQ-1…RQ-12: рекомендации PROPOSED, поля решений, статусы
+    OWNER_DECISION_MATRIX.md              — единая матрица решений владельца RQ-1…RQ-12 (редакция H.7.2.4: все решения APPROVED, поля решений заполнены)
+    OWNER_DECISIONS_RATIFICATION_H7_2_4.md— (новое в H.7.2.4) протокол ратификации: RQ-1…RQ-12 APPROVED, V-5 APPROVED, границы документальной стадии
     IMPLEMENTATION_ROADMAP.md             — план последующей реализации: группы тестов A–F, критерии приёмки, регрессии
     SAFETY_AND_SECURITY_REVIEW.md         — обзор безопасности: запрещённая функциональность, защитные маркеры, аудит
     COMPATIBILITY_AND_PROTECTED_FILES.md  — защищённые компоненты, совместимость с принятыми стадиями, сверка SHA-256 до/после
@@ -123,16 +132,16 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
 
 | Объект | Роль | Статус |
 | --- | --- | --- |
-| **DC-6 `RiskVerdict`** | выходной контракт проверки (frozen dataclass + `as_dict()`; identity `verdict_sha256`; правила None-ности risk_policy_*/risk_context_sha256 и поле signal_kind — редакция H.7.2.1) | [ПРЕДЛОЖЕНИЕ] — развитие §8 `DATA_CONTRACTS.md` H.6.2; состав утверждается владельцем до реализации |
-| **`RiskProfile`** | неизменяемая политика риска владельца (identity `risk_policy_sha256`) | [ПРЕДЛОЖЕНИЕ] — V-5 |
-| **`RiskContext`** | внешний контекст риска, передаваемый в Risk Gate извне (identity `risk_context_sha256`) | [ПРЕДЛОЖЕНИЕ] |
-| **`RiskJournal`** | append-only журнал проверок (kind: verdict/risk_gate_integrity_violation/reset/reset_repeat/risk_gate_evaluation_error) | [ПРЕДЛОЖЕНИЕ] |
+| **DC-6 `RiskVerdict`** | выходной контракт проверки (frozen dataclass + `as_dict()`; identity `verdict_sha256`; правила None-ности risk_policy_*/risk_context_sha256 и поле signal_kind — редакция H.7.2.1) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — развитие §8 `DATA_CONTRACTS.md` H.6.2; состав утверждён владельцем (реализация — отдельное ТЗ) |
+| **`RiskProfile`** | неизменяемая политика риска владельца (identity `risk_policy_sha256`) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4; V-5 APPROVED] |
+| **`RiskContext`** | внешний контекст риска, передаваемый в Risk Gate извне (identity `risk_context_sha256`) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
+| **`RiskJournal`** | append-only журнал проверок (kind: verdict/risk_gate_integrity_violation/reset/reset_repeat/risk_gate_evaluation_error) | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
 | **`RiskGate`** | компонент-класс пакета `risk_gate/` | [ПРЕДЛОЖЕНИЕ] — имя пакета утверждено (V-11=ACCEPT) |
-| Ошибки | `RiskGateError` / `RiskGateConfigError` / `RiskGateInputError` / `RiskGateStateError` / `RiskGateEvaluationError` | [ПРЕДЛОЖЕНИЕ] — зеркало P-23 |
-| Статус вердикта | `PERMITTED` / `BLOCKED` / `INDETERMINATE` / `ERROR` — закрытый словарь | [ПРЕДЛОЖЕНИЕ] |
-| Причины | закрытый словарь `RISK_REASON_CODES`: `RISK_ALLOWED`, `RISK_POLICY_ABSENT`, `RISK_POLICY_DENIED` (резерв v1), `RISK_LIMIT_EXCEEDED`, `RISK_STATE_UNAVAILABLE`, `RISK_INTEGRITY_VIOLATION`, `RISK_INTERNAL_ERROR` | [ПРЕДЛОЖЕНИЕ] — расширение начального набора DC-6 (V-5) |
-| Группы ограничений | закрытый реестр v1: `MAX_ACTIVE_POSITIONS`, `MAX_POSITIONS_PER_INSTRUMENT`, `MAX_INSTRUMENT_EXPOSURE`, `MAX_TOTAL_EXPOSURE`, `MIN_PERIOD_PNL`, `MAX_CONSECUTIVE_LOSSES` | [ПРЕДЛОЖЕНИЕ] — активный состав v1 решает владелец (RQ-2) |
-| Разделы RiskContext | закрытый реестр v1: `PORTFOLIO_POSITIONS`, `INSTRUMENT_EXPOSURE`, `TOTAL_EXPOSURE`, `CUMULATIVE_RESULT`, `CONSECUTIVE_LOSSES` | [ПРЕДЛОЖЕНИЕ] — обязательность полей решает владелец (RQ-3) |
+| Ошибки | `RiskGateError` / `RiskGateConfigError` / `RiskGateInputError` / `RiskGateStateError` / `RiskGateEvaluationError` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — зеркало P-23 |
+| Статус вердикта | `PERMITTED` / `BLOCKED` / `INDETERMINATE` / `ERROR` — закрытый словарь | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] |
+| Причины | закрытый словарь `RISK_REASON_CODES`: `RISK_ALLOWED`, `RISK_POLICY_ABSENT`, `RISK_POLICY_DENIED` (резерв v1), `RISK_LIMIT_EXCEEDED`, `RISK_STATE_UNAVAILABLE`, `RISK_INTEGRITY_VIOLATION`, `RISK_INTERNAL_ERROR` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — расширение начального набора DC-6 (V-5 APPROVED) |
+| Группы ограничений | закрытый реестр v1: `MAX_ACTIVE_POSITIONS`, `MAX_POSITIONS_PER_INSTRUMENT`, `MAX_INSTRUMENT_EXPOSURE`, `MAX_TOTAL_EXPOSURE`, `MIN_PERIOD_PNL`, `MAX_CONSECUTIVE_LOSSES` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — активный состав v1 выбирает владелец в RiskProfile (RQ-2 APPROVED) |
+| Разделы RiskContext | закрытый реестр v1: `PORTFOLIO_POSITIONS`, `INSTRUMENT_EXPOSURE`, `TOTAL_EXPOSURE`, `CUMULATIVE_RESULT`, `CONSECUTIVE_LOSSES` | [УТВЕРЖДЕНО ВЛАДЕЛЬЦЕМ — H.7.2.4] — динамическая обязательность (RQ-3 APPROVED) |
 
 ## 4. Ключевые архитектурные факты, определяющие проект
 
@@ -174,8 +183,8 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
 * торговых правил, индикаторов, sizing, цен, направлений;
 * виртуальных позиций, ордеров, исполнения, брокерских операций;
 * изменений любых принятых компонентов и их документации;
-* ответов на открытые вопросы владельца — только варианты и
-  рекомендации (`OPEN_DECISIONS.md`).
+* утверждений о выполненной реализации — `risk_gate/` не создан;
+  реализация — отдельное ТЗ владельца (RESEARCH ONLY).
 
 ## 6. Как читать пакет
 
@@ -192,7 +201,7 @@ Interpreter и **перед** будущим H.7.3 Virtual Position Manager.
    `PUBLIC_API_AND_DEPENDENCIES.md`.
 5. Граница с H.7.3 — `DOWNSTREAM_INTEGRATION_H7_3.md`.
 6. Решения владельца — `OPEN_DECISIONS.md` + `OWNER_DECISION_MATRIX.md`
-   (формат принятия решений, статус PROPOSED до подтверждения); план
+   (редакция H.7.2.4: решения ратифицированы — APPROVED); план
    реализации — `IMPLEMENTATION_ROADMAP.md`.
 7. Проверки поставки — `ARCHITECTURE_REVIEW_REPORT.md`,
    `SAFETY_AND_SECURITY_REVIEW.md`,
