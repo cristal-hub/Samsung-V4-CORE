@@ -1,0 +1,36 @@
+# SAMSUNG V4 - STAGE H.7.2.5 - SHA256_MANIFEST (RISK GATE IMPLEMENTATION)
+# Checksums of the delivery files of the Risk Gate implementation package
+# (IMPLEMENTATION stage: new code + tests + implementation documentation).
+# 22 delivered files: 7 risk_gate package modules, 11 test files
+# (risk_gate/tests/), 4 implementation documents in
+# SAMSUNG_V4_STAGE_H7_2/H7_2_5_IMPLEMENTATION/; this manifest itself is
+# excluded (precedent SHA256_MANIFEST_H7_2_3.txt). Base commit:
+# 7a87c20a38487e64d8191eacaeffcfe5cb855b76 (Samsung-V4-CORE, main).
+# NO existing files modified, NO files deleted; protected components
+# (H.2/H.3/H.5/H.6/H.7.0/H.7.1/candidate/runtime_orchestration and all
+# existing H.7.2 documents) byte-identical to the base commit. The ZIP
+# unpacks directly into the repository root (final paths, no wrapper
+# folder). SHA256 over raw file content (LF line endings).
+# Generated: 2026-12-03
+13973e9cc6c092af6026da122919caab129ea123863a7e6c20ba8c72d3401044  risk_gate/__init__.py
+357823b7e88ec4d956a5eff48eb57223486afcd0a8baf592ff05bc68afdc92ea  risk_gate/context.py
+8157db1b6a6f448aad8d86a0d3c3ca14a72f7bca35d092e7e5f181c3f26f8254  risk_gate/errors.py
+17fa476729213c8be6ad251b1071a9a556c50240d444d0bb8dd30104eedc2c14  risk_gate/gate.py
+c8b5929e465180a4d874d7b621618ff92cb0efaf14757623eacfe20fc651e2aa  risk_gate/journal.py
+3aa1fbd85dd263271dd55d99079a482204ea828af2b0d36fbdbb8b93fd326cdc  risk_gate/policy.py
+39188df52322e3569180ae31728c56466be4ce25a4bd48336089001b14051422  risk_gate/verdict.py
+92e3e814f7c7346e92a2f3dfd803b2b7b0ad7889ce4c03b53288188b5ee51f47  risk_gate/tests/conftest.py
+8d72ad1385beb06e39862b945423f703af5784d7c114e5d612f92ba9020339ca  risk_gate/tests/h72_test_fixtures.py
+175cc3becca5d993b0752468cd7c6f264ee00e1aad1310d6abac62ce7e5ace58  risk_gate/tests/test_a_profile.py
+1a139762c363095f9ee1493324f9cc34fd7842f77901b29a4ae1138884c7e761  risk_gate/tests/test_b_risk_context.py
+b9806b8aa580b459c6d6258989ca3519c98c54ccf03ac3bb1b12bbf6dd82b60f  risk_gate/tests/test_c_entry.py
+7cca4cc31ee4f9f280adf63fc2a4ba1fa9bfc50c22bcaa20119d887bcc5efaed  risk_gate/tests/test_d_exit.py
+f94018326dca7bd27eea0e74f0371c45a079bd6620dcb5b871e11df866fc36b2  risk_gate/tests/test_e_verdict.py
+ae60363cb7bc8c6f9969976b4319fc12d49781ae9bf313fd2879ab7f255dbf0b  risk_gate/tests/test_f_idempotency.py
+e2aafda2600f59782fa63c033f99fcdb456f4978d66cfa28a75d5d24c31daedd  risk_gate/tests/test_g_failure_safety.py
+6cc3255cf5ce6661f93bb635a8207da86e40e4711c66e49439bca797bfda2377  risk_gate/tests/test_h_deterministic_replay.py
+fbfd21c39237aaa0e4bebe9425d7623685ddf1d8601c37256d699b110b3766a2  risk_gate/tests/test_i_ast_security.py
+64c54ee26fe0cda950950c4dfe7e9ae6e28fd3907cfd391c7d1a35e1a979a3fb  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_5_IMPLEMENTATION/IMPLEMENTATION_REPORT.md
+5be712a3c981501d1e2b207dd49605a294ebbcacfa1bb8e8639a7b430a0abbd2  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_5_IMPLEMENTATION/RISK_GATE_API.md
+e50ae7f62dbcd2f36297dfce46c8dccc2dde827c986bc5220713c3126dd70a45  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_5_IMPLEMENTATION/RISK_GATE_TEST_REPORT.md
+b86f5c2c0f0c8911c7a2933bb982e3510aff56bf8f3b9ce2d9db36c4633ce65c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_2/H7_2_5_IMPLEMENTATION/IMPLEMENTATION_CHANGELOG.md
