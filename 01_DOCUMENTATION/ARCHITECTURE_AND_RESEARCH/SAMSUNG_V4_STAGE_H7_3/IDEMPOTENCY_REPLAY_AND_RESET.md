@@ -1,195 +1,202 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# IDEMPOTENCY_REPLAY_AND_RESET — ИДЕМПОТЕНТНОСТЬ, ПОВТОРЫ, RESET (ПРЕДЛОЖЕНИЕ)
+# SAMSUNG V4 — STAGE H.7.3.1
+# IDEMPOTENCY_REPLAY_AND_RESET — ИДЕМПОТЕНТНОСТЬ, ПОВТОРЫ, RESET
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design).
-**База:** `b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (H.7.2.3).
-**Статус:** [ПРЕДЛОЖЕНИЕ]. Отвечает на §9 и §10 задачи. Прецеденты
-[ФАКТ]: P-19 (реестр (instance, epoch, event_id) H.6), реестр
-Reader'а по decision_sha256 с очисткой при RESET (reader.py:979-996),
-идемпотентность финальных вердиктов по signal_sha256 + floor
-(H.7.2), DC-2 правила (а)(б)(в) для всех downstream-слоёв, DC-7
-RESET_CLEARING. Открытое решение: PD-17 (реестр-семантика диагностик).
+**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization; DOCUMENTATION ONLY).
+**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
+**Статус:** реализует РЕШЁННЫЕ решения владельца PD-13/PD-17/PD-20
+(протокол — `H7_3_1_OWNER_DECISIONS.md`). Прецеденты [ФАКТ]: P-19
+(реестр (instance, epoch, event_id) H.6), реестр Reader'а по
+decision_sha256 с очисткой при RESET (reader.py:979-996),
+идемпотентность финальных вердиктов H.7.2.3, DC-2 правила (а)(б)(в),
+DC-7 RESET_CLEARING. Протокол порядка/водяных знаков —
+`EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
 
 ---
 
-## 1. Ключи идемпотентности и их сфера
+## 1. Два реестра идемпотентности (PD-17 — RESOLVED)
 
-| Ключ | Сфера | Кто гарантирует | Что защищает |
-|---|---|---|---|
-| `decision_sha256` в связке (rid, stream_epoch) | слой VPM | VPM-реестр (последний рубеж) | двойное применение решения: двойное открытие, двойная реализация PnL, двойное закрытие |
-| `signal_sha256` | upstream (Risk Gate — финальные вердикты [ФАКТ H.7.2]) | Risk Gate | повторная проверка того же сигнала |
-| `event_id` | upstream (H.3 дедуп №7 [ФАКТ]) | H.3 | повторное событие в экземпляре |
-| `(rid, stream_epoch_after)` | upstream (Reader — выдача ResetNotice [ФАКТ notices/reader]) | Reader | повторный RESET |
-| `record_sha256` / `transition_sha256` | записи журналов VPM | VPM | identity записей (восстановление, сверка Ledger) |
-| `position_id` | вхождение | VPM | идентификация вхождения (производный, §2.2 VIRTUAL_POSITION_MODEL) |
+### 1.1. State-registry (state-changing outcomes)
 
-**`event_id` сам по себе НЕ является ключом VPM** (задача §9): один
-event порождает максимум одно решение, но identity решения —
-decision_sha256; NO_SIGNAL/ERROR_SIGNAL не доходят до VPM вовсе
-(вердикты не создаются [ФАКТ §13 H.7.2]); поэтому пары «событие без
-решения» для VPM не существуют, а «событие с решением» уникализируется
-решением, не событием. event_id хранится как provenance в каждом
-транзишне.
+* Ключ: `(runtime_instance_id, stream_epoch, decision_sha256)`.
+* Занимают ТОЛЬКО успешные state-changing переходы {OPENED, CLOSED,
+  RESET_CLEARING} — «ошибочная операция, не изменившая состояние,
+  не занимает успешный idempotency slot» (PD-17).
+* Повтор уже обработанного state-changing решения →
+  **`PositionStateError`** (детерминированный громкий отказ; зеркало
+  H7.2.3 RiskGateStateError — решение владельца: «использовать
+  согласованную ошибку PositionStateError, если это соответствует
+  принятому контракту» — соответствует). Повторная подача НЕ меняет
+  состояние повторно.
+* Проверка реестра — ДО мутации (шаг 4 стражей; PD-17: «все проверки
+  до мутации состояния и записи успешного перехода»).
 
-**Сфера реестра:** per instance; ключ (rid, stream_epoch,
-decision_sha256) — эпоха входит в ключ структурно (N-14): записи
-старой эпохи недостижимы даже при гипотетическом сбое очистки
-[ФАКТ DC-2(в)]; очистка при ResetNotice (правило (а)) — основная
-гигиена.
+### 1.2. Diagnostic dedup registry (diagnostic/no-op outcomes)
 
-**Реестр занимают ТОЛЬКО state-changing kinds** {OPENED, INCREASED,
-DECREASED, CLOSED, RESET_CLEARING}; диагностические записи
-(REJECTED_*, POSITION_DATA_UNAVAILABLE, position_data_violation) —
-НЕ занимают: повтор после исправления данных/состояния допустим
-(mirror ERROR-исхода H.7.2.3, который слот НЕ занимает) — PD-17.
+* Ключ: `(runtime_instance_id, stream_epoch, decision_sha256,
+  diagnostic_kind)` — детерминированный diagnostic deduplication
+  key (PD-17).
+* Первый приход (решение × вид диагностики) → журнальная запись.
+  Повторная доставка ТОГО ЖЕ (решение × вид) → **no-op БЕЗ новой
+  журнальной строки** (защита от «бесконечных одинаковых строк
+  журнала» при повторной доставке одного события).
+* Другой вид диагностики по тому же решению (например, сначала
+  PRICE_UNAVAILABLE, после исправления — ENTRY_IGNORED…) → новый
+  ключ → новая запись: диагностика не «пожизненно» привязана к
+  решению; повтор после исправления данных допустим (PD-15).
+* Реестры НЕ смешиваются (PD-17); оба очищаются при RESET (DC-2(а)
+  [ФАКТ]); оба восстанавливаются replay (PD-13).
+* `ENTRY_IGNORED_POSITION_OPEN` НЕ занимает state-changing slot
+  (PD-17 явно) — только diagnostic dedup.
 
-## 2. Матрица повторов и конфликтных входов (задача §9)
+### 1.3. Ключи идемпотентности upstream (не переопределяются)
 
-| # | Ситуация | Гарантия upstream | Поведение VPM |
-|---|---|---|---|
-| 1 | duplicate SignalRecord (тот же signal_sha256) | Risk Gate: повтор → RiskGateStateError [ФАКТ]; Reader: re-issue decision_sha256 тому же потребителю запрещён [ФАКТ DC-1] | штатно не достигает VPM; если glue-дефект всё же доставил пару — реестр/связка-проверка: если решение уже применено → PositionStateError; если вердикт структурно невалиден для этой пары → PositionInputError/StateError (шаги 1-2 стражей) |
-| 2 | duplicate RiskVerdict (тот же verdict_sha256 при новом signal_sha256) | H.7.2 детерминизм: тот же сигнал+политика → тот же вердикт [ФАКТ]; разные signal → разные verdict | пара связывается по signal_sha256: «старый вердикт + новый сигнал» невязка связки → PositionStateError (протокол) |
-| 3 | повтор event_id | дедуп H.3 [ФАКТ] | не достигает VPM; provenance event_id в транзишнах не создаёт коллизий (ключ — decision_sha256) |
-| 4 | duplicate ENTRY | см. 1-2 | одно решение = один транзишн; повтор → PositionStateError (PD-17 фиксирует альтернативу «тихая REJECTED_DUPLICATE») |
-| 5 | duplicate EXIT | см. 1-2 | аналогично; EXIT при FLAT без дубликата — диагностическая категория (V-6), не ошибка |
-| 6 | repeated partial close | то же решение не пере-выдаётся | НОВОЕ решение с новой долей → новый DECREASED (ключ — decision, не qty); инвариант Σ-закрытий == opened_qty не даёт двойного счёта (§2 ACCOUNTING) |
-| 7 | out-of-order events | T-1 детерминированный merge; внутри потока порядок строг [ФАКТ] | VPM получает поток строго по порядку; внеочередное появление (старый stream_epoch < floor) → PositionStateError (старая эпоха) |
-| 8 | replay after interruption | Reader replay: fingerprints+cursors, дубликаты пропускаются/сверяются [ФАКТ reader.py:1253-1541] | VPM-восстановление из СВОЕГО журнала (§4); повторное применение транзишна с тем же decision_sha256 на уже восстановленном состоянии → выявляется реестром при восстановлении (не двойной расчёт) |
-| 9 | RESET | DC-2 [ФАКТ]; повтор выдачи ResetNotice того же (rid, epoch_after) запрещён Reader'ом | §5 (ниже) |
-| 10 | old-epoch events после RESET | floor-страж upstream (H.3 OutOfOrderEvent; Reader ReaderStateError; RiskGate шаг 3) | собственный floor-страж: stream_epoch < floor → PositionStateError (последний рубеж) |
-| 11 | conflicting input (невязка пары/полей) | Reader перекрёстная проверка [ФАКТ events.py:149-176] | шаг 2 стражей: связка verdict↔signal → PositionStateError; структурные дефекты → PositionInputError |
-| 12 | incomplete state reconstruction | — | детерминированное восстановление из журнала до любой записи; недостроенный хвост не «догоняется» догадками: недостающие upstream-записи — задача восстановления glue (Reader replay); VPM восстановим из собственного журнала всегда (append-only) |
+| Ключ | Слой | Что защищает |
+|---|---|---|
+| `event_id` | H.3 дедуп [ФАКТ] | повторное событие в экземпляре |
+| `decision_sha256` (Reader) | H.7.0 реестр [ФАКТ] | повторная выдача элемента |
+| `signal_sha256` (финальные вердикты) | H.7.2.3 [ФАКТ] | повторная проверка сигнала |
+| `(rid, epoch_after)` (RESET) | H.7.0 [ФАКТ] | повторный RESET |
+| `(rid, epoch, decision_sha256)` | **VPM state-registry** | двойное применение перехода |
+| `(rid, epoch, decision_sha256, kind)` | **VPM diag dedup** | журнальные дубли диагностики |
+
+`event_id` сам по себе НЕ ключ VPM (один event → максимум одно
+решение; identity — decision_sha256; NO/ERROR вердиктов не создают
+[ФАКТ §13 H.7.2.3]); event_id — provenance в каждом переходе.
+
+## 2. Матрица повторов и конфликтных входов (задача §9; H.7.3.1)
+
+| # | Ситуация | Поведение VPM |
+|---|---|---|
+| 1 | duplicate SignalRecord (тот же signal_sha256) | штатно отсечён upstream (Reader/RiskGate [ФАКТ]); glue-дефект доставки → связка-проверка шага 2: невязка → PositionStateError; повтор применённого → state-registry → PositionStateError |
+| 2 | duplicate RiskVerdict | пара связывается по signal_sha256; «старый вердикт + новый сигнал» → невязка → PositionStateError |
+| 3 | повтор event_id | дедуп H.3 [ФАКТ]; в VPM коллизий нет (ключ — decision_sha256) |
+| 4 | duplicate ENTRY (повтор решения) | state-registry → PositionStateError (без новой записи; PD-17) |
+| 5 | duplicate EXIT (повтор решения) | аналогично №4 |
+| 6 | повторная подача уже проигнорированного ENTRY_IGNORED (при OPEN) | diag dedup: (решение × ENTRY_IGNORED_POSITION_OPEN) → no-op БЕЗ новой строки |
+| 7 | out-of-order events | поток T-1 [ФАКТ]; PD-20: GAP_DETECTED/OUT_OF_ORDER → PositionStateError (advance-инвариант «confirmed+1») |
+| 8 | replay after interruption | Reader.replay (курсоры/fingerprints [ФАКТ]) → VPM: recover(journal) — §4; до полного replay — UNRECOVERED fail-closed (PD-13) |
+| 9 | RESET | §5 (ниже) |
+| 10 | old-epoch events | epoch-страж (шаг 4а) → PositionStateError; события старой эпохи структурно недостижимы (N-14 [ФАКТ]) |
+| 11 | conflicting input (невязка пары/хешей) | шаги 1–2 стражей: структурные дефекты → PositionInputError (ноль эффектов); протокольные → PositionStateError |
+| 12 | incomplete state reconstruction | recover() до полной последовательности: UNRECOVERED; дыры подтверждений не «додумываются» — GAP_DETECTED при следующем advance (сплошной префикс не нарушается восстановлением) |
 
 ## 3. Предотвращение критических дефектов (задача §9)
 
-* **duplicate position creation:** OPENED возможен только при FLAT +
-  не-занятом реестре; повтор решения → StateError; ENTRY при OPEN —
-  политика PD-2 (diag-ignore v1), не второе вхождение.
-* **duplicate PnL realization:** realized_pnl_delta входит в транзишн,
-  применяемый ровно один раз (реестр); Σ-инвариант закрытий ==
-  opened_qty проверяется при сборке — двойная реализация структурно
-  исключена.
-* **double closing:** первый CLOSED переводит вхождение в CLOSED
-  (терминальное); второй закрывающий сигнал того же решения →
-  реестр; нового решения EXIT при уже FLAT → диагностическая
-  категория REJECTED_SIGNAL_WITHOUT_POSITION (V-6), не закрытие.
-* **position resurrection после RESET:** (а) slot новой эпохи —
-  FLAT; (б) вхождения ключуются эпохой; (в) floor-страж отклоняет
-  старо-эпохальные сигналы; (г) position_id включает stream_epoch
-  (совпадение с прошлой эпохой невозможно структурно). Реестр очищен
-  (DC-2(а)), НО журналы сохранены (DC-2(б)) — «воскреснуть» из
-  аудита состояние не может: аудит не является источником состояния.
-* **old events на новую эпоху:** см. 10; плюс ключи состояния
-  включают epoch (N-14) [ФАКТ DC-2(в)].
+* **duplicate position creation:** OPENED только при FLAT (PD-2) +
+  state-registry; ENTRY при OPEN → ENTRY_IGNORED (никогда вторая
+  позиция).
+* **duplicate PnL realization:** realized_pnl_delta входит в
+  CLOSED-переход, применяемый ровно один раз (state-registry);
+  v1 без partial — Σ-инвариант тривиален (один член).
+* **double closing:** первый CLOSED → терминальный статус; повтор
+  решения → state-registry; новый EXIT при FLAT →
+  EXIT_IGNORED_NO_POSITION (PD-18).
+* **position resurrection после RESET:** (а) slot новой эпохи FLAT;
+  (б) вхождения ключуются эпохой (PD-1: position_id включает
+  stream_epoch); (в) epoch-страж; (г) CLEARED-вхождения терминальны
+  и не переоткрываются. Реестры очищены (DC-2(а)), журнал сохранён
+  (DC-2(б)) — «воскреснуть» из аудита состояние не может: аудит не
+  источник состояния.
+* **old events на новую эпоху:** epoch-страж + watermark'и новой
+  эпохи (PD-20 §7).
 
-## 4. Восстановление и повтор (replay)
+## 4. Восстановление и replay (PD-13 — RESOLVED)
 
-1. **Источник истины состояния** — журнал транзишнов VPM (append-only,
-   self-verifiable record_sha256) + upstream-родословная в каждом
-   payload. Состояние экземпляра полностью выводимо: slot,
-   вхождения, агрегаты эпохи (контрольная инвариант-проверка §8
-   ACCOUNTING).
-2. **Процедура (PROPOSED для реализации):** восстановление = повторное
-   детерминированное применение записей журнала `transition`
-   (state-changing) в порядке record_index с перепроверкой
-   transition_sha256 и инвариантов; диагностические записи
-   воспроизводят диагностику (в состояние не входят).
-3. **Связка с upstream-replay:** после сбоя процесса glue
-   восстанавливает конвейер: Reader.replay (курсоры/fingerprints
-   [ФАКТ]) → Interpreter (реестр decision_sha256 [ФАКТ]) → Risk Gate
-   (финальные вердикты + floor) → VPM. VPM сверяет (rid,
-   decision_sha256) применённого против потока: уже-применённые
-   решения повторно НЕ применяются (реестр восстановлен из журнала) —
-   идемпотентная стыковка без двойного учёта.
-4. **Отсутствие системного времени/сети/случайности:** восстановление
-   детерминировано (N-23); digest() журнала до/после восстановления —
-   побитово совпадает (контроль).
-5. **Персистентность на диск** — НЕ в H.7.3: V-7 (H.6.2) открыт —
-   параметры снапшотов/персистенции — стадия H.7.6 (PD-13); в
-   компьюте VPM всё состояние in-memory, восстановление — из
-   журналов (в т.ч. выгруженных glue — механизм хранения вне ядра).
+1. **v1-модель:** in-memory состояние + append-only PositionJournal;
+   восстановление — ТОЛЬКО детерминированный replay; snapshot
+   restoration — H.7.6 (не реализуется).
+2. **Процедура recover(journal):** последовательное применение
+   записей в record_index-порядке: state-changing переходы (с
+   перепроверкой transition_sha256/record_sha256 и инвариантов)
+   восстанавливают slot-состояния, агрегаты, ОБА watermark'а,
+   state-registry; диагностические записи — diag dedup; завершение →
+   запись `position_recovery_completed` (digest-якорь).
+3. **Fail-closed перезапуск (PD-13: «нельзя притворяться, что
+   состояние сохранилось»):** после создания manager находится в
+   статусе `UNRECOVERED` — все apply()/advance()/снимки для
+   восстановления состояния → `PositionStateError`; переход в
+   рабочий статус — ТОЛЬКО успешный recover(). Исключение —
+   конструирование на пустом журнале (новая сессия): статус
+   RECOVERED_EMPTY (журнал пуст — нечего восстанавливать; никакой
+   «памяти» нет по построению).
+4. **Связка с upstream-replay:** glue восстанавливает конвейер
+   (Reader.replay → Interpreter → RiskGate → VPM recover); уже
+   применённые решения повторно НЕ применяются (state-registry
+   восстановлен); идемпотентная стыковка без двойного учёта.
+5. **Детерминизм:** replay без часов/сети/случайности (N-23);
+   digest(journal) до/после — бит-в-бит совпадает (контроль).
+6. **Недостроенный replay:** дыры подтверждений остаются дырами
+   (GAP_DETECTED на следующем advance); недостающие upstream-записи
+   — задача восстановления glue, не VPM.
 
-## 5. RESET — модель VPM (задача §10)
+## 5. RESET — модель VPM (задача §10; PD-11/PD-20)
 
-### 5.1. Что означает RESET для VPM
+### 5.1. Что означает RESET
 
-ResetNotice (DC-2 [ФАКТ]: rid; trigger event|api; stream_epoch_after —
-НОВАЯ эпоха; state_version_after nullable; execution_run_id/
-instrument_id разрешены через binding) — единственный управляющий
-элемент, достигающий VPM. Правила VPM (обязательства downstream
-[ФАКТ DC-2]):
+ResetNotice (DC-2 [ФАКТ]) — единственный управляющий элемент VPM.
+Обязательства downstream [ФАКТ DC-2 (а)(б)(в)]:
 
-1. **(а) Очистить ВСЁ мутабельное состояние экземпляра**, включая
-   реестры идемпотентности, epoch-floor обновить до stream_epoch_after,
-   watermark новой эпохи, счётчики (PD-14), список закрытых эпохи.
-2. **(б) Сохранить append-only аудит**: PositionJournal НЕ очищается;
-   RESET-факт фиксируется записью `position_reset_observation`
-   (audit-only) + служебным транзишном RESET_CLEARING при открытой
-   позиции.
-3. **(в) Новые ключи включают stream_epoch_after** (N-14).
+1. **(а)** Очистить ВСЁ мутабельное состояние экземпляра:
+   state-registry, diag dedup registry, счётчики (period_pnl,
+   streak), slot-состояние, ОБА watermark'а → (epoch_after, 0).
+2. **(б)** Append-only аудит сохраняется: журнал НЕ очищается;
+   RESET-факт — запись `position_reset_observation` + (при OPEN)
+   переход RESET_CLEARING с полным pre-reset снимком вхождения.
+3. **(в)** Новые ключи включают stream_epoch_after (N-14).
 
-### 5.2. Судьба открытых позиций
+### 5.2. Судьба открытых позиций (PD-11 — без фиктивного закрытия)
 
-* **Открытая позиция НЕ переживает RESET**: служебный транзишн
-  RESET_CLEARING → FLAT [ФАКТ DC-7: «позиция экземпляра закрывается
-  служебной записью RESET_CLEARING (аудит сохраняется), состояние —
-  FLAT»]. Позиция НЕ удаляется и НЕ «остаётся активной»: вхождение
-  фиксируется закрытым (closed_by=RESET_CLEARING) и остаётся в
-  журнале/аудите навсегда; в активном состоянии новой эпохи его НЕТ.
-* Оценка при RESET_CLEARING — PD-11: v1 WITHOUT_REALIZATION
-  (realized_pnl не изменяется; pnl_unresolved=True) — НИКАКОЙ
-  синтетической цены; альтернатива MARK_REALIZATION (явно разрешённая
-  владельцем оценка по переданной mark) — решается PD-11.
-* **Служебное закрытие ≠ рыночный исход**: RESET_CLEARING не
-  учитывается в consecutive-серии (PD-14 v1) и не «реализует» PnL
-  (v1) — это административное событие потока, а не результат сделки
-  (последствия — PD-11/PD-14).
+* Открытая позиция НЕ переживает RESET и НЕ закрывается «фиктивно»:
+  служебный переход RESET_CLEARING: exit_price=None; fees_amount=None;
+  realized_pnl_delta=None; pnl_unresolved=True; статус вхождения →
+  **CLEARED** (не «обычная закрытая сделка» — PD-11); slot → FLAT.
+* Никакой искусственной execution price, фиктивной комиссии,
+  вымышленного realized PnL (все поля None, не ноль).
+* Диагностическая информация о незавершённой позиции сохраняется в
+  payload (remaining_qty, avg_entry_price, direction, opened-якоря,
+  родословная, provenance входа) — навсегда (append-only).
+* Статистика: RESET_CLEARING не входит в streak (UNCHANGED) и не
+  меняет period_pnl (§4 ACCOUNTING); RiskContext новой эпохи — с
+  нуля (FLAT-истина; PNL_UNRESOLVED_PRESENT в completeness-диагностике).
+* «Очистка реестра ≠ удаление позиций/истории» (задача §10):
+  удаляется ТОЛЬКО мутабельное оперативное состояние; immutable
+  история — журнал + будущий Ledger (DC-9); «архив» как отдельное
+  хранилище не создаётся.
 
-### 5.3. Межслойная согласованность RESET (H.5/H.6/H.7.0/H.7.1/H.7.2)
+### 5.3. Межслойная согласованность RESET
 
-| Слой | RESET-поведение [ФАКТ] | Согласование с VPM |
+| Слой | RESET-поведение [ФАКТ] | Согласование |
 |---|---|---|
-| H.3 | событие RESET_REQUESTED: состояние сброшено, epoch+1, статус RESET | экземпляр жив, но «пуст»; downstream узнаёт по ResetNotice |
-| H.6 | decide(kind="reset") → DecisionState.on_reset; запись reset журнала | источник DC-2 |
-| H.7.0 Reader | очистка реестров экземпляра; floor=epoch_after; история и журнал сохранены | DC-2 с заполненными run/instrument (binding) |
-| H.7.1 Interpreter | очистка реестра сигналов экземпляра; аудит сохраняется | зеркальные правила |
-| H.7.2 Risk Gate | очистка реестров/счётчиков; floor; журнал сохраняется; устаревший RESET → StateError; повтор → no-op + audit | VPM зеркалит оба поведения |
-| H.7.3 VPM | §5.1-5.2 (эта секция) | — |
+| H.3 | RESET_REQUESTED: состояние сброшено, epoch+1, state_version продолжает монотонно [ФАКТ instance.py:375-381] | первый advance новой эпохи — по сквозной монотонности версии (PD-20 §7 примечание) |
+| H.6 | decide(kind="reset") → запись reset | источник DC-2 |
+| H.7.0 Reader | очистка реестров экземпляра; floor=epoch_after; журнал сохранён | зеркально VPM |
+| H.7.1 Interpreter | очистка реестра сигналов; аудит сохранён | зеркально |
+| H.7.2 Risk Gate | очистка реестров; floor; повтор → no-op+audit; устаревший → StateError | VPM зеркалит оба |
+| H.7.3 VPM | §5.1–5.2 | — |
 | H.7.4 Ledger | record_reset; аудит не очищается [ФАКТ DC-9] | сверка digest после RESET |
-
-**Важно:** очистка реестра ≠ удаление позиций/истории (задача §10):
-удаляется ТОЛЬКО мутабельная оперативная состояние; неизменяемая
-история (журнал + upstream-журналы) сохраняется полностью; «архив»
-как отдельное хранилище не создаётся — роль архива выполняет
-append-only журнал + будущий Audit Ledger (DC-9).
 
 ### 5.4. RESET во время «неполной операции»
 
-Модель без прерываний: транзишн атомарен в вызове apply()
-(однопоточная топология [ФАКТ §6 DOWNSTREAM_ARCHITECTURE]); ResetNotice
-приходит как СЛЕДУЮЩИЙ элемент потока, «в середине» операции быть не
-может. Диагностические незавершённости (POSITION_DATA_UNAVAILABLE)
-не имеют «хвоста»: повтор того же решения после RESET отклоняется
-floor-стражем (старая эпоха). Для будущего FILL-режима H.7.5 DC-8
-фиксирует: RESET отменяет незавершённые виртуальные ордера служебной
-записью (аудит сохраняется) [ФАКТ DC-8].
+Атомарность apply() (шаги 0–9 без прерываний; однопоточная
+топология [ФАКТ]) исключает RESET «в середине» операции: ResetNotice
+— следующий элемент потока. Диагностические незавершённости не
+«доигрываются»: повтор того же решения после RESET отклоняется
+epoch-стражем (чужая эпоха). Для будущего FILL-режима H.7.5: RESET
+отменяет незавершённые ордера служебной записью [ФАКТ DC-8].
 
 ### 5.5. Повторные/устаревшие RESET
 
-* Повтор ResetNotice той же (rid, stream_epoch_after): штатно исключён
-  Reader'ом [ФАКТ]; защита глубины VPM — no-op + audit-запись
-  `position_reset_observation` (mirror RiskGate apply_reset:
-  «повтор — no-op + audit-запись»).
-* Устаревший RESET (stream_epoch_after ≤ floor): `PositionStateError`
-  (mirror RiskGateStateError; без мутаций).
-* RESET неизвестного rid: Reader отвергает без binding [ФАКТ
-  DC-2/READER_INPUT_ERROR]; VPM — PositionInputError (не угадывает
-  identity).
+* Повтор (rid, stream_epoch_after): штатно исключён Reader'ом
+  [ФАКТ]; защита глубины VPM — no-op + `position_reset_observation`.
+* Устаревший (epoch_after ≤ floor): `PositionStateError` (зеркало
+  H.7.2.3).
+* RESET неизвестного rid: `PositionInputError` (не угадывает
+  identity; Reader требует binding [ФАКТ]).
 
-## 6. Согласование с принципом N-23 (детерминизм)
+## 6. Детерминизм (N-23)
 
-Все правила этого документа детерминированы: исходы зависят только
-от (политика, входы, текущее состояние) без часов/сети/случайности;
-повтор прогона по одному потоку → бит-в-бит состояние и журнал
-(N-23 [ФАКТ DOWNSTREAM_ARCHITECTURE §1.4]); matрица §2 полна —
-каждой ситуации сопоставлен один детерминированный исход.
+Все правила детерминированы: исходы зависят только от (политика,
+входы, состояние); повтор прогона → бит-в-бит состояние и журнал;
+матрица §2 полна — каждой ситуации один детерминированный исход;
+никаких часов/сети/случайности (запрещены AST-гейтами [ФАКТ]).

@@ -1,134 +1,132 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# AUDIT_AND_EVENT_MODEL — МОДЕЛЬ СОБЫТИЙ И АУДИТА ПОЗИЦИЙ (ПРЕДЛОЖЕНИЕ)
+# SAMSUNG V4 — STAGE H.7.3.1
+# AUDIT_AND_EVENT_MODEL — МОДЕЛЬ СОБЫТИЙ И АУДИТА ПОЗИЦИЙ
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design).
-**База:** `b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (H.7.2.3).
-**Статус:** [ПРЕДЛОЖЕНИЕ]. Отвечает на §11 задачи. Именование
-сверено с upstream: словарь исходов жизни позиции — `transition_kind`
-DC-7 [ФАКТ DATA_CONTRACTS.md §9 H.6.2], а не свободные имена вида
-POSITION_CREATED (задача §11 прямо требует проверку консистентности
-имён); журнальная модель — зеркало принятых ReaderJournal
-[ФАКТ decision_stream/journal.py] и Risk Journal H.7.2.
+**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization; DOCUMENTATION ONLY).
+**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
+**Статус:** реализует РЕШЁННЫЕ решения владельца PD-11/PD-13/PD-17/
+PD-19/PD-20 (протокол — `H7_3_1_OWNER_DECISIONS.md`). Словарь
+исходов — `transition_kind` DC-7 [ФАКТ DATA_CONTRACTS.md §9 H.6.2];
+журнальная модель — зеркало принятых ReaderJournal [ФАКТ
+decision_stream/journal.py] и Risk Journal H.7.2.3.
 
 ---
 
 ## 1. Событие жизненного цикла = PositionTransition
 
-Каждое событие жизненного цикла — frozen `PositionTransition`
-(DATA_CONTRACTS_H7_3 §4) с закрытым словарём `transition_kind`.
-Соответствие примерам-именам задачи §11 (только для сопоставления,
-НЕ имена контракта):
+Каждое событие — frozen `PositionTransition` (DATA_CONTRACTS §4) с
+закрытым словарём `POSITION_TRANSITION_KINDS` (8 значений v1).
+Соответствие примерам-именам задачи H.7.3.0 §11 (только для
+сопоставления; НЕ имена контракта):
 
-| Пример задачи §11 | Контрактный kind | Примечание |
-|---|---|---|
-| POSITION_CREATED | `OPENED` | создание = открытие вхождения (activation в v1 — немедленна) |
-| POSITION_ACTIVATED | (нет отдельного) | DIRECT-режим: открытие и активация атомарны; отдельная активация появляется только в FILL-режиме H.7.5 (порядок «заказ → fill» [ФАКТ DC-8]) |
-| POSITION_UPDATED | `INCREASED` / `DECREASED` | два различных kind вместо одного «updated» — учётные различия (avg-entry vs realized) |
-| POSITION_PARTIALLY_CLOSED | `DECREASED` | частичное закрытие (PD-5) |
-| POSITION_CLOSED | `CLOSED` | полное закрытие |
-| POSITION_OPERATION_REJECTED | `REJECTED_SIGNAL_WITHOUT_POSITION` / `REJECTED_ENTRY_OPEN_POSITION` / `POSITION_DATA_UNAVAILABLE` | диагностические kinds (состав — PD-2/PD-15/PD-17) |
-| POSITION_STATE_ERROR | `PositionStateError` (исключение) + audit-only журнал при применимости | протокольные нарушения — исключения, не транзишны (§9 ARCHITECTURE) |
-| RESET/lifecycle control | `RESET_CLEARING` + journal kind `position_reset_observation` | DC-7 [ФАКТ] |
+| Пример | Контрактный kind |
+|---|---|
+| POSITION_CREATED / POSITION_ACTIVATED | `OPENED` (DIRECT v1: атомарно; отдельная активация — только в FILL-режиме H.7.5) |
+| POSITION_UPDATED | UNSUPPORTED_IN_V1 (PD-2/PD-5) → `UNSUPPORTED_OPERATION` при попытке |
+| POSITION_PARTIALLY_CLOSED | UNSUPPORTED_IN_V1 (PD-5) → `UNSUPPORTED_OPERATION` |
+| POSITION_CLOSED | `CLOSED` (обычная сделка) |
+| сброшенная RESET'ом позиция | `RESET_CLEARING` → статус CLEARED (PD-11; НЕ «обычная закрытая») |
+| POSITION_OPERATION_REJECTED | `ENTRY_IGNORED_POSITION_OPEN` / `EXIT_IGNORED_NO_POSITION` / `EXECUTION_PRICE_REJECTED` / `POSITION_DATA_UNAVAILABLE` / `UNSUPPORTED_OPERATION` (диагностические) |
+| POSITION_STATE_ERROR | `PositionStateError` (исключение; протокольные нарушения — не переходы) + журнальная запись `protocol_violation` (PD-20) |
+| RESET/lifecycle control | `RESET_CLEARING` + `position_reset_observation` |
 
-Обоснование отказа от «POSITION_*»-имен: DC-7 уже фиксирует
-transition_kind как закрытый словарь [ОТКРЫТО V-6 — состав],
-`transition_sha256` как identity и модель «transitions journal»
-[ФАКТ DC-7: «frozen dataclass + append-only журнал транзишнов»];
-введение параллельного именования создало бы второй словарь для тех
-же фактов (нарушение принципа закрытых словарей и прецедентов
-H.6.2).
+Обоснование отказа от «POSITION_*»-имён — H.7.3.0 §1 (DC-7 фиксирует
+transition_kind/transition_sha256/модель transitions journal [ФАКТ];
+параллельное именование = второй словарь для тех же фактов).
 
 ## 2. Journal-модель (VP-3)
 
 PositionJournal — append-only, deep-frozen записи; НЕ смешивает
-мутабельные снимки с иммутабельной историей (снимки возможны только
-внутри payload транзишна как before/after ДАННЫЕ события).
+мутабельные снимки с иммутабельной историей (снимки — только
+before/after-данные внутри payload перехода).
 
 | Поле записи | Содержание |
 |---|---|
-| `record_index` | монотонный сквозной int (порядок = порядок обработки потока T-1) |
-| `kind` | закрытый словарь `POSITION_JOURNAL_KINDS`: `transition` \| `position_data_violation` \| `position_evaluation_error` \| `position_reset_observation` |
-| `source` | `SIGNAL` \| `RESET` \| `EVALUATION` \| `DUPLICATE_OBSERVATION` |
-| `runtime_instance_id` | str \| None (ошибки сборки могут быть без rid — mirror ReaderJournal nullable) |
-| `event_time` | verbatim из данных события (V-9=B; replay-path — None [ФАКТ-прецедент ReaderJournal]) |
-| `payload` | полный as_dict() транзишна/диагностики (frozen) |
+| `record_index` | монотонный сквозной int (порядок обработки T-1) |
+| `kind` | закрытый словарь `POSITION_JOURNAL_KINDS`: `transition` \| `position_data_violation` \| `position_evaluation_error` \| `position_reset_observation` \| `protocol_violation` \| `position_recovery_completed` |
+| `source` | SIGNAL \| RESET \| EVALUATION \| PROTOCOL \| RECOVERY |
+| `runtime_instance_id` | str \| None (безынстансные дефекты сборки — None; прецедент ReaderJournal [ФАКТ]) |
+| `event_time` | verbatim из данных (V-9=B) |
+| `payload` | полный as_dict() перехода/диагностики (frozen) |
 | `record_sha256` | canonical_sha256 {record_index, kind, source, runtime_instance_id, event_time, payload} [ФАКТ-прецедент journal.py:121-129] |
-| `processing_timestamp` | НЕ-identity (V-9=B [ПРИНЯТО]; из хешей исключён) |
+| `processing_timestamp` | НЕ-identity (V-9=B; PD-19) |
 
-API (прецеденты [ФАКТ DecisionJournal/ReaderJournal]): `append`
-(только внутренне), `all_records()`, `journal_for(rid)`, `count()`,
-`count_for(rid)`, `digest()`, `digest_for(rid)` — digest по identity-
-полям без processing_timestamp.
+API (прецеденты [ФАКТ DecisionJournal/ReaderJournal]): append
+(только внутреннее), all_records(), journal_for(rid), count(),
+count_for(rid), digest(), digest_for(rid) — digest по identity-полям
+без processing_timestamp.
 
-## 3. Обязательные атрибуты каждого события (проверка задачи §11)
+## 3. Обязательные атрибуты каждого события (PD-19 — RESOLVED)
 
-| Атрибут | Реализация |
-|---|---|
-| identity | `transition_sha256` (canonical payload минус сам хеш минус processing_timestamp; §2 DATA_CONTRACTS_H7_3) |
-| source | `source` журнальной записи: SIGNAL (решение), RESET (ResetNotice), EVALUATION (дефект сборки), DUPLICATE_OBSERVATION |
-| causal ancestry | decision_sha256 → signal_sha256 → verdict_sha256 + event_id/event_type/sequence_number/stream_epoch/state_version_after (N-15); для RESET-исходов — якорь ResetNotice (trigger, stream_epoch_after) |
-| sequence | position_seq (вхождение) + record_index (журнал) + sequence_number (исходное событие) |
-| position reference | position_key-поля + position_id (+ position_seq); slot-level диагностик — position_key_sha256 |
-| before/after state | `before_state`/`after_state` (детерминированные снимки полей {status, remaining_qty, avg_entry_price, realized_pnl, fees_paid}); None-правила §4.2 DATA_CONTRACTS_H7_3 |
-| deterministic payload | закрытые словари; без свободного текста в машиночитаемых полях; NaN/±Infinity запрещены; canonical_json |
-| integrity/hash | transition_sha256 + record_sha256; digest()/digest_for(rid) — сверка Ledger'ом (DC-9) |
-| replay behavior | append-only; повтор прогона воспроизводит журнал бит-в-бит (N-23); записи не «переигрываются» наружу дважды — восстановление состояния использует их детерминированно (IDEMPOTENCY §4) |
+| Атрибут | Реализация | Scope/состав |
+|---|---|---|
+| identity | `transition_sha256` | canonical payload перехода минус сам хеш минус processing_timestamp (§2 DATA_CONTRACTS); scope — переход вхождения внутри (rid, epoch) |
+| source | `source` записи | SIGNAL / RESET / EVALUATION / PROTOCOL / RECOVERY |
+| causal ancestry | `decision_sha256` → `signal_sha256` → `verdict_sha256` + event-блок + `execution_price_sha256` (PD-6) + `position_config_sha256` | N-15; для RESET — якорь ResetNotice |
+| sequence | `position_seq` (вхождение) + `record_index` (журнал) + `sequence_number` (исходное событие) | три уровня, все монотонны в своих scope |
+| position reference | slot-поля + `position_id` (+seq); slot-level диагностик — `position_key_sha256` | §3/§4 DATA_CONTRACTS |
+| before/after state | `before_state`/`after_state` {status, remaining_qty, avg_entry_price, realized_pnl, fees_paid} | None-правила §4.2 DATA_CONTRACTS |
+| deterministic payload | закрытые словари; без свободного текста; NaN/±Infinity запрещены; canonical_json | [ФАКТ конвенций] |
+| integrity/hash | `transition_sha256` + `record_sha256`; digest()/digest_for(rid) — сверка Ledger (DC-9 [ФАКТ]) | §6 |
+| replay behavior | append-only; повтор прогона воспроизводит журнал бит-в-бит (N-23); recovery — PD-13 | §4 IDEMPOTENCY |
 
-## 4. Реакции на ResetNotice и служебные записи
+**Ancestry-проверка (PD-19):** каждый переход несёт полную цепочку
+`transition_sha256 → verdict_sha256 → signal_sha256 →
+decision_sha256`; каждый хеш имеет чётко описанный scope и состав
+полей (decision_sha256 — решение H.6 [ФАКТ]; signal_sha256 — DC-5
+[ФАКТ H7.1]; verdict_sha256 — DC-6 [ФАКТ H7.2.3]; transition_sha256
+— §2 DATA_CONTRACTS; record_sha256 — §2 настоящего;
+execution_price_sha256 — provenance-контракт §2.3). Processing
+timestamp НЕ входит ни в один identity-хеш (V-9=B [ПРИНЯТО];
+PD-19).
 
-* RESET при OPEN: журнал получает `transition`
-  (kind=RESET_CLEARING, closed_by=RESET_CLEARING, pnl_unresolved —
-  PD-11) + `position_reset_observation` (факт ResetNotice: trigger,
-  stream_epoch_after, event_id nullable при trigger="api" [ФАКТ
-  notices.py:134-143]).
-* RESET при FLAT: только `position_reset_observation`.
-* Повтор RESET (защита глубины): `position_reset_observation`
-  (audit-only).
-* `position_data_violation`: невязка view↔signal (класс B-аналог) —
-  payload: ожидаемые/фактические (stream_epoch, state_version),
-  signal_sha256; БЕЗ количественных данных (не «чиним», не
-  «подменяем»).
-* `position_evaluation_error`: payload — kind/фаза сборки + причина
-  из закрытого словаря; изолирует дефект ОДНОГО элемента (mirror
-  reader_evaluation_error/DECISION_ERROR семантика [ФАКТ]).
+## 4. Служебные записи и реакции
 
-## 5. Audit Ledger (H.7.4) — граница (не реализуется в H.7.3.0)
+* **RESET при OPEN:** `transition` (kind=RESET_CLEARING;
+  pnl_unresolved=True; price/fees/delta=None; pre-reset снимок
+  вхождения в payload — PD-11) + `position_reset_observation`
+  (trigger, stream_epoch_after; event_id nullable при trigger="api"
+  [ФАКТ notices.py:134-143]).
+* **RESET при FLAT:** только `position_reset_observation`.
+* **Повтор RESET (защита глубины):** `position_reset_observation`
+  (audit-only; no-op).
+* **`position_data_violation`** (класс B-аналог): невязки
+  view↔signal-якорей; payload: ожидаемые/фактические якоря,
+  signal_sha256; без количественных подмен.
+* **`position_evaluation_error`:** дефект сборки ОДНОГО элемента;
+  изолируется (обработка продолжается); причина из закрытого
+  словаря.
+* **`protocol_violation`** (PD-20): GAP_DETECTED / OUT_OF_ORDER /
+  EPOCH_MISMATCH / PREFIX_NOT_CONFIRMED / WATERMARK_INCONSISTENT —
+  source=PROTOCOL; фиксируются при PositionStateError-отказах
+  протокола (advance/apply/guard-ы).
+* **`position_recovery_completed`** (PD-13): source=RECOVERY;
+  фиксирует успешный recover() с digest-якорем журнала.
 
-**Отдельная стадия аудита НЕ «требуется» как новый компонент — она
-уже запроектирована upstream**: DC-9 AuditRecord [ФАКТ
-DATA_CONTRACTS §11 H.6.2]: единый аудит-конверт пишет ТОЛЬКО
-Audit & Accounting Ledger (N-10, пакет `audit_ledger/`, имя
-утверждено V-11) — «единственный записывающий в общий аудит»
-[ФАКТ DC-9]. VPM:
+## 5. Audit Ledger (H.7.4) — граница (не реализуется)
 
-* НЕ пишет DC-9 и не создает audit-конвертов;
-* предоставляет Ledger'у: записи PositionJournal (payload-источник
-  layer=POSITION), transition_sha256 (record_kind identity) и
-  digest()/digest_for(rid) для периодической сверки [ФАКТ DC-9:
-  «сверка с digest'ами журналов слоёв»];
-* поддерживает поля, которые DC-9 ожидает: layer=POSITION,
-  record_sha256, decision_sha256 (если применимо), rid, event_id/
-  stream_epoch, payload, time_policy (V-9=B).
+DC-9/N-10 [ФАКТ DATA_CONTRACTS §11 H.6.2]: единый аудит-конверт
+пишет ТОЛЬКО Audit Ledger. VPM: не пишет DC-9; предоставляет записи
+PositionJournal (layer=POSITION), transition_sha256/record_sha256 и
+digest()/digest_for(rid) для сверки [ФАКТ DC-9]; расхождение digest —
+аудит-инцидент, не молчаливая поправка. Требования —
+DOWNSTREAM_INTEGRATION §3.
 
-Сверка digest — периодическая и по требованию; расхождение digest —
-аудит-инцидент, не молчаливая поправка [ФАКТ DC-9]. Требования к
-Ledger-интеграции (без реализации) — DOWNSTREAM_INTEGRATION.md §3.
+## 6. Хеши и тампер-эвидентность (PD-19 — RESOLVED)
 
-## 6. Хеши и тампер-эвидентность
-
-Внутрислойная цепочка не хешируется prev-ссылкой (прецедент
-ReaderJournal/DecisionJournal — плоские record_sha256 + digest);
-тампер-эвидентность ВЕСЬ конвейер получает в Audit Ledger:
-`prev_audit_sha256` цепочка DC-9 [ФАКТ]. VPM не дублирует эту
-механику (одна цепочка на аудит — иначе две расходящиеся цепочки;
-задача §11 «Analyze whether a separate audit ledger stage is
-required» — ответ: да, DC-9/N-10 уже определяет её; в H.7.3.0 не
-реализуется).
+* VPM использует СОБСТВЕННЫЕ детерминированные хеши
+  (transition_sha256, record_sha256, execution_price_sha256,
+  position_id) и append-only журнал — БЕЗ конкурирующих глобальных
+  audit hash chains (PD-19).
+* Единая глобальная цепочка (prev_audit_sha256), если понадобится —
+  будущий Ledger stage (DC-9 [ФАКТ]); VPM её НЕ создаёт и НЕ
+  дублирует (H.7.3.0-позиция подтверждена решением PD-19).
+* Внутрислойная целостность: плоские record_sha256 + digest
+  (прецедент ReaderJournal/DecisionJournal [ФАКТ]); тампер-эвидентность
+  всего конвейера — в Ledger.
 
 ## 7. Экспорт/инспекция
 
-Чтение журнала — публичные методы only (all_records/journal_for/
-digest); приватные структуры (_records и пр.) — вне публичного
-контракта (запрет приватного доступа downstream — §13/§16 ТЗ
-прецедентов; S-12). Экспорт файлов — задача будущей стадии
-персистентности H.7.6 (V-7 ОТКРЫТО; PD-13).
+Чтение — только публичные методы (all_records/journal_for/digest);
+приватные структуры — вне контракта (S-12 [ФАКТ]). Экспорт файлов —
+H.7.6 (PD-13; не в v1).

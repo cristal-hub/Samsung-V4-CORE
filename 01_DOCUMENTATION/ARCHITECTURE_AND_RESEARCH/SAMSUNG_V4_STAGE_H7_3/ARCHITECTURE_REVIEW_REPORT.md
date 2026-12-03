@@ -1,122 +1,167 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# ARCHITECTURE_REVIEW_REPORT — ОТЧЁТ АРХИТЕКТУРНОГО АУДИТА (ПРЕДЛОЖЕНИЕ)
+# SAMSUNG V4 — STAGE H.7.3.1
+# ARCHITECTURE_REVIEW_REPORT — ИТОГОВЫЙ ОТЧЁТ АРХИТЕКТУРНОГО АУДИТА
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design).
-**База:** `b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (H.7.2.3).
-**Тип:** отчёт о фактических проверках, выполненных при подготовке
-архитектурного пакета H.7.3.0; каждая проверка выполнена фактически
-по коду/документам базы; там, где проверка невозможна, это указано
-прямо (без «PASS» для невыполненных проверок).
+**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization; DOCUMENTATION ONLY).
+**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
+**Тип:** итоговый аудит финализированной архитектуры H.7.3.1:
+сквозная проверка против решений PD-1…PD-20 (RESOLVED), требований
+задания H.7.3.1 §4/§7 и upstream-контрактов. Каждая проверка
+выполнена фактически по документам пакета и коду/документам базы;
+невыполнимые проверки указаны прямо (без «PASS»).
 
 ---
 
-## 1. Объём изученного (факт)
+## 0. ИТОГОВЫЙ ВЕРДИКТ
 
-* Полное чтение: `DATA_CONTRACTS.md` (§1–§12) и
-  `DOWNSTREAM_ARCHITECTURE.md` (§1–§9) H.6.2; полный каталог H.7.2
-  (20 файлов, включая H.7.2.3) — изучен при подготовке H.7.2.3 и
-  перепроверен по ключевым разделам; целевые чтения H.7.0/H.7.1/H.5/
-  H.3/H.6/Stage A: README, модели, reader/notices/events/state/
-  instance/manager/decision_model/dispatcher/event_loop/bar_source/
-  run_registry/lifecycle_controller/persistence (файловые ссылки в
-  тексте пакета).
-* Проверка коммитов: `b5463a92` — обязательная ссылка; предки
-  266179a/3762af4 — предшествующие поставки H.7.2.2/H.7.2.3;
-  различие `b5463a92` против H.7.2.2-состояния — только добавление
-  4 файлов H.7.2.3 [ФАКТ git diff 266179a..3762af4].
+**PASS WITH NON-BLOCKING NOTES.**
 
-## 2. Ключевые выводы discovery (факты, на которых стоит дизайн)
+Обоснование: все 20 решений RESOLVED и внедрены; противоречий,
+блокирующих реализацию, не обнаружено (§4); H.7.2.3/H.7.1/H.7.0/
+H.6/H.5/H.3/H.2 не нарушены (§3, матрица 20/20); требования задания
+§7 выполнены (§5). Non-blocking notes — §6 (осознанные ограничения
+v1 и зависимости от будущих стадий, ни одна не блокирует реализацию
+H.7.3 в рамках финализированной архитектуры). BLOCKER-позиции:
+отсутствуют.
 
-1. **Пробел цены/количества/стороны** [ФАКТ]: DecisionResult не
-   содержит price/qty/side; единственные публичные ценовые источники
-   — H.3 `state_payload().last_price/last_bar`; бар-прогоны не
-   заполняют last_price. → MarketDataView + PD-3/PD-4/PD-6.
-2. **DC-7 — заготовка, не контракт** [ФАКТ документа]: количественные
-   поля nullable до политик [V-2/V-3/V-4], состав transition_kind
-   [ОТКРЫТО V-6], position_id [ОТКРЫТО V-1] → детализация
-   DATA_CONTRACTS_H7_3 + PD-1…PD-20 без переоткрытия V-*.
-3. **Граница PERMITTED** [ФАКТ H.7.2]: allowed=True — разрешение
-   передачи, не приказ; EXIT — integrity-only; переоценка запрещена →
-   протокол apply() (§3 POSITION_LIFECYCLE).
-4. **RiskContext строит glue** [ФАКТ RQ-4 A]: VPM — поставщик
-   состояния; адаптер — glue/отдельное решение (PD-16).
-5. **RESET-правила (а)(б)(в) DC-2 обязательны для всех downstream**
-   [ФАКТ] → модель VPM-RESET (IDEMPOTENCY §5) зеркалирует RiskGate.
-6. **Ордера — только H.7.5** [ФАКТ N-12] → DIRECT-режим v1 + шов
-   FILL (DOWNSTREAM_INTEGRATION §4).
-7. **Кросс-экземплярный портфель отложен (V-10)** [ФАКТ] →
-   instance-scope v1 (PD-10).
+## 1. Объём проверенного (факт)
 
-## 3. Матрица перекрёстной согласованности (§16 задачи)
+* Все 23 документа пакета H.7.3.1 перечитаны после финализации;
+  сверка терминов/словарей/PD-ссылок — §4.
+* Upstream (база 1237f7e): H.6.2 DATA_CONTRACTS/DOWNSTREAM_ARCHITECTURE
+  (полностью), каталог H.7.2.3 (20 файлов; ключевые разделы: DC-6
+  инварианты, F-1, классы A/B, RISK_CONTEXT_SECTIONS), H.7.0
+  (events/notices/reader/journal), H.7.1 (модель DC-5), H.5
+  (dispatcher/event_loop/bar_source), H.3 (instance/state/events/
+  manager — включая факт state_version +1 на событие
+  instance.py:504,576 и RESET epoch+1 instance.py:375-381), H.6
+  (decision_model), H.2/Stage A (отсутствие side/qty/цены в
+  downstream-контрактах).
+* База: 1237f7e = b5463a92 + 20 файлов H.7.3.0 (проверено git diff;
+  других изменений нет).
 
-| # | Upstream контракт/факт | Документ H.7.3 (раздел) | Результат согласованности |
+## 2. Проверка внедрения PD-1…PD-20 (все RESOLVED)
+
+| PD | Внедрение (документы) | Проверка |
+|---|---|---|
+| PD-1 | DATA_CONTRACTS §3 (формула с rid); POSITION_MODEL §2.2 | ✅ детерминированность; RESET-устойчивость (эпоха в payload; терминальность); без UUID/часов/случайности |
+| PD-2 | kinds-словарь; LIFECYCLE §2 п.6; open_position_policy | ✅ ENTRY@OPEN не меняет состояние/цену/qty; без пирамидинга |
+| PD-3 | direction_policy; POSITION_MODEL §3 | ✅ только OWNER_MAPPING; LONG_ONLY удалён; отсутствие → позиция не открывается |
+| PD-4 | quantity_policy + FORBIDDEN_QUANTITY_SOURCES | ✅ только явные значения; положительное/конечное/валидируемое |
+| PD-5 | словарь без INCREASED/DECREASED; UNSUPPORTED_OPERATION; ACCOUNTING §2 | ✅ EXIT закрывает всё; неподдерживаемое — явное отклонение |
+| PD-6 | EXECUTION_PRICE_PROVENANCE_CONTRACT (весь); PRICE_MODEL | ✅ DIRECT + обязательный объект цены со всеми требуемыми полями; все 6 fallback запрещены; look-ahead контроль §3; без pending/fill engine |
+| PD-7 | precision_policy; provenance-контракт §6 | ✅ NONE; отклонение или upstream-нормализация с provenance |
+| PD-8 | fees_policy; ACCOUNTING §7 | ✅ PER_TRANSITION_AMOUNT; обязательные суммы; явный 0; slippage — provenance |
+| PD-9 | ACCOUNTING §3; RCP §4 | ✅ только диагностика; schema H.7.2.3 не расширена; missing → unavailable |
+| PD-10 | valuation_policy; ACCOUNTING §6; RCP §3.3-3.4 | ✅ mark-based; instance-scope; FLAT⇒0 при подтверждении; кросс-инстанс вне v1 |
+| PD-11 | LIFECYCLE §4; ACCOUNTING §5; IDEMPOTENCY §5.2 | ✅ без фиктивного закрытия; pnl_unresolved; CLEARED-статус; pre-reset снимок; согласовано с period/streak/RiskContext |
+| PD-12 | units_policy; ACCOUNTING §8 | ✅ unitless-арифметика + явные метки; без конвертации; несовместимость → недоступно; upstream-поля не тронуты |
+| PD-13 | IDEMPOTENCY §4; PUBLIC_API recover() | ✅ in-memory+journal+replay; UNRECOVERED fail-closed; snapshot — H.7.6 |
+| PD-14 | period_policy; ACCOUNTING §4 | ✅ период=epoch; streak LOSS/WIN/BREAKEVEN/RESET_CLEARING; нулевой не меняет; RESET_CLEARING вне; без wall-clock |
+| PD-15 | словарь причин (9); PRICE_MODEL §5 | ✅ отказ перехода; все fallback запрещены; причины диагностируемы |
+| PD-16 | RCP §1; PUBLIC_API §6.3 | ✅ внешний glue-адаптер; VPM — состояние/views; Risk Gate независим |
+| PD-17 | IDEMPOTENCY §1; LIFECYCLE §3 | ✅ два реестра; ENTRY_IGNORED вне state-slot; diag dedup; проверки до мутации |
+| PD-18 | LIFECYCLE §2 п.7; slot-связь | ✅ EXIT → единственная активная; DC-5 не меняется; EXIT@FLAT — no-op |
+| PD-19 | AUDIT §3/§6 | ✅ собственные хеши; без глобальных цепочек; ancestry с составами; processing_ts вне identity |
+| PD-20 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL (весь); RCP §2 | ✅ per-event advance/confirm; сплошной префикс; шаги 1–8; failure cases F-1…F-8; F-1 не ослаблен |
+
+## 3. Матрица перекрёстной согласованности с upstream
+
+| # | Upstream контракт/факт | Документ H.7.3.1 | Результат |
 |---|---|---|---|
-| 1 | H.5 lifecycle: только владелец; downstream не вызывает lifecycle [ФАКТ lifecycle_controller] | ARCHITECTURE §3.1; PUBLIC_API §2 | СОГЛАСОВАНО — VPM не вызывает H.3/H.5 |
-| 2 | H.5 порядок T-1, exactly-one-outcome, без буферизации R-1 [ФАКТ event_loop] | ARCHITECTURE §5; PRICE §2/§4 | СОГЛАСОВАНО — потоковый порядок принят; next-bar-open отклонён в v1 |
-| 3 | H.5/H.3 RESET: epoch+1, OutOfOrderEvent, реестры не трогаются downstream [ФАКТ] | IDEMPOTENCY §5; LIFECYCLE §7 | СОГЛАСОВАНО — floor-страж, N-14 ключи |
-| 4 | H.6: Q-6 таксономия; decision_sha256 identity; P-19 дедуп [ФАКТ decision_model] | DATA_CONTRACTS §2; IDEMPOTENCY §1 | СОГЛАСОВАНО — decision_sha256 ключ слоя; результат H.6 не читается |
-| 5 | H.6 P-23/P-24 модель ошибок [ФАКТ errors.py] | ARCHITECTURE §9; PUBLIC_API §5 | СОГЛАСОВАНО — зеркало (Config/Input/State/Evaluation) |
-| 6 | H.7.0 DC-1…DC-4: типы, идемпотентность Reader, ResetNotice поля [ФАКТ notices.py:108-115] | ARCHITECTURE §3.1; IDEMPOTENCY §5.3 | СОГЛАСОВАНО — VPM не получает DC-3/DC-4; ResetNotice — единственный управляющий элемент |
-| 7 | H.7.1 DC-5: signal_kind словарь (V-11), Q-7 инвариант, NO/ERROR — без вердиктов [ФАКТ] | LIFECYCLE §3 шаг 1; IDEMPOTENCY §1 | СОГЛАСОВАНО — VPM принимает только ENTRY/EXIT; NO/ERROR → протокол |
-| 8 | H.7.2 DC-6: allowed ⇔ PERMITTED; signal_kind verbatim (§2.3.13); EXIT pass-through (§2.3.11); RISK_POLICY_ABSENT только ENTRY [ФАКТ H.7.2.3] | ARCHITECTURE §1; LIFECYCLE §3 шаг 2-3 | СОГЛАСОВАНО — протокол apply() зеркалирует; переоценки нет |
-| 9 | H.7.2 F-1 строгое равенство (RQ-5; сохранено H.7.2.3) [ФАКТ] | RCP §2; DATA_CONTRACTS §5 | СОГЛАСОВАНО — MarketDataView/снимки несут якоря; адаптер проверяет |
-| 10 | H.7.2 классы A/B/C/D и журнал ERROR-исходов (audit-only) [ФАКТ H.7.2.3] | ARCHITECTURE §9; LIFECYCLE §3 | СОГЛАСОВАНО — зеркала: InputError без записей; data_violation audit-only без реестра |
-| 11 | H.7.2 RISK_CONTEXT_SECTIONS/поля шести групп [ФАКТ DATA_CONTRACTS_H7_2 §5.1] | RCP §3 | СОГЛАСОВАНО — поля/имена точно перенесены; честность доступности (PD-10/PD-14) |
-| 12 | H.7.2 RQ-4 A: контекст строит glue; прямое чтение Risk Gate запрещено [ФАКТ] | RCP §1; DOWNSTREAM §6 | СОГЛАСОВАНО — VPM не строит RiskContext |
-| 13 | H.6.2 DC-7: identity-зеркало, родословная, «ровно один раз», RESET_CLEARING, allowed=False → ошибка состояния, цена только из данных владельца [ФАКТ документа] | DATA_CONTRACTS §2-§4; LIFECYCLE; ACCOUNTING | СОГЛАСОВАНО — детализация без противоречий; отличия только внутри помеченного [ОТКРЫТО V-6] состава (PD-2/PD-15/PD-17) |
-| 14 | H.6.2 DC-8/N-12: order-like только H.7.5; fail-closed активация [ФАКТ] | DOWNSTREAM §4; PRICE §1/§5 | СОГЛАСОВАНО — DIRECT v1; VPM не создаёт ордеров |
-| 15 | H.6.2 DC-9/N-10: единый аудит — Ledger; сверка digest [ФАКТ] | AUDIT §5-§6 | СОГЛАСОВАНО — VPM только предоставляет журнал/digest |
-| 16 | H.6.2 V-9=B: event time + processing timestamp вне identity [ПРИНЯТО] | DATA_CONTRACTS §8; AUDIT §2 | СОГЛАСОВАНО — оба поля не-identity |
-| 17 | H.6.2 N-15 родословная; N-22 config_sha256; N-20 fail-closed; N-23 детерминизм [ПРЕДЛОЖЕНИЕ-прецеденты] | DATA_CONTRACTS §2; ARCHITECTURE §4 | СОГЛАСОВАНО |
-| 18 | H.6.2 V-10: кросс-экземпляр не встраивается [ФАКТ] | RCP §3.4; DOWNSTREAM §7 | СОГЛАСОВАНО — instance-scope v1 (PD-10) |
-| 19 | H.2/H.3: отсутствие currency/units/side/qty [ФАКТ grep] | POSITION_MODEL §3-§4; ACCOUNTING §6 | СОГЛАСОВАНО — пробелы превращены в PD-3/PD-12, не в допущения |
-| 20 | Stage A: не потребляется H.2+ кроме конфигурации [ФАКТ compat-документ] | COMPATIBILITY §3 | СОГЛАСОВАНО |
+| 1 | H.5 lifecycle: только владелец; downstream не вызывает lifecycle [ФАКТ] | ARCHITECTURE §3.1; PUBLIC_API §2 | СОГЛАСОВАНО |
+| 2 | H.5 T-1 порядок; R-1 без буферизации [ФАКТ] | ARCHITECTURE §5; PRICE §5 | СОГЛАСОВАНО (next-bar-open — provider/H.7.5, не VPM) |
+| 3 | H.5/H.3 RESET: epoch+1; state_version монотонно [ФАКТ instance.py:375-381] | PROTOCOL §7; IDEMPOTENCY §5.3 | СОГЛАСОВАНО (первый advance новой эпохи — по сквозной монотонности; примечание зафиксировано) |
+| 4 | H.3 state_version +1/событие [ФАКТ instance.py:504,576] | PROTOCOL §4 (арифметика префикса) | СОГЛАСОВАНО — основа PD-20-модели |
+| 5 | H.6 Q-6; decision_sha256; P-19 [ФАКТ] | DATA_CONTRACTS §2; IDEMPOTENCY §1 | СОГЛАСОВАНО |
+| 6 | H.6 P-23/P-24 модель ошибок [ФАКТ] | ARCHITECTURE §9; PUBLIC_API §5 | СОГЛАСОВАНО (зеркало) |
+| 7 | H.7.0 DC-1…DC-4; ResetNotice поля [ФАКТ notices.py:108-115,134-143] | ARCHITECTURE §3.1; IDEMPOTENCY §5 | СОГЛАСОВАНО |
+| 8 | H.7.1 DC-5; NO/ERROR без вердиктов [ФАКТ §13 H.7.2.3] | LIFECYCLE §3 шаг 1 | СОГЛАСОВАНО |
+| 9 | H.7.2.3 DC-6: allowed⇔PERMITTED; signal_kind verbatim (§2.3.13); EXIT pass-through (§2.3.11) [ФАКТ] | ARCHITECTURE §1; LIFECYCLE §3 | СОГЛАСОВАНО |
+| 10 | H.7.2.3 F-1 СТРОГОЕ равенство [ФАКТ DATA_CONTRACTS_H7_2 §F-1] | PROTOCOL §5; RCP §2 | СОГЛАСОВАНО — не ослаблено; УСИЛЕНО предусловием префикса |
+| 11 | H.7.2.3 классы A/B/C [ФАКТ] | ARCHITECTURE §9; LIFECYCLE §3 | СОГЛАСОВАНО (зеркала: InputError/data_violation/INDETERMINATE) |
+| 12 | H.7.2.3 RISK_CONTEXT_SECTIONS — шесть групп фиксированы [ФАКТ] | RCP §3; DATA_CONTRACTS §7.2 | СОГЛАСОВАНО — не расширены (PD-9: unrealized вне) |
+| 13 | H.7.2.3 RQ-4 A: контекст строит glue; S-12 запрет прямого чтения [ФАКТ] | RCP §1; PUBLIC_API §2 | СОГЛАСОВАНО (PD-16) |
+| 14 | H.6.2 DC-7 [ФАКТ документа; состав — ОТКРЫТО V-6] | DATA_CONTRACTS §4.1/§10 | СОГЛАСОВАНО — состав детализирован решениями PD-2/5/11/15/17 в пределах открытого V-6 |
+| 15 | H.6.2 DC-8/N-12: order-like только H.7.5 [ФАКТ] | DOWNSTREAM §4; PRICE §1 | СОГЛАСОВАНО |
+| 16 | H.6.2 DC-9/N-10: единый аудит — Ledger; digest-сверка [ФАКТ] | AUDIT §5-§6 | СОГЛАСОВАНО (PD-19) |
+| 17 | H.6.2 V-9=B: processing timestamp вне identity [ПРИНЯТО] | все identity-хеши; DATA_CONTRACTS §2 | СОГЛАСОВАНО |
+| 18 | H.6.2 N-15/N-22/N-20/N-23 [ПРЕДЛОЖЕНИЕ-прецеденты] | DATA_CONTRACTS §2/§6; ARCHITECTURE §4 | СОГЛАСОВАНО |
+| 19 | H.6.2 V-10: кросс-инстанс не встраивается [ФАКТ] | RCP §3.4; PD-10 | СОГЛАСОВАНО — подтверждено отложенным |
+| 20 | H.2/H.3/Stage A: отсутствие currency/side/qty [ФАКТ grep] | POSITION_MODEL §3-§4; ACCOUNTING §8 | СОГЛАСОВАНО — пробелы закрыты PD-3/4/12, не допущениями |
 
-## 4. Внутренняя согласованность пакета (проверено сканом)
+## 4. Внутренняя согласованность пакета (проверено сканом после финализации)
 
-1. Единая последовательность стражей apply(): ARCHITECTURE §9 ↔
-   POSITION_LIFECYCLE §3 ↔ PUBLIC_API §3 (docstring) — один порядок,
-   одинаковые исходы.
-2. Словари: DATA_CONTRACTS §4.1/§9 ↔ AUDIT §1-§2 ↔ LIFECYCLE §2 —
-   имена kinds/статусов/причин совпадают (7 kinds v1; 4 журнальных
-   kind).
-3. PD-ссылки: все ссылки PD-1…PD-20 в документах соответствуют
-   матрице (PD-17 — идемпотентность; PD-20 — watermark; PD-18 —
-   EXIT-связь; PD-19 — аудит-модель).
-4. Ни один документ не присваивает VPM запретённые функции (скан
-   «создаёт/вызывает check()/брокер/ордер» — только в запретах).
-5. «PERMITTED ≠ приказ» отражено в ARCHITECTURE §1, DOWNSTREAM §1,
-   LIFECYCLE §3 — единая формулировка.
-6. RESET-поведение: IDEMPOTENCY §5 ↔ LIFECYCLE §7 ↔ DATA_CONTRACTS
-   §10 — согласовано (RESET_CLEARING/очистка/журнал).
+1. Словарь kinds: 8 значений — DATA_CONTRACTS §4.1 ↔ LIFECYCLE §2 ↔
+   AUDIT §1 ↔ ARCHITECTURE §10 (OPENED/CLOSED/RESET_CLEARING +
+   ENTRY_IGNORED_POSITION_OPEN/EXIT_IGNORED_NO_POSITION/
+   EXECUTION_PRICE_REJECTED/POSITION_DATA_UNAVAILABLE/
+   UNSUPPORTED_OPERATION); INCREASED/DECREASED нигде не поддерживаемые.
+2. Статусы: {FLAT, OPEN, CLOSED, CLEARED} во всех документах.
+3. Стражи apply(): LIFECYCLE §3 (шаги 0–9) ↔ PUBLIC_API §3 (docstring)
+   ↔ ARCHITECTURE §9 — один порядок, одинаковые исходы.
+4. PD-ссылки: все ссылки PD-1…PD-20 соответствуют матрице RESOLVED;
+   устаревших «PENDING»-упоминаний в действующих разделах нет
+   (архивные разделы OPEN_DECISIONS явно помечены как архив).
+5. Watermark-модель: PROTOCOL §2-§3 ↔ RCP §2 ↔ PUBLIC_API §3 ↔
+   IDEMPOTENCY §4 — единая (advance/confirm; applied ≤ confirmed).
+6. Имена H.7.3.0 (REJECTED_*; LONG_ONLY; CURRENT_BAR_CLOSE/LAST_PRICE
+   как базисы перехода) заменены везде на H.7.3.1-имена; старые
+   имена упоминаются только в таблицах отличий (H7_3_1_OWNER_DECISIONS
+   §2; DATA_CONTRACTS §10; OPEN_DECISIONS §0).
+7. «PERMITTED ≠ приказ» — единая формулировка (ARCHITECTURE §1,
+   DOWNSTREAM §1, LIFECYCLE §3).
 
-## 5. Обнаруженные пробелы upstream (документированы, не изобретены)
+## 5. Чеклист задания §7 (17 пунктов)
 
-| Пробел | Как отражён |
-|---|---|
-| нет side/direction | PD-3 (upstream изменение — только будущая коррекционная стадия) |
-| нет quantity/sizing | PD-4 (V-2) |
-| нет цены в DC-5/DC-6 | MarketDataView (PD-6/V-3) |
-| last_price=None в бар-прогонах | базис CURRENT_BAR_CLOSE (PD-6) |
-| нет delivery block-выходов H.2 (close_fraction) | PD-5 ограничение |
-| нет валют/единиц | PD-12 |
-| нет кросс-экземплярного агрегата | V-10/PD-10 |
-| реализация H.7.2 отсутствует | ROADMAP §1 предусловие |
+| # | Требование | Статус |
+|---|---|---|
+| 1 | PD-1…PD-20 RESOLVED | ✅ (§2) |
+| 2 | у каждого решения — конкретная реализация | ✅ (§2; H7_3_1_OWNER_DECISIONS §1) |
+| 3 | нет противоречий Matrix ↔ документы | ✅ (§4; сканы) |
+| 4 | нет неопределённых fallback | ✅ (FORBIDDEN-словари; PD-6/15) |
+| 5 | нет неявных нулей вместо missing | ✅ (PD-9/10/15; ACCOUNTING §10) |
+| 6 | нет неоднозначности signal/mark/execution price | ✅ (PRICE §2; provenance-контракт §1) |
+| 7 | нет нарушения H.7.2.3 freshness | ✅ (матрица #10; PROTOCOL §5) |
+| 8 | нет нарушения event ordering | ✅ (PROTOCOL §6; матрица #2/#4) |
+| 9 | нет фиктивного PnL при RESET | ✅ (PD-11; ACCOUNTING §5) |
+| 10 | нет скрытого sizing | ✅ (PD-4; FORBIDDEN_QUANTITY_SOURCES) |
+| 11 | нет partial close в v1 | ✅ (PD-5) |
+| 12 | нет пирамидинга | ✅ (PD-2) |
+| 13 | нет реального исполнения | ✅ (SAFETY §2) |
+| 14 | нет изменения upstream contracts | ✅ (матрица §3; COMPATIBILITY §2) |
+| 15 | API и lifecycle согласованы | ✅ (§4.1/4.3) |
+| 16 | Roadmap отражает финальную архитектуру | ✅ (ROADMAP; группы A–G) |
+| 17 | ограничения/protected files явные | ✅ (COMPATIBILITY §1/§5) |
 
-## 6. Проверки, НЕ выполнявшиеся (указано прямо)
+## 6. Non-blocking notes (не блокируют реализацию)
 
-Динамические тестовые прогоны (реализация запрещена); проверка
-будущей реализации Risk Gate/H.7.4/H.7.5 (стадий ещё нет);
-commit/push в GitHub (запрещены); оценка производительности
-(вне архитектурной стадии).
+1. Реализация H.7.2 (пакет risk_gate/) — предусловие старта
+   реализации H.7.3 (ROADMAP §1); архитектурная зависимость по
+   DC-6 уже зафиксирована H.7.2.3.
+2. Execution-price/reference-price provider и advance-оркестрация —
+   обязательства glue-контура владельца (PD-6/PD-20); без них
+   реализация VPM не-тестируема интеграционно (unit-тесты возможны).
+3. H.3 сохраняет state_version монотонно через RESET [ФАКТ];
+   PD-20-протокол опирается на это (PROTOCOL §7 примечание). Если
+   будущая ревизия H.3 изменит семантику — потребуется отдельная
+   коррекционная стадия (вне H.7.3).
+4. Кросс-экземплярный портфель, snapshot restoration, FILL-режим,
+   глобальная audit chain — отложены на будущие стадии (PD-10/13/6/19);
+   швы задокументированы.
 
-## 7. Заключение
+## 7. Проверки, НЕ выполнявшиеся (указано прямо)
 
-Архитектура H.7.3.0: (а) не противоречит ни одному проверенному
-upstream-контракту (матрица §3 — 20/20 согласовано); (б) все
-нерешаемые из контрактов вопросы вынесены в PD-1…PD-20 со статусом
-PENDING_OWNER_DECISION; (в) ни одно решение владельца верхнего
-потока (V-1…V-12, RQ-1…RQ-12) не переоткрыто и не присвоено;
-(г) запрещённая функциональность отсутствует на уровне архитектуры
-(не «выключена» — не существует). Реализация H.7.3 НЕ активируется
-до утверждений OWNER_DECISION_MATRIX и ТЗ владельца.
+Динамические тесты (реализация запрещена — DOCUMENTATION ONLY);
+проверка будущих стадий H.7.4/H.7.5/H.7.6 (не существуют);
+commit/push в GitHub (запрещены). Протокол пакетных проверок —
+CHANGE_REPORT §5.
+
+## 8. Заключение
+
+Архитектура Virtual Position Manager H.7.3.1 полностью определена
+для последующей реализации: следующий исполнитель не принимает
+самостоятельных решений по поведению позиций, цены, accounting,
+RESET, idempotency или RiskContext — все поведенческие вопросы
+закрыты решениями PD-1…PD-20 с точными ссылками на документы.
+Вердикт: **PASS WITH NON-BLOCKING NOTES**.

@@ -1,193 +1,164 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# POSITION_LIFECYCLE_MODEL — МОДЕЛЬ ЖИЗНЕННОГО ЦИКЛА ПОЗИЦИИ (ПРЕДЛОЖЕНИЕ)
+# SAMSUNG V4 — STAGE H.7.3.1
+# POSITION_LIFECYCLE_MODEL — МОДЕЛЬ ЖИЗНЕННОГО ЦИКЛА ПОЗИЦИИ
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design).
-**База:** `b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (H.7.2.3).
-**Статус:** [ПРЕДЛОЖЕНИЕ]. Конечный автомат slot/вхождения, полный
-перечень ситуаций жизненного цикла (§5 задачи), границы политик
-V-6/PD-2/PD-5/PD-11/PD-15. Словари транзишнов —
-`DATA_CONTRACTS_H7_3.md` §4.1; ошибки — ARCHITECTURE_H7_3.md §9.
+**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization; DOCUMENTATION ONLY).
+**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
+**Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-2/PD-5/
+PD-6/PD-11/PD-15/PD-17/PD-18/PD-20 (протокол —
+`H7_3_1_OWNER_DECISIONS.md`). Словари — `DATA_CONTRACTS_H7_3.md` §4;
+ошибки — ARCHITECTURE_H7_3.md §9; протокол порядка —
+`EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
 
 ---
 
 ## 1. Состояния
 
-Два уровня состояний (не смешивать):
-
 ```
-SLOT (экземпляр):   FLAT ────────────────────────▶ FLAT (новое вхождение)
-                      │ OPENED                        ▲ CLOSED / RESET_CLEARING
-                      ▼                               │
-ВХОЖДЕНИЕ (occurrence):   OPEN ── INCREASED/DECREASED (loop) ──▶ CLOSED (TERMINAL)
+SLOT (экземпляр):   FLAT ──OPENED──▶ (вхождение OPEN) ──CLOSED/CLEARED──▶ FLAT
+                         ▲                                          │
+                         └──────── новое вхождение (новый seq/id) ◀──┘
+
+ВХОЖДЕНИЕ (occurrence):
+    OPEN ──CLOSED (по EXIT-сигналу)──▶ CLOSED   (терминальный; обычная сделка)
+    OPEN ──RESET_CLEARING (ResetNotice)──▶ CLEARED (терминальный; pnl_unresolved)
 ```
 
-* `FLAT` — состояние slot: активного вхождения нет. Это ШТАТНОЕ
-  состояние (после RESET, после закрытия, до первого ENTRY), а не
-  «отсутствие данных»: `active_positions_count = 0` в FLAT — истинное
-  значение, не подмена нулём (различие «0 позиций» vs «данные
-  недоступны» — зеркала None ≠ 0 H.7.2).
-* `OPEN` — активное вхождение; допускает INCREASED/DECREASED (loop)
-  при разрешении политик (PD-2/PD-5).
-* `CLOSED` — терминальное состояние ВХОЖДЕНИЯ. Переходов из CLOSED
-  НЕТ: повторный вход создаёт НОВОЕ вхождение (новый position_seq/
-  position_id) — «position resurrection» в рамках того же вхождения
-  невозможна (§6); resurrection после RESET невозможна по эпохе (§7).
+* `FLAT` — состояние slot: активного вхождения нет; ШТАТНОЕ значение
+  (0 позиций — истина, не «нет данных»).
+* `OPEN` — активное вхождение. В v1 НЕТ переходов INCREASED/DECREASED
+  из OPEN (PD-2: одна активная позиция, без пирамидинга/усреднения;
+  PD-5: без частичного закрытия) — единственные исходы OPEN: CLOSED
+  (EXIT) или CLEARED (RESET).
+* `CLOSED` — терминальный: обычная закрытая сделка; участвует в
+  period_pnl/streak (PD-14).
+* `CLEARED` — терминальный: сброшенная RESET'ом незавершённая
+  позиция; pnl_unresolved=True; НЕ обычная сделка; вне win/loss
+  статистики (PD-11/PD-14).
+* Переоткрытие под старым position_id НЕВОЗМОЖНО: оба терминальных
+  статуса не имеют исходящих переходов; новое вхождение — новый
+  position_seq → новый position_id (PD-1).
 
-Инвариант slot: число активных (status=OPEN) вхождений ∈ {0, 1} в v1
-(PD-2 может разрешить >1 только вместе с INCREASED-семантикой
-pyramid — тогда «активных вхождений» может быть несколько, а
-`active_positions_count` считает их все; правило — решение владельца).
+Инвариант slot: активных (status=OPEN) вхождений ∈ {0, 1} — ровно
+одна активная позиция на slot (PD-2; мульти-позиционность и
+пирамидинг не реализуются).
 
-## 2. Ситуации жизненного цикла (полный перечень задачи §5)
+## 2. Ситуации жизненного цикла (полный перечень; H.7.3.1)
 
-| # | Ситуация | Условие | Результат | kind транзишна | Реестр |
+| # | Ситуация | Условие | Результат | kind | Реестр (PD-17) |
 |---|---|---|---|---|---|
-| 1 | Создание позиции (entry open) | ENTRY_SIGNAL; verdict.allowed=True; slot FLAT; политика/данные полны | новое вхождение OPEN; qty/цена/направление — из политики+view | `OPENED` | ДА |
-| 2 | Активация | немедленно в v1 DIRECT-режиме | OPENED = activation (отдельного pending-состояния нет; FILL-режим H.7.5 — DOWNSTREAM_INTEGRATION.md §4) | `OPENED` | ДА |
-| 3 | Обновление (increase) | ENTRY при OPEN; PD-2=PYRAMID | qty увеличивается; avg_entry пересчитывается (avg-cost) | `INCREASED` | ДА |
-| 4 | Обновление (decrease/partial close) | EXIT/политика частичного закрытия при OPEN; PD-5 enabled; доля/объём от владельца | remaining_qty ↓; realized_pnl += delta; avg_entry НЕ меняется | `DECREASED` | ДА |
-| 5 | Полное закрытие | EXIT при OPEN (v1: полный остаток; PD-5 может определить иную политику) | remaining=0; realized_pnl финализируется; status CLOSED | `CLOSED` | ДА |
-| 6 | Отказ операции (rejected operation) | EXIT при FLAT | диагностическая запись; состояние без изменений | `REJECTED_SIGNAL_WITHOUT_POSITION` | НЕТ (PD-17) |
-| 7 | Отказ операции (entry при позиции) | ENTRY при OPEN; PD-2=DIAGNOSTIC_IGNORE/REJECT | диагностическая запись; состояние без изменений | `REJECTED_ENTRY_OPEN_POSITION` | НЕТ (PD-17) |
-| 8 | Дубликат операции | decision_sha256 уже в реестре | `PositionStateError` (громкий отказ; зеркало RiskGateStateError) — альтернатива «тихая REJECTED_DUPLICATE» PD-17 | — (без записи, mirror H.7.2) | — |
-| 9 | Неопределённая/неполная операция | цена/qty/направление недоступны (view без базиса, политика неполна) | диагностическая запись с reason из закрытого словаря; состояние без изменений; повтор допустим | `POSITION_DATA_UNAVAILABLE` | НЕТ |
-| 10 | Невязка данных (binding) | view↔signal не совпали (epoch/state_version) | audit-only запись kind=`position_data_violation`; состояние без изменений; повтор допустим | (журнальный kind, не транзишн) | НЕТ |
-| 11 | RESET при открытой позиции | ResetNotice | служебное закрытие вхождения; PnL-политика PD-11 (v1: без реализации, `pnl_unresolved=True`) | `RESET_CLEARING` | ДА |
-| 12 | RESET при FLAT | ResetNotice | очистка мутабельного состояния; аудит сохранён; без транзишна закрытия | — (reset-наблюдение в журнале) | — |
-| 13 | Протокольное нарушение | apply() при allowed=False; старая эпоха; устаревший RESET | `PositionStateError`; приостановка слоя до ResetNotice (P-24) | — | — |
-| 14 | Дефект сборки элемента | инвариант транзишна нарушен (§4.2 DATA_CONTRACTS) | `PositionEvaluationError`; audit-only запись; дальнейшие элементы продолжаются | `position_evaluation_error` | НЕТ |
+| 1 | Создание позиции | ENTRY_SIGNAL; allowed=True; slot FLAT; direction/qty из политики; ExecutionPrice валидна | новое вхождение OPEN | `OPENED` | state: ДА |
+| 2 | Активация | немедленна (DIRECT v1) | OPENED = открытие+активация; отдельных pending-состояний НЕТ (PD-6: без pending orders/fill engine) | `OPENED` | state: ДА |
+| 3 | Обновление (increase) | — | **UNSUPPORTED_IN_V1** (PD-2/PD-5): не увеличивает количество, не меняет среднюю цену, не создаёт позицию | `UNSUPPORTED_OPERATION` (INCREASE_UNSUPPORTED) | diag dedup |
+| 4 | Частичное закрытие | — | **UNSUPPORTED_IN_V1** (PD-5): EXIT закрывает всю активную позицию; частичный выход/исполнение/распределение количества не создаются | `UNSUPPORTED_OPERATION` (PARTIAL_CLOSE_UNSUPPORTED и др.) | diag dedup |
+| 5 | Полное закрытие | EXIT_SIGNAL; allowed=True; slot OPEN; ExecutionPrice валидна | remaining=0; realized_pnl начислён; CLOSED | `CLOSED` | state: ДА |
+| 6 | ENTRY при открытой позиции | ENTRY_SIGNAL; allowed=True; slot OPEN | диагностическое событие; НЕ увеличивает, НЕ создаёт вторую позицию, НЕ меняет среднюю цену, НЕ меняет состояние (PD-2) | `ENTRY_IGNORED_POSITION_OPEN` | diag dedup |
+| 7 | EXIT при отсутствии позиции | EXIT_SIGNAL; allowed=True; slot FLAT | диагностический no-op; позиция/фиктивная сделка НЕ создаются (PD-18) | `EXIT_IGNORED_NO_POSITION` | diag dedup |
+| 8 | Дубликат операции | decision_sha256 в state-registry | `PositionStateError` (PD-17; громкий отказ, зеркало H7.2.3 RiskGateStateError); повторная подача детерминирована | — (без новой записи) | — |
+| 9 | Неопределённая/неполная операция | ExecutionPrice отсутствует/невалидна/устарела/чужая эпоха/нарушена причинность (PD-6); или direction/qty недоступны (PD-3/PD-4) | переход отклонён; состояние не меняется; причина диагностируема (PD-15); повтор после исправления допустим | `EXECUTION_PRICE_REJECTED` / `POSITION_DATA_UNAVAILABLE` | diag dedup |
+| 10 | RESET при открытой позиции | ResetNotice | служебное закрытие БЕЗ цены/комиссии/PnL; pnl_unresolved=True; pre-reset снимок в записи; статус CLEARED; slot→FLAT (PD-11) | `RESET_CLEARING` | state: ДА |
+| 11 | RESET при FLAT | ResetNotice | очистка мутабельного состояния (реестры, watermark'и, счётчики); аудит сохранён; без перехода закрытия | — (reset_observation) | — |
+| 12 | Протокольное нарушение | apply при allowed=False; старая эпоха; префикс не подтверждён (PD-20); устаревший RESET | `PositionStateError`; приостановка слоя для экземпляра до RESET (P-24) | — (protocol_violation) | — |
+| 13 | Дефект сборки элемента | инварианты §4.2 DATA_CONTRACTS нарушены | `PositionEvaluationError`; audit-only; обработка продолжается | (position_evaluation_error) | — |
 
-Замечания к строкам 6/7: EXIT-кандидат при FLAT — ШТАТНАЯ
-диагностическая категория, НЕ ошибка [ФАКТ DC-7: «EXIT_SIGNAL при
-отсутствующей позиции — не ошибка, а фиксируемая диагностическая
-категория [ОТКРЫТО V-6]»]; рекомендации v1 — запись в журнал, ноль
-действий (H.6.2 OPEN_DECISIONS V-6 recommendation). Строка 8:
-вход «дубликат» в v1 не порождает записи (mirror повтор-финальных
-H.7.2) — финальное слово PD-17.
-
-## 3. Стражи конвейера apply() (порядок обязателен)
-
-Порядок стражей — зеркало канонического порядка H.7.2.3 (там:
-SignalRecord → словарь → guard-ы → класс A → класс B → ветвление;
-здесь — вход слоя):
+## 3. Стражи конвейера apply() (порядок обязателен; все проверки ДО мутации — PD-17)
 
 ```
-1. Структурная валидация входа (класс A-аналог):
-   типы/поля DC-5 и DC-6; self-hash signal_sha256/verdict_sha256;
-   signal_kind ∈ {ENTRY_SIGNAL, EXIT_SIGNAL} (NO_SIGNAL/ERROR_SIGNAL
-   вердиктов не создают — §13 H.7.2; их появление — протокольный
-   дефект glue → PositionInputError);
-   сбой → PositionInputError; НОЛЬ побочных эффектов.
-2. Связка пары: verdict.signal_sha256 == signal.signal_sha256;
-   verdict.decision_sha256 == signal.decision_sha256; identity-поля
-   (rid/run/instrument/epoch/state_version) совпадают; verdict.signal_kind
-   == signal.signal_kind (инвариант §2.3.13 H.7.2).
-   сбой → PositionStateError (протокол; зеркало защиты глубины
-   Reader events.py:149-176 — конверт/содержимое).
-   ПРИМЕЧАНИЕ: H.7.2 относит связку signal↔verdict к своим стражам;
-   VPM перепроверяет как защиту глубины (Reader-прецедент), не
-   переоценивая риск.
-3. Протокол применения: verdict.allowed == True ИНАЧЕ
-   PositionStateError [ФАКТ DC-7].
-4. Guard-ы состояния: (a) stream_epoch ≥ floor экземпляра (иначе
-   PositionStateError — запись старой эпохи; N-14; зеркала S-3 и
-   RiskGate шаг 3); (b) decision_sha256 не в реестре применённых
-   (иначе PositionStateError — дубликат, строка 8).
-5. Проверка связки MarketDataView (класс B-аналог): view обязателен
-   для state-changing kinds; view.stream_epoch == signal.stream_epoch
-   И view.state_version == signal.state_version_after; невязка →
-   audit-only `position_data_violation`, транзишна нет, реестр не
-   занимается, повтор допустим (mirror ERROR H.7.2.3).
-6. Ветвление по signal_kind:
-   EXIT_SIGNAL → строки 5/6/4/11 (FLAT/OPEN/data);
-   ENTRY_SIGNAL → строки 7/1/3/9 (OPEN/policy/data).
-   Диагностические исходы (строки 6/7/9) — запись журнала + возврат
-   транзишна-диагностики; БЕЗ изменения состояния.
-7. Сборка и применение транзишна: инварианты §4.2 DATA_CONTRACTS;
-   сбой сборки → PositionEvaluationError (audit-only, без мутаций).
-8. Фиксация: append записи журнала; state-changing kind → реестр
-   += (rid, stream_epoch, decision_sha256) → transition_sha256;
-   возврат frozen PositionTransition.
+ 0. Статус восстановления: manager в UNRECOVERED →
+    PositionStateError (PD-13; recovery не завершён)
+ 1. Структурная валидация входа (класс A-аналог):
+    типы/поля DC-5, DC-6, ExecutionPrice; self-hash
+    signal_sha256/verdict_sha256/execution_price_sha256;
+    signal_kind ∈ {ENTRY_SIGNAL, EXIT_SIGNAL};
+    сбой → PositionInputError; НОЛЬ побочных эффектов
+ 2. Связка пары: verdict.signal_sha256 == signal.signal_sha256;
+    verdict.decision_sha256 == signal.decision_sha256; identity-поля
+    совпадают; verdict.signal_kind == signal.signal_kind
+    (инвариант §2.3.13 H7.2.3 [ФАКТ]).
+    сбой → PositionStateError (протокол; защита глубины)
+ 3. Протокол применения: verdict.allowed == True ИНАЧЕ
+    PositionStateError [ФАКТ DC-7]; подтверждённость префикса:
+    confirmed_watermark ≥ (epoch, signal.state_version_after − 1)
+    ИНАЧЕ PositionStateError (PREFIX_NOT_CONFIRMED — PD-20 F-7)
+ 4. Guard-ы состояния: (a) stream_epoch == текущей эпохе экземпляра
+    (иначе StateError — чужая/старая эпоха); (b) decision_sha256
+    НЕ в state-registry (иначе StateError — дубликат, строка 8)
+ 5. Валидация ExecutionPrice (PD-6; полные правила —
+    EXECUTION_PRICE_PROVENANCE_CONTRACT §2-§3): структурная
+    валидность; epoch == signal.stream_epoch;
+    signal_decision_sha256 == signal.decision_sha256; причинная
+    последовательность (state_version в допустимом диапазоне против
+    watermark'ов; событие-источник не предшествует сигналу);
+    precision-проверка (PD-7).
+    сбой → диагностический EXECUTION_PRICE_REJECTED (reason из
+    словаря); состояние не меняется; реестр НЕ занимается; повтор
+    допустим. NOTE: структурно невалидный объект цены → шаг 1
+    (InputError); семантически невалидный → здесь (диагностика)
+ 6. Разрешение политики (только для OPEN-пути): direction (PD-3)
+    → quantity (PD-4); недоступность → POSITION_DATA_UNAVAILABLE
+    (reason DIRECTION_/QUANTITY_UNAVAILABLE); фиксированный порядок
+    direction → quantity (детерминизм диагностики)
+ 7. Ветвление по signal_kind × slot-состоянию:
+    ENTRY: slot OPEN → ENTRY_IGNORED_POSITION_OPEN (PD-2);
+           slot FLAT → OPENED (полные данные) / POSITION_DATA_UNAVAILABLE
+    EXIT:  slot FLAT → EXIT_IGNORED_NO_POSITION (PD-18);
+           slot OPEN → CLOSED (ExecutionPrice + fees политики)
+    неподдерживаемая операция → UNSUPPORTED_OPERATION (PD-5)
+    Диагностические исходы: запись журнала (через diag dedup —
+    повторная доставка того же (решение, kind) новой строки НЕ
+    создаёт) + возврат frozen перехода-диагностики; БЕЗ изменения
+    состояния; state-registry НЕ занимается
+ 8. Сборка и применение перехода: инварианты §4.2 DATA_CONTRACTS;
+    сбой сборки → PositionEvaluationError (audit-only, без мутаций)
+ 9. Фиксация: append записи журнала; state-changing kind →
+    state-registry += (rid, epoch, decision_sha256); обновление
+    applied_watermark; возврат frozen PositionTransition
 ```
 
-Инвариант побочных эффектов: отказ-исключение на шагах 1–4 не
-производит НИКАКИХ мутаций (реестры, журнал, floor неизменны —
-прецедент SignalInterpreter.interpret [ФАКТ]); диагностические
-исходы шагов 5–6 пишут ТОЛЬКО audit-запись и не занимают реестр
-(PD-17); мутации состояния возможны только на шаге 8 и только для
-state-changing kinds.
+Инвариант побочных эффектов (PD-17: «все проверки до мутации»):
+шаги 0–6 не производят НИКАКИХ мутаций (реестры/журнал/watermark'ы
+неизменны при отказе-исключении); диагностические исходы шага 7
+пишут ТОЛЬКО diag dedup + журнальную запись; мутации состояния и
+state-registry — только на шаге 9. Ошибочная операция, не изменившая
+состояние, НЕ занимает успешный idempotency slot (PD-17).
 
-## 4. Порядок оценки групп политики при ветвлении (детализация)
+## 4. RESET в жизненном цикле (сводка; полная модель — IDEMPOTENCY §5)
 
-ENTRY при OPEN: политика PD-2 применяется ДО проверки данных (нет
-смысла запрашивать qty для diagnostic-ignore) → диагностический
-выход. ENTRY при FLAT: direction_policy → quantity_policy →
-price_basis: НЕТ значения по любой ступени → `POSITION_DATA_UNAVAILABLE`
-с соответствующим reason (PD-15) — порядок проверки ступеней
-фиксирован (direction → quantity → price) для детерминизма
-диагностики (N-23).
+1. ResetNotice → (если OPEN) `RESET_CLEARING`: вхождение → CLEARED
+   (pnl_unresolved=True; price=None; fees=None;
+   realized_pnl_delta=None); slot → FLAT; pre-reset снимок — в
+   payload записи (PD-11: диагностическая информация о незавершённой
+   позиции сохраняется).
+2. Мутабельное состояние экземпляра (state-registry, diag dedup
+   registry, счётчики, watermark'и) очищается; watermark'и →
+   (epoch_after, 0); новые ключи включают stream_epoch_after
+   (N-14 [ФАКТ DC-2(в)]).
+3. Журнал НЕ очищается [ФАКТ DC-2(б)]; история серии/PnL прошлой
+   эпохи — в журнале (PD-14).
+4. RESET во время «неполной операции»: атомарность apply() (шаги
+   0–9 без прерываний) исключает «середину операции»; диагностические
+   незавершённости не «доигрываются»: повтор того же решения после
+   RESET отклоняется floor/epoch-стражем (чужая эпоха).
+5. Статистика: RESET_CLEARING не входит в streak (UNCHANGED —
+   PD-14) и не меняет period_pnl (realized не начисляется — PD-11);
+  RiskContext новой эпохи: счётчики с нуля (FLAT-истина).
 
-EXIT при OPEN: partial_close_policy (PD-5) определяет объём закрытия
-(v1: весь remaining) → price_basis → fees: недоступность цены —
-`POSITION_DATA_UNAVAILABLE` (ПРИМЕЧАНИЕ: EXIT-кандидат при этом
-«теряется» для закрытия — он останется в журнале как диагностика;
-повтор невозможен — decision одноразовый upstream. Это осознанное
-fail-closed следствие: закрытие без надёжной цены НЕ выполняется
-(«не превращать missing в сделку по нулевой цене»); альтернативу
-«закрыть по последней известной цене» фиксирует PD-15 для владельца).
+## 5. Что НЕ входит в жизненный цикл v1
 
-RESET при OPEN (строка 11): reset_clearing_policy (PD-11): v1
-WITHOUT_REALIZATION — вхождение закрывается, realized_pnl НЕ
-меняется, `pnl_unresolved=True` (никакой синтетической оценки);
-MARK_REALIZATION — владелец явно разрешает оценку по переданной
-mark-оценке ResetNotice-обработки (механизм передачи — glue).
+Ордероподобные состояния (VirtualOrder/VirtualFill, pending,
+CREATED/ACCEPTED/…), тайминг исполнения, частичные филлы, распределение
+количества, пирамидинг/усреднение, INCREASED/DECREASED — всё
+UNSUPPORTED_IN_V1 (PD-2/PD-5/PD-6); order-like объекты — домен
+будущего H.7.5 за N-12 [ФАКТ]; VPM v1 не резервирует «полей под
+ордер» (шов — DOWNSTREAM_INTEGRATION §4). Транзишн атомарен в
+рамках вызова apply() (однопоточная детерминированная топология
+[ФАКТ §6 DOWNSTREAM_ARCHITECTURE]).
 
-## 5. Повторы, частичное закрытие, «uncertain» — согласование с задачей §5
+## 6. Согласование с accounting и API (задание §4.1)
 
-* «Repeated partial close»: повтор того же decision_sha256 → строка 8
-  (StateError); НОВОЕ решение с той же долей → штатный DECREASED
-  (реестр по decision, не по qty) — двойного учёта нет: каждый
-  DECREASED уменьшает remaining и добавляет realized_delta ровно
-  один раз (инвариант §4.2).
-* «Uncertain/incomplete operation»: два механизма — (a)
-  POSITION_DATA_UNAVAILABLE (данные владельца недоступны; повтор
-  допустим), (b) pending-операции FILL-режима H.7.5 (вне v1;
-  DOWNSTREAM_INTEGRATION.md §4; RESET отменяет незавершённые
-  виртуальные ордера служебной записью [ФАКТ DC-8]).
-* «Terminal position state»: CLOSED терминален; учётные агрегаты
-  (cumulative PnL, consecutive-счётчик) считаются ПО ЗАКРЫТЫМ
-  вхождениям эпохи из мутабельного списка закрытых (пересчитываемого
-  из журнала; PD-14 определяет включение partial-закрытий).
-
-## 6. Что НЕ входит в жизненный цикл v1
-
-Ордероподобные состояния (CREATED/ACCEPTED/REJECTED/CANCELLED
-VirtualOrder), тайминг исполнения, удержание pending-fills — домен
-H.7.5 (DC-8 [ФАКТ; N-12]); VPM v1 не содержит их и не резервирует
-поля «под ордер» (чистое расширение впоследствии через отдельный
-контракт fill→transition, DOWNSTREAM_INTEGRATION.md §4). Никаких
-«ожидающих подтверждения» позиций в DIRECT-режиме: транзишн атомарен
-в рамках вызова apply() (однопоточная детерминированная топология —
-§6 DOWNSTREAM_ARCHITECTURE.md [ФАКТ документа]).
-
-## 7. RESET и lifecycle (сводка; полная модель — IDEMPOTENCY_REPLAY_AND_RESET.md)
-
-1. ResetNotice → (если OPEN) `RESET_CLEARING` → slot FLAT; вхождение
-   остаётся в журнале как закрытое (closed_by=RESET_CLEARING,
-   pnl_unresolved по PD-11) — история НЕ стирается [ФАКТ DC-2(б),
-   DC-7].
-2. Мутабельное состояние экземпляра (реестры, счётчики, список
-   закрытых эпохи, watermark) очищается; новые ключи включают
-   stream_epoch_after (N-14) — записи старой эпохи структурно
-   недостижимы [ФАКТ DC-2(в)].
-3. Реестр применённых эпохи очищается: решения НОВОЙ эпохи
-   обрабатываются с чистого листа (decision_sha256 старой эпохи не
-   может коллидировать — floor-страж отклоняет старые записи).
-4. При RESET во время «неполной операции» (диагностические исходы):
-   RESET их не «доигрывает» — диагностические записи уже в журнале,
-   повтор того же решения после RESET отклоняется floor-стражем
-   (старая эпоха).
-5. Новый прогон экземпляра (reinitialize/activate владельцем —
-   lifecycle-граница §5.3 DOWNSTREAM_ARCHITECTURE.md) продолжает
-   НОВУЮ эпоху; доступ к позициям старой эпохи — ТОЛЬКО через журнал
-   (append-only), не через активное состояние.
+| Точка | Согласование |
+|---|---|
+| lifecycle diagram (§1) ↔ transition table (§2) ↔ kinds (DATA_CONTRACTS §4.1) | один набор: OPENED/CLOSED/RESET_CLEARING + 5 диагностических; INCREASED/DECREASED отсутствуют везде как поддерживаемые |
+| public API apply() (PUBLIC_API §3) ↔ стражи §3 | идентичный порядок шагов 0–9; сигнатура включает execution_price (PD-6) |
+| accounting (ACCOUNTING §2-§5) | CLOSED — единственный источник realized/streak-исходов; CLEARED — вне статистики; частичных членов нет |
+| закрытая позиция под старым id | невозможна (§1: терминальность + новый seq/id — PD-1) |

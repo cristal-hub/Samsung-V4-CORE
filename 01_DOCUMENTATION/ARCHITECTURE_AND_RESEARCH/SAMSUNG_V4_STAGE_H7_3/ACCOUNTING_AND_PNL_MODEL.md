@@ -1,175 +1,203 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# ACCOUNTING_AND_PNL_MODEL — ДЕТЕРМИНИРОВАННАЯ МОДЕЛЬ УЧЁТА И PNL (ПРЕДЛОЖЕНИЕ)
+# SAMSUNG V4 — STAGE H.7.3.1
+# ACCOUNTING_AND_PNL_MODEL — ДЕТЕРМИНИРОВАННАЯ МОДЕЛЬ УЧЁТА И PNL
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design).
-**База:** `b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (H.7.2.3).
-**Статус:** [ПРЕДЛОЖЕНИЕ]. Отвечает на §7 задачи. Метод оценки
-позиций — average-cost (пропорциональный); все альтернативы и
-открытые решения — PD-5/PD-8/PD-9/PD-10/PD-12/PD-14
-(`OWNER_DECISION_MATRIX.md`). Принцип: missing ≠ 0; никакого
-двойного счёта; никакой маржи/левериджа/size-policy (задача §7;
-запреты §12/§15).
+**Дата:** 2026-12-02 (редакция H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization; DOCUMENTATION ONLY).
+**База:** `1237f7e62176250809e82dee9fe887dfb92bdfdd`.
+**Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-4/PD-5/
+PD-8/PD-9/PD-10/PD-11/PD-12/PD-14/PD-15 (протокол —
+`H7_3_1_OWNER_DECISIONS.md`). Принципы: missing ≠ 0; никакого
+двойного счёта; никакого скрытого sizing/partial mechanics; никакой
+маржи/левериджа.
 
 ---
 
-## 1. Инвентаризация учётных величин
+## 1. Инвентаризация учётных величин (v1)
 
-| Величина | Где хранится | Как считается | Верно для |
+| Величина | Где | Как считается | Решение |
 |---|---|---|---|
-| `opened_qty`, `remaining_qty` | вхождение (мутабельная часть) | политика владельца; -Δ закрытий | всегда |
-| `avg_entry_price` | вхождение | OPENED: цена базиса; INCREASED: `avg' = (avg*q + p*q')/(q+q')`; DECREASED: не меняется | average-cost (PD-5) |
-| `realized_pnl` (вхождение) | вхождение | Σ realized_pnl_delta по DECREASED/CLOSED | average-cost |
-| `fees_paid` | вхождение | Σ fees_amount по транзишнам | политика V-4 |
-| `period_pnl` (экземпляр, epoch-scoped) | мутабельный агрегат экземпляра | Σ realized_pnl закрытых вхождений эпохи (+ опция unrealized — PD-14) | PD-14 |
-| `consecutive_losses` | мутабельный агрегат экземпляра | счётчик по исходам закрытий (PD-14) | PD-14 |
-| `instrument_exposure` | снимок (PortfolioView) | PD-10 формула от qty и mark | на запрос |
-| `total_exposure` | снимок | Σ по позициям scope; в v1 scope = экземпляр | V-10/PD-10 |
-| `unrealized_pnl` | снимок (НЕ хранится) | (mark − avg_entry) × remaining_qty × sign − (доля fees по политике PD-8/PD-9) | на запрос |
-| entry/current notional | снимок | qty × цена (entry или mark — PD-10) | на запрос |
+| `opened_qty`, `remaining_qty` | вхождение | политика (PD-4); v1: remaining == opened до CLOSED/CLEARED → 0 | PD-5 |
+| `avg_entry_price` | вхождение | цена ExecutionPrice открытия; НЕ пересчитывается (нет INCREASED) | PD-2/PD-5 |
+| `realized_pnl` (вхождение) | вхождение | единственный член CLOSED-перехода (v1 без partial) | PD-5 |
+| `fees_paid` | вхождение | entry_fee_amount + exit_fee_amount из политики | PD-8 |
+| `period_pnl` (экземпляр) | мутабельный агрегат эпохи | Σ realized_pnl_delta CLOSED-переходов текущей эпохи | PD-14 |
+| `consecutive_losses` | мутабельный агрегат эпохи | правила исходов PD-14 | PD-14 |
+| `instrument_exposure` | снимок | remaining_qty × mark × sign — при валидном mark | PD-10 |
+| `total_exposure` | снимок | Σ по инструментам инстанса; совместимость единиц обязательна | PD-10/PD-12 |
+| `unrealized_pnl` | снимок (не хранится) | (mark − avg_entry) × remaining_qty × sign − unpaid_fees_share | PD-9 |
+| entry/current notional | снимок | qty × цена (entry или mark) | PD-10 |
 
 ## 2. Реализованный PnL (realized) — строгое определение
 
-Для вхождения p с направлением d ∈ {LONG=+1, SHORT=−1}:
+Для вхождения p с направлением d ∈ {LONG=+1, SHORT=−1} (d — только
+из direction_policy OWNER_MAPPING, PD-3):
 
 ```
-realized_pnl_delta(t) для DECREASED/CLOSED с qty закрытия q_t, ценой p_t:
-  gross   = (p_t − avg_entry(p)) × q_t × d
-  fees    = fees_policy(t)              # явные данные владельца; явный 0 разрешён
-  delta   = gross − fees
+realized_pnl_delta(CLOSED-переход t):
+  gross = (execution_price(t) − avg_entry_price(p)) × opened_qty(p) × d
+  fees  = exit_fee_amount (policy)      # PD-8: явная сумма; явный 0 допустим
+  delta = gross − fees
+realized_pnl(p) = delta                 # v1: один член (PD-5 — нет partial)
 ```
 
-* `avg_entry(p)` НЕ изменяется при DECREASED (пропорциональный метод):
-  реализованный результат каждой части считается от СРЕДНЕВЗВЕШЕННОЙ
-  цены входа, а remaining_qty уменьшается ровно на q_t ⇒ сумма
-  частичных реализаций + финальное закрытие = результат полного
-  цикла без двойного счёта (инвариант сборки:
-  Σ|qty_delta(DECREASED)| + q(CLOSED) == opened_qty;
-  нарушение — PositionEvaluationError).
-* Альтернативы метода (PD-5): LIFO/FIFO-лоты (требуют списка партий —
-  усложнение identity и audit; не рекомендуется v1), метод «цена
-  полной позиции» (недетерминирован к частичным закрытиям —
-  отвергнут). Рекомендация: average-cost.
-* Направление d входит ТОЛЬКО из политики (PD-3 — upstream side
-  отсутствует [ФАКТ]); при LONG_ONLY d=+1 всегда.
-* `period_pnl` кумулятивен внутри эпохи: Σ realized по всем вхождениям,
-  закрытым в ЭТОЙ эпохе (RESET обнуляет агрегат НОВОЙ эпохи; история
-  прошлых эпох — в журнале, не в агрегате; кросс-эпохальный
-  cumulative — PD-14: пересчёт из журналов вне VPM или явная политика).
-* **Оценка при закрытии обязательна**: CLOSED/DECREASED без цены
-  невозможны (POSITION_DATA_UNAVAILABLE — закрытие «по нулевой/неизвестной
-  цене» запрещено; PD-15 фиксирует альтернативу для владельца).
-  Единственный штатный закрытие-без-PnL — RESET_CLEARING (PD-11:
-  v1 `pnl_unresolved=True`, delta=None; НИКАКОЙ синтетической оценки).
+* Полное закрытие — единственный реализующий переход v1 (PD-5:
+  EXIT закрывает всё; частичных членов нет — двойной счёт исключён
+  структурно).
+* `execution_price(t)` — ТОЛЬКО из валидной ExecutionPrice (PD-6);
+  CLOSED без валидной цены невозможен (EXECUTION_PRICE_REJECTED);
+  нулевая/вымышленная цена запрещена.
+* `fees_paid(p) = entry_fee_amount + exit_fee_amount` (обе суммы —
+  обязательные явные поля политики; отсутствие → PositionConfigError;
+  None ≠ 0 — PD-8).
+* **Zero PnL** (delta == 0): законное значение — исход BREAKEVEN
+  (streak не меняется — PD-14); НЕ «нет данных».
+* **RESET**: RESET_CLEARING НЕ начисляет realized (price=None,
+  fees=None, delta=None; pnl_unresolved=True — PD-11); вхождение
+  CLEARED не входит в period_pnl и win/loss статистику (PD-14).
+* Направление d: LONG → +1, SHORT → −1 (SHORT: gross =
+  (avg_entry − execution_price) × qty; формула симметрична через
+  множитель d).
 
-## 3. Нереализованный PnL (unrealized) — вычислимая величина, не состояние
+## 3. Нереализованный PnL (PD-9 — только диагностика)
 
 ```
-unrealized_pnl = (mark − avg_entry) × remaining_qty × d − unpaid_fees_share
+unrealized_pnl = (mark − avg_entry_price) × remaining_qty × d − unpaid_fees_share
 ```
 
-* **mark** — текущая оценка инструмента на версию состояния, для
-  которой строится снимок. Источник mark — ТОЛЬКО MarketDataView/
-  state_payload (та же цепочка, что PD-6): glue передаёт mark в
-  построитель снимка. VPM НЕ хранит mark как состояние (между
-  транзишнами VPM не видит рынок — §2 VIRTUAL_EXECUTION_AND_PRICE_MODEL)
-  и НЕ вычисляет unrealized «сам по себе»: значение всегда привязано
-  к явно переданной оценке и её (stream_epoch, state_version) якорям.
-* `unrealized_pnl` НЕ входит в DC-6-разделы RiskContext
-  (RISK_CONTEXT_SECTIONS не содержит unrealized [ФАКТ]) — поле
-  снимка носит диагностику/отчётность; его включение в риск-политику
-  — решение владельца (PD-9), требующее расширения словаря H.7.2
-  (запрещено H.7.3 делать молча).
-* mark недоступен (нет бара/тика на версии) → `unrealized_pnl=None`,
-  completeness-причина MARK_NOT_AVAILABLE (никогда не 0; PD-9/PD-15).
-* fees в unrealized: доля неоплаченных комиссий (входная комиссия
-  учтена в realized-базе или отдельным полем — фиксирует PD-8;
-  v1: fees учитываются только в realized; unrealized — gross, что
-  ЯВНО документируется в снимке, поле fees_policy_version виден в
-  аудите).
+* **mark** — ТОЛЬКО валидная `ReferencePrice` (VP-6), явно переданная
+  в снимок; якоря (epoch, state_version) обязаны удовлетворять
+  PD-20-протоколу свежести.
+* Вычисляется ТОЛЬКО в PortfolioView (диагностическое поле); НЕ
+  входит в RISK_CONTEXT_SECTIONS [ФАКТ H7.2.3 — шесть групп
+  фиксированы]; НЕ расширяет Risk Gate schema (PD-9); НЕ используется
+  для автоматических решений (VPM решений не принимает).
+* mark отсутствует/устарел/чужая эпоха → `unrealized_pnl=None` +
+  причина {MARK_NOT_PROVIDED | MARK_STALE | MARK_EPOCH_MISMATCH} —
+  ЯВНЫЙ unavailable/indeterminate, НЕ ноль (PD-9/PD-15).
+* fees в unrealized: v1 — gross-вычисление; неоплаченная доля
+  комиссий не вычитается (fees учитываются в realized на переходах;
+  факт фиксируется в completeness-диагностике; PD-8).
 
-## 4. Экспозиция: определение и источник оценки (PD-10)
+## 4. Period PnL и loss streak (PD-14 — RESOLVED)
 
-| Вариант | Формула | Плюсы | Минусы |
-|---|---|---|---|
-| **mark-notional (рекомендация)** | exposure = remaining_qty × mark (× direction-вес по политике) | отражает ТЕКУЩИЙ риск (лимиты H.7.2 проверяют актуальную занятость); согласован с stale-free view | зависит от доступности mark (None → раздел недоступен → INDETERMINATE для включённой группы H.7.2 — fail-closed штатно) |
-| entry-notional | exposure = remaining_qty × avg_entry | стабильна, не зависит от mark | устаревает от рынка; занижает/завышает текущую занятость; может «прятать» риск |
-| hybrid (mark с fallback на entry) | — | всегда доступно | «fallback» = скрытая подмена данных — ЗАПРЕЩЕН принципом None ≠ 0 (отвергнут; упомянут для полноты) |
+### 4.1. Period PnL
 
-* Рекомендация mark-notional: Risk Gate проверяет риск ТЕКУЩЕГО
-  портфеля (MAX_*_EXPOSURE по H.7.2 — §6.2 ТЗ H.7.2 [ФАКТ
-  RISK_CONTEXT_MODEL §2]); недоступность mark честно даёт
-  INDETERMINATE (класс C H.7.2), а не фиктивную экспозицию.
-* `instrument_exposure` (scope экземпляра) = Σ по открытым вхождениям
-  инструмента экземпляра. `total_exposure` (scope v1) = Σ по всем
-  открытым вхождениям ЭКЗЕМПЛЯРА; при одном инструменте на экземпляр
-  совпадает с instrument_exposure [ФАКТ: экземпляр = 1 instrument].
-  **Кросс-экземплярный портфель** (сумма по всем экземплярам прогона)
-  в v1 НЕ определяется: V-10 (H.6.2) отложил агрегирование, «в
-  базовую архитектуру не встраивается» [ФАКТ DOWNSTREAM_ARCHITECTURE
-  §6]; компонент-агрегатор — отдельное решение владельца (PD-10).
-  До решения: адаптер НЕ объявляет раздел TOTAL_EXPOSURE как
-  кросс-экземплярный (иначе — fabrication); допустимые v1-семантики
-  фиксирует PD-10.
-* Знак/вес экспозиции: LONG-only v1 → неотрицательная; при будущих
-  SHORT — политика знака (сеть против абсолюта) — PD-10.
+* Период = `stream_epoch` (PD-14): RESET начинает новую эпоху; PnL
+  разных эпох НЕ смешиваются; агрегат новой эпохи стартует с 0
+  (истинное значение, не подстановка).
+* `period_pnl` = Σ realized_pnl_delta переходов CLOSED текущей эпохи.
+  RESET_CLEARING НЕ входит (не торговый результат — PD-11/PD-14).
+  unrealized НЕ входит (диагностика — PD-9).
+* История прошлых эпох — в append-only journal (PD-13/DC-2(б));
+  кросс-эпохальная кумулятивность — вне v1 (при потребности —
+  пересчёт из журнала владельцем вне VPM).
+* Wall-clock периоды отсутствуют (если не предусмотрены отдельным
+  контрактом — PD-14).
 
-## 5. Комиссии и проскальзывание (V-4 → PD-8)
+### 4.2. Loss streak (правила — закрытый словарь исходов)
 
-* Представление — ЯВНОЕ и версионированное: `fees_policy` =
-  {mode: NONE | PER_TRANSITION_AMOUNT | RATE_OF_NOTIONAL, value(s),
-  fee_policy_version}; «0 комиссий» — допустимое ЯВНОЕ значение mode
-  (не умолчание) [прецедент рекомендации V-4 H.6.2: «zero fees allowed
-  as an explicit value»].
-* Момент: комиссия применяется в транзишне, который она сопровождает
-  (OPENED/INCREASED/DECREASED/CLOSED), и входит в realized_pnl_delta
-  того же транзишна — никакой «отложенной» комиссии (двойной счёт
-  исключён по построению; правилами PD-8 владелец фиксирует схему
-  вход/выход).
-* Проскальзывание v1 — ЯВНАЯ коррекция цены исполнения в политике
-  владельца (фикс. смещение базиса), НЕ имитация (динамика slip —
-  H.7.5). Смещённая цена = цена транзишна (identity) —
-  воспроизводимо (§6 VIRTUAL_EXECUTION_AND_PRICE_MODEL).
-* Комиссии НЕ являются риск-решением: лимиты/политики комиссий —
-  вне VPM (риск — H.7.2; запреты §12 задачи).
+| Исход (переход) | Условие | streak |
+|---|---|---|
+| `LOSS` | CLOSED с realized_pnl_delta < 0 | +1 |
+| `WIN` | CLOSED с realized_pnl_delta > 0 | сброс в 0 |
+| `BREAKEVEN` | CLOSED с realized_pnl_delta == 0 | БЕЗ изменения |
+| `RESET_CLEARING` | любой | БЕЗ изменения (не обычный торговый результат — PD-11/PD-14) |
 
-## 6. Валюты и единицы (PD-12)
+* Streak увеличивается ТОЛЬКО после ПОЛНОГО закрытия с отрицательным
+  realized (частичных закрытий в v1 нет — PD-5; DECREASED-исходов
+  не существует).
+* Streak scoped на эпоху (история — в журнале); счётчик — мутабельное
+  состояние, очищается при RESET (DC-2(а) [ФАКТ]).
 
-* В принятых контрактах поля валюты/единиц НЕТ [ФАКТ: grep H.2/H.3/
-  H.5 — нулевые вхождения; цены — unitless float > 0].
-* VPM: числа без интерпретации физического смысла; единицы — метка
-  владельца (прецедент RISK_POLICY_MODEL §1.5 H.7.2), попадает в
-  аудиторские поля через position_policy_version.
-* Конвертация валют в v1 НЕ реализуется (нет источника курсов в
-  принятых контрактах — изобретать запрещено); мульти-валютный
-  портфель — отдельное решение владельца/будущая стадия (PD-12).
-* Смешение инструментов с разными единицами в одном scope: политика
-  владельца обязана гарантировать однородность (или отказаться от
-  агрегатов) — проверка однородности не входит в VPM (нет данных о
-  единицах); документируется как ограничение PD-12.
+## 5. RESET-учёт (PD-11 — RESOLVED)
 
-## 7. Точность, округление, детерминизм (PD-7)
+При RESET с открытой позицией — БЕЗ фиктивного закрытия:
 
-* Арифметика IEEE-754 double, порядок операций фиксирован порядком
-  потока и формулами §2/§3 ⇒ побитовая воспроизводимость (N-23).
-* Округление/квантование — только по `precision_policy` (v1: NONE);
-  любое квантование входит в position_config_sha256 (иначе
-  невоспроизводимо). Хеши — canonical_json (allow_nan=False) [ФАКТ
-  конвенций].
-* Копейки/плавающие артефакты: не «чинятся» молча; сравнения с
-  допуском в VPM отсутствуют (VPM не сравнивает «почти равное» —
-  только точные инварианты количества; интерпретация чисел — владелец).
+1. `RESET_CLEARING`: exit_price=None; fees_amount=None;
+   realized_pnl_delta=None; pnl_unresolved=True; статус вхождения →
+   CLEARED (не CLOSED — «не обычная закрытая сделка»).
+2. Никакой искусственной цены, фиктивной комиссии, вымышленного
+   realized PnL (все три поля None — не ноль!).
+3. Диагностическая информация о незавершённой позиции СОХРАНЯЕТСЯ:
+   payload записи RESET_CLEARING содержит полный pre-reset снимок
+   {remaining_qty, avg_entry_price, opened_qty, direction,
+   opened-якоря, родословная, unrealized на момент сброса (если
+   mark передан)} — append-only навсегда.
+4. Согласование со статистикой: period_pnl без изменений (не
+  начисляется); streak без изменений (RESET_CLEARING-исход);
+  RiskContext новой эпохи: active_positions_count=0 (FLAT-истина),
+  exposure=0 при подтверждённом FLAT (PD-10), period_pnl=0 (новая
+  эпоха), consecutive_losses=0 (сброс при очистке состояния —
+  DC-2(а)); completeness-диагностика PNL_UNRESOLVED_PRESENT
+  информирует адаптер о наличии незавершённых вхождений в истории.
 
-## 8. Отсутствующие данные оценки (сводка поведения)
+## 6. Экспозиция (PD-10 — RESOLVED)
+
+| Правило | Значение |
+|---|---|
+| базис | MARK_PRICE: exposure = remaining_qty × mark × direction_sign |
+| scope | один runtime_instance_id (total_exposure = Σ внутри инстанса; НЕ глобальный счёт/приложение) |
+| мульти-инструмент | агрегирование только в пределах инстанса И при совместимых единицах (units_policy — PD-12); несовместимость → total_exposure=None + UNITS_INCOMPATIBLE (не ноль) |
+| FLAT | exposure = 0 — ИСТИННОЕ значение, только если состояние подтверждает отсутствие активной позиции И данные валидны (PD-10) |
+| missing mark | instrument_exposure=None + причина (MARK_NOT_PROVIDED/STALE/EPOCH_MISMATCH); НИКОГДА не ноль |
+| кросс-инстанс | НЕ реализуется (PD-10: отдельная будущая задача; V-10 подтверждён отложенным) |
+
+`direction_sign`: LONG → +1; SHORT → −1 (знаковая экспозиция;
+нетто-семантика внутри инстанса — PD-10 допускает только при
+совместимых единицах).
+
+## 7. Комиссии и проскальзывание (PD-8 — RESOLVED)
+
+* `fees_policy` = {mode: PER_TRANSITION_AMOUNT, entry_fee_amount:
+  float ≥ 0 (ОБЯЗАТЕЛЬНО), exit_fee_amount: float ≥ 0 (ОБЯЗАТЕЛЬНО),
+  fee_policy_version}. Отсутствие значения ≠ 0: нет поля в
+  конфигурации → `PositionConfigError` (fail-closed). Явный 0
+  допустим.
+* Комиссия применяется в том же переходе, который она сопровождает
+  (OPENED — entry_fee; CLOSED — exit_fee); входит в
+  realized_pnl_delta CLOSED (§2); RESET_CLEARING — без комиссии.
+* Никаких скрытых ставок/тарифов/автомоделей издержек (PD-8);
+  RATE_OF_NOTIONAL-режим H.7.3.0 удалён.
+* Slippage: НЕ моделируется VPM; только provenance-поле
+  ExecutionPrice (provider помечает скорректированную цену — PD-8);
+  VPM фиксирует факт в журнале перехода.
+
+## 8. Единицы и валюта (PD-12 — RESOLVED)
+
+* Арифметика unitless (float); единицы/валюта — ЯВНЫЕ метки
+  `units_policy` = {quantity_unit, price_currency, value_unit,
+  units_policy_version} в policy scope (НЕ в принятых upstream-
+  контрактах — задание PD-12 запрещает добавление полей в DC-5/DC-6/
+  RiskContext; метаданные — в H.7.3-контракте политики).
+* Автоконвертация ЗАПРЕЩЕНА (нет источника курсов [ФАКТ]); суммирование
+  несовместимых валют/единиц ЗАПРЕЩЕНО: агрегат → None +
+  UNITS_INCOMPATIBLE (или отклонение операции при явном конфликте в
+  политике).
+* По построению slot-scope единицы всех позиций инстанса идентичны
+  (одна политика) — проверка совместимости является контролем
+  целостности конфигурации, не расчётом.
+
+## 9. Точность и детерминизм (PD-7)
+
+* IEEE-754 double; порядок операций фиксирован (§2/§3 формулы +
+  порядок потока) → побитовая воспроизводимость (N-23).
+* Округления НЕТ (ROUNDING_POLICY=NONE — PD-7); квантование —
+  только upstream с provenance; хеши — canonical_json
+  (allow_nan=False) [ФАКТ].
+* Валидация чисел: конечные float; bool запрещён; NaN/±Infinity
+  запрещены; qty > 0; price > 0; fees ≥ 0 (нарушение —
+  PositionInputError/PositionConfigError по контуру).
+
+## 10. Отсутствующие данные (сводка; PD-15)
 
 | Данные | Ситуация | Поведение | Запрещено |
 |---|---|---|---|
-| цена открытия/закрытия/части | базис недоступен (нет бара/тика) | транзишн не применяется; POSITION_DATA_UNAVAILABLE / PRICE_UNAVAILABLE | сделка по 0; по «последней известной» без явного разрешения PD-15 |
-| mark для unrealized/exposure | нет данных на версии снимка | поле = None + причина MARK_NOT_AVAILABLE в completeness | подстановка 0 → фальшивый PERMITTED в H.7.2 невозможен: не объявленный раздел → INDETERMINATE (класс C H.7.2 [ФАКТ]) |
-| qty/направление (политика неполна) | конфигурация | PositionConfigError при активации; либо диагностика на apply (PD-15) | молчаливый LONG/фиксированный qty без явного решения |
-| оценка при RESET_CLEARING | PD-11 v1 | pnl_unresolved=True; realized не трогается | синтетическая «закрытие по mark» без явного решения владельца |
+| execution price | нет/невалидна/stale/чужая эпоха | переход отклонён (EXECUTION_PRICE_REJECTED + reason) | сделка по 0/last-known/авто-цене |
+| direction/qty | политика неполна | POSITION_DATA_UNAVAILABLE + reason; позиция не открывается | молчаливый LONG/расчётный qty |
+| mark (снимки) | нет/stale/чужая эпоха | unrealized=None, exposure=None + причина | подстановка 0 |
+| единицы | несовместимы | total_exposure=None + UNITS_INCOMPATIBLE | суммирование |
 
-Инвариант двойного счёта: realized_pnl любого вхождения ==
-Σ realized_pnl_delta его транзишнов; period_pnl == Σ realized_pnl
-вхождений, закрытых в эпохе (пересчёт из журнала обязан давать
-бит-в-бит тот же результат — контрольная проверка тестов будущей
-реализации, IMPLEMENTATION_ROADMAP.md группа D).
+Инвариант: realized_pnl любого вхождения == Σ realized_pnl_delta
+его CLOSED-переходов (v1: один член); period_pnl == Σ delta
+CLOSED-переходов эпохи; пересчёт из журнала — бит-в-бит тот же
+результат (контрольная проверка ROADMAP группа D; PD-13).

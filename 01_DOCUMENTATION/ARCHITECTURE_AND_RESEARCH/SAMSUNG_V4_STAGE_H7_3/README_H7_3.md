@@ -1,115 +1,136 @@
-# SAMSUNG V4 — STAGE H.7.3.0
-# README — VIRTUAL POSITION MANAGER: ARCHITECTURE DISCOVERY & DESIGN PACKAGE (RESEARCH ONLY)
+# SAMSUNG V4 — STAGE H.7.3.1
+# README — VIRTUAL POSITION MANAGER: ARCHITECTURE DECISION RESOLUTION & CONSISTENCY FINALIZATION (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (стадия H.7.3.0 — Architecture Discovery & Design:
-изучены фактические upstream-контракты; спроектированы границы
-ответственности, жизненный цикл виртуальной позиции, модель цены без
-брокера, детерминированный учёт, поставка данных для RiskContext,
-идемпотентность/replay/RESET, аудит-модель; решения PD-1…PD-20 —
-PENDING_OWNER_DECISION).
-**Стадия:** H.7.3 — Virtual Position Manager (VPM) — Architecture
-Discovery & Design, DOCUMENTATION ONLY / RESEARCH ONLY.
+**Дата:** 2026-12-02 (стадия H.7.3.1 — Architecture Decision
+Resolution & Consistency Finalization: решения владельца PD-1…PD-20
+получены как обязательные и внедрены во ВСЕ документы пакета;
+устранены противоречия H.7.3.0; архитектура финализирована для
+передачи следующему этапу реализации).
+**Стадия:** H.7.3 — Virtual Position Manager (VPM) — архитектура
+H.7.3.1, DOCUMENTATION ONLY / RESEARCH ONLY.
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
+**База поставки:** коммит `1237f7e62176250809e82dee9fe887dfb92bdfdd`
+(= H.7.2.3 `b5463a92` + ровно 20 файлов H.7.3.0; проверено: других
+изменений в дереве нет).
 **Архитектурная основа (проверена по фактическому коду, [ФАКТ]):**
-принятые H.6.2 + H.6.2.1 (`DATA_CONTRACTS.md` §7–§12 — DC-5/DC-6/
-DC-7/DC-8/DC-9; `DOWNSTREAM_ARCHITECTURE.md` §4.4 [N-8], §4.5/§5.2
-[N-9/N-12], §4.6 [N-10], §6 [V-10]; `SAFETY_AND_STATE_MODEL.md`
-S-1…S-12; `OWNER_DECISIONS_H6_2_1.md` — V-8/V-9/V-11/V-12 УТВЕРЖДЕНЫ,
-V-1…V-7/V-10 ОТКРЫТЫ), принятая стадия H.5 (пакет
-`runtime_orchestration/`), H.6 Decision Engine (`decision_engine/`),
-H.7.0 Decision Stream Reader (`decision_stream/`), H.7.1 Signal
-Interpreter (`signal_interpretation/`), H.7.2 Risk Gate (архитектура
-`SAMSUNG_V4_STAGE_H7_2/`, редакция H.7.2.3; пакет `risk_gate/` ещё
-не реализован [ФАКТ]).
-**База поставки:** коммит
-`b5463a92d3b50c8c38d1e6d19ecf79c6c3864d5e` (текущий `main`; обязательная
-архитектурная ссылка задачи; включает полный каталог H.7.2 с
-редакцией H.7.2.3).
+H.6.2+H.6.2.1 (DC-5…DC-9; N-1…N-24; S-1…S-12), H.5
+(`runtime_orchestration/`), H.6 (`decision_engine/`), H.7.0
+(`decision_stream/`), H.7.1 (`signal_interpretation/`), H.7.2.3
+(архитектура Risk Gate; DC-6, F-1, классы A/B, канонический порядок).
+Пакет `risk_gate/` ещё не реализован [ФАКТ] — реализация H.7.3
+стартует после H.7.2.
 
-## 0. Решения владельца (наследуются; переоткрывать запрещено)
+## 0. Статус решений
 
-| Решение | Выбор | Смысл | Отражение в архитектуре H.7.3 |
-| --- | --- | --- | --- |
-| **V-11** | **ACCEPT** | имена пакетов утверждены: `virtual_position/` (и др.) | пакет и компоненты — только утверждённые имена; Signal Dictionary не расширяется |
-| **V-8** | **A** | Reader — отдельный самостоятельный package | H.7.3 потребляет поток Reader'а через glue, не дублируя Reader |
-| **V-9** | **B** | event time + processing timestamp — отдельные не-identity поля | все хеши H.7.3 без времени; processing_timestamp — не-identity поле записей |
-| **V-12** | **A** | DECISION_ERROR фиксируется в Audit без автоприостановки | DC-1 с DECISION_ERROR доходит как обычный DecisionEvent → NO/ERROR-сигнал → Risk Gate InputError → VPM не получает |
-| **V-1/V-2/V-3/V-4/V-6/V-7/V-10** | ОТКРЫТЫ (H.6.2) | identity/qty/цена/fees/краевые политики/персистенция/портфель | детализированы PD-1…PD-20 — выбор остаётся за владельцем; НЕ переоткрываются и НЕ присваиваются |
+**Все PD-1…PD-20 — RESOLVED** (решения владельца получены стадией
+H.7.3.1 как обязательные; формулировки — OWNER_DECISION_MATRIX.md;
+протокол внедрения — H7_3_1_OWNER_DECISIONS.md). Открытые решения
+V-1…V-7/V-10 (H.6.2) закрыты в части H.7.3 соответствующими PD.
+Главный принцип: никаких скрытых решений, неявных fallback, автоматических
+предположений о цене/направлении/количестве/свежести; недостаток
+данных → явный отказ fail-closed с диагностируемой причиной.
+
+Ключевые финальные решения (полный перечень — матрица):
+
+* **PD-1:** position_id = canonical_sha256({rid, run, instrument,
+  definition_sha256, profile_hash, epoch, seq}) — детерминированно,
+  RESET-устойчиво.
+* **PD-2/PD-5:** одна активная позиция на slot; ENTRY@OPEN →
+  ENTRY_IGNORED_POSITION_OPEN; EXIT закрывает всё; INCREASED/DECREASED
+  — UNSUPPORTED_IN_V1.
+* **PD-3/PD-4:** направление — только OWNER_MAPPING {LONG, SHORT};
+  количество — только явная конфигурация (FORBIDDEN_QUANTITY_SOURCES
+  запрещают volume/баланс/%капитала/ATR/…).
+* **PD-6:** DIRECT + обязательная ExecutionPrice (OWNER_EXPLICIT) от
+  доверенного provider; все авто-выборы и fallback цен запрещены;
+  look-ahead контролируется причинной валидацией.
+* **PD-11:** RESET без фиктивного закрытия: RESET_CLEARING → статус
+  CLEARED; pnl_unresolved=true; вне win/loss статистики.
+* **PD-17:** два реестра: state-registry (apply-once; повтор →
+  PositionStateError) + diagnostic dedup (без журнальных дублей).
+* **PD-20:** строгая per-event advancement model (advance/confirm;
+  два watermark'а; сплошной префикс); F-1 H.7.2.3 НЕ ослабляется —
+  контекст строится только при подтверждённом префиксе.
 
 ## 1. Что такое Virtual Position Manager (и что НЕ)
 
-VPM — виртуальный конечный автомат позиции + детерминированный учёт +
-поставщик состояния для будущих RiskContext. Он: принимает ПАРУ
-(DC-5 SignalRecord, DC-6 RiskVerdict) только при `allowed=True`;
-решает открыть/увеличить/уменьшить/закрыть виртуальное вхождение
-(домен V-6); ведёт append-only журнал транзишнов; считает
-realized/unrealized PnL и экспозиции по явным данным владельца;
-обеспечивает шесть групп данных H.7.2 (PORTFOLIO_POSITIONS,
-INSTRUMENT/TOTAL_EXPOSURE, CUMULATIVE_RESULT, CONSECUTIVE_LOSSES);
-обрабатывает RESET через RESET_CLEARING; идемпотентен по
-decision_sha256.
+VPM — виртуальный конечный автомат позиции + детерминированный учёт
++ поставщик состояния для RiskContext-адаптера. Он: применяет пару
+(DC-5, DC-6) только при allowed=True с обязательной ExecutionPrice;
+ведётappend-only журнал переходов; считает realized PnL/exposure по
+явным данным; поставляет снимки шести групп H.7.2.3; идемпотентен
+по decision_sha256; обрабатывает RESET через RESET_CLEARING без
+фиктивного PnL.
 
 VPM НЕ: генерирует сигналы; считает индикаторы; принимает стратег-
-решения; меняет вердикты Risk Gate; исполняет брокерски (реальные/
-sandbox-ордера; N-12: ордероподобные объекты — только будущий H.7.5);
-строит RiskContext (домен адаптера/glue — RQ-4 A); пишет единый аудит
-DC-9 (домен H.7.4); скачивает историю; реализует backtest.
+решения; меняет вердикты; исполняет брокерски; строит RiskContext
+(PD-16 — внешний glue-адаптер); пишет DC-9 (H.7.4); выбирает цену
+(PD-6 — доверенный provider); создаёт ордера (N-12 — H.7.5);
+поддерживает partial close/пирамидинг (PD-2/PD-5); конвертирует
+валюты (PD-12); агрегирует кросс-экземплярно (PD-10).
 
-Ключевой инвариант (§2 ТЗ H.7.2.1 [ФАКТ]): **PERMITTED — только
-разрешение передачи кандидата дальше, НЕ команда сделки/позиции**;
-VPM не переоценивает риск и не превращает кандидат в исполнение.
-
-## 2. Состав поставки (полный каталог)
+## 2. Состав поставки (23 файла)
 
 ```
 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/
-    README_H7_3.md                        — этот файл
-    ARCHITECTURE_H7_3.md                  — место в конвейере, компоненты, входы/выходы, политика, сценарий, модель цены, ошибки
-    DATA_CONTRACTS_H7_3.md                — детализация DC-7: VirtualPosition/PositionTransition/MarketDataView/Policy/Views/журнал/словари
-    VIRTUAL_POSITION_MODEL.md             — поля позиции и обоснования; identity/mutable/events/snapshots; пробел side/qty
-    POSITION_LIFECYCLE_MODEL.md           — FSM; 14 ситуаций жизненного цикла; стражи apply(); RESET
-    VIRTUAL_EXECUTION_AND_PRICE_MODEL.md  — домены исполнения; источники цены; базисы; stale/missing/gaps; replay; точность
-    ACCOUNTING_AND_PNL_MODEL.md           — realized/unrealized; average-cost; экспозиции; fees; валюты; missing ≠ 0
-    RISK_CONTEXT_DATA_PROVIDER.md         — граница VPM/адаптер (RQ-4 A); watermark-протокол; карта шести групп H.7.2
-    IDEMPOTENCY_REPLAY_AND_RESET.md       — ключи идемпотентности; матрица повторов/конфликтов; replay; модель RESET
-    AUDIT_AND_EVENT_MODEL.md              — журнал транзишнов; атрибуты событий; граница DC-9/H.7.4
-    PUBLIC_API_AND_DEPENDENCIES.md        — структура пакета; API; ошибки; направления импортов; AST-запреты
-    DOWNSTREAM_INTEGRATION.md             — границы: Risk Gate/glue/Ledger H.7.4/FILL H.7.5/персистентность H.7.6/адаптер
-    OPEN_DECISIONS.md                     — аналитическое обоснование PD-1…PD-20
-    OWNER_DECISION_MATRIX.md              — формальная матрица PD-1…PD-20 (решения пусты; PENDING_OWNER_DECISION)
-    IMPLEMENTATION_ROADMAP.md             — предусловия; порядок работ; группы тестов A–F; критерии приёмки
-    SAFETY_AND_SECURITY_REVIEW.md         — VIRTUAL EXECUTION ONLY; не-цели; fail-closed-механизмы
-    COMPATIBILITY_AND_PROTECTED_FILES.md  — защищённые компоненты; сверка базы/поставки; совместимость
-    ARCHITECTURE_REVIEW_REPORT.md         — discovery-выводы; матрица согласованности 20×upstream
-    CHANGE_REPORT.md                      — состав поставки; протокол проверок
-    SHA256_MANIFEST.txt                   — контрольные суммы (19 записей; manifest сам исключён)
+    README_H7_3.md                          — этот файл (обновлён H.7.3.1)
+    ARCHITECTURE_H7_3.md                    — компоненты, конвейер, сценарий, ошибки (обновлён)
+    DATA_CONTRACTS_H7_3.md                  — контракты DC-7/VP-1..VP-6, словари (обновлён)
+    VIRTUAL_POSITION_MODEL.md               — поля/identity/направление/qty (обновлён)
+    POSITION_LIFECYCLE_MODEL.md             — FSM FLAT/OPEN/CLOSED/CLEARED; стражи 0–9 (обновлён)
+    VIRTUAL_EXECUTION_AND_PRICE_MODEL.md    — четыре типа цен; без fallback (обновлён)
+    ACCOUNTING_AND_PNL_MODEL.md             — realized/streak/period/exposure (обновлён)
+    RISK_CONTEXT_DATA_PROVIDER.md           — карта шести групп; PD-20-свежесть (обновлён)
+    IDEMPOTENCY_REPLAY_AND_RESET.md         — два реестра; recovery; RESET (обновлён)
+    AUDIT_AND_EVENT_MODEL.md                — журнал; ancestry; hashes (обновлён)
+    PUBLIC_API_AND_DEPENDENCIES.md          — API advance/confirm/recover; роли (обновлён)
+    DOWNSTREAM_INTEGRATION.md               — границы H7.2.3/H7.4/H7.5/H7.6 (обновлён)
+    OPEN_DECISIONS.md                       — архив аналитики PD (обновлён)
+    OWNER_DECISION_MATRIX.md                — PD-1…PD-20 RESOLVED (обновлён)
+    IMPLEMENTATION_ROADMAP.md               — план по финальной архитектуре (обновлён)
+    SAFETY_AND_SECURITY_REVIEW.md           — fail-closed механизмы PD (обновлён)
+    COMPATIBILITY_AND_PROTECTED_FILES.md    — защищённые файлы; совместимость (обновлён)
+    ARCHITECTURE_REVIEW_REPORT.md           — итоговый аудит; вердикт (обновлён)
+    CHANGE_REPORT.md                        — состав изменений H.7.3.1 (обновлён)
+    H7_3_1_OWNER_DECISIONS.md               — НОВЫЙ: протокол разрешения PD-1…PD-20
+    EXECUTION_PRICE_PROVENANCE_CONTRACT.md  — НОВЫЙ: контракт цены исполнения (PD-6/7/8)
+    EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md— НОВЫЙ: протокол порядка/свежести (PD-20)
+    SHA256_MANIFEST.txt                     — 22 записи (manifest исключён)
 ```
 
 ## 3. Порядок чтения
 
-1. Этот README (границы и статус).
-2. `ARCHITECTURE_H7_3.md` (компоненты, конвейер, политика, ошибки).
-3. `DATA_CONTRACTS_H7_3.md` (объекты и словари) +
-   `VIRTUAL_POSITION_MODEL.md`/`POSITION_LIFECYCLE_MODEL.md`
-   (почему такие поля и состояния).
-4. `VIRTUAL_EXECUTION_AND_PRICE_MODEL.md` + `ACCOUNTING_AND_PNL_MODEL.md`
-   (цена и учёт — критические разделы).
-5. `RISK_CONTEXT_DATA_PROVIDER.md` + `IDEMPOTENCY_REPLAY_AND_RESET.md`
-   + `AUDIT_AND_EVENT_MODEL.md` (границы данных/надёжности/аудита).
-6. `PUBLIC_API_AND_DEPENDENCIES.md` + `DOWNSTREAM_INTEGRATION.md`
+1. Этот README (статус и границы).
+2. `H7_3_1_OWNER_DECISIONS.md` (решения и их внедрение — главная
+   точка входа H.7.3.1).
+3. `OWNER_DECISION_MATRIX.md` (формальные вердикты RESOLVED).
+4. `ARCHITECTURE_H7_3.md` → `DATA_CONTRACTS_H7_3.md` (компоненты и
+   контракты).
+5. `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` +
+   `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` (два критических
+   контракта PD-6/PD-20).
+6. `VIRTUAL_POSITION_MODEL.md`, `POSITION_LIFECYCLE_MODEL.md`,
+   `VIRTUAL_EXECUTION_AND_PRICE_MODEL.md`, `ACCOUNTING_AND_PNL_MODEL.md`
+   (модели).
+7. `RISK_CONTEXT_DATA_PROVIDER.md`, `IDEMPOTENCY_REPLAY_AND_RESET.md`,
+   `AUDIT_AND_EVENT_MODEL.md` (границы данных/надёжности/аудита).
+8. `PUBLIC_API_AND_DEPENDENCIES.md`, `DOWNSTREAM_INTEGRATION.md`
    (интерфейс и швы).
-7. `OPEN_DECISIONS.md` → `OWNER_DECISION_MATRIX.md` (решения).
-8. `IMPLEMENTATION_ROADMAP.md`, `SAFETY_AND_SECURITY_REVIEW.md`,
+9. `IMPLEMENTATION_ROADMAP.md`, `SAFETY_AND_SECURITY_REVIEW.md`,
    `COMPATIBILITY_AND_PROTECTED_FILES.md`,
-   `ARCHITECTURE_REVIEW_REPORT.md`, `CHANGE_REPORT.md`.
+   `ARCHITECTURE_REVIEW_REPORT.md`, `CHANGE_REPORT.md`,
+   `OPEN_DECISIONS.md` (архив аналитики H.7.3.0).
 
 ## 4. Статус и границы
 
-* Вся архитектура — **[ПРЕДЛОЖЕНИЕ]** до утверждения владельцем;
-  PD-1…PD-20 — PENDING_OWNER_DECISION (реализация не стартует).
-* Изменённые файлы вне каталога H.7.3: **0** (см. CHANGE_REPORT §4);
+* Архитектура — [ФИНАЛИЗИРОВАНА РЕШЕНИЯМИ ВЛАДЕЛЬЦА PD-1…PD-20];
+  все документы описывают одну архитектуру H.7.3.1 (проверка —
+  ARCHITECTURE_REVIEW_REPORT).
+* Изменённые файлы вне каталога H7.3: **0** (CHANGE_REPORT §5);
   код/тесты/секреты: отсутствуют.
-* Прецеденты [ФАКТ] ссылаются на код базы b5463a92 (файловые
-  координаты приведены в тексте документов).
+* Прецеденты [ФАКТ] ссылаются на код базы 1237f7e (файловые
+  координаты — в тексте документов).
+* BLOCKER-позиции: отсутствуют (все противоречия разрешены в
+  пределах H.7.3 без изменения принятых контрактов).
