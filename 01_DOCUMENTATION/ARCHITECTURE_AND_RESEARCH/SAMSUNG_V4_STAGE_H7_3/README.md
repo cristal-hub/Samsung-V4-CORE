@@ -37,6 +37,18 @@ IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md) без изменения
 автоматически; NQ-1…NQ-9 требуют ОТДЕЛЬНОГО решения владельца; ни
 один новый документ не объявляется канонической заменой без решения
 владельца.**
+**Правка H.7.3.2 — OWNER DECISION RATIFICATION (2026-12-03):**
+владелец ратифицировал NQ-1…NQ-9 (нормативная запись —
+NQ_OWNER_DECISION_RATIFICATION_20261203.md; статусы —
+OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md §5): NQ-1…NQ-8 —
+APPROVED (NQ-1 — OPTION B — MERGE; NQ-2…NQ-8 — OPTION A),
+NQ-9 — DEFERRED (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE).
+Документация консолидирована (NQ-1): 57 файлов = исходный
+ратифицированный набор H.7.3.4.2.1 (38) + supplement-пакет (19).
+Добавлен раздел DOCUMENT AUTHORITY AND NAVIGATION (§6). Реализация
+`virtual_position/` НЕ начата и ратификацией не разрешается.
+Защищённые файлы H.7.3.1 и исходный набор 38 файлов — без
+изменений.
 
 ---
 
@@ -130,96 +142,86 @@ VPM НЕ ДЕЛАЕТ: не генерирует сигналы; не счита
 не добавляет сетевого взаимодействия. Концепция Force Trade в
 проекте отсутствует.
 
-## 2. Состав поставки после правки H.7.3.1 (22 файла: 20 .md + 2 manifest)
+## 2. Состав документации H.7.3 после консолидации H.7.3.2 (57 файлов)
+
+Каталог содержит ЕДИНУЮ консолидированную документацию стадии
+(NQ-1 — OPTION B — MERGE, ратифицировано H.7.3.2): исходный
+ратифицированный набор + supplement-пакет. Навигация по полномочиям
+документов — §6.
+
+**(a) Исходный ратифицированный набор H.7.3.4.2.1 — 38 файлов**
+(37 .md + SHA256_MANIFEST.txt; перечень и хеши — в самом манифесте):
+нормативное ядро архитектуры VPM, протоколы коррекций
+H.7.3.1–H.7.3.4.2.1 (исторические материалы) и четыре файла,
+восстановленные побайтно в H.7.3.1 (`ARCHITECTURE_H7_3.md`,
+`OWNER_DECISION_MATRIX.md`, `IMPLEMENTATION_ROADMAP.md`,
+`SHA256_MANIFEST.txt`) — НЕ изменяются.
+
+**(b) Supplement-пакет (структура задания H.7.3) — 19 файлов:**
 
 ```
-01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/
-    README.md                              — этот файл; ОБНОВЛЁН правкой
-                                             H.7.3.1 (статус коррекции)
-    ARCHITECTURE_H7_3.md                   — ИСХОДНАЯ ратифицированная
-                                             редакция H.7.3.4.2.1,
-                                             восстановлена побайтно
-    ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md — НОВАЯ редакция
-                                             мастер-документа:
-                                             ДОПОЛНЕНИЕ, не замена
-    VIRTUAL_POSITION_DOMAIN_MODEL.md       — домен: слот/вхождение, identity,
-                                             отличия от сигнала и решения
-    VIRTUAL_POSITION_LIFECYCLE.md          — FSM статусов, guards 0–9,
-                                             защита от повторного открытия
-    RISK_GATE_INTEGRATION_CONTRACT.md      — публичный контракт данных для
-                                             Risk Gate (6 групп, F-1, advance-first)
-    SIGNAL_INTEGRATION_CONTRACT.md         — ENTRY/EXIT/NO/ERROR_SIGNAL
-    ACCOUNTING_MODEL.md                    — количество, цена, комиссии,
-                                             PnL, период, streak, экспозиция
-    EVENT_PROCESSING_AND_IDEMPOTENCY.md    — идентификаторы, порядок,
-                                             advance-only, реестры, аудит
-    RESET_AND_RECOVERY.md                  — RESET, RESET_CLEARING, recover(),
-                                             snapshot/restore, гейт C-1…C-10
-    ERROR_MODEL.md                         — иерархия ошибок, классификация,
-                                             словари причин
-    PUBLIC_API_PROPOSAL.md                 — предложение публичного API
-    OWNER_DECISION_MATRIX.md               — ИСХОДНАЯ ратифицированная
-                                             редакция H.7.3.4.2.1,
-                                             восстановлена побайтно
-    OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md — НОВАЯ редакция:
-                                             PD-1…PD-20 перечислены БЕЗ
-                                             переутверждения; NQ-1…NQ-9
-                                             требуют отдельного решения
-    TRACEABILITY_MATRIX.md                 — требования ТЗ → документы →
-                                             решения → контракты
-    THREAT_AND_FAILURE_ANALYSIS.md         — угрозы/отказы и механизмы
-                                             fail-closed
-    IMPLEMENTATION_ROADMAP.md              — ИСХОДНАЯ ратифицированная
-                                             редакция H.7.3.4.2.1,
-                                             восстановлена побайтно
-    IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md — НОВЫЙ план
-                                             реализации: ДОПОЛНЕНИЕ, не замена
-    ARCHITECTURE_CHANGELOG.md              — изменения относительно состояния
-                                             репозитория; ОБНОВЛЁН правкой
-                                             H.7.3.1 (§4 CHANGELOG)
-    PREEXISTING_H7_3_RECONCILIATION.md     — ДОПОЛНИТЕЛЬНЫЙ документ:
-                                             сверка с ратифицированным
-                                             набором H.7.3.4.2.1
-                                             (историческое описание
-                                             первой поставки)
-    SHA256_MANIFEST.txt                    — ИСХОДНЫЙ ратифицированный
-                                             манифест набора H.7.3.4.2.1,
-                                             восстановлен побайтно;
-                                             НЕ перезаписывается
-    SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt — ОТДЕЛЬНЫЙ манифест
-                                             НОВЫХ документов дополнения
-                                             (17 записей .md; сам исключён)
-
-    (34 остальных файла исходного набора H.7.3.4.2.1 настоящим ZIP
-     не затрагиваются и в него не включаются)
+README.md                              — этот файл: обзор; уведомление §0;
+                                         DOCUMENT AUTHORITY AND NAVIGATION (§6)
+ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md — мастер-документ структуры задания
+VIRTUAL_POSITION_DOMAIN_MODEL.md       — доменная модель
+VIRTUAL_POSITION_LIFECYCLE.md          — FSM статусов, guards 0–9
+RISK_GATE_INTEGRATION_CONTRACT.md      — контракт данных VPM ↔ Risk Gate;
+                                         §11 — нормативный статус источников
+                                         (NQ-2), §1 — ратификация NQ-6
+SIGNAL_INTEGRATION_CONTRACT.md         — контракт 4 signal_kind
+ACCOUNTING_MODEL.md                    — модель учёта
+EVENT_PROCESSING_AND_IDEMPOTENCY.md    — протоколы событий и идемпотентности
+                                         (PD-20; bootstrap/api-якоря)
+RESET_AND_RECOVERY.md                  — RESET/recovery (RQ-9; CONFLICTING_RESET)
+ERROR_MODEL.md                         — классификация ошибок
+PUBLIC_API_PROPOSAL.md                 — предложение публичного API
+OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md — PD-1…PD-20 перечислены БЕЗ
+                                         переутверждения; NQ-1…NQ-9
+                                         (§5 — ратификация H.7.3.2)
+NQ_OWNER_DECISION_RATIFICATION_20261203.md — НОРМАТИВНАЯ запись
+                                         ратификации NQ-1…NQ-9 (H.7.3.2)
+TRACEABILITY_MATRIX.md                 — трассируемость (§2.а — строки NQ)
+THREAT_AND_FAILURE_ANALYSIS.md         — угрозы/отказы
+IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md — план реализации;
+                                         §1 — ратифицированная
+                                         последовательность запуска
+                                         (NQ-9 DEFERRED)
+ARCHITECTURE_CHANGELOG.md              — изменения (§5 — правка H.7.3.2)
+PREEXISTING_H7_3_RECONCILIATION.md     — сверка с исходным набором
+                                         (историческое описание)
+SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt — манифест supplement-пакета
+                                         (18 записей .md; сам исключён)
 ```
 
-Состав: 4 восстановленных оригинала + 3 файла SUPPLEMENT + 12 новых
-документов первой поставки без изменения содержания + обновлённые
-README.md и ARCHITECTURE_CHANGELOG.md + отдельный дополнительный
-манифест. Распаковка выполняется прямо в корень репозитория; ручное
-перемещение и переименование не требуются.
+Все supplement-документы — ДОПОЛНЕНИЯ и уточнения к исходному
+набору; ни один не заменяет исходный документ автоматически (NQ-1).
+Ратифицированная матрица решений владельца: PD-1…PD-20 —
+OWNER_DECISION_MATRIX.md (исходный набор); NQ-1…NQ-9 —
+NQ_OWNER_DECISION_RATIFICATION_20261203.md +
+OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md §5.
 
 ## 3. Порядок чтения
 
-(Ниже — порядок чтения НОВЫХ документов
-дополнения; исходный ратифицированный набор H.7.3.4.2.1 читается по
-своему README_H7_3.md. Новые редакции трёх коллидирующих документов
-первой поставки читаются в файлах SUPPLEMENT.)
+(Порядок чтения supplement-пакета; исходный ратифицированный набор
+H.7.3.4.2.1 читается по своему README_H7_3.md. Новые редакции трёх
+коллидирующих документов первой поставки читаются в файлах
+SUPPLEMENT.)
 
-1. Этот README (статус, уведомление §0, границы).
-2. `PREEXISTING_H7_3_RECONCILIATION.md` — соотношение с уже
+1. Этот README (статус, уведомление §0, навигация §6).
+2. `NQ_OWNER_DECISION_RATIFICATION_20261203.md` — ратифицированные
+   решения NQ-1…NQ-9 (нормативный статус).
+3. `PREEXISTING_H7_3_RECONCILIATION.md` — соотношение с уже
    находящимся в репозитории набором H.7.3.4.2.1.
-3. `ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md` →
+4. `ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md` →
    `VIRTUAL_POSITION_DOMAIN_MODEL.md` →
    `VIRTUAL_POSITION_LIFECYCLE.md` (ядро архитектуры — дополнение).
-4. `RISK_GATE_INTEGRATION_CONTRACT.md` +
+5. `RISK_GATE_INTEGRATION_CONTRACT.md` +
    `SIGNAL_INTEGRATION_CONTRACT.md` (интеграционные контракты).
-5. `ACCOUNTING_MODEL.md` + `EVENT_PROCESSING_AND_IDEMPOTENCY.md` +
+6. `ACCOUNTING_MODEL.md` + `EVENT_PROCESSING_AND_IDEMPOTENCY.md` +
    `RESET_AND_RECOVERY.md` + `ERROR_MODEL.md` (модели состояния,
    протоколов и отказов).
-6. `PUBLIC_API_PROPOSAL.md` →
-   `OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md` →
+7. `PUBLIC_API_PROPOSAL.md` →
+   `OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md` (§5) →
    `TRACEABILITY_MATRIX.md` → `THREAT_AND_FAILURE_ANALYSIS.md` →
    `IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md` →
    `ARCHITECTURE_CHANGELOG.md`.
@@ -245,7 +247,9 @@ README.md и ARCHITECTURE_CHANGELOG.md + отдельный дополнител
   (H.6.2.1). Перечисление PD-1…PD-20 в
   OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md НЕ переутверждает их
   автоматически: их статус определяется исходным ратифицированным
-  набором H.7.3.4.2.1.
+  набором H.7.3.4.2.1. NQ-1…NQ-8 ратифицированы владельцем
+  (H.7.3.2); NQ-9 — DEFERRED
+  (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE).
 * Реализация `risk_gate/` (H.7.2.5) использована как СПРАВОЧНАЯ:
   соответствие ей проверено и зафиксировано
   (RISK_GATE_INTEGRATION_CONTRACT.md §10), но окончательное принятие
@@ -260,9 +264,98 @@ README.md и ARCHITECTURE_CHANGELOG.md + отдельный дополнител
   восстановление из `ac95359`, проверка SHA-256 — §0 п. 1 и
   ARCHITECTURE_CHANGELOG.md §4). Ни один новый документ не
   объявляется канонической заменой без решения владельца.
-* Локальное тестирование владельцем и окончательная приёмка НЕ
-  выполнялись и НЕ заявляются. Статус: **READY FOR OWNER REVIEW**;
-  перечень решений, требующих утверждения, —
-  `OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md` §2–§4 (NQ-1…NQ-9
-  требуют ОТДЕЛЬНОГО решения владельца; PD-1…PD-20 автоматически
-  не переутверждаются).
+  В H.7.3.2 подтверждено: защищённые файлы и исходный набор
+  38 файлов не изменялись.
+* Локальное тестирование реализации и окончательная приёмка кода
+  НЕ выполнялись и НЕ заявляются (реализация `virtual_position/`
+  не начата — NQ-9 DEFERRED). Статус: **READY FOR OWNER REVIEW**.
+  Решения NQ-1…NQ-9 ратифицированы (H.7.3.2): NQ-1…NQ-8 —
+  APPROVED, NQ-9 — DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE
+  (запуск implementation SOW — отдельное решение владельца после
+  локальной приёмки H.7.2.5); PD-1…PD-20 автоматически
+  не переутверждаются.
+
+
+## 6. DOCUMENT AUTHORITY AND NAVIGATION (NQ-1, H.7.3.2)
+
+Канонический источник истины — ОДИН: исходный ратифицированный
+набор H.7.3 (линия H.7.3.1 → H.7.3.4.2.1). Supplement-документы НЕ
+заменяют исходные документы автоматически; нормативная сила
+supplement-документов возникает ТОЛЬКО из явных решений владельца
+(NQ_OWNER_DECISION_RATIFICATION_20261203.md).
+
+### 6.1 Исходные нормативные документы (канонический источник)
+
+* Набор H.7.3.4.2.1 — 38 файлов (37 .md + SHA256_MANIFEST.txt;
+  перечень и хеши — SHA256_MANIFEST.txt).
+* Нормативное ядро архитектуры: `README_H7_3.md`;
+  `ARCHITECTURE_H7_3.md`; `DATA_CONTRACTS_H7_3.md`;
+  `VIRTUAL_POSITION_MODEL.md`; `POSITION_LIFECYCLE_MODEL.md`;
+  `RISK_CONTEXT_DATA_PROVIDER.md`;
+  `EXECUTION_PRICE_PROVENANCE_CONTRACT.md`;
+  `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`;
+  `ACCOUNTING_AND_PNL_MODEL.md`; `IDEMPOTENCY_REPLAY_AND_RESET.md`;
+  `AUDIT_AND_EVENT_MODEL.md`; `PUBLIC_API_AND_DEPENDENCIES.md`;
+  `DOWNSTREAM_INTEGRATION.md`; `OWNER_DECISION_MATRIX.md`
+  (PD-1…PD-20); `IMPLEMENTATION_ROADMAP.md`;
+  `COMPATIBILITY_AND_PROTECTED_FILES.md`;
+  `SAFETY_AND_SECURITY_REVIEW.md`.
+* Четыре файла, восстановленные побайтно в H.7.3.1, — НЕЗЫБЛЕМЫ:
+  `ARCHITECTURE_H7_3.md`, `OWNER_DECISION_MATRIX.md`,
+  `IMPLEMENTATION_ROADMAP.md`, `SHA256_MANIFEST.txt`.
+
+### 6.2 Supplement-документы (дополнения и уточнения; НЕ замены)
+
+* Структура задания H.7.3: этот README;
+  `ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md`;
+  `VIRTUAL_POSITION_DOMAIN_MODEL.md`; `VIRTUAL_POSITION_LIFECYCLE.md`;
+  `RISK_GATE_INTEGRATION_CONTRACT.md`;
+  `SIGNAL_INTEGRATION_CONTRACT.md`; `ACCOUNTING_MODEL.md`;
+  `EVENT_PROCESSING_AND_IDEMPOTENCY.md`; `RESET_AND_RECOVERY.md`;
+  `ERROR_MODEL.md`; `PUBLIC_API_PROPOSAL.md`;
+  `TRACEABILITY_MATRIX.md`; `THREAT_AND_FAILURE_ANALYSIS.md`;
+  `IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md`;
+  `ARCHITECTURE_CHANGELOG.md`.
+* Ратификация решений: `OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md`
+  (PD-1…PD-20 перечислены без переутверждения; NQ-1…NQ-9 — §5);
+  `NQ_OWNER_DECISION_RATIFICATION_20261203.md` (нормативная запись
+  ратификации).
+* Сверка наборов (история): `PREEXISTING_H7_3_RECONCILIATION.md`.
+* Манифест supplement-пакета:
+  `SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt` (18 записей .md;
+  сам исключён).
+
+### 6.3 Исторические материалы (не являются действующими контрактами)
+
+* Отчёты коррекций исходного набора: `H7_3_1_OWNER_DECISIONS.md`,
+  `H7_3_2_*`, `H7_3_3_*`, `H7_3_4_*` (CORRECTION_REPORTS,
+  CROSS_DOCUMENT_AUDITS, матрицы восстановления), `OPEN_DECISIONS.md`,
+  `ARCHITECTURE_REVIEW_REPORT.md`, `CHANGE_REPORT.md` — история
+  принятия решений; действующие формулировки — в нормативном ядре
+  (6.1).
+
+### 6.4 Актуальная матрица owner decisions
+
+* PD-1…PD-20 — `OWNER_DECISION_MATRIX.md` (ратифицированы H.7.3.1;
+  действуют; НЕ переутверждаются автоматически).
+* RQ-1…RQ-12 — H.7.2.4 (`OWNER_DECISIONS_RATIFICATION_H7_2_4.md`,
+  каталог H.7.2).
+* V-1…V-12 — H.6.2.1.
+* NQ-1…NQ-8 — APPROVED (H.7.3.2;
+  `NQ_OWNER_DECISION_RATIFICATION_20261203.md` §1–§9);
+  NQ-9 — DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE (§10).
+
+### 6.5 Статус H.7.2.5 и путь к implementation SOW
+
+* `risk_gate/` (H.7.2.5) — реализация на ПРЕДВАРИТЕЛЬНОЙ проверке
+  владельца; технический reference (NQ-2 — OPTION A); нормативный
+  источник — утверждённая спецификация H.7.2
+  (RISK_GATE_INTEGRATION_CONTRACT §11).
+* implementation SOW H.7.3 — НЕ начат (NQ-9 — DEFERRED,
+  DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE). Запуск —
+  ОТДЕЛЬНОЕ решение владельца ПОСЛЕ локальной приёмки H.7.2.5;
+  реализация `virtual_position/` — только после отдельного
+  разрешения владельца
+  (IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md §1). Будущий SOW
+  появится как новый документ владельца в каталоге H.7.3; имя и
+  форма — за владельцем.

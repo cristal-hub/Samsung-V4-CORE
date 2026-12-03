@@ -18,6 +18,14 @@ H.7.3.4.2.1 сохранён; новые документы являются Д�
 один новый документ не объявляется канонической заменой без решения
 владельца. Подробности — §4.
 
+**Правка H.7.3.2 — OWNER DECISION RATIFICATION (2026-12-03):**
+владелец ратифицировал NQ-1…NQ-9 (NQ-1…NQ-8 — APPROVED; NQ-9 —
+DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE). Создан
+NQ_OWNER_DECISION_RATIFICATION_20261203.md; обновлены шесть
+supplement-документов (перечень — §5); манифест supplement-пакета
+обновлён (18 записей). Защищённые файлы H.7.3.1 и исходный набор
+38 файлов не изменялись. Подробности — §5.
+
 ---
 
 ## 1. Что добавляет настоящий пакет
@@ -26,6 +34,7 @@ H.7.3.4.2.1 сохранён; новые документы являются Д�
 |---|---|---|
 | README.md | НОВЫЙ (README_H7_3.md не затрагивается); ОБНОВЛЁН правкой H.7.3.1 (см. §4) | обзор; уведомление о состоянии репозитория (§0); статус коррекции |
 | PREEXISTING_H7_3_RECONCILIATION.md | НОВЫЙ (дополнительный документ; назначение объяснено) | сверка с ратифицированным набором H.7.3.4.2.1; коллизии |
+| NQ_OWNER_DECISION_RATIFICATION_20261203.md | НОВЫЙ (добавлен правкой H.7.3.2) | нормативная запись ратификации NQ-1…NQ-9 владельцем |
 | ARCHITECTURE_H7_3.md | ВОССТАНОВЛЕН побайтно в исходной ратифицированной редакции из `ac95359` (правка H.7.3.1, §4); новая редакция вынесена в ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md | мастер-документ в структуре настоящего задания (дополнение) |
 | VIRTUAL_POSITION_DOMAIN_MODEL.md | НОВЫЙ | доменная модель (структура задания) |
 | VIRTUAL_POSITION_LIFECYCLE.md | НОВЫЙ | FSM + guards (структура задания) |
@@ -168,3 +177,58 @@ H.7.3.4.2.1. По прямому указанию владельца выпол�
    исходному; (г) дополнительный манифест соответствует содержимому;
    (д) ZIP распаковывается непосредственно в корень репозитория;
    (е) код, тесты, секреты и .env отсутствуют.
+
+---
+
+## 5. Правка H.7.3.2 — OWNER DECISION RATIFICATION (2026-12-03)
+
+Владелец рассмотрел NQ-1…NQ-9
+(OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md §2) и утвердил
+окончательные решения. Настоящая правка вносит их в документацию
+нормативно и согласованно (никакого кода, никакой реализации).
+
+**Новый документ (1):**
+
+| Файл | Назначение |
+|---|---|
+| NQ_OWNER_DECISION_RATIFICATION_20261203.md | компактная НОРМАТИВНАЯ запись ратификации: NQ-1…NQ-8 — APPROVED (NQ-1 — OPTION B — MERGE; NQ-2…NQ-8 — OPTION A), NQ-9 — DEFERRED (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE); сохранение PD-1…PD-20 / RQ-1…RQ-12 / V-1…V-12; следствия для реализации |
+
+**Обновлённые документы (6):**
+
+| Файл | Изменение |
+|---|---|
+| README.md | шапка — блок ратификации; §2 — консолидированный состав документации (57 файлов); §3 — шаг чтения ратификации; §5 — статусы NQ; НОВЫЙ §6 DOCUMENT AUTHORITY AND NAVIGATION (исходные нормативные / supplements / исторические / матрица решений / статус H.7.2.5 / статус NQ-9 / путь к будущему SOW) |
+| OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md | шапка — ратификация; §2/§3 — помечены историческими; НОВЫЙ §5 — таблица ратификации NQ-1…NQ-9 (варианты §2, статусы, нормативный смысл) |
+| RISK_GATE_INTEGRATION_CONTRACT.md | шапка — ратификация NQ-2/NQ-6; §1 — ратификация NQ-6 (внешний owner-glue-адаптер; направление зависимостей); НОВЫЙ §11 — нормативный статус источников (спецификация H.7.2 = нормативный; `risk_gate/` = technical reference; H.7.2.5 — предварительный статус; расхождения — в пользу спецификации) |
+| IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md | шапка — NQ-9 DEFERRED; §1 — ратифицированная последовательность запуска (приёмка H.7.2.5 → отдельное решение о SOW → реализация только после разрешения → интеграционные стадии); §5 — риск двойного набора устранён NQ-1 |
+| TRACEABILITY_MATRIX.md | НОВЫЙ §2.а — строки NQ-1…NQ-9 → документы |
+| ARCHITECTURE_CHANGELOG.md | этот раздел (§5); §1 — строка нового документа |
+
+**Манифест:** SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt обновлён —
+18 записей .md supplement-пакета (12 документов без изменений +
+3 SUPPLEMENT + README + CHANGELOG +
+NQ_OWNER_DECISION_RATIFICATION_20261203.md); сам исключён; хеши
+пересчитаны по фактическим байтам после окончательного
+редактирования. Поставочный ZIP этой правки
+(SAMSUNG_V4_STAGE_H7_3_2_OWNER_DECISION_RATIFICATION.zip) содержит
+ТОЛЬКО 8 изменённых/новых файлов; защищённые файлы
+(ARCHITECTURE_H7_3.md, OWNER_DECISION_MATRIX.md,
+IMPLEMENTATION_ROADMAP.md, SHA256_MANIFEST.txt) и исходный набор
+38 файлов в него НЕ входят и НЕ изменялись.
+
+**Итоги NQ (NQ_OWNER_DECISION_RATIFICATION_20261203.md):** NQ-1 —
+OPTION B — MERGE; NQ-2 — OPTION A (implementation as reference);
+NQ-3 — OPTION A (mandatory bootstrap anchor; BASELINE_UNRESOLVED
+fail-closed); NQ-4 — OPTION A (mandatory glue-обязательство
+state_version_after); NQ-5 — OPTION A (explicit provider
+registration); NQ-6 — OPTION A (external owner-glue adapter);
+NQ-7 — OPTION A (CONFLICTING_RESET fail-closed/owner resolution);
+NQ-8 — OPTION A (shared post-reset empty-registry window); NQ-9 —
+OPTION B — DEFERRED до приёмки H.7.2.5.
+
+**Согласованность:** PD-1…PD-20, RQ-1…RQ-12, V-1…V-12, решения
+H.5/H.6/H.7.0/H.7.1 — без переоткрытия; перекрёстная проверка
+(PD-16/PD-17/PD-20; RQ-9; RQ-11; V-5; V-11) противоречий не
+выявила; Risk Gate API, DecisionEvent/SignalRecord, жизненный
+цикл H.5 не изменялись; код `risk_gate/` не объявлен нормативным
+источником; H.7.2.5 не объявлен owner-accepted.
