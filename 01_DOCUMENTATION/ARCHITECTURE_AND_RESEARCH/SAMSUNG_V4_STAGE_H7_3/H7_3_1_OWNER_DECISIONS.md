@@ -529,6 +529,13 @@ state_version == signal.state_version_after, если
 подтвердил обработку всех событий, предшествующих сигналу) —
 точная арифметика префикса в протоколе; F-1 остаётся строгим
 равенством как в H7.2.3 [ФАКТ].
+[H.7.3.3: приведённая арифметика «−1» — ИСТОРИЧЕСКАЯ формулировка
+H.7.3.1, ПРЕВЗОЙДЕНА: подтверждение события выполняется advance(S)
+ДО контекста, и предусловие — точное равенство
+confirmed == (S.stream_epoch, S.state_version_after); якорь эпохи —
+reset_version_anchor = ResetNotice.state_version_after, первое
+событие эпохи == A+2 — см. H7_3_3_RESET_VERSION_TRACE.md и
+EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md (редакция H.7.3.3).]
 
 ---
 

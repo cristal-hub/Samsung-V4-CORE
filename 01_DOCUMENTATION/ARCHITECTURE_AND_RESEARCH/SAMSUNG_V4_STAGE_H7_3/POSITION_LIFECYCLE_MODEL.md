@@ -1,12 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # POSITION_LIFECYCLE_MODEL — МОДЕЛЬ ЖИЗНЕННОГО ЦИКЛА ПОЗИЦИИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-2/PD-5/
-PD-6/PD-11/PD-15/PD-17/PD-18/PD-20 с коррекциями H.7.3.2 (Блокеры
-№1/№2/№3). Словари — `DATA_CONTRACTS_H7_3.md` §4; ошибки —
+PD-6/PD-11/PD-15/PD-17/PD-18/PD-20 с коррекциями H.7.3.3
+(CORRECTION-1/2/3). Словари — `DATA_CONTRACTS_H7_3.md` §4; ошибки —
 ARCHITECTURE_H7_3.md §9; протокол порядка —
 `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` (baseline-модель).
 
@@ -42,16 +42,16 @@ SLOT (экземпляр):   FLAT ──OPENED──▶ (вхождение OPEN
 
 | # | Ситуация | Условие | Результат | kind | Реестр (PD-17) |
 |---|---|---|---|---|---|
-| 1 | Создание позиции | ENTRY_SIGNAL; allowed=True; slot FLAT; direction/qty из политики; ExecutionPrice валидна | новое вхождение OPEN; начисление accrued_entry_fee; БЕЗ realized-результата | `OPENED` | state: ДА |
+| 1 | Создание позиции | ENTRY_SIGNAL; allowed=True; slot FLAT; direction/qty из политики; ExecutionPrice валидна | новое вхождение OPEN; начисление accrued_entry_fee И fees_paid_total += entry_fee; БЕЗ realized-результата | `OPENED` | state: ДА |
 | 2 | Активация | немедленна (DIRECT v1) | OPENED = открытие+активация; pending-состояний НЕТ (PD-6) | `OPENED` | state: ДА |
 | 3 | Обновление (increase) | — | **UNSUPPORTED_IN_V1** (PD-2/PD-5): не увеличивает, не меняет среднюю цену | `UNSUPPORTED_OPERATION` (INCREASE_UNSUPPORTED) | diag dedup |
 | 4 | Частичное закрытие | — | **UNSUPPORTED_IN_V1** (PD-5): EXIT закрывает всю позицию | `UNSUPPORTED_OPERATION` | diag dedup |
-| 5 | Полное закрытие | EXIT_SIGNAL; allowed=True; slot OPEN; ExecutionPrice валидна | remaining=0; accrued_entry_fee погашен; realized = gross − entry − exit fees (обе, РОВНО один раз — Блокер №3); CLOSED | `CLOSED` | state: ДА |
+| 5 | Полное закрытие | EXIT_SIGNAL; allowed=True; slot OPEN; ExecutionPrice валидна | remaining=0; accrued_entry_fee погашен (→0); fees_paid_total += exit_fee (== entry+exit, сохраняет обе); realized = gross − fees_paid_total; CLOSED | `CLOSED` | state: ДА |
 | 6 | ENTRY при открытой позиции | ENTRY_SIGNAL; allowed=True; slot OPEN | диагностическое событие; состояние/qty/средняя цена НЕ меняются (PD-2) | `ENTRY_IGNORED_POSITION_OPEN` | diag dedup |
 | 7 | EXIT при отсутствии позиции | EXIT_SIGNAL; allowed=True; slot FLAT | диагностический no-op; позиция/фиктивная сделка НЕ создаются (PD-18) | `EXIT_IGNORED_NO_POSITION` | diag dedup |
 | 8 | Дубликат операции | decision_sha256 в state-registry | `PositionStateError` (PD-17); повторная подача детерминирована | — | — |
 | 9 | Неопределённая/неполная операция | цена отсутствует/невалидна/причинность нарушена (PD-6; якоря сигнала — без watermark-зависимости); direction/qty недоступны | переход отклонён; состояние не меняется; причина диагностируема (PD-15); повтор допустим | `EXECUTION_PRICE_REJECTED` / `POSITION_DATA_UNAVAILABLE` | diag dedup |
-| 10 | RESET при открытой позиции | ResetNotice (валидная эпоха; baseline разрешим) | служебное закрытие БЕЗ цены/комиссии/PnL; pnl_unresolved=True; accrued_entry_fee — sunk cost в снимке; CLEARED; slot→FLAT; watermark'и → (epoch_after, baseline) (PD-11; Блокер №1) | `RESET_CLEARING` | state: ДА |
+| 10 | RESET при открытой позиции | ResetNotice (валидная эпоха; якорь A передан) | служебное закрытие БЕЗ цены/комиссии/PnL; pnl_unresolved=True; accrued_entry_fee и fees_paid_total СОХРАНЕНЫ (неразрешённый остаток / историческая сумма) в снимке; CLEARED; slot→FLAT; confirmed:="OPEN" с якорем A (CORRECTION-1) | `RESET_CLEARING` | state: ДА |
 | 11 | RESET при FLAT | ResetNotice | очистка мутабельного состояния; watermark'и → (epoch_after, baseline); аудит сохранён | — (reset_observation) | — |
 | 12 | RESET без baseline (api, state_version_after=None) | ResetNotice с None | BASELINE_UNRESOLVED: экземпляр заблокирован (fail-closed) до RESET с якорем/recover | — (protocol_violation) | — |
 | 13 | Протокольное нарушение | apply при allowed=False; чужая эпоха; префикс не подтверждён (confirmed < (S.epoch, S.version_after)); GAP | `PositionStateError`; приостановка слоя до RESET (P-24) | — (protocol_violation) | — |
@@ -72,9 +72,9 @@ SLOT (экземпляр):   FLAT ──OPENED──▶ (вхождение OPEN
     совпадают; verdict.signal_kind == signal.signal_kind [ФАКТ
     §2.3.13 H7.2.3]. сбой → PositionStateError
  3. Протокол применения: verdict.allowed == True ИНАЧЕ
-    PositionStateError [ФАКТ DC-7]; префикс-страж: confirmed ==
-    (signal.stream_epoch, signal.state_version_after) — событие
-    сигнала ПОДТВЕРЖДЕНО advance'ем ДО контекста (протокол §3 шаг 3);
+    PositionStateError [ФАКТ DC-7]; подтверждение события: confirmed
+    == (signal.stream_epoch, signal.state_version_after) РОВНО —
+    выполнено advance'ем ДО контекста (канонический шаг 3; CORRECTION-2);
     иначе PositionStateError (PREFIX_NOT_CONFIRMED — F-8)
  4. Guard-ы состояния: (a) stream_epoch == текущей эпохе (иначе
     EPOCH_MISMATCH); (b) decision_sha256 НЕ в state-registry
@@ -109,9 +109,10 @@ SLOT (экземпляр):   FLAT ──OPENED──▶ (вхождение OPEN
  8. Сборка и применение перехода: инварианты §4.2 DATA_CONTRACTS;
     сбой сборки → PositionEvaluationError (audit-only, без мутаций)
  9. Фиксация: append записи журнала; state-changing kind →
-    state-registry += (rid, epoch, decision_sha256); обновление
-    applied_watermark → (S.epoch, S.state_version_after) (только
-    при успешном state-changing переходе); возврат frozen
+    state-registry += (rid, epoch, decision_sha256);
+    applied_watermark → (S.epoch, S.state_version_after) — ТОЛЬКО
+    при успешном state-changing переходе, РОВНО один раз (CORRECTION-2:
+    диагностические исходы applied НЕ двигают); возврат frozen
     PositionTransition
 ```
 
@@ -149,6 +150,6 @@ UNSUPPORTED_IN_V1 (PD-2/PD-5/PD-6); order-like — домен H.7.5 (N-12
 |---|---|
 | lifecycle (§1) ↔ transition table (§2) ↔ kinds (DATA_CONTRACTS §4.1) | один набор: OPENED/CLOSED/RESET_CLEARING + 5 диагностических |
 | apply() (PUBLIC_API §3) ↔ стражи §3 | идентичный порядок шагов 0–9; advance-only протокол (confirm_transition_applied удалён — Блокер №2) |
-| accounting (ACCOUNTING §2) | OPENED — начисление accrued_entry_fee без realized; CLOSED — обе комиссии РОВНО один раз; CLEARED — вне статистики |
+| accounting (ACCOUNTING §2) | OPENED — начисление accrued_entry_fee и fees_paid_total без realized; CLOSED — обе комиссии РОВНО один раз (fees_paid_total == entry+exit сохраняет обе); CLEARED — вне статистики, accrued/fees_paid_total сохранены |
 | закрытая позиция под старым id | невозможна (терминальность + новый seq/id — PD-1) |
-| watermark/baseline (протокол §1) | advance-подтверждение до контекста; applied — только после успешного перехода; BASELINE_UNRESOLVED — fail-closed |
+| watermark/baseline (протокол §1) | advance-подтверждение до контекста (первое событие эпохи == A+2 — CORRECTION-1); applied — только успешный state-changing переход (CORRECTION-2); BASELINE_UNRESOLVED — fail-closed |

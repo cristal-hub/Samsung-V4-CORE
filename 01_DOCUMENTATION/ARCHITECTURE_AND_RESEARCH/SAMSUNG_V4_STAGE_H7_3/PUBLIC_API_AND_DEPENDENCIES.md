@@ -1,12 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
-коррекциями H.7.3.2 (Блокеры №1/№2/№3: advance-only протокол;
-baseline-модель; accrued entry fee). Реализация появится в ТЗ
+коррекциями H.7.3.3 (CORRECTION-1: якорь A = ResetNotice.state_version_after,
+первое событие эпохи == A+2 — доказано H7_3_3_RESET_VERSION_TRACE;
+CORRECTION-2: единый advance-first порядок; CORRECTION-3:
+fees_paid_total). Реализация появится в ТЗ
 реализации H.7.3 после приёмки H.7.3.2. Зеркало структуры PUBLIC_API
 H.7.2.3. Протокол порядка —
 `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`; ценовой контракт —
@@ -70,20 +72,24 @@ class VirtualPositionManager:
     # --- протокол порядка (PD-20; advance-only; Блокеры №1/№2) -----
     def advance(self, runtime_instance_id: str, stream_epoch: int,
                 state_version: int) -> None:
-        """Подтверждение обработки события конвейером (БЕЗ позиционных
-        действий). Правила (протокол §1/§5):
-        - та же эпоха, v == confirmed+1 → confirmed += 1;
-        - та же эпоха, v ≤ confirmed → ИДЕМПОТЕНТНЫЙ no-op (повторная
+        """Подтверждение обработки обычного события конвейером (БЕЗ
+        позиционных действий) — ЕДИНСТВЕННЫЙ канал подтверждения
+        (CORRECTION-2). Правила (протокол §1/§5):
+        - ПЕРВОЕ событие после RESET: v == reset_version_anchor + 2
+          РОВНО, где anchor = ResetNotice.state_version_after
+          (доказано: сброс потребил A, обязательный initialize — A+1,
+          эпоха сохранена; H7_3_3_RESET_VERSION_TRACE §5.1);
+        - последующие: v == confirmed+1;
+        - ПЕРВАЯ эпоха (bootstrap, сброса не было): first-observation
+          с нижней границей v ≥ 2 (точное значение зависит от
+          bootstrap владельца — задокументированная зависимость);
+        - v ≤ confirmed (та же эпоха) → ИДЕМПОТЕНТНЫЙ no-op (повторная
           доставка; без журнальной записи);
-        - та же эпоха, v > confirmed+1 → PositionStateError
+        - v > confirmed+1 (или v ≠ A+2 на открытии) → PositionStateError
           (GAP_DETECTED) + protocol_violation; слой экземпляра
           приостанавливается до RESET (P-24);
         - чужая эпоха → PositionStateError (EPOCH_MISMATCH);
-        - первая эпоха/после RESET: v обязан == epoch_baseline+1
-          (baseline = ResetNotice.state_version_after − 1; первая
-          эпоха — baseline 0);
-        - BASELINE_UNRESOLVED-статус → PositionStateError
-          (BASELINE_UNRESOLVED)."""
+        - BASELINE_UNRESOLVED-статус → PositionStateError."""
 
     # --- основная операция ----------------------------------------
     def apply(self, signal: SignalRecord, verdict: RiskVerdict,
@@ -94,44 +100,52 @@ class VirtualPositionManager:
         """Применение разрешённого кандидата (стражи 0–9 —
         POSITION_LIFECYCLE §3; все проверки ДО мутаций — PD-17).
         Требования: verdict.allowed=True (иначе StateError —
-        протокол DC-7 [ФАКТ]); связка пары; префикс-страж: confirmed
-        == (signal.stream_epoch, signal.state_version_after)
-        (событие подтверждено advance'ем ДО контекста — протокол §3
-        шаг 3; иначе PREFIX_NOT_CONFIRMED); decision_sha256 не в
-        state-registry; execution_price — ОБЯЗАТЕЛЕН для OPENED/
-        CLOSED (PD-6): валидация ТОЛЬКО по якорям сигнала (эпоха,
-        decision-связь, state_version ≥ signal.state_version_after,
-        price_source_policy-согласованность — БЕЗ watermark-зависимости,
-        Блокер №2); отсутствие/невалидность → диагностический
+        протокол DC-7 [ФАКТ]); связка пары; подтверждение события:
+        confirmed == (signal.stream_epoch, signal.state_version_after)
+        РОВНО (событие подтверждено advance'ем ДО контекста —
+        канонический шаг 3; CORRECTION-2; иначе PREFIX_NOT_CONFIRMED);
+        decision_sha256 не в state-registry; execution_price —
+        ОБЯЗАТЕЛЕН для OPENED/CLOSED (PD-6): валидация ТОЛЬКО по
+        якорям сигнала (эпоха, decision-связь, state_version ≥
+        signal.state_version_after, price_source_policy-
+        согласованность — БЕЗ watermark-зависимости, CORRECTION-2);
+        отсутствие/невалидность → диагностический
         EXECUTION_PRICE_REJECTED (retry допустим). Успешный
         state-changing переход продвигает applied_watermark →
-        (signal.stream_epoch, signal.state_version_after).
-        OPENED: fees_amount = entry_fee (начисление
-        accrued_entry_fee; realized= None). CLOSED: fees_amount =
-        exit_fee; realized_pnl_delta = gross − accrued_entry_fee −
-        exit_fee (обе комиссии РОВНО один раз — Блокер №3); accrued
-        погашен. Возврат — frozen PositionTransition."""
+        (signal.stream_epoch, signal.state_version_after) РОВНО
+        ОДИН РАЗ, внутри apply; диагностические исходы applied НЕ
+        двигают (CORRECTION-2). OPENED: fees_amount = entry_fee
+        (accrued_entry_fee := entry_fee; fees_paid_total := entry_fee;
+        realized = None). CLOSED: fees_amount = exit_fee;
+        fees_paid_total += exit_fee (== entry+exit, сохраняет обе);
+        realized_pnl_delta = gross − fees_paid_total; accrued → 0
+        (CORRECTION-3). Возврат — frozen PositionTransition."""
 
     # --- RESET ------------------------------------------------------
     def on_reset(self, notice: ResetNotice, *,
                  processing_timestamp: str | None = None
                  ) -> PositionTransition | None:
         """DC-2 (а)(б)(в): валидация эпохи (смежность +1; устаревший
-        → StateError; повтор → no-op+observation); baseline =
-        notice.state_version_after − 1 (None → BASELINE_UNRESOLVED —
-        fail-closed; протокол §1.4); watermark'и → (epoch_after,
-        baseline); applied → None; при OPEN — RESET_CLEARING (PD-11:
-        без цены/комиссии/PnL; pnl_unresolved=True; pre-reset снимок
-        с accrued_entry_fee); журнал сохраняется. Возврат:
+        → StateError; повтор → no-op+observation); якорь новой эпохи:
+        reset_version_anchor = notice.state_version_after (None →
+        BASELINE_UNRESOLVED — fail-closed; CORRECTION-1: якорь — ВЕРСИЯ
+        САМОГО СБРОСА; первое обычное событие эпохи == A+2, т.к.
+        обязательный initialize() потребляет A+1 — доказано
+        H7_3_3_RESET_VERSION_TRACE); confirmed := "OPEN" (обычных
+        подтверждений ещё нет); applied → None; при OPEN —
+        RESET_CLEARING (PD-11: без цены/комиссии/PnL;
+        pnl_unresolved=True; pre-reset снимок с accrued_entry_fee и
+        fees_paid_total — сохранены); журнал сохраняется. Возврат:
         RESET_CLEARING-переход | None."""
 
     # --- восстановление (PD-13) -------------------------------------
     def recover(self) -> None:
         """Детерминированный replay журнала: state-changing переходы
         (перепроверка хешей/инвариантов), диагностические записи,
-        ОБА watermark'а И epoch_baseline_version каждой эпохи
-        (восстановление baseline из on_reset-записей — протокол
-        §1.3.6). Успех → RECOVERED + position_recovery_completed;
+        ОБА watermark'а И reset_version_anchor каждой эпохи (якорь A
+        = ResetNotice.state_version_after; CORRECTION-1; из
+        on_reset-записей — протокол §1.3.6). Успех → RECOVERED +
+        position_recovery_completed;
         дефект → PositionStateError (UNRECOVERED; fail-closed)."""
 
     # --- чтение состояния -------------------------------------------
@@ -139,7 +153,7 @@ class VirtualPositionManager:
     def transition_for(self, rid: str,
                        decision_sha256: str) -> PositionTransition | None: ...
     def epoch_floor(self, rid: str) -> int | None: ...
-    def epoch_baseline(self, rid: str) -> int | None: ...
+    def reset_version_anchor(self, rid: str) -> int | None: ...
     def confirmed_watermark(self, rid: str) -> tuple[int, int] | None: ...
     def applied_watermark(self, rid: str) -> tuple[int, int] | None: ...
     def position_view(self, rid: str) -> PositionView | None: ...
@@ -152,7 +166,7 @@ class VirtualPositionManager:
 
     def state_snapshot(self) -> Mapping[str, Any]:
         """Детерминированный JSON-снимок (реестры, watermark'и,
-        epoch_baseline_version, slot-состояния, статус
+        reset_version_anchor, slot-состояния, статус
         восстановления)."""
 
     @property
@@ -164,13 +178,15 @@ class VirtualPositionManager:
         """UNRECOVERED | RECOVERED_EMPTY | RECOVERED (PD-13)."""
 ```
 
-**Изменение H.7.3.2 (Блокер №2):** метод
-`confirm_transition_applied()` УДАЛЁН — подтверждение события
-выполняется единым `advance()` (до построения контекста; протокол
-§3 шаг 3), а продвижение applied_watermark — самим `apply()` после
-успешного перехода. Добавлен читатель `epoch_baseline()` (Блокер №1).
-Никакой цикличности: цена не зависит от watermark'ов; apply требует
-только подтверждённого события сигнала.
+**Изменение H.7.3.3 (CORRECTION-1/2):** якорь новой эпохи —
+`reset_version_anchor` = ResetNotice.state_version_after (версия
+САМОГО СБРОСА); первое обычное событие эпохи == A+2 (обязательный
+initialize потребляет A+1 — доказано H7_3_3_RESET_VERSION_TRACE;
+заменяет H.7.3.2-формулу «baseline = A−1, первый advance = A»);
+`epoch_baseline()` переименован в `reset_version_anchor()`.
+Подтверждение события — единый advance() до контекста; applied
+продвигается только успешным state-changing apply. Никакой
+цикличности: цена не зависит от watermark'ов.
 
 Замечания: keyword-only стиль — прецеденты [ФАКТ]; `execution_price`
 позиционный с None-допуском (отсутствие для OPENED/CLOSED →

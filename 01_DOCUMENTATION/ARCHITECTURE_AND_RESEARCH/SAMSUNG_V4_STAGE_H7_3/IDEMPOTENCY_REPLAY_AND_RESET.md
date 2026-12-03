@@ -1,11 +1,11 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # IDEMPOTENCY_REPLAY_AND_RESET — ИДЕМПОТЕНТНОСТЬ, ПОВТОРЫ, RESET
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-13/PD-17/PD-20
-с коррекциями H.7.3.2 (Блокеры №1/№2/№3). Прецеденты [ФАКТ]: P-19,
+с коррекциями H.7.3.3 (CORRECTION-1/2/3). Прецеденты [ФАКТ]: P-19,
 реестр Reader'а по decision_sha256 с очисткой при RESET
 (reader.py:979-996), идемпотентность финальных вердиктов H.7.2.3,
 DC-2 правила (а)(б)(в), DC-7 RESET_CLEARING. Протокол порядка/
@@ -50,7 +50,7 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
 | `(rid, epoch_after)` (RESET) | H.7.0 [ФАКТ] | повторный RESET |
 | `(rid, epoch, decision_sha256)` | **VPM state-registry** | двойное применение перехода |
 | `(rid, epoch, decision_sha256, kind)` | **VPM diag dedup** | журнальные дубли диагностики |
-| `(rid, epoch, v)` advance-подтверждение | **VPM confirmed-watermark** | повторная доставка подтверждения — идемпотентный no-op (протокол §5 F-2) |
+| `(rid, epoch, v)` advance-подтверждение | **VPM confirmed-watermark** | повторная доставка подтверждения — идемпотентный no-op (протокол §5 F-2); первое событие эпохи == A+2 (CORRECTION-1) |
 
 ## 2. Матрица повторов и конфликтных входов (H.7.3.2)
 
@@ -62,7 +62,7 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
 | 4 | duplicate ENTRY (повтор решения) | state-registry → PositionStateError (без новой записи) |
 | 5 | duplicate EXIT (повтор решения) | аналогично №4 |
 | 6 | повторная подача уже проигнорированного ENTRY_IGNORED | diag dedup → no-op БЕЗ новой строки |
-| 7 | out-of-order events | поток T-1 [ФАКТ]; PD-20: advance v > confirmed+1 → GAP_DETECTED (StateError); v ≤ confirmed → идемпотентный no-op (повтор доставки); чужая эпоха → EPOCH_MISMATCH |
+| 7 | out-of-order events | поток T-1 [ФАКТ]; PD-20: первое событие эпохи обязан быть A+2 (CORRECTION-1); далее advance v > confirmed+1 → GAP_DETECTED (StateError); v ≤ confirmed → идемпотентный no-op (повтор доставки); чужая эпоха → EPOCH_MISMATCH |
 | 8 | replay after interruption | Reader.replay → VPM recover() (§4); до полного replay — UNRECOVERED |
 | 9 | RESET | §5 |
 | 10 | old-epoch events после RESET | epoch-страж → StateError; подтверждений старой эпохи не существует (watermark новой эпохи) |
@@ -79,12 +79,14 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
   state-registry; ENTRY при OPEN → ENTRY_IGNORED.
 * **duplicate PnL realization:** realized_pnl_delta входит в
   CLOSED-переход, применяемый ровно один раз; v1 без partial.
-* **double fee accounting (Блокер №3):** entry fee начисляется
-  РОВНО один раз (OPENED → accrued_entry_fee) и вычитается РОВНО
-  один раз (CLOSED: gross − accrued − exit; погашение accrued → 0 —
-  инвариант §4.2 DATA_CONTRACTS); повторное применение CLOSED
-  невозможно (state-registry + терминальность); replay
-  восстанавливает те же значения (§4).
+* **double fee accounting (CORRECTION-3):** entry fee начисляется
+  РОВНО один раз (OPENED: accrued_entry_fee := entry; fees_paid_total
+  := entry) и вычитается РОВНО один раз (CLOSED: gross − accrued −
+  exit; accrued → 0; fees_paid_total += exit → == entry+exit,
+  СОХРАНЯЕТ обе); повторное применение CLOSED невозможно
+  (state-registry + терминальность); fees_paid_total монотонна и
+  восстанавливается replay/recover бит-в-бит (§4); RESET_CLEARING
+  не добавляет и не удаляет комиссии (без двойного списания).
 * **double closing:** первый CLOSED → терминальный статус; повтор
   решения → state-registry; новый EXIT при FLAT →
   EXIT_IGNORED_NO_POSITION.
@@ -107,11 +109,12 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
 2. **Процедура recover(journal):** последовательное применение
    записей в record_index-порядке: state-changing переходы (с
    перепроверкой transition_sha256/record_sha256 и инвариантов)
-   восстанавливают slot-состояния (вкл. accrued_entry_fee),
-   агрегаты, ОБА watermark'а, **epoch_baseline_version** (из
-   on_reset-записей: baseline = notice.state_version_after − 1),
-   state-registry; диагностические записи — diag dedup; RESET-записи
-   — смена эпох по правилам §5. Завершение →
+   восстанавливают slot-состояния (вкл. accrued_entry_fee и
+   fees_paid_total — CORRECTION-3), агрегаты, ОБА watermark'а,
+   **reset_version_anchor** (из on_reset-записей: A =
+   notice.state_version_after; CORRECTION-1) и статус эпохи
+   OPEN/подтверждено, state-registry; диагностические записи — diag
+   dedup; RESET-записи — смена эпох по правилам §5. Завершение →
    position_recovery_completed (digest-якорь).
 3. **Replay нескольких эпох (§8 ТЗ):** журнал содержит все эпохи
    подряд; replay обрабатывает их в порядке записей: каждая
@@ -141,9 +144,10 @@ ResetNotice (DC-2 [ФАКТ]) — единственный управляющи�
 
 1. **(а)** Очистить ВСЁ мутабельное состояние: state-registry, diag
    dedup, счётчики (period_pnl, streak), slot-состояние, ОБА
-   watermark'а → (epoch_after, baseline), applied → None;
-   epoch_baseline_version = notice.state_version_after − 1
-   (BASELINE_UNRESOLVED при None — протокол §1.4).
+   watermark'а (confirmed → "OPEN"; applied → None);
+   reset_version_anchor = notice.state_version_after (BASELINE_UNRESOLVED
+   при None — CORRECTION-1: якорь = версия самого сброса; первое
+   обычное событие эпохи == A+2).
 2. **(б)** Append-only аудит сохраняется: журнал НЕ очищается;
    RESET-факт — position_reset_observation + (при OPEN)
    RESET_CLEARING с pre-reset снимком (вкл. accrued_entry_fee —
@@ -171,7 +175,7 @@ streak не меняются; RiskContext новой эпохи — с нуля
 | S-7 | Replay журнала с несколькими эпохами | §4.3: последовательная обработка on_reset/transition записей; бит-в-бит | потеря эпох |
 | S-8 | Replay с отсутствующим фрагментом | §4.4: StateError; UNRECOVERED | частичное «восстановление» |
 | S-9 | Повторное получение старого события после RESET | epoch-страж → StateError (EPOCH_MISMATCH); advance старой эпохи не подтверждает ничего | воскресение позиции/ложный префикс |
-| S-10 | Перезапуск при неполном журнале | §4.5: UNRECOVERED; все операции → StateError | «притворное» состояние |
+| S-10 | Перезапуск при неполном журнале | §4.5: UNRECOVERED; все операции → StateError; fees_paid_total восстанавливается только из полного журнала | «притворное» состояние |
 | S-11 | api-RESET без state_version_after | BASELINE_UNRESOLVED (fail-closed) до RESET с якорем/recover | произвольный baseline/GAP-риск |
 
 Ни один сценарий не приводит к: восстановлению старой позиции;
@@ -184,7 +188,7 @@ v > confirmed+1).
 
 | Слой | RESET-поведение [ФАКТ] | Согласование |
 |---|---|---|
-| H.3 | RESET: состояние сброшено, epoch+1, state_version монотонно (+1; event/api) [ФАКТ instance.py:375-381,575-596] | baseline = state_version_after − 1 (протокол §1.3) |
+| H.3 | RESET: состояние сброшено, epoch+1, state_version монотонно (+1; event/api); далее ОБЯЗАТЕЛЬНЫЙ initialize() — version+1, эпоха сохранена [ФАКТ instance.py:307-311,375-381,575-596; lifecycle.py:33-34/70-71] | reset_version_anchor = state_version_after (A); первое обычное событие эпохи == A+2 (CORRECTION-1; протокол §1.3) |
 | H.6 | decide(kind="reset") → reset_record (state_version_after, stream_epoch_after) [ФАКТ decision_journal.py:84-106] | якорь сохраняется при replay |
 | H.7.0 Reader | очистка реестров; floor=epoch_after; журнал сохранён; повторный RESET не выдаётся [ФАКТ] | VPM зеркалит |
 | H.7.1/H.7.2 | очистка реестров; floor; повтор → no-op+audit; устаревший → StateError | VPM зеркалит |

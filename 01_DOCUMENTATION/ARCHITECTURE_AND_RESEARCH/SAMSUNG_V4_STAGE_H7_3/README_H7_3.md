@@ -1,19 +1,23 @@
-# SAMSUNG V4 — STAGE H.7.3.2
-# README — VIRTUAL POSITION MANAGER: CRITICAL ARCHITECTURE CORRECTIONS & CONSISTENCY AUDIT (RESEARCH ONLY)
+# SAMSUNG V4 — STAGE H.7.3.3
+# README — VIRTUAL POSITION MANAGER: TARGETED CRITICAL CORRECTIONS & PROTOCOL CONSISTENCY VERIFICATION (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (стадия H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit: устранены три
-блокирующих противоречия H.7.3.1 — watermark/RESET, циклическая
-зависимость ExecutionPrice, учёт entry fee в realized PnL/period_pnl;
-проведён полный кросс-документальный аудит 25 .md-документов; решения
-PD-1…PD-20 сохранены).
+**Дата:** 2026-12-02 (стадия H.7.3.3 — Targeted Critical Corrections &
+Protocol Consistency Verification: после независимой проверки H.7.3.2
+выполнены четыре адресных коррекции — CORRECTION-1 (baseline новой
+эпохи подтверждён фактическим поведением H.3/H.5: первое обычное
+событие эпохи == ResetNotice.state_version_after + 2), CORRECTION-2
+(единый канонический порядок advance/context/Risk Gate/apply + матрица
+12 сценариев), CORRECTION-3 (разделение accrued_entry_fee /
+fees_paid_total / exit_fee_amount), CORRECTION-4 (пересчёт количества
+документов манифеста); полный кросс-документальный аудит 30
+.md-документов; решения PD-1…PD-20 сохранены).
 **Стадия:** H.7.3 — Virtual Position Manager (VPM) — архитектура
-H.7.3.2, DOCUMENTATION ONLY / RESEARCH ONLY.
+H.7.3.3, DOCUMENTATION ONLY / RESEARCH ONLY.
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
-**База поставки:** коммит `5f91686a47f54b006c650aa6037394a83c6bfebe`
-(проверено: = 1237f7e + ровно 23 файла H.7.3.1 — поставка H.7.3.1,
+**База поставки:** коммит `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8`
+(проверено: = 5f91686 + ровно 26 файлов H.7.3.2 — поставка H.7.3.2,
 загруженная владельцем; других изменений нет).
 **Архитектурная основа (проверена по фактическому коду, [ФАКТ]):**
 H.6.2+H.6.2.1, H.5, H.6, H.7.0, H.7.1, H.7.2.3. Пакет `risk_gate/`
@@ -21,31 +25,48 @@ H.6.2+H.6.2.1, H.5, H.6, H.7.0, H.7.1, H.7.2.3. Пакет `risk_gate/`
 
 ## 0. Статус решений и коррекций
 
-**Все PD-1…PD-20 — RESOLVED и СОХРАНЕНЫ** (H.7.3.2 не пересматривала
-решения — см. `H7_3_2_OWNER_DECISION_RESOLUTION.md`). Устранены три
-блокера РЕАЛИЗАЦИИ:
+**Все PD-1…PD-20 — RESOLVED и СОХРАНЕНЫ** (H.7.3.2/H.7.3.3 не
+пересматривают решения — см. `H7_3_2_OWNER_DECISION_RESOLUTION.md`
+(историческая) и `H7_3_3_CORRECTION_REPORT.md`). Итог четырёх
+коррекций H.7.3.3:
 
-1. **Блокер №1 (PD-20, watermark/RESET):** baseline-модель —
-   `epoch_baseline_version = ResetNotice.state_version_after − 1`
-   (существующий публичный якорь DC-2/H.3); после RESET первый
-   advance = baseline+1 (НЕ 1); монотонность H.3 state_version
-   сохранена; BASELINE_UNRESOLVED (fail-closed) для api-RESET без
-   якоря; смежность эпох +1.
-2. **Блокер №2 (PD-6/PD-20, цикл цена↔watermark):** причинность
-   ExecutionPrice проверяется ТОЛЬКО по публичным якорям сигнала
-   (DC-5) + объявленной provider-ом `price_source_policy`
-   {SAME_EVENT_LATER_POINT, LATER_EVENT}; watermark'и из проверки
-   цены удалены; advance-only протокол (advance(S) до контекста;
-   applied продвигается apply()); confirm_transition_applied удалён.
-3. **Блокер №3 (PD-8/PD-14, комиссии):** accrued-модель — entry fee
-   начисляется на позицию при OPENED и вычитается РОВНО один раз в
-   CLOSED (realized = gross − accrued_entry_fee − exit_fee);
-   period_pnl ≡ Σ CLOSED-delta; числовые примеры A–E.
+1. **CORRECTION-1 (PD-20, baseline новой эпохи):** якорная модель —
+   `reset_version_anchor = ResetNotice.state_version_after` (версия
+   САМОГО СБРОСА); первое ОБЫЧНОЕ событие новой эпохи ==
+   **state_version_after + 2** РОВНО — доказано фактическим кодом
+   H.3/H.5 (RESET→initialize — единственный выход; initialize
+   потребляет ещё +1 при сохранении эпохи), тестами принятых стадий
+   (test_b_lifecycle.py, test_f_event_loop.py) и динамической
+   трассировкой (`H7_3_3_RESET_VERSION_TRACE.md`); подтверждено как
+   "OPEN" до первого события; для начальной эпохи — first-observation
+   с нижней границей v ≥ 2 (зависимость bootstrap задокументирована);
+   BASELINE_UNRESOLVED (fail-closed) сохранён; смежность эпох +1.
+2. **CORRECTION-2 (единый порядок advance/context/apply):**
+   advance(S) ДО построения контекста; confirmed ==
+   (S.stream_epoch, S.state_version_after) РОВНО везде; applied
+   продвигается ТОЛЬКО успешным state-changing apply, ровно один
+   раз; advance — единственный канал подтверждения; повтор —
+   идемпотентный no-op; матрица 12 сценариев
+   (`H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md`).
+3. **CORRECTION-3 (fees):** три раздельных понятия —
+   `accrued_entry_fee` (непогашенная, ожидает закрытия),
+   `fees_paid_total` (ИСТОРИЧЕСКАЯ сумма, монотонна; при
+   RESET_CLEARING сохраняется без повторного начисления и двойного
+   списания; восстанавливается recover() бит-в-бит) и
+   `exit_fee_amount` (конкретного перехода); CLOSED ⇒ accrued == 0 И
+   fees_paid_total == entry+exit И realized == gross −
+   fees_paid_total; примеры A–E с checkpoints
+   (`H7_3_3_FEES_ACCOUNTING_VERIFICATION.md`).
+4. **CORRECTION-4 (manifest):** пересчёт количества документов —
+   30 .md + manifest = 31 файл; манифест — 30 записей; заголовок
+   синхронизирован (устранено расхождение H.7.3.2 «24» vs 25).
 
 Главный принцип: никаких скрытых решений, неявных fallback,
 автоматических предположений о цене/направлении/количестве/свежести;
 недостаток данных → явный fail-closed отказ с диагностируемой
-причиной.
+причиной; если публичные контракты не дают доказуемого ответа — это
+фиксируется как архитектурная зависимость, а не маскируется новой
+формулой.
 
 ## 1. Что такое Virtual Position Manager (и что НЕ)
 
@@ -63,7 +84,7 @@ VPM НЕ: генерирует сигналы; считает индикатор
 (N-12 — H.7.5); поддерживает partial close/пирамидинг (PD-2/PD-5);
 конвертирует валюты (PD-12); агрегирует кросс-экземплярно (PD-10).
 
-## 2. Состав поставки (26 файлов)
+## 2. Состав поставки (31 файл: 30 .md + manifest)
 
 ```
 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/
@@ -87,46 +108,57 @@ VPM НЕ: генерирует сигналы; считает индикатор
     ARCHITECTURE_REVIEW_REPORT.md           — итоговый аудит (обновлён)
     CHANGE_REPORT.md                        — изменения H.7.3.2 (обновлён)
     H7_3_1_OWNER_DECISIONS.md               — протокол H.7.3.1 (аннотация H.7.3.2)
-    EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md— baseline-модель; advance-only (обновлён)
+    EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md— якорная модель A+2; advance-only (обновлён)
     EXECUTION_PRICE_PROVENANCE_CONTRACT.md  — причинность по якорям сигнала (обновлён)
-    H7_3_2_CORRECTION_REPORT.md             — НОВЫЙ: протокол трёх блокеров
-    H7_3_2_CROSS_DOCUMENT_AUDIT.md          — НОВЫЙ: полный аудит 25 .md-документов
-    H7_3_2_OWNER_DECISION_RESOLUTION.md     — НОВЫЙ: сохранение PD-1…PD-20
-    SHA256_MANIFEST.txt                     — 25 записей (manifest исключён)
+    H7_3_2_CORRECTION_REPORT.md             — ИСТОРИЧЕСКИЙ протокол H.7.3.2 (аннотация H.7.3.3)
+    H7_3_2_CROSS_DOCUMENT_AUDIT.md          — ИСТОРИЧЕСКИЙ аудит H.7.3.2 (аннотация H.7.3.3)
+    H7_3_2_OWNER_DECISION_RESOLUTION.md     — ИСТОРИЧЕСКОЕ соответствие решений (аннотация)
+    H7_3_3_CORRECTION_REPORT.md             — НОВЫЙ: протокол коррекций CORRECTION-1…4
+    H7_3_3_CROSS_DOCUMENT_AUDIT.md          — НОВЫЙ: полный аудит 30 .md-документов
+    H7_3_3_RESET_VERSION_TRACE.md           — НОВЫЙ: фактическая трассировка версий/эпох
+    H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md — НОВЫЙ: матрица 12 сценариев протокола
+    H7_3_3_FEES_ACCOUNTING_VERIFICATION.md  — НОВЫЙ: проверка модели комиссий
+    SHA256_MANIFEST.txt                     — 30 записей (manifest исключён)
 ```
 
 ## 3. Порядок чтения
 
 1. Этот README (статус и границы).
-2. `H7_3_2_CORRECTION_REPORT.md` (что и почему исправлено — главная
-   точка входа H.7.3.2).
+2. `H7_3_3_CORRECTION_REPORT.md` (что и почему исправлено — главная
+   точка входа H.7.3.3) → `H7_3_3_RESET_VERSION_TRACE.md` (доказательства
+   CORRECTION-1) → `H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md` (CORRECTION-2)
+   → `H7_3_3_FEES_ACCOUNTING_VERIFICATION.md` (CORRECTION-3).
 3. `H7_3_2_OWNER_DECISION_RESOLUTION.md` (сохранение решений) →
    `OWNER_DECISION_MATRIX.md` → `H7_3_1_OWNER_DECISIONS.md`
    (первоначальные формулировки).
 4. `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` +
-   `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (два исправленных
-   контракта).
-5. `ACCOUNTING_AND_PNL_MODEL.md` (fee-модель + примеры A–E).
+   `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (исправленные контракты).
+5. `ACCOUNTING_AND_PNL_MODEL.md` (fee-модель v1.3 + примеры A–E).
 6. `ARCHITECTURE_H7_3.md` → `DATA_CONTRACTS_H7_3.md` → модели
    (POSITION/LIFECYCLE/EXECUTION) → RCP/IDEMPOTENCY/AUDIT.
 7. `PUBLIC_API_AND_DEPENDENCIES.md`, `DOWNSTREAM_INTEGRATION.md`.
-8. `H7_3_2_CROSS_DOCUMENT_AUDIT.md` (сверка всех инвариантов).
-9. ROADMAP / SAFETY / COMPATIBILITY / ARCHITECTURE_REVIEW_REPORT /
-   CHANGE_REPORT / OPEN_DECISIONS (архив).
+8. `H7_3_3_CROSS_DOCUMENT_AUDIT.md` (сверка всех инвариантов).
+9. ROADMAP / SAFETY / COMPATIBILITY / OWNER_DECISION_MATRIX /
+   ARCHITECTURE_REVIEW_REPORT / CHANGE_REPORT; архивы — OPEN_DECISIONS,
+   H7_3_1_OWNER_DECISIONS, H7_3_2_* (аннотированные исторические).
 
 ## 4. Статус и границы
 
-* Архитектура — [ФИНАЛИЗИРОВАНА: PD-1…PD-20 RESOLVED + три блокера
-  устранены]; все 25 документов описывают одну архитектуру H.7.3.2
-  (проверка — H7_3_2_CROSS_DOCUMENT_AUDIT.md; вердикт PASS).
+* Архитектура — [ФИНАЛИЗИРОВАНА: PD-1…PD-20 RESOLVED + коррекции
+  H.7.3.2/H.7.3.3 выполнены]; все 30 документов описывают одну
+  архитектуру H.7.3.3 (проверка — H7_3_3_CROSS_DOCUMENT_AUDIT.md;
+  вердикт PASS).
 * Изменённые файлы вне каталога H7.3: **0** (CHANGE_REPORT §5);
   код/тесты/секреты: отсутствуют; H2/H3/H5/H6/H7.0/H7.1/H7.2 не
   менялись; DC-1…DC-6 не менялись.
-* Прецеденты [ФАКТ] ссылаются на код базы 5f91686.
+* Прецеденты [ФАКТ] ссылаются на код баз 1237f7e/5f91686/b90e2f79.
 * Оставшиеся зависимости (обязательства glue/provider, вне VPM) —
-  H7_3_2_CORRECTION_REPORT §5: (1) api-ResetNotice-якорь версии;
-  (2) provider-политика same-event цен; (3) см. также будущие
-  стадии (H.7.4/H.7.5/H.7.6).
+  H7_3_3_CORRECTION_REPORT §5: (1) правило A+2 опирается на
+  публичные контракты жизненного цикла H.3/H.5 (переопределение —
+  только при их изменении владельцем); (2) bootstrap-версия эпохи 1
+  (first-observation, нижняя граница v ≥ 2); (3) api-ResetNotice-якорь
+  версии; (4) provider-политика same-event цен; (5) будущие стадии
+  (H.7.4/H.7.5/H.7.6).
 * Данная поставка — архитектурная редакция для последующей
   независимой проверки владельцем (не «принятая» и не «протестированная
   локально» стадия).

@@ -1,399 +1,369 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # EVENT_ORDERING_AND_FRESHNESS_PROTOCOL — СТРОГИЙ ПРОТОКОЛ ПОРЯДКА СОБЫТИЙ И СВЕЖЕСТИ (PD-20)
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY /
-ARCHITECTURE ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
-**Статус:** [УТВЕРЖДЕНО РЕШЕНИЕМ ВЛАДЕЛЬЦА PD-20; редакция H.7.3.2
-устраняет Блокер №1 (watermark/RESET) и Блокер №2 (циклическая
-зависимость ExecutionPrice)]. Реализует строгую per-event advancement
-model. НЕ ослабляет H7.2.3 (F-1: строгое равенство
-`context.stream_epoch == signal.stream_epoch` И
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections &
+Protocol Consistency Verification; DOCUMENTATION ONLY / ARCHITECTURE
+ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Статус:** [УТВЕРЖДЕНО РЕШЕНИЕМ ВЛАДЕЛЬЦА PD-20; редакция H.7.3.3
+устраняет CORRECTION-1 (baseline новой эпохи подтверждён фактическим
+поведением H.3/H.5 — см. `H7_3_3_RESET_VERSION_TRACE.md`) и
+CORRECTION-2 (единый канонический порядок advance/context/Risk Gate/
+apply — см. `H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md`)]. Реализует
+строгую per-event advancement model. НЕ ослабляет H7.2.3 (F-1:
+строгое равенство `context.stream_epoch == signal.stream_epoch` И
 `context.state_version == signal.state_version_after` [ФАКТ
-DATA_CONTRACTS_H7_2 §F-1]). Изменения против H.7.3.1 — §9; полный
-протокол коррекции — `H7_3_2_CORRECTION_REPORT.md`.
+DATA_CONTRACTS_H7_2 §F-1]). Изменения против H.7.3.2 — §9.
 
 ---
 
-## 0. Ключевые факты H.3, на которых построен протокол [ФАКТ]
+## 0. Факты H.3/H.5, на которых построен протокол [ФАКТ, подтверждены кодом, тестами принятых стадий и трассировкой]
 
-1. `state_version` монотонен +1 на КАЖДОЕ обработанное событие
-   (instance.py:504,576) — БЕЗ обнуления.
-2. RESET (event-триггер): `state_version_after = old + 1`,
-   `stream_epoch_after = old_epoch + 1`; `EventProcessingResult`
-   несёт НОВУЮ эпоху и версию (instance.py:575-596).
-3. RESET (api-триггер): те же инварианты (instance.py:386-389,
-   355-364).
-4. `ResetNotice` (DC-2) — публичный контракт с полями
-   `stream_epoch_after: int` и **`state_version_after:
-   Optional[int]`** [ФАКТ notices.py:108-115]; Reader заполняет
-   `state_version_after` из DispatchOutcome H.3 [ФАКТ
-   reader.py:961-968]; для trigger="api" поле может быть None
-   (nullable by contract).
-5. DC-5 SignalRecord несёт `event_id`, `sequence_number`,
+Полная трассировка с таблицей переходов, ссылками на код/тесты и
+примерами — `H7_3_3_RESET_VERSION_TRACE.md`. Сводка:
+
+1. `state_version` монотонен +1 на КАЖДУЮ операцию, потребляющую
+   версию; события обрабатываются только в статусе ACTIVE
+   (instance.py:405-407).
+2. `initialize()` из CREATED: state_version = 1, epoch = 1
+   (instance.py:312-314); из RESET: state_version = prev + 1, epoch
+   СОХРАНЯЕТСЯ (instance.py:307-311) — «RESET — поток сохраняется».
+3. RESET (api, instance.py:355-391; событие RESET_REQUESTED,
+   instance.py:536-597): state_version → prev+1 (ЯКОРЬ СБРОСА, A),
+   epoch → prev_epoch+1, статус → RESET; trace-запись и
+   EventProcessingResult(kind="reset") несут state_version_after = A,
+   stream_epoch_after = E+1.
+4. **Единственный выход из RESET — initialize()**
+   (lifecycle.py:70-71 LIFECYCLE_TRANSITIONS; lifecycle.py:33-34
+   «допускает ровно один выход — initialize()»); docstring
+   _process_reset_event: «продолжение — initialize() + start()»
+   (instance.py:552-553). H.5 R-5: «RESET -> reinitialize() ->
+   INITIALIZED -> activate() -> ACTIVE» (lifecycle_controller.py:35-36);
+   reinitialize возвращает ПУБЛИЧНЫЙ ReinitializeResult со
+   state_version_after = A+1, stream_epoch_after = E+1
+   (lifecycle_controller.py:55-69).
+5. Следствие (проверено тестами test_b_lifecycle.py:88-152: init=1,
+   событие=2, reset=3, initialize=4, первое событие=5; тестом H.5
+   test_f_event_loop.py:393-398: reinit.state_version_after ==
+   pre_reset+2; динамической трассировкой
+   scripts/h733_reset_trace.py): **первый ОБЫЧНЫЙ event/DecisionEvent
+   новой эпохи несёт state_version_after = A + 2, где A =
+   ResetNotice.state_version_after**. Версии A (сам сброс) и A+1
+   (обязательный initialize) потребляются БЕЗ DecisionEvent — они
+   невидимы downstream (сброс виден через ResetNotice; initialize —
+   только через ReinitializeResult на стороне glue).
+6. `ResetNotice` (DC-2): `stream_epoch_after: int`,
+   `state_version_after: Optional[int]` [ФАКТ notices.py:108-115;
+   reader.py:961-968 заполняет из DispatchOutcome]. Для
+   trigger="event" якорь присутствует всегда; для trigger="api" —
+   nullable.
+7. Первый event свежего экземпляра (эпоха 1): state_version_after = 2
+   (initialize(CREATED) потребляет 1; трассировка, шаги 2-4) — либо,
+   при bootstrap из snapshot-restore, snapshot_version + 1
+   (restore заменяет состояние VERBATIM, instance.py:736-742;
+   трассировка D: restore=3, первое событие=4).
+8. start/pause/resume/snapshot состояние НЕ меняют; restore_snapshot
+   заменяет состояние verbatim (без потребления версии); fail()
+   состояние сохраняет; повторный RESET возможен только через
+   initialize (RESET→reset запрещён таблицей); повторный initialize
+   из INITIALIZED запрещён (таблица).
+9. DC-5 SignalRecord несёт `event_id`, `sequence_number`,
    `stream_epoch`, `state_version_after` [ФАКТ model.py:173-177].
 
-## 1. Модель watermark (исправление Блокера №1)
+## 1. Модель watermark (CORRECTION-1 — РЕШЕНИЕ)
 
 ### 1.1. Структура
 
 Состояние VPM на экземпляр:
 
 ```
-confirmed_watermark: (stream_epoch, state_version)
-    — последний ПОДТВЕРЖДЁННЫЙ событийный якорь: все события H.3
-      со state_version ≤ confirmed.state_version (в пределах
-      confirmed.stream_epoch и всех предыдущих эпох) обработаны
-      конвейером и отражены в состоянии VPM
+confirmed_watermark: (stream_epoch, state_version) | OPEN
+    — последний ПОДТВЕРЖДЁННЫЙ событийный якорь текущей эпохи;
+      OPEN = эпоха открыта (RESET подтверждён), но ни одно обычное
+      событие ещё не подтверждено
 applied_watermark: (stream_epoch, state_version) | None
-    — событийный якорь последнего события, породившего успешный
-      state-changing позиционный переход (OPENED/CLOSED/RESET_CLEARING)
-epoch_baseline_version: int | None
-    — для КАЖДОЙ текущей эпохи: state_version ПОСЛЕДНЕГО события
-      предыдущей эпохи (= baseline, с которого начинается отсчёт
-      подтверждений новой эпохи); None только для первой эпохи
-      (baseline = 0: отсчёт с 1)
+    — якорь последнего события с успешным state-changing переходом
+reset_version_anchor: int | None
+    — A = state_version ПОСЛЕ сброса, открывшего текущую эпоху
+      (= ResetNotice.state_version_after); None только если якорь
+      недоступен (BASELINE_UNRESOLVED)
 ```
 
-### 1.2. Правило непрерывности (сплошной префикс)
+Внутри эпохи confirmed растёт строго +1 ПО ОБЫЧНЫМ событиям: версии
+A (сброс) и A+1 (обязательный initialize) в подтверждениях НЕ
+участвуют — они не порождают DecisionEvent (§0.5). Поэтому
+**DecisionEvent-цепочка эпохи начинается с A+2**.
 
-Для события E с якорем `(E.stream_epoch, E.state_version_after)`
-внутри текущей эпохи подтверждение сплошное ⇔:
+### 1.2. Правило непрерывности (сплошной префикс обычных событий)
+
+Для события E текущей эпохи подтверждение сплошное ⇔:
 
 ```
-E.stream_epoch == confirmed.stream_epoch  (та же эпоха)
-И E.state_version_after == confirmed.state_version + 1
+E.stream_epoch == confirmed.stream_epoch
+И (первое событие эпохи: E.state_version_after == A + 2, см. §1.3)
+ИЛИ (последующие:   E.state_version_after == confirmed.version + 1)
 ```
 
-Для ПЕРВОГО события новой эпохи (см. §1.3): continuity-порог —
-`epoch_baseline_version`, а не `confirmed.state_version` (значение
-предыдущей эпохи не сравнивается напрямую: версии сквозные, эпохи
-раздельные).
+Монотонность H.3 сохранена; сквозная нумерация между эпохами НЕ
+сравнивается напрямую (граница эпохи — через якорь сброса §1.3).
 
-**Монотонность state_version сохраняется** (H.3 не меняется):
-после RESET с baseline=153 первым событием новой эпохи будет
-version 154 — протокол принимает 154 (НЕ 1). Ложный GAP_DETECTED
-исключён.
+### 1.3. Открытие эпохи: RESET и baseline (CORRECTION-1 — ответ на ТЗ)
 
-### 1.3. Смена эпох: RESET и epoch baseline (ответ на §3.3 ТЗ)
-
-1. **Как VPM узнаёт начальную версию новой эпохи.** Из
-   `ResetNotice.state_version_after` — публичного якоря DC-2
-   [ФАКТ]: Reader заполняет его H.3-значением версии ПОСЛЕ сброса
-   (= последней версии предыдущей эпохи + 1; H.3 reset: new =
-   old+1). VPM вычисляет:
-   `epoch_baseline_version = notice.state_version_after - 1`
-   (версия последнего события старой эпохи). Обоснование корректно
-   для обоих триггеров: event-reset несёт new=old+1 [ФАКТ
-   instance.py:576]; api-reset — те же инварианты [ФАКТ 386-389].
+1. **Как VPM узнаёт исходную версию первой записи новой эпохи.**
+   Из публичного якоря DC-2: `A = ResetNotice.state_version_after`.
+   Детерминированное правило (ДОКАЗАНО, §0.3-§0.5): первое обычное
+   событие эпохи несёт `state_version_after == A + 2`. Доказательство:
+   (а) сброс потребляет A [instance.py:577-579, 379-383]; (б)
+   единственный выход из RESET — initialize() [lifecycle.py:70-71,
+   33-34], который потребляет ровно A+1 и сохраняет эпоху
+   [instance.py:307-311]; (в) start() состояние не меняет; (г)
+   process_event только в ACTIVE [instance.py:405-407] и потребляет
+   +1; (д) никакая другая операция не потребляет версию, оставаясь
+   в эпохе E+1 (restore заменяет состояние verbatim —
+   instance.py:736-742 — и любой снапшот этой же эпохи может иметь
+   версию только A+1, снят после обязательного initialize; снапшоты
+   статуса RESET запрещены [lifecycle.py:37-40]); (е) подтверждено
+   тестами принятых стадий (test_b_lifecycle.py:88-152;
+   test_f_event_loop.py:393-398) и динамической трассировкой
+   (H7_3_3_RESET_VERSION_TRACE.md, сценарии A/B/C/E).
 2. **Как ResetNotice связывается с новой эпохой и состоянием H.3.**
    `notice.stream_epoch_after` — новая эпоха [ФАКТ];
-   `notice.state_version_after` — версия после сброса. on_reset()
-   устанавливает: `epoch_baseline_version =
-   notice.state_version_after − 1`; watermark'и →
-   `(notice.stream_epoch_after, epoch_baseline_version)` —
-   «в новой эпохе пока не подтверждено НИЧЕГО после baseline».
-   applied_watermark → None (новая эпоха — переходов нет).
+   `notice.state_version_after` — якорь A. on_reset(): epoch :=
+   stream_epoch_after (смежность +1 обязательна — §1.3.5);
+   reset_version_anchor := A; confirmed := OPEN; applied := None.
 3. **Как устанавливается начальная точка подтверждения.** Первое
-   подтверждение новой эпохи обязано быть
-   `advance(rid, epoch_after, v)`, где
-   `v == epoch_baseline_version + 1` — первый СТРОГО следующий
-   событийный якорь новой эпохи. Сравнение с confirmed предыдущей
-   эпохи НЕ выполняется (baseline — единая опорная точка).
+   подтверждение новой эпохи: `advance(rid, epoch_after, v)` с
+   `v == A + 2` РОВНО (первый ОБЫЧНЫЙ event). v == A или v == A+1
+   невозможны от обычного события (эти версии потреблены сбросом и
+   initialize и DecisionEvent не порождают) → такое advance
+   отклоняется как протокольное нарушение (GAP-класс). Версии
+   внутри (A, A+2) между сбросом и первым событием НЕ могут быть
+   пропущены обычными событиями (доказательство §1.3.1(д)).
 4. **Как проверяется последовательность первых и последующих
-   событий.** Первое событие: `v == epoch_baseline_version + 1`;
-   каждое следующее: `v == confirmed.state_version + 1` (§1.2).
-   Сквозная монотонность H.3 гарантирует, что baseline+1, +2, …
-   последовательны.
+   событий.** Первое: v == A+2; каждое следующее:
+   v == confirmed + 1 (§1.2). Повторная доставка уже подтверждённого
+   v ≤ confirmed — идемпотентный no-op (§5 F-2).
 5. **Как отличить переход между эпохами от пропуска внутри эпохи.**
-   Смена эпох легальна ТОЛЬКО через on_reset(ResetNotice) с
-   `stream_epoch_after == confirmed.stream_epoch + 1` (следующая
-   эпоха; смежность обязательна — «перепрыгивание» эпох через
-   ResetNotice с stream_epoch_after ≥ +2 отклоняется как
-   EPOCH_MISMATCH: H.3 инкрементирует эпоху строго на 1 [ФАКТ]).
-   Любое advance/apply с `stream_epoch != текущей` отклоняется
-   (EPOCH_MISMATCH) — событие «чужой» эпохи не может ни подтвердить
-   префикс, ни притвориться сменой эпохи. Пропуск внутри эпохи
-   (advance с v > confirmed+1) — GAP_DETECTED (fail-closed).
+   Смена эпох — ТОЛЬКО через on_reset(ResetNotice) со смежностью
+   `stream_epoch_after == текущая + 1` (H.3 инкрементирует эпоху
+   строго на 1 за сброс [ФАКТ]; «перепрыгивание» и устаревшие
+   notices → EPOCH_MISMATCH). advance/apply с чужой эпохой →
+   EPOCH_MISMATCH. Пропуск внутри эпохи (v > confirmed+1 после
+   открытия) → GAP_DETECTED. Отдельно: путь «reset → initialize →
+   restore_snapshot(чужой эпохи)» меняет эпоху состояния в обход
+   notice → первые события придут с чужой эпохой → EPOCH_MISMATCH
+   (fail-closed; владелец-restore — вне протокола, §1.3.8).
 6. **Как восстанавливаются watermark после replay.** recover()
-   восстанавливает state-changing переходы, диагностические записи,
-   ОБА watermark'а И `epoch_baseline_version` каждой встреченной
-   эпохи: replay on_reset-записей журнала восстанавливает baseline
-   по той же формуле §1.3.2 (запись содержит полный ResetNotice
-   payload [ФАКТ-прецедент journal.as_dict]); state-changing
-   переходы восстанавливают applied/confirmed. Итоговое состояние
-   бит-в-бит идентично состоянию до перезапуска (N-23).
+   восстанавливает переходы, диагностики, ОБА watermark'а, якорь A
+   текущей эпохи и статус OPEN/подтверждено — из журнала
+   (reset-наблюдения несут якорь; подтверждения обычных событий —
+   journaled advance-записи). Бит-в-бит (N-23).
 7. **Повторные RESET и устаревшие ResetNotice.** Повтор
-   (rid, stream_epoch_after) — no-op + `position_reset_observation`
-   (Reader выдаёт RESET ровно один раз [ФАКТ reader.py:956-960];
-   no-op — защита глубины). Устаревший (`stream_epoch_after ≤
-   текущей эпохи`) — `PositionStateError` (EPOCH_MISMATCH;
-   зеркало H.7.0/H.7.2.3). RESET «вперёд» (≥ +2) — PositionStateError
-   (см. п.5).
-8. **Как исключается принятие произвольной начальной версии.**
-   baseline выводится ТОЛЬКО из публичного якоря DC-2
-   (`ResetNotice.state_version_after`), заполненного Reader'ом из
-   DispatchOutcome H.3 [ФАКТ reader.py:964]; VPM не принимает
-   версию «со слов» glue. Если `notice.state_version_after is None`
-   (trigger="api" без якоря) — **fail-closed ветка** §1.4.
+   (rid, stream_epoch_after) — no-op + observation; устаревший
+   (epoch_after ≤ текущей) и «перепрыгивающий» (≥ +2) →
+   EPOCH_MISMATCH. Последовательные сбросы без событий между ними:
+   каждая пара reset+initialize потребляет 2 версии; правило
+   «первое событие == A+2» действует для КАЖДОГО notice своей эпохи
+   (трассировка C: notice 15 → первое событие 17).
+8. **Как исключается принятие произвольной начальной версии.** VPM
+   НЕ принимает «первую наблюдённую версию» как baseline в
+   пост-reset эпохах (никакого first-observation-anchoring там) —
+   правило A+2 детерминировано публичными контрактами H.3/H.5
+   (§1.3.1). Если `notice.state_version_after is None` (api-сброс
+   без якоря) → **BASELINE_UNRESOLVED**: экземпляр блокирован
+   (advance/apply → PositionStateError) до RESET с якорем или
+   recover; VPM не угадывает A. Недостающая зависимость: glue-контур
+   передаёт state_version_after в api-ResetNotice (данные есть в
+   DispatchOutcome api-сброса [ФАКТ instance.py:386-389]; поле DC-2
+   существует и Optional — изменение контракта не требуется).
+   **Начальная эпоха (эпоха 1, сброса не было):** первого якоря не
+   существует; действует first-observation-anchoring С нижней
+   границей v ≥ 2 (доказуемо: initialize(CREATED) даёт версию ≥ 1,
+   любое событие потребляет +1 → первый event ≥ 2; трассировка A:
+   init=1, первое событие=2). Точное значение зависит от bootstrap
+   владельца (свежий init → 2; restore из snapshot →
+   snapshot_version+1 — трассировка D) и из публичных downstream-
+   контрактов невыводимо → зафиксировано как архитектурная
+   зависимость (H7_3_3_RESET_VERSION_TRACE §5): окно между началом
+   эпохи 1 и первым подтверждённым событием опирается на
+   T-1-гарантию glue (та же доверенная граница, что и весь PD-20);
+   строгость повышается опциональным bootstrap-якорем glue
+   (рекомендация: glue фиксирует версию состояния до первого события
+   из публичного state_payload H.3 и передаёт её владельцу/аудиту;
+   VPM-параметр не требуется).
 
-### 1.4. Api-reset без state_version_after (fail-closed ветка)
+### 1.4. Инварианты watermark
 
-`ResetNotice.state_version_after` nullable by contract для
-trigger="api" [ФАКТ notices.py]. Правила:
-
-* `state_version_after` передан (не None): baseline =
-  значение − 1 (§1.3.1) — штатный путь.
-* `state_version_after is None`: VPM НЕ может вычислить baseline из
-  доверенного источника. Экземпляр переводится в статус
-  **BASELINE_UNRESOLVED** (под-статус UNRECOVERED-семантики):
-  все advance/apply возвращают `PositionStateError`
-  (BASELINE_UNRESOLVED); контексты не строятся; диагностика
-  `protocol_violation / BASELINE_UNRESOLVED` в журнал. Выход —
-  ТОЛЬКО следующий RESET с полным якорем (владелец повторяет сброс
-  через событийный путь, где исход всегда несёт версию [ФАКТ]) или
-  полный recover() из журнала с последующим событийным RESET.
-  Недостающая зависимость зафиксирована: **для полного покрытия
-  api-RESET'ов полезно, чтобы glue-контур владельца передавал в
-  ResetNotice фактическую H.3-версию** (данные есть в DispatchOutcome
-  api-сброса [ФАКТ instance.py:386-389]); это обязательство glue, НЕ
-  изменение контракта DC-2 (поле уже существует и Optional).
-  VPM никогда не угадывает baseline (никаких «confirmed+1»,
-  «1», «с предыдущей эпохи» — все эти пути = GAP-риск/подмена).
-
-### 1.5. Инварианты watermark
-
-1. `applied ≤ confirmed` (лексикография (epoch, version)); переход
-   применяется только к подтверждённому событию (§3 шаг 6).
-2. Watermark'и и baseline — мутабельное состояние: очищаются при
-   RESET, восстанавливаются replay'ем, входят в state_snapshot().
+1. `applied ≤ confirmed` (лексикография; переход применяется только
+   к подтверждённому событию — §3).
+2. Внутри эпохи confirmed растёт строго +1 по обычным событиям от
+   A+2 (первое) — иначе fail-closed.
 3. Никаких значений «по умолчанию»: до первого события эпохи
-   confirmed = (epoch, baseline) — «ничего после baseline не
-   подтверждено».
-4. RESET не обходит контроль последовательности: (а) смена эпох
-   только через валидный ResetNotice (смежность +1); (б) внутри
-   новой эпохи сплошность от baseline; (в) baseline сам — из
-   доверенного якоря H.3 (§1.3.8); (г) все события старой эпохи
-   после RESET отклоняются (EPOCH_MISMATCH) — повторная доставка
-   старых событий ничего не подтверждает.
+   confirmed = OPEN; якорь эпохи 1 — first-observation (§1.3.8).
+4. RESET не обходит контроль последовательности: смежность эпох
+   +1; правило A+2; якорь — из доверенного публичного источника;
+   события старых эпох отклоняются; BASELINE_UNRESOLVED без якоря.
 
 ## 2. Роли и обязанности
 
 | Участник | Обязанность (PD-20) |
 |---|---|
-| **Glue/оркестрация** | единственный владелец порядка: доставляет элементы потока H.7.0 в T-1-порядке; подтверждает КАЖДОЕ обработанное событие через `advance()` (включая события, породившие сигналы без вердикта); вызывает `apply()` ТОЛЬКО после RiskVerdict; доставляет ResetNotice ДО элементов новой эпохи; получает ExecutionPrice от доверенного provider и передаёт в apply() |
-| **VPM** | ведёт watermark'и + baseline; подтверждает префикс только по явным advance(); применяет переходы только после вердикта и только к подтверждённым событиям; валидирует причинность цены по якорям СИГНАЛА (не по watermark'ам — §4); fail-closed на все нарушения |
-| **RiskContext adapter (glue)** | строит контекст ТОЛЬКО при подтверждённом префиксе; строго якоря текущего сигнала (F-1) |
-| **Risk Gate (H7.2.3)** | проверяет переданный контекст (класс A/B; F-1) — НЕ меняется |
+| **Glue/оркестрация** | T-1-порядок доставки; после RESET — обязательная цепочка reinitialize+activate (H.5 R-5) до первого события; подтверждает КАЖДОЕ обработанное обычное событие через advance(); вызывает apply() только после RiskVerdict; доставляет ResetNotice до событий новой эпохи; получает ExecutionPrice от доверенного provider |
+| **VPM** | watermark'и + якорь A; подтверждение только по advance(); переходы только после вердикта; валидация цены по якорям СИГНАЛА (без watermark-зависимости); fail-closed на нарушения |
+| **RiskContext adapter (glue)** | контекст только при confirmed == (S.epoch, S.version_after); строго якоря сигнала (F-1) |
+| **Risk Gate (H7.2.3)** | проверка переданного контекста — НЕ меняется |
 
-## 3. Канонический конвейер (ответ на §4.3 ТЗ; 10 шагов)
+## 3. Канонический конвейер (CORRECTION-2 — единый порядок; 10 шагов)
 
-Разделены четыре независимых понятия (§4.2 ТЗ): **A** подтверждение
-предшествующего префикса (advance для событий ДО S); **B** происхождение
-и причинная валидность ExecutionPrice (проверка по якорям сигнала —
-§4); **C** подтверждение обработки текущего сигнала S (advance(S));
-**D** подтверждение применения перехода (applied_watermark — внутри
-apply()). Никакой цикличности: цена не зависит от watermark'ов;
-advance(S) не требуется до apply(S) — наоборот, apply сам требует
-`confirmed == S.state_version_after − 1` (префикс до S), а advance(S)
-приходит ПОСЛЕ.
+Четыре независимых понятия: **A** подтверждение события (advance);
+**B** причинная валидность ExecutionPrice (по якорям сигнала); **C**
+подтверждение обработки ТЕКУЩЕГО сигнала = тот же advance(S) до
+контекста; **D** применение перехода (applied_watermark — только
+внутри успешного state-changing apply()). Никакой цикличности.
 
 ```
-Шаг 1  glue: получить следующий элемент потока (T-1) — DecisionEvent(S)
-Шаг 2  glue: interpreter.interpret(S) → SignalRecord (DC-5)
-Шаг 3  glue: для события S вызвать vpm.advance(rid, S.stream_epoch,
-           S.state_version_after)  ← подтверждение полноты ПРЕФИКСА
-           (все события ДО S уже подтверждены предыдущими шагами 3/8)
-Шаг 4  (проверка префикса для контекста — §3.1) если префикс неполон —
-           контекст НЕ строится (fail-closed; разделы не объявлены)
-Шаг 5  adapter: build RiskContext для S (якоря сигнала: F-1 строго)
-       risk_gate.check(signal, context) → RiskVerdict (H7.2.3)
-Шаг 6  если verdict.allowed:
+Шаг 1  glue: получить SignalRecord S (элемент потока H.7.0)
+Шаг 2  glue: структурная валидация S (DC-5; self-hash; signal_kind)
+Шаг 3  glue: vpm.advance(rid, S.stream_epoch, S.state_version_after)
+           — ЕДИНОЕ подтверждение события (для первого события эпохи:
+           v == A+2; далее v == confirmed+1; повтор — no-op)
+Шаг 4  glue: проверить confirmed == (S.stream_epoch, S.state_version_after)
+           РОВНО (после шага 3 выполнено по построению); иначе —
+           протокольное нарушение glue, контекст не строится
+Шаг 5  adapter: build RiskContext (F-1 СТРОГО:
+           context.stream_epoch == S.stream_epoch;
+           context.state_version == S.state_version_after)
+       risk_gate.check(signal, context) → RiskVerdict
+Шаг 6  verdict.allowed == False → позиционного изменения НЕТ
+           (Ledger фиксирует отказ); событие уже подтверждено шагом 3
+Шаг 7  verdict.allowed == True:
            glue получает ExecutionPrice от доверенного provider
-           (ссылка на сигнал: signal_decision_sha256; причинность — §4)
-           vpm.apply(signal, verdict, execution_price, view, ts)
-           — apply требует confirmed == S.state_version_after − 1
-             (префикс до S подтверждён; само S ещё НЕ подтверждено —
-             оно и не должно быть: переход S применяется ПОСЛЕ вердикта)
-           — успешный state-changing переход продвигает
-             applied_watermark → (S.epoch, S.state_version_after)
-       иначе (allowed=False): переход запрещён (Ledger фиксирует);
-           событие S уже подтверждено шагом 3 — префикс полон
-Шаг 7  apply внутренне: все проверки (стражи §5) → переход или
-           диагностический исход (без изменения состояния)
-Шаг 8  glue: если шаг 3 НЕ был выполнен для S (порядок «apply-первым»
-           не используется в v1 — см. примечание), подтвердить S
-           отдельным advance(S) — идемпотентно (§5 F-2)
-Шаг 9  (итоговая последовательность) подтверждённый префикс теперь
-           включает S: confirmed == (S.epoch, S.state_version_after)
-Шаг 10 watermark'и согласованы: applied ≤ confirmed; следующий
-           сигнал начинает с шага 1
+       vpm.apply(signal, verdict, execution_price, view, ts):
+           стражи 0–9 (POSITION_LIFECYCLE §3): связка пары;
+           decision не в state-registry; подтверждение события
+           (confirmed == S-якоря — шаг 4); валидация цены ПО ЯКОРЯМ
+           СИГНАЛА (эпоха; decision-связь; state_version ≥
+           S.state_version_after; price_source_policy) — БЕЗ
+           watermark-зависимости; precision
+Шаг 8  apply внутренне: переход или диагностический исход
+Шаг 9  успешный state-changing переход → applied_watermark :=
+           (S.epoch, S.state_version_after) РОВНО НА ЭТОМ ШАГЕ
+           (внутри apply; диагностические исходы applied НЕ двигают)
+Шаг 10 watermark'и согласованы (applied ≤ confirmed; событие S
+           подтверждено ОДИН раз — шаг 3; повторный advance(S) —
+           no-op); следующий сигнал — с шага 1
 ```
 
-**Примечание к шагам 3/8 (канонический порядок v1).** glue ПОДТВЕРЖДАЕТ
-событие S (шаг 3) сразу после его интерпретации, ДО построения
-контекста: это гарантирует, что состояние VPM при построении
-контекста отражает «все события до S обработаны; S обработан
-конвейером, но переход S ещё НЕ применён к позиции» — именно
-состояние, корректное для F-1-контекста сигнала S. Переход S
-применяется на шаге 6 ПОСЛЕ вердикта (PD-20: «текущий сигнал не
-должен предварительно применяться до Risk Gate evaluation» —
-позиционного применения нет; advance НЕ является позиционным
-применением: он подтверждает ОБРАБОТКУ СОБЫТИЯ конвейером H.3–H.6,
-а не позиционный переход VPM). Ключевое разделение: confirmed —
-событийная обработка; applied — позиционные эффекты. Ниже §5-инвариант
-I-3 фиксирует согласованность.
+**Ключевая семантика (CORRECTION-2):**
+
+* `advance()` — ЕДИНСТВЕННЫЙ канал подтверждения событий: вызывается
+  ДО построения контекста (шаг 3), для ЛЮБОГО обработанного обычного
+  события (с сигналом или без). `confirmed == S.version_after`
+  гарантируется самим фактом шага 3 — отдельная проверка
+  «confirmed == version − 1» ЗАПРЕЩЕНА (устаревшая семантика
+  «confirmed ≥ version_after − 1» удалена из всех документов пакета;
+  везде точное равенство после advance).
+* Двойное продвижение одного события невозможно: повторный advance —
+  no-op (§5 F-2); повторный apply — state-registry (PD-17).
+* `applied` продвигается ТОЛЬКО при успешном state-changing переходе
+  (шаг 9); при диагностическом/отказном apply applied НЕ меняется.
+* Диагностические отказы цены/данных — retry до финального исхода;
+  событие остаётся подтверждённым (шаг 3), позиция не меняется.
+* Восстановление: replay восстанавливает confirmed/applied/якорь;
+  после ошибки слоя — RESET.
 
 ### 3.1. Полнота префикса для построения контекста
 
-Префикс для сигнала S подтверждён ⇔
-`confirmed ≥ (S.stream_epoch, S.state_version_after)` (лексикография
-(epoch, version)) И `confirmed.stream_epoch == S.stream_epoch`.
-
-Арифметика: state_version растёт +1 на событие [ФАКТ]; advance(S)
-подтверждает обработку S; поэтому после шага 3 confirmed == (epoch_S,
-version_S) и контекст строится на состоянии «все события до S
+Контекст для S строится ⇔ `confirmed == (S.stream_epoch,
+S.state_version_after)` РОВНО (после advance(S) шага 3). Неравенства
+«≥»/«−1» из предыдущих редакций удалены: строгое равенство —
+единственная каноническая семантика (последовательный glue делает
+равенство достижимым всегда; отклонение — нарушение порядка glue →
+fail-closed). Состояние VPM в момент контекста: «все события до S
 включительно обработаны конвейером; позиционный переход S не
-применён» (применение — после вердикта, шаг 6). Эквивалентная
-формулировка для apply(): `confirmed == (S.epoch, S.version_after)`
-ДО вызова apply — префикс полон (advance(S) уже выполнен шагом 3).
+применён» (применение — после вердикта, шаги 7-9). F-1 не ослаблен.
 
-Совместимость с H.7.3.1-формулой «confirmed ≥ S.version_after − 1»:
-H.7.3.1 подтверждал S ПОСЛЕ apply; H.7.3.2 подтверждает ДО контекста
-(шаг 3) — оба порядка дают одно и то же инвариантное состояние на
-момент построения контекста («переход S не применён»), но порядок
-H.7.3.2 устраняет циклическую зависимость (цена/apply больше не
-зависят от «подтверждения S после apply») и упрощает шаг 6.
+## 4. Причинность ExecutionPrice — БЕЗ watermark-зависимости
 
-## 4. Причинность ExecutionPrice — БЕЗ watermark-зависимости (Блокер №2)
+(Без изменений против H.7.3.2; сводка. Полный контракт —
+EXECUTION_PRICE_PROVENANCE_CONTRACT.md §3.)
 
-Валидность цены — НЕВЗАИМНО независимое понятие (§4.2 ТЗ, пункт B),
-проверяемое ТОЛЬКО против публичных якорей сигнала (DC-5 [ФАКТ]) и
-эпохи — НЕ против confirmed/applied watermark'ов:
-
-1. `execution_price.stream_epoch == S.stream_epoch` (строго; иначе
-   PRICE_EPOCH_MISMATCH);
-2. `execution_price.signal_decision_sha256 == S.decision_sha256`
-   (цена принадлежит именно этому сигналу; иначе
-   PRICE_SIGNAL_MISMATCH);
-3. `execution_price.state_version ≥ S.state_version_after` — цена
-   сформирована на состоянии, достигнутом не раньше формирования
-   сигнала (цена «до сигнала» = look-ahead-класс;
-   PRICE_CAUSALITY_REJECTED);
-4. **price_source_policy** (поле ExecutionPrice, закрытый словарь):
-   * `SAME_EVENT_LATER_POINT` — цена из того же события, что и
-     сигнал (event_id/sequence_number цены == событию сигнала),
-     но в более поздней точке принятия решения (например, close
-     свечи, ПО КОТОРОМУ сформирован сигнал — допустимо ТОЛЬКО
-     если сигнал не использует сам close в предикатах; политика
-     принадлежит provider, VPM только фиксирует метку);
-   * `LATER_EVENT` — цена из события, СТРОГО ПОСЛЕДУЮЩЕГО за
-     событием сигнала в той же эпохе:
-     `execution_price.event_id != S.event_id` И
-     `execution_price.sequence_number > S.sequence_number` И
-     `execution_price.state_version > S.state_version_after`
-     (next-bar-open/next-tick — домен provider/H.7.5; H.7.3 цену
-     не выбирает, только проверяет заявленную причинность).
-     Нарушение заявленной политики → PRICE_CAUSALITY_REJECTED.
-   Запрещённые сочетания (любое → отказ): цена из события,
-   ПРЕДШЕСТВУЮЩЕГО сигналу; произвольное событие без declared
-   policy; MARK_PRICE как execution; цена «из будущего», не
-   связанная с сигналом (нет signal_decision_sha256-связи).
-5. Верхней границы по state_version НЕТ (цена будущего события
-   легальна как LATER_EVENT; контроль — только «не раньше сигнала»
-   + declared policy). Watermark'и в проверке цены НЕ участвуют
-   (устранена циклическая зависимость H.7.3.1: «state_version ≤
-   confirmed_after_S» удалено — см. §9).
-
-Отсутствие/невалидность цены → диагностический отказ
-(EXECUTION_PRICE_REJECTED / PRICE_*): состояние не меняется,
-state-changing idempotency slot НЕ занимается, повтор после
-получения корректной цены допустим (PD-6/PD-15/PD-17). Никаких
-fallback (FORBIDDEN_PRICE_FALLBACKS — provenance-контракт §5).
-
-Полный контракт полей цены (включая price_time/time_policy,
-slippage/normalization provenance, identity-хеш) —
-`EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (редакция H.7.3.2).
+1. `execution_price.stream_epoch == S.stream_epoch` (строго);
+2. `signal_decision_sha256 == S.decision_sha256`;
+3. `state_version ≥ S.state_version_after` (не раньше формирования
+   сигнала; верхней границы НЕТ — будущая цена легальна через
+   LATER_EVENT);
+4. `price_source_policy` {SAME_EVENT_LATER_POINT: те же event_id/
+   sequence_number; LATER_EVENT: строго позже в той же эпохе} —
+   согласованность с якорями;
+5. все FORBIDDEN_PRICE_FALLBACKS запрещены; отсутствие/невалидность
+   цены → EXECUTION_PRICE_REJECTED (диагностика; состояние не
+   меняется; state-changing slot НЕ занимается; retry допустим).
 
 ## 5. Failure cases (детерминированные исходы)
 
 | # | Случай | Обнаружение | Исход |
 |---|---|---|---|
-| F-1 | GAP_DETECTED: advance(v) с v > confirmed+1 (та же эпоха) | advance() | `PositionStateError`; layer-экземпляр приостанавливается до RESET; protocol_violation в журнал |
-| F-2 | Повтор/отставание: advance(v) с v ≤ confirmed | advance() | ИДЕМПОТЕНТНЫЙ no-op (повторная доставка подтверждения — не ошибка; журнальной записи НЕТ; состояние не меняется) — защита от дублей доставки glue |
-| F-3 | EPOCH_MISMATCH: advance/apply/RESET с чужой эпохой; RESET со stream_epoch_after ≥ confirmed+2; событие старой эпохи после RESET | advance()/apply()/on_reset() | `PositionStateError` (EPOCH_MISMATCH); fail-closed |
-| F-4 | BASELINE_UNRESOLVED: api-RESET без state_version_after | on_reset()/advance()/apply() | `PositionStateError` (BASELINE_UNRESOLVED); экземпляр блокирован до RESET с якорем/recover (§1.4) |
-| F-5 | DUPLICATE_EVENT (повторная доставка элемента потока) | upstream-дедуп (H.3 event_id; Reader decision_sha256) + F-2 (advance no-op) + PD-17 (state-registry) | no-op / PositionStateError — без двойных эффектов |
-| F-6 | REPLAY_INCOMPLETE: восстановление без полного журнала | recover() | UNRECOVERED: apply/advance → PositionStateError; контексты не строятся; fail-closed |
-| F-7 | WATERMARK_INCONSISTENT: applied > confirmed (дефект сборки) | инвариант после каждого перехода | `PositionEvaluationError`; слой приостанавливается |
-| F-8 | apply при неподтверждённом префиксе: confirmed < (S.epoch, S.version_after) | apply(): префикс-страж | `PositionStateError` (PREFIX_NOT_CONFIRMED); переход не применяется; glue исправляет порядок (advance) и повторяет |
-| F-9 | RESET в середине последовательности | on_reset() | RESET_CLEARING при OPEN (PD-11); watermark'и → (epoch_after, baseline); сплошность новой эпохи от baseline (§1.3) |
-| F-10 | Цена: причинность нарушена (§4) | apply(), страж цены | диагностический EXECUTION_PRICE_REJECTED (PRICE_EPOCH_MISMATCH / PRICE_SIGNAL_MISMATCH / PRICE_CAUSALITY_REJECTED); состояние не меняется; retry допустим |
+| F-1 | GAP_DETECTED: первое событие эпохи v ≠ A+2; или v > confirmed+1 | advance() | `PositionStateError`; слой приостанавливается до RESET; protocol_violation в журнал |
+| F-2 | Повтор/отставание: advance(v) с v ≤ confirmed (та же эпоха, после открытия) | advance() | ИДЕМПОТЕНТНЫЙ no-op (без журнальной записи; состояние не меняется) |
+| F-3 | EPOCH_MISMATCH: advance/apply/RESET с чужой эпохой; RESET без смежности +1; событие старой эпохи после RESET | advance()/apply()/on_reset() | `PositionStateError` |
+| F-4 | BASELINE_UNRESOLVED: ResetNotice.state_version_after is None | on_reset()/advance()/apply() | `PositionStateError`; блокировка до RESET с якорем/recover |
+| F-5 | DUPLICATE_EVENT | upstream-дедуп + F-2 + PD-17 | no-op / PositionStateError |
+| F-6 | REPLAY_INCOMPLETE | recover() | UNRECOVERED: fail-closed |
+| F-7 | WATERMARK_INCONSISTENT: applied > confirmed | инвариант после перехода | `PositionEvaluationError` |
+| F-8 | apply при confirmed ≠ (S.epoch, S.version_after) | apply() страж | `PositionStateError` (PREFIX_NOT_CONFIRMED) |
+| F-9 | RESET в середине последовательности | on_reset() | RESET_CLEARING при OPEN; epoch/якорь/watermark'и новой эпохи; сплошность от A+2 |
+| F-10 | Цена: причинность нарушена (§4) | apply() | EXECUTION_PRICE_REJECTED (диагностика; retry допустим) |
 
-Инварианты согласованности (проверяются после каждой операции):
+Инварианты: I-1 applied ≤ confirmed; I-2 сплошность от A+2 / от
+bootstrap-якоря эпохи 1; I-3 событие подтверждается ровно один раз
+(повтор — no-op); I-4 applied двигается только успешным
+state-changing переходом; I-5 watermark'и/якорь восстановимы из
+журнала бит-в-бит.
 
-* I-1: `applied ≤ confirmed` (F-7 иначе);
-* I-2: внутри эпохи confirmed растёт строго по +1 от baseline
-  (F-1 иначе);
-* I-3: если по событию S существует успешный state-changing переход,
-  то confirmed ≥ (S.epoch, S.version_after) (apply требует
-  подтверждённый префикс; подтверждение S — шаг 3/8);
-* I-4: watermark'и/baseline восстановимы из журнала бит-в-бит
-  (replay; PD-13).
+## 6. RESET-взаимодействие (сводка)
 
-## 6. RESET-взаимодействие (сводка; полная модель — IDEMPOTENCY §5)
+1. ResetNotice → on_reset(): валидация эпохи (смежность +1;
+   устаревший/перепрыгивающий → StateError; повтор → no-op+
+   observation); якорь A = notice.state_version_after (None →
+   BASELINE_UNRESOLVED, §1.3.8); confirmed := OPEN; applied := None;
+   при OPEN — RESET_CLEARING (PD-11); журнал сохранён.
+2. glue: обязательная цепочка reinitialize() + activate() (H.5 R-5)
+   до первого события новой эпохи.
+3. Первое событие эпохи подтверждается advance с v == A+2 РОВНО
+   (§1.3.1-§1.3.3); последующие — +1.
+4. RESET не обходит контроль последовательности (§1.4.4).
 
-1. ResetNotice → on_reset(): (а) при OPEN — RESET_CLEARING (PD-11);
-   (б) валидация эпохи (F-3: смежность +1; устаревший — StateError;
-   повтор — no-op+observation); (в) baseline =
-   `state_version_after − 1` (или BASELINE_UNRESOLVED — §1.4);
-   (г) watermark'и → (epoch_after, baseline); applied → None;
-   (д) мутабельное состояние очищается (DC-2(а) [ФАКТ]); журнал
-   сохраняется (DC-2(б) [ФАКТ]); новые ключи — с epoch_after
-   (DC-2(в) [ФАКТ]).
-2. Первое событие новой эпохи подтверждается advance с
-   `state_version_after == baseline + 1` (§1.3.3).
-3. RESET не обходит контроль последовательности (§1.5.4): все
-   события старой эпохи после RESET отклоняются (F-3); сплошность
-   новой эпохи от baseline; baseline — из доверенного якоря.
+## 7. Восстановление после ошибки
 
-## 7. Восстановление после ошибки (recovery)
-
-1. После PositionStateError (F-1/F-3/F-4/F-7/F-8): обработка
-   экземпляра приостановлена; штатный выход — RESET через владельца
-   (P-24-прецедент).
-2. Диагностические отказы (цена/данные — F-10, PD-15): слой жив;
-   повтор после исправления допустим.
-3. Перезапуск: recover() — replay восстанавливает watermark'и +
-   baseline + реестры (§1.3.6); до завершения — UNRECOVERED.
-4. Восстановление НЕ «додумывает» пропущенные подтверждения: дыры
-   остаются дырами → GAP_DETECTED при следующем advance.
+1. PositionStateError → слой экземпляра приостановлен до RESET.
+2. Диагностики цены/данных — retry (слой жив).
+3. recover() — replay журнала: переходы + диагностики + ОБА
+   watermark'а + якорь A + статус OPEN/открыто; до завершения —
+   UNRECOVERED.
+4. Дыры не «додумываются» → GAP_DETECTED при следующем advance.
 
 ## 8. Контрактные гарантии (итог)
 
-1. Водяной знак никогда не перескакивает через неподтверждённые
-   события (сплошность от baseline; I-2).
-2. RESET совместим с монотонным state_version H.3 (baseline-модель;
-   ложный GAP после RESET исключён — Блокер №1 устранён).
-3. Никакой циклической зависимости watermark ↔ цена ↔ apply (цена
-   валидируется по якорям сигнала; apply требует только префикс до
-   S — Блокер №2 устранён).
-4. RiskContext строится только при подтверждённом префиксе с якорями
-   сигнала — F-1 H7.2.3 строго (не ослаблен).
-5. Текущий сигнал не применяется к позиции до вердикта (шаги 5–6);
-   applied растёт только после успешного применения перехода.
-6. Все нарушения — детерминированные fail-closed исходы (§5).
+1. Watermark не перескакивает через неподтверждённые обычные события
+   (сплошность от A+2; I-2).
+2. Baseline новой эпохи детерминирован публичными контрактами H.3/H.5
+   и подтверждён тестами и трассировкой (CORRECTION-1; A+2 — не
+   «константа без доказательства»: доказательство §1.3.1).
+3. Никакой циклической зависимости watermark ↔ цена ↔ apply; единый
+   канонический порядок шагов 1-10 (CORRECTION-2; матрица сценариев —
+   H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md).
+4. F-1 H7.2.3 строго; контекст только при точном подтверждённом
+   событии сигнала.
+5. applied продвигается только успешным state-changing переходом.
+6. Все нарушения — детерминированный fail-closed.
 
-## 9. Изменения против H.7.3.1 (сводка; полное обоснование — H7_3_2_CORRECTION_REPORT)
+## 9. Изменения против H.7.3.2 (сводка)
 
-| # | H.7.3.1 | H.7.3.2 | Блокер |
+| # | H.7.3.2 | H.7.3.3 | Коррекция |
 |---|---|---|---|
-| 1 | После RESET watermark → (epoch_after, 0); первый advance обязан быть 1 (или «по сквозной монотонности» без опорной точки) | Baseline-модель: epoch_baseline_version = ResetNotice.state_version_after − 1; первый advance = baseline+1; monotonic H.3 сохранена | №1 |
-| 2 | Правило advance «confirmed+1» без различения повторов | Повторная доставка (v ≤ confirmed) — идемпотентный no-op (F-2); GAP только при v > confirmed+1 | №1 (надёжность) |
-| 3 | Смена эпохи не проверяла смежность | stream_epoch_after обязан быть confirmed.epoch+1 (смежность; F-3) | №1 |
-| 4 | Цена проверялась по `state_version ≤ confirmed_watermark_after_S` при том, что подтверждение S происходило ПОСЛЕ apply → цикл | Цена валидируется ТОЛЬКО по якорям сигнала (epoch, decision, ≥ version_after, declared price_source_policy SAME_EVENT_LATER_POINT/LATER_EVENT); watermark'и из проверки цены удалены | №2 |
-| 5 | confirm_transition_applied() — отдельный публичный метод (шаг 8) | Удалён: подтверждение события S выполняется единым advance(S) (шаг 3) ДО контекста; applied_watermark продвигается самим apply() | №2 (упрощение API; сигнатуры синхронизированы в PUBLIC_API) |
-| 6 | Полнота префикса: confirmed ≥ S.version_after − 1 (до apply) | confirmed ≥ S.version_after (advance(S) до контекста); эквивалентное состояние на момент контекста, без цикла | №2 |
-| 7 | BASELINE_UNRESOLVED-статуса не было | Явная fail-closed ветка для api-RESET без state_version_after (F-4) | №1 |
-| 8 | Watermark-восстановление: «replay восстанавливает оба watermark'а» | + явное восстановление epoch_baseline_version каждой эпохи (I-4) | №1 |
+| 1 | epoch_baseline_version = ResetNotice.state_version_after − 1; первый advance = baseline+1 (= A) — НЕВЕРНО: A потреблён самим сбросом и обычным событием не порождается | epoch_baseline_version заменён на reset_version_anchor = A; первое событие эпохи == A+2 РОВНО (обязательный initialize потребляет A+1, эпоху сохраняет); доказательство §1.3.1 (код + тесты + трассировка) | CORRECTION-1 |
+| 2 | Начальная эпоха: baseline 0 → первый advance «1» | Первый event эпохи 1 == 2 (initialize потребляет 1) или snapshot_version+1 при restore; first-observation anchoring с нижней границей v ≥ 2; зависимость bootstrap задокументирована | CORRECTION-1 |
+| 3 | «confirmed ≥ (S.epoch, S.version_after − 1)» в §3.1/адаптере | Точное равенство confirmed == (S.epoch, S.version_after) везде (advance-first); «−1»-семантика удалена из всех документов пакета | CORRECTION-2 |
+| 4 | applied продвигается apply() (формулировка) | Явно зафиксировано: applied продвигается ТОЛЬКО успешным state-changing переходом, внутри apply, ровно один раз; диагностические исходы applied не двигают | CORRECTION-2 |
+| 5 | BASELINE_UNRESOLVED (было) | Сохранён; условие уточнено (отсутствие якоря A); добавлена явная архитектурная зависимость bootstrap-якоря эпохи 1 | CORRECTION-1 |

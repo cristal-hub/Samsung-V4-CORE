@@ -1,8 +1,8 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # COMPATIBILITY_AND_PROTECTED_FILES — СОВМЕСТИМОСТЬ И ЗАЩИЩЁННЫЕ ФАЙЛЫ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
 **Тип поставки:** ТОЛЬКО документы (RESEARCH ONLY / ARCHITECTURE
 ONLY). Фиксирует: (а) перечень защищённых компонентов и правило их
 неприкосновенности; (б) метод и факт сверки базы/поставки; (в)
@@ -26,20 +26,21 @@ ONLY). Фиксирует: (а) перечень защищённых компо
 
 Единственный изменяемый каталог —
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/`:
-22 .md-документа H.7.3.1 ОБНОВЛЕНЫ до редакции H.7.3.2, 3 документа
-ДОБАВЛЕНЫ (H7_3_2_CORRECTION_REPORT.md, H7_3_2_CROSS_DOCUMENT_AUDIT.md,
-H7_3_2_OWNER_DECISION_RESOLUTION.md), SHA256_MANIFEST.txt перегенерирован
-(26 файлов в каталоге). Кода/тестов нет и не добавляется. Изменения
+25 .md-документов H.7.3.2 ОБНОВЛЕНЫ до редакции H.7.3.3, 5 документов
+ДОБАВЛЕНЫ (H7_3_3_CORRECTION_REPORT.md, H7_3_3_CROSS_DOCUMENT_AUDIT.md,
+H7_3_3_RESET_VERSION_TRACE.md, H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md,
+H7_3_3_FEES_ACCOUNTING_VERIFICATION.md), SHA256_MANIFEST.txt
+перегенерирован (31 файл в каталоге: 30 .md + manifest; 30 записей). Кода/тестов нет и не добавляется. Изменения
 файлов вне каталога H7.3 — НОЛЬ (проверка — §2).
 
 ## 2. Фактическая сверка (база → поставка)
 
 Метод: поставка подготовлена на рабочем дереве коммита
-`5f91686a47f54b006c650aa6037394a83c6bfebe` (база H.7.3.2; проверено:
-= 1237f7e + ровно 23 файла H.7.3.1 — поставка H.7.3.1, загруженная
+`b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (база H.7.3.3; проверено:
+= 5f91686 + ровно 26 файлов H.7.3.2 — поставка H.7.3.2, загруженная
 владельцем). Побайтовая сверка всех файлов вне каталога H7.3 против
 git-объектов базового коммита: изменений вне H7.3 — 0. В ZIP входят
-ТОЛЬКО файлы каталога H7.3 (26 файлов). Протокол команд и результаты
+ТОЛЬКО файлы каталога H7.3 (31 файл). Протокол команд и результаты
 — CHANGE_REPORT §5.
 
 [ФАКТ репозитория на базе]: пакеты `risk_gate/`, `virtual_position/`,
@@ -54,12 +55,12 @@ git-объектов базового коммита: изменений вне 
 |---|---|---|
 | Stage A | не используется | конфликтов нет |
 | H.2 | close_fraction не доставляется downstream (ограничение PD-5) | совместимо |
-| H.3 | slot-ключ зеркалится [ФАКТ manager.py:194-195]; **state_version +1/событие и RESET epoch+1/version-монотонность [ФАКТ instance.py:504,576,375-381,575-596] — фактическая основа baseline-модели H.7.3.2 (Блокер №1): H.3 НЕ менялся, его публичные якоря используются как есть**; state_payload — источник VP-контекстов ЧЕРЕЗ glue | совместимо; lifecycle не затронут |
-| H.5 | T-1 порядок; R-1 без буферизации; DispatchOutcome.state_version_after — публичный якорь [ФАКТ dispatcher.py] | совместимо |
+| H.3 | slot-ключ зеркалится [ФАКТ manager.py:194-195]; **фактическая основа якорной модели H.7.3.3 (CORRECTION-1): таблица переходов lifecycle.py (RESET→initialize — единственный выход), initialize из RESET = version+1/epoch сохранён (instance.py:307-311), RESET version+1/epoch+1 (instance.py:575-596) — всё подтверждено тестами (test_b_lifecycle.py:88-152) и трассировкой; H.3 НЕ менялся, его публичные якоря используются как есть**; state_payload — источник VP-контекстов ЧЕРЕЗ glue | совместимо; lifecycle не затронут |
+| H.5 | T-1 порядок; R-1 без буферизации; DispatchOutcome.state_version_after — публичный якорь [ФАКТ dispatcher.py]; R-5 RuntimeLifecycleController: reinitialize (ReinitializeResult.state_version_after = pre_reset+2 — публичный якорь CORRECTION-1 [ФАКТ lifecycle_controller.py:55-69]) | совместимо |
 | H.6 | родословная через decision_sha256; reset_record несёт state_version_after/stream_epoch_after [ФАКТ decision_journal.py:84-106] — якорь baseline сохраняется при replay | совместимо (N-11-аналог) |
 | H.7.0 | DC-1…DC-4; **ResetNotice.state_version_after: Optional[int] — публичное поле DC-2 [ФАКТ notices.py:108-115; reader.py:961-968] — якорь baseline H.7.3.2 БЕЗ изменения контракта**; реестры Reader — upstream-гарантии | совместимо |
 | H.7.1 | DC-5 с event-якорями [ФАКТ model.py:173-177] — основа причинности цены (Блокер №2); NO/ERROR не создают вердиктов | совместимо |
-| H.7.2.3 | DC-6 с signal_kind; allowed=True-протокол; F-1 СТРОГОЕ равенство (не ослаблено; H.7.3.2 подтверждает предусловием префикса); классы A/B зеркала; RISK_CONTEXT_SECTIONS без изменений (PD-9); канонический порядок не затронут | совместимо; принятые документы не изменены |
+| H.7.2.3 | DC-6 с signal_kind; allowed=True-протокол; F-1 СТРОГОЕ равенство (не ослаблено; H.7.3.3 подтверждает точным предусловием confirmed == S-якоря — CORRECTION-2); классы A/B зеркала; RISK_CONTEXT_SECTIONS без изменений (PD-9); канонический порядок не затронут | совместимо; принятые документы не изменены |
 | H.7.4 (буд.) | DC-9-граница; digest-сверка; новые kind (protocol_violation с BASELINE_UNRESOLVED; position_recovery_completed) — обычные записи | шов задокументирован |
 | H.7.5 (буд.) | N-12; DC-8; правила цены — provider/H.7.5 (PD-6); price_source_policy LATER_EVENT — структурная точка стыковки next-bar-open | шов задокументирован |
 | H.7.6 (буд.) | PD-13: replay-восстановление watermark'ов + baseline всех эпох | шов задокументирован |
@@ -91,5 +92,5 @@ git-объектов базового коммита: изменений вне 
 | без брокерных операций/ордеров/реальных денег/LIVE | выполнено (SAFETY §2) |
 | без стратегических условий/индикаторов/sizing-алгоритмов | выполнено |
 | без автоматического выбора цены/fallback | выполнено (Блокер №2 усиливает контроль) |
-| без изменения смысла PD-1…PD-20 без необходимости | выполнено (решения сохранены; уточнена реализация трёх блокеров — H7_3_2_OWNER_DECISION_RESOLUTION) |
+| без изменения смысла PD-1…PD-20 без необходимости | выполнено (решения сохранены; уточнена реализация — H7_3_2_OWNER_DECISION_RESOLUTION + H7_3_3_CORRECTION_REPORT) |
 | все изменения только в каталоге H7.3 | выполнено (§1-§2) |

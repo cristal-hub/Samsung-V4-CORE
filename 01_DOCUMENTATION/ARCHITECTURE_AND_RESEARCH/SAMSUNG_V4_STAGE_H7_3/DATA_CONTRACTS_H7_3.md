@@ -1,14 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # DATA_CONTRACTS_H7_3 — КОНТРАКТЫ ДАННЫХ VIRTUAL POSITION MANAGER
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY /
-ARCHITECTURE ONLY — только документы; ноль кода, ноль тестов).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY / ARCHITECTURE
+ONLY — только документы; ноль кода, ноль тестов).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** контракты детализируют DC-7 (`DATA_CONTRACTS.md` §9
 H.6.2 [ФАКТ документа]) с учётом РЕШЁННЫХ решений владельца
-PD-1…PD-20 и коррекций H.7.3.2 (Блокеры №1/№2/№3 —
-`H7_3_2_CORRECTION_REPORT.md`). Ценовые контракты —
+PD-1…PD-20 и коррекций H.7.3.3 (CORRECTION-1…CORRECTION-4 —
+`H7_3_3_CORRECTION_REPORT.md`; трассировка baseline —
+`H7_3_3_RESET_VERSION_TRACE.md`). Ценовые контракты —
 `EXECUTION_PRICE_PROVENANCE_CONTRACT.md`; протокол порядка —
 `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`. Конвенции наследуются
 [ФАКТ]: deep-frozen объекты; canonical_json/canonical_sha256
@@ -72,9 +73,9 @@ Frozen dataclass; снимок вхождения на момент событи
 | `opened_qty` | float > 0, конечное | из quantity_policy (PD-4); bool/NaN/±Inf запрещены |
 | `remaining_qty` | float ≥ 0 | v1: == opened_qty до закрытия; 0 после CLOSED/CLEARED (PD-5) |
 | `avg_entry_price` | float > 0 | цена ExecutionPrice открытия; не пересчитывается (PD-2/PD-5) |
-| `accrued_entry_fee` | float ≥ 0 | entry fee, начисленный при OPENED; погашается при CLOSED (вычитается из realized РОВНО ОДИН раз — Блокер №3; None не допускается: отсутствие в политике → ConfigError) |
+| `accrued_entry_fee` | float ≥ 0 | НЕПОГАШЕННАЯ entry fee, ожидающая включения в результат закрытия: начисляется при OPENED, вычитается из realized РОВНО ОДИН раз при CLOSED и обнуляется погашением; после RESET_CLEARING СОХРАНЯЕТСЯ (неразрешённый остаток в pre-reset снимке); отсутствие в политике → ConfigError (CORRECTION-3) |
 | `realized_pnl` | float | кумулятив по CLOSED-переходам вхождения; v1: один член (gross − обе комиссии) |
-| `fees_paid` | float ≥ 0 | accrued_entry_fee + exit_fee_amount (итог завершённого цикла); для OPEN-вхождения == accrued_entry_fee (промежуточное) |
+| `fees_paid_total` | float ≥ 0 | ИСТОРИЧЕСКАЯ сумма фактически начисленных комиссий за весь жизненный цикл вхождения (никогда не уменьшается): +entry_fee при OPENED, +exit_fee_amount при CLOSED; при RESET_CLEARING СОХРАНЯЕТСЯ (исторический факт; без повторного начисления и без двойного списания — CORRECTION-3); восстановляется replay/recover бит-в-бит |
 | `status` | str {FLAT*, OPEN, CLOSED, CLEARED} | *FLAT — статус slot; вхождение: OPEN/CLOSED/CLEARED (PD-11) |
 | `closed_by` | str {SIGNAL, RESET_CLEARING} \| None | None для OPEN |
 | `pnl_unresolved` | bool | True только для CLEARED (PD-11) |
@@ -88,8 +89,12 @@ Frozen dataclass; снимок вхождения на момент событи
 
 Валидация: hex64 — regex; NaN/±Infinity запрещены; `status=CLOSED ⇒
 closed_*` не None, `pnl_unresolved=False`, `accrued_entry_fee == 0`
-(погашено); `status=CLEARED ⇒ closed_by=RESET_CLEARING,
-pnl_unresolved=True, closed_execution_price_sha256=None`;
+(погашено), `fees_paid_total == entry_fee + exit_fee_amount`;
+`status=CLEARED ⇒ closed_by=RESET_CLEARING,
+pnl_unresolved=True, closed_execution_price_sha256=None,
+accrued_entry_fee == fees_paid_total == entry_fee_amount (сохранены,
+нереализованы)`; `status=OPEN ⇒ accrued_entry_fee ==
+fees_paid_total == entry_fee_amount`;
 `remaining_qty ≤ opened_qty`; deep-frozen.
 
 ## 4. PositionTransition — переход (DC-7 детализация)
@@ -98,7 +103,7 @@ pnl_unresolved=True, closed_execution_price_sha256=None`;
 
 | kind | Изменяет состояние | State-registry | Смысл |
 |---|---|---|---|
-| `OPENED` | ДА | ДА | открытие вхождения (ENTRY при FLAT; qty/цена/направление из политики+ExecutionPrice; начисление accrued_entry_fee; БЕЗ realized-результата) |
+| `OPENED` | ДА | ДА | открытие вхождения (ENTRY при FLAT; qty/цена/направление из политики+ExecutionPrice; начисление accrued_entry_fee И fees_paid_total += entry_fee; БЕЗ realized-результата) |
 | `CLOSED` | ДА | ДА | полное закрытие по EXIT (весь остаток; realized = gross − обе комиссии — Блокер №3) |
 | `RESET_CLEARING` | ДА | ДА | служебное закрытие по ResetNotice БЕЗ цены/комиссии/PnL; pnl_unresolved=True (PD-11) |
 | `ENTRY_IGNORED_POSITION_OPEN` | НЕТ | НЕТ (diagnostic dedup) | ENTRY при OPEN — игнорируется, состояние не меняется (PD-2) |
@@ -122,7 +127,7 @@ INCREASED/DECREASED — **UNSUPPORTED_IN_V1** (PD-5); `REJECTED_DUPLICATE`
 | `position_seq` | int \| None | None для slot-level диагностик |
 | `decision_sha256`, `signal_sha256`, `verdict_sha256` | str hex64 | родословная N-15 |
 | `event_id`, `event_type`, `sequence_number`, `stream_epoch`, `state_version_after` | как DC-5 | привязка к событию |
-| `before_state` / `after_state` | Mapping \| None | {status, remaining_qty, avg_entry_price, accrued_entry_fee, realized_pnl, fees_paid} |
+| `before_state` / `after_state` | Mapping \| None | {status, remaining_qty, avg_entry_price, accrued_entry_fee, fees_paid_total, realized_pnl} |
 | `qty_delta` | float \| None | signed Δ; None для диагностических |
 | `price` | float > 0 \| None | ТОЛЬКО из ExecutionPrice (PD-6); None для диагностических и RESET_CLEARING |
 | `price_basis` | str \| None | v1: OWNER_EXPLICIT — единственный |
@@ -133,15 +138,18 @@ INCREASED/DECREASED — **UNSUPPORTED_IN_V1** (PD-5); `REJECTED_DUPLICATE`
 | `position_policy_version` | str | метка владельца |
 | `position_config_sha256` | str hex64 | N-22 |
 | `data_unavailable_reason` / `rejection_reason` | str \| None | закрытые словари (PD-15; PD-5) |
-| `watermark_after` | Mapping | {applied: (epoch, version) \| None, confirmed: (epoch, version), epoch_baseline_version: int} — watermark'ы и baseline на момент перехода (PD-20; Блокер №1) |
+| `watermark_after` | Mapping | {applied: (epoch, version) \| None, confirmed: (epoch, version) \| "OPEN", reset_version_anchor: int \| None} — watermark'ы и якорь сброса A на момент перехода (PD-20; CORRECTION-1: confirmed="OPEN" — эпоха открыта, обычных подтверждений ещё нет; первое событие эпохи == A+2 — H7_3_3_RESET_VERSION_TRACE §5.1) |
 | `processing_timestamp` | str \| None | НЕ-identity (V-9=B) |
 
 Правила (нарушение → `PositionEvaluationError`): диагностические
 kinds: `before_state == after_state`, `qty_delta is None`,
-`price is None`; `OPENED`: before_state=None, after.accrued_entry_fee
-== entry_fee_amount, realized_pnl_delta is None; `CLOSED`:
-after.status == CLOSED, after.remaining_qty == 0,
+`price is None`; `OPENED`: before_state=None,
+after.accrued_entry_fee == entry_fee_amount,
+after.fees_paid_total == entry_fee_amount, realized_pnl_delta is
+None; `CLOSED`: after.status == CLOSED, after.remaining_qty == 0,
 after.accrued_entry_fee == 0 (погашено),
+after.fees_paid_total == entry_fee_amount + exit_fee_amount (CORRECTION-3),
+realized_pnl_delta == gross − fees_paid_total;
 realized_pnl_delta == gross − entry − exit fees (Блокер №3);
 `RESET_CLEARING`: price=None, fees_amount=None,
 realized_pnl_delta=None, after.status == CLEARED,
@@ -190,7 +198,7 @@ H.7.3.2). Сводка:
 ### 7.1. PositionView (одно вхождение)
 
 `position_id`, `direction`, `status`, `opened_qty`, `remaining_qty`,
-`avg_entry_price`, `accrued_entry_fee`, `realized_pnl`, `fees_paid`,
+`avg_entry_price`, `accrued_entry_fee`, `fees_paid_total`, `realized_pnl`,
 `opened_event_anchor`, `stream_epoch`, `last_transition_anchor`,
 `pnl_unresolved`, `closed_by`.
 
@@ -205,7 +213,7 @@ H.7.3.2). Сводка:
 | `period_pnl` | float | CUMULATIVE_RESULT | Σ realized_pnl_delta CLOSED-переходов текущей эпохи (обе комиссии внутри delta — Блокер №3); всегда определено |
 | `consecutive_losses` | int | CONSECUTIVE_LOSSES | правила PD-14 |
 | `unrealized_pnl` | float \| None | — (диагностика; PD-9) | только при валидном mark; формула с обеими комиссиями (ACCOUNTING §3) |
-| `freshness` | Mapping | — | {stream_epoch, confirmed_watermark: (epoch, version), applied_watermark: (epoch, version) \| None, epoch_baseline_version: int, reset_seen: bool} — якоря PD-20 (baseline-модель — Блокер №1) |
+| `freshness` | Mapping | — | {stream_epoch, confirmed_watermark: (epoch, version) \| "OPEN", applied_watermark: (epoch, version) \| None, reset_version_anchor: int \| None, reset_seen: bool} — якоря PD-20 (CORRECTION-1: confirmed="OPEN" до первого события эпохи; первое событие == A+2) |
 | `completeness` | Mapping | — | закрытый словарь причин {MARK_NOT_PROVIDED, MARK_STALE, MARK_EPOCH_MISMATCH, UNITS_INCOMPATIBLE, NO_OPEN_POSITION, PNL_UNRESOLVED_PRESENT} |
 
 Инварианты: значение либо надёжно вычислено, либо None с причиной
@@ -222,7 +230,7 @@ H.7.3.2). Сводка:
 | `source` | str | SIGNAL \| RESET \| EVALUATION \| PROTOCOL \| RECOVERY |
 | `runtime_instance_id` | str \| None | None только для безынстансных дефектов сборки |
 | `event_time` | str \| None | verbatim из данных (V-9=B) |
-| `payload` | Mapping (frozen) | полный as_dict() перехода/диагностики (RESET_CLEARING — с pre-reset снимком, включая accrued_entry_fee) |
+| `payload` | Mapping (frozen) | полный as_dict() перехода/диагностики (RESET_CLEARING — с pre-reset снимком, включая accrued_entry_fee и fees_paid_total) |
 | `record_sha256` | str hex64 | canonical {record_index, kind, source, runtime_instance_id, event_time, payload} [ФАКТ-прецедент journal.py:121-129] |
 | `processing_timestamp` | str \| None | НЕ-identity (V-9=B) |
 
@@ -274,11 +282,11 @@ PREFIX_NOT_CONFIRMED, WATERMARK_INCONSISTENT} (PROTOCOL-протокол §5).
 
 | Аспект | H.7.3.1 | H.7.3.2 (коррекция) | Блокер |
 |---|---|---|---|
-| watermark после RESET | (epoch_after, 0); первый advance «1» | epoch_baseline_version = ResetNotice.state_version_after − 1; watermark'ы → (epoch_after, baseline); первый advance = baseline+1; BASELINE_UNRESOLVED-ветка | №1 |
+| watermark после RESET | (epoch_after, 0); первый advance «1» | H.7.3.2: baseline = A−1, первый advance = A (НЕВЕРНО — A потреблён сбросом); **H.7.3.3 (CORRECTION-1)**: reset_version_anchor = A = ResetNotice.state_version_after; первое событие эпохи == A+2 РОВНО (обязательный initialize потребляет A+1, эпоху сохраняет — доказано кодом/тестами/трассировкой: H7_3_3_RESET_VERSION_TRACE); confirmed="OPEN" до первого события; BASELINE_UNRESOLVED-ветка сохранена | №1 → CORRECTION-1 |
 | причинность цены | state_version ≤ confirmed_watermark_after_S (цикл) | только якоря сигнала + price_source_policy {SAME_EVENT_LATER_POINT, LATER_EVENT}; watermark'и удалены из проверки | №2 |
 | протокол подтверждения | advance + confirm_transition_applied | единый advance() (подтверждение до контекста); applied продвигается apply(); повторный advance — идемпотентный no-op | №2 |
-| entry fee | вычиталась только exit в realized | accrued_entry_fee на позиции (OPENED); realized = gross − entry − exit (обе, РОВНО один раз; погашение при CLOSED) | №3 |
+| entry fee | вычиталась только exit в realized | accrued_entry_fee на позиции (OPENED); realized = gross − entry − exit (обе, РОВНО один раз; погашение при CLOSED); **H.7.3.3 (CORRECTION-3)**: разделены accrued_entry_fee (непогашенная), fees_paid_total (историческая сумма, никогда не уменьшается; сохраняется при RESET_CLEARING) и exit_fee_amount (конкретного перехода); fees_paid удалён | №3 → CORRECTION-3 |
 | VirtualPosition | без accrued_entry_fee | + accrued_entry_fee (валидация: CLOSED ⇒ 0) | №3 |
-| watermark_after | {applied, confirmed} | + epoch_baseline_version | №1 |
+| watermark_after | {applied, confirmed} | + reset_version_anchor (A); confirmed допускает "OPEN" | CORRECTION-1 |
 | словарь причин цены | PRICE_STALE-класс | + PRICE_CAUSALITY_REJECTED (точная семантика) | №2 |
 | словарь protocol_violation | 5 причин | + BASELINE_UNRESOLVED | №1 |

@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # DOWNSTREAM_INTEGRATION — ИНТЕГРАЦИЯ СО СЛОЯМИ НИЖЕ И ПРЕДЫДУЩИМИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** границы реализуют РЕШЁННЫЕ решения владельца PD-6/PD-13/
 PD-16/PD-20 с коррекциями H.7.3.2 (Блокеры №1/№2). Границы: Risk
 Gate (сверху), glue-протокол порядка (PD-20), Audit Ledger H.7.4
@@ -37,15 +37,17 @@ Gate (сверху), glue-протокол порядка (PD-20), Audit Ledger 
 Обязательства glue (полный протокол —
 EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md):
 
-1. **Порядок (advance-only):** glue доставляет элементы H.7.0 в
-   T-1-порядке и подтверждает КАЖДОЕ обработанное событие через
-   `vpm.advance(rid, epoch, state_version_after)` ДО Risk Gate
-   evaluation следующего сигнала (канонически — сразу после
-   интерпретации, протокол §3 шаг 3). Повторная доставка
-   подтверждения — идемпотентный no-op; пропуск версии — GAP
-   (fail-closed). После RESET первый advance обязан быть
-   epoch_baseline+1 (baseline = ResetNotice.state_version_after − 1;
-   монотонность H.3 сохранена — Блокер №1).
+1. **Порядок (advance-only; CORRECTION-2):** glue доставляет
+   элементы H.7.0 в T-1-порядке и подтверждает КАЖДОЕ обработанное
+   событие через `vpm.advance(rid, epoch, state_version_after)`
+   ДО Risk Gate evaluation (канонически — сразу после интерпретации,
+   шаг 3). Повторная доставка подтверждения — идемпотентный no-op;
+   нарушение — GAP (fail-closed). После RESET glue выполняет
+   ОБЯЗАТЕЛЬНУЮ цепочку reinitialize() + activate() (H.5 R-5) до
+   первого события; ПЕРВОЕ событие новой эпохи несёт
+   state_version_after == ResetNotice.state_version_after + 2
+   (якорь сброса + обязательный initialize — доказано
+   H7_3_3_RESET_VERSION_TRACE; CORRECTION-1).
 2. **Цена:** glue получает от доверенного execution-price provider
    ОБЯЗАТЕЛЬНЫЙ `ExecutionPrice` (OWNER_EXPLICIT; с
    price_source_policy) для каждого apply(OPENED/CLOSED). Причинность
@@ -55,12 +57,17 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md):
    подтверждённом префиксе; строго якоря сигнала (F-1 — не
    ослабляется); mark для снимков — ReferencePrice (PD-9/PD-10).
 4. **RESET:** glue доставляет ResetNotice до элементов новой эпохи;
-   НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.2: для api-сбросов передавать в
-   ResetNotice фактическую H.3-версию (поле state_version_after
-   существует и Optional [ФАКТ notices.py]; данные есть в
-   DispatchOutcome api-сброса [ФАКТ instance.py:386-389]) — иначе VPM
-   переводит экземпляр в BASELINE_UNRESOLVED (fail-closed; протокол
-   §1.4). Это обязательство glue, НЕ изменение контракта DC-2.
+   ОБЯЗАТЕЛЬНО выполняет reinitialize() + activate() (H.5 R-5) до
+   первого события. НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.3: для api-сбросов
+   передавать в ResetNotice фактическую H.3-версию (поле
+   state_version_after существует и Optional [ФАКТ notices.py];
+   данные есть в DispatchOutcome api-сброса [ФАКТ
+   instance.py:386-389]) — иначе VPM переводит экземпляр в
+   BASELINE_UNRESOLVED (fail-closed). Дополнительно рекомендация
+   H.7.3.3: фиксировать bootstrap-версию состояния эпохи 1 (публичный
+   state_payload до первого события) для аудита (зависимость
+   documented в H7_3_3_RESET_VERSION_TRACE §5.2). Это обязательства
+   glue, НЕ изменение контракта DC-2.
 5. **Приостановка:** SuspensionNotice → glue прекращает apply()
    экземпляра до ResetNotice (DC-3 [ФАКТ]); VPM не получает DC-3/DC-4.
 
@@ -117,8 +124,8 @@ FILL-режим: переходы применяются ТОЛЬКО по Virtu
   только через публичные API (journal/state_snapshot); (b)
   write-once файлы с content_sha256 (прецеденты [ФАКТ persistence.py;
   run_registry.py]); (c) восстановимость бит-в-бит (digest-контроль;
-  вкл. epoch_baseline_version всех эпох); (d) persistence не входит
-  в identity-хеши (V-9=B).
+  вкл. reset_version_anchor всех эпох — CORRECTION-1); (d) persistence
+  не входит в identity-хеши (V-9=B).
 
 ## 6. Шов: адаптер RiskContext (PD-16)
 

@@ -1,14 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # ARCHITECTURE_REVIEW_REPORT — ИТОГОВЫЙ ОТЧЁТ АРХИТЕКТУРНОГО АУДИТА
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
-**Тип:** итоговый аудит редакции H.7.3.2: устранение трёх блокеров,
-кросс-документальная согласованность 25 .md-документов, сохранение
-PD-1…PD-20, совместимость с upstream. Каждая проверка выполнена
-фактически (сканы/вычисления; журнал — H7_3_2_CROSS_DOCUMENT_AUDIT
-§2); невыполнимые проверки указаны прямо (без «PASS»).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Тип:** итоговый аудит редакции H.7.3.3: выполнение четырёх
+адресных коррекций CORRECTION-1…4 после независимой проверки
+H.7.3.2, кросс-документальная согласованность 30 .md-документов,
+сохранение PD-1…PD-20, совместимость с upstream. Каждая проверка
+выполнена фактически (сканы; трассировка кода/тестов; журнал —
+H7_3_3_CROSS_DOCUMENT_AUDIT §2); невыполнимые проверки указаны
+прямо (без «PASS»).
 
 ---
 
@@ -16,42 +18,47 @@ PD-1…PD-20, совместимость с upstream. Каждая провер�
 
 **PASS WITH NON-BLOCKING NOTES.**
 
-Обоснование: все три блокера устранены (§1; детально —
-H7_3_2_CORRECTION_REPORT); противоречий между 25 .md-документами не
-обнаружено (§2; полный аудит — H7_3_2_CROSS_DOCUMENT_AUDIT, все 8
-обязательных проверок PASS); PD-1…PD-20 сохранены без пересмотра
-по существу (H7_3_2_OWNER_DECISION_RESOLUTION); H.7.2.3 F-1 не
-ослаблен; upstream-стадии и контракты не менялись (§3). Non-blocking
-notes — §4 (зависимости glue/provider и будущих стадий; ни одна не
-блокирует архитектуру VPM). Данная редакция — для независимой
-проверки владельцем; заявлений о «принятии» или «локальном
-тестировании» не делается.
+Обоснование: все четыре коррекции CORRECTION-1…4 выполнены и
+подтверждены фактическими проверками (§1; детально —
+H7_3_3_CORRECTION_REPORT); противоречий между 30 .md-документами не
+обнаружено (§2; полный аудит — H7_3_3_CROSS_DOCUMENT_AUDIT, все 12
+обязательных проверок PASS + 20 сканов); PD-1…PD-20 сохранены без
+пересмотра по существу (OWNER_DECISION_MATRIX, редакция H.7.3.3);
+H.7.2.3 F-1 не ослаблен; upstream-стадии и контракты не менялись
+(§3). Non-blocking notes — §4 (архитектурные зависимости и
+обязательства glue/provider; ни одна не блокирует архитектуру VPM;
+все зафиксированы честно, без «замаскированных формул»). Данная
+редакция — для независимой проверки владельцем; заявлений о
+«принятии» или «локальном тестировании» не делается.
 
-## 1. Устранение блокеров (сводно; детали — CORRECTION_REPORT)
+## 1. Выполнение коррекций H.7.3.3 (сводно; детали — H7_3_3_CORRECTION_REPORT)
 
-| Блокер | Проблема H.7.3.1 | Решение H.7.3.2 | Проверка |
+| Коррекция | Проблема H.7.3.2 | Решение H.7.3.3 | Проверка |
 |---|---|---|---|
-| №1 PD-20 watermark/RESET | (epoch_after, 0) + «первый advance = 1» vs монотонный H.3 → ложный GAP | baseline-модель (ResetNotice.state_version_after − 1); первый advance = baseline+1; смежность эпох +1; BASELINE_UNRESOLVED (fail-closed); replay восстанавливает baseline | Формулировки едины в 10 документах; H.7.3.1-правило «(epoch_after, 0)» отсутствует как действующее; факты H.3 подтверждены [ФАКТ instance.py:504,576,375-381,575-596; notices.py:108-115; reader.py:961-968] |
-| №2 PD-6/PD-20 цикл цена↔watermark | цена ≤ confirmed_after_S при подтверждении S после apply → замкнутый круг | причинность по якорям сигнала + price_source_policy {SAME_EVENT_LATER_POINT, LATER_EVENT}; watermark'и удалены из проверки; advance-only (advance(S) до контекста; applied — в apply()); 4 независимых понятия A/B/C/D | Формулировки едины; «confirmed_watermark_after» отсутствует как действующее; confirm_transition_applied отсутствует в сигнатурах; 10-шаговый конвейер §4.3 ТЗ специфицирован |
-| №3 PD-8/PD-14 комиссии | realized = gross − exit_fee: entry fee вне realized/period_pnl | accrued-модель: OPENED начисляет; CLOSED вычитает обе РОВНО один раз (инвариант CLOSED ⇒ accrued == 0); period_pnl ≡ Σ CLOSED-delta | Формула едина в 12 документах; примеры A–E вычислены кодом (assertions): A +95, B −55, C +95, D +100, E — без фиктивного PnL |
+| CORRECTION-1 (PD-20 baseline) | «baseline = A−1, первый advance = A» — НЕВЕРНО: A потреблён самим сбросом; после RESET обязателен initialize() (+1, эпоха сохраняется) → первое событие = A+2; bootstrap эпохи 1 = 2/restore+1 | якорная модель: reset_version_anchor = A = ResetNotice.state_version_after; первое обычное событие эпохи == A+2 РОВНО; confirmed := "OPEN"; начальная эпоха — first-observation (v ≥ 2); BASELINE_UNRESOLVED сохранён | ДОКАЗАНО фактическим кодом H.3/H.5 (lifecycle.py:33-34/70-71; instance.py:307-311/405-407/575-596; lifecycle_controller.py:35-36/55-69), тестами принятых стадий (test_b_lifecycle.py:88-152; test_f_event_loop.py:393-398) и динамической трассировкой 30 шагов — H7_3_3_RESET_VERSION_TRACE; H.7.3.2-формула отсутствует как действующая |
+| CORRECTION-2 (единый порядок) | расхождение предусловий confirmed («≥»/«−1» в PROTOCOL vs точное равенство в PUBLIC_API) | канонический порядок 10 шагов: advance(S) ДО контекста; confirmed == (S.epoch, S.version_after) РОВНО везде; applied — ТОЛЬКО успешный state-changing apply, ровно один раз; advance — единственный канал; повтор — no-op | матрица 12 сценариев (H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX) согласована с API; «−1»-формы отсутствуют как действующие (grep-сканы) |
+| CORRECTION-3 (fees) | «fees_paid = accrued + exit» при «CLOSED ⇒ accrued == 0» — entry fee исчезала из накопленной суммы | три раздельных понятия: accrued_entry_fee (непогашенная), fees_paid_total (историческая сумма: +entry при OPENED, +exit при CLOSED; при RESET_CLEARING сохраняется; recover() — бит-в-бит), exit_fee_amount; fees_paid удалён | инварианты OPEN/CLOSED/CLEARED едина; примеры A–E с checkpoints (A +95/2→5; B −55; C +95; D +100/0→0; E retained 2/2) вычислены кодом — H7_3_3_FEES_ACCOUNTING_VERIFICATION |
+| CORRECTION-4 (manifest) | заголовок манифеста H.7.3.2 заявлял «24 documents» при 25 записях | пересчёт: 30 .md + manifest = 31 файл; 30 записей; заголовок синхронизирован | sha256sum --check 30/30 OK; CHANGE_REPORT §5 |
 
-## 2. Кросс-документальная согласованность (сводно; полная таблица — H7_3_2_CROSS_DOCUMENT_AUDIT)
+## 2. Кросс-документальная согласованность (сводно; полная таблица — H7_3_3_CROSS_DOCUMENT_AUDIT)
 
-Все 8 обязательных проверок §9 ТЗ — PASS: RESET/watermark;
-ExecutionPrice causality; Fees/PnL; Replay; Risk Gate F-1;
-PD-1…PD-20; Public API consistency; Protected files. 20 инвариантов
-§6 ТЗ — PASS (таблица аудита §3). Журнал сканов (20 фактических
-проверок) — аудит §2. RESET/replay-сценарии §8 ТЗ — матрица S-1…S-11
-(IDEMPOTENCY §5.3): ни один сценарий не приводит к восстановлению
-старой позиции, двойному закрытию/учёту комиссии, повторному
-начислению PnL, ложному подтверждению префикса, принятию устаревшей
-цены, пропуску реального разрыва.
+Все 12 проверок аудита H.7.3.3 — PASS: RESET/version semantics;
+advance/apply ordering; Risk Gate F-1; fees_paid_total;
+accrued_entry_fee; CLOSED invariants; RESET_CLEARING; replay/recover;
+error/idempotency behavior; согласованность терминов и API; protected
+files; document count/manifest. Журнал сканов (20 фактических
+проверок) — аудит §2. RESET/replay-сценарии — матрица S-1…S-11
+(IDEMPOTENCY §5.3) и 12-строчная матрица протокола
+(H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX): ни один сценарий не приводит
+к восстановлению старой позиции, двойному закрытию/учёту комиссии,
+повторному начислению PnL, ложному подтверждению префикса, принятию
+устаревшей цены, пропуску реального разрыва.
 
 ## 3. Совместимость с upstream
 
 | Проверка | Результат |
 |---|---|
-| H.2/H.3/H.5/H.6/H.7.0/H.7.1/H.7.2 не изменялись | СОГЛАСОВАНО — git-сверка базы: 0 файлов вне H7.3 затронуто; защищённые документы не правились |
+| H.2/H.3/H.5/H.6/H.7.0/H.7.1/H.7.2 не изменялись | СОГЛАСОВАНО — git-сверка базы b90e2f79: 0 файлов вне H7.3 затронуто; защищённые документы не правились |
 | DC-1…DC-6 не менялись | СОГЛАСОВАНО — ResetNotice.state_version_after — СУЩЕСТВУЮЩЕЕ поле DC-2 [ФАКТ notices.py:108-115]; новых upstream-полей нет |
 | H7.2.3 F-1 | СОГЛАСОВАНО — строгое равенство сохранено; усилено предусловием подтверждённого префикса; классы A/B/C зеркалированы; RISK_CONTEXT_SECTIONS не расширены (PD-9) |
 | Проверки Risk Gate не ослаблены | СОГЛАСОВАНО — VPM не переоценивает риск (allowed=True-протокол) |
@@ -62,15 +69,24 @@ PD-1…PD-20; Public API consistency; Protected files. 20 инвариантов
 
 1. Реализация H.7.2 (пакет risk_gate/) — предусловие старта
    реализации H.7.3 (ROADMAP §1).
-2. Обязательства glue-контура (вне VPM, архитектурой не блокируются):
-   (а) api-ResetNotice рекомендуется передавать фактическую H.3-версию
-   (иначе BASELINE_UNRESOLVED — корректный fail-closed, но требует
-   вмешательства); (б) execution/reference-price provider с
-   price_source_policy; (в) advance-only-оркестрация.
-3. Provider-политика same-event цен («close не участвует в
+2. Архитектурные зависимости (честная фиксация; не блокеры):
+   (а) правило «первое событие эпохи == A+2» опирается на публичные
+   контракты жизненного цикла H.3/H.5 (таблица переходов; initialize
+   +1/эпоха сохранена; R-5) — при их будущем изменении владельцем
+   правило переопределяется по методике TRACE; (б) bootstrap-версия
+   эпохи 1 не выводится из downstream-контрактов (first-observation,
+   нижняя граница v ≥ 2; окно опирается на T-1-гарантию glue);
+   (в) api-ResetNotice рекомендуется передавать фактическую
+   H.3-версию (иначе BASELINE_UNRESOLVED — корректный fail-closed);
+   (г) restore_snapshot чужой эпохи после сброса → EPOCH_MISMATCH
+   (fail-closed; путь вне протокола).
+3. Обязательства glue-контура: execution/reference-price provider с
+   price_source_policy; advance-only-оркестрация с обязательной
+   цепочкой reinitialize()+activate() после RESET (H.5 R-5).
+4. Provider-политика same-event цен («close не участвует в
    предикатах сигнала») — вне контракта VPM; VPM фиксирует метку,
    владелец аудирует provider (provenance-контракт §3.4).
-4. Отложенные швы: H.7.4 (Ledger), H.7.5 (FILL-режим; LATER_EVENT —
+5. Отложенные швы: H.7.4 (Ledger), H.7.5 (FILL-режим; LATER_EVENT —
    точка стыковки next-bar-open), H.7.6 (snapshot restoration).
 
 ## 5. Проверки, НЕ выполнявшиеся (указано прямо)
@@ -90,4 +106,5 @@ commit/push (запрещены); изменение защищённых ста
 принимает самостоятельных решений по позициям, ценам, комиссиям,
 accounting, RESET, idempotency, watermark'ам или RiskContext.
 Вердикт: **PASS WITH NON-BLOCKING NOTES** (для независимой проверки
-владельцем).
+владельцем; коррекции CORRECTION-1…4 выполнены, зависимости
+задокументированы).

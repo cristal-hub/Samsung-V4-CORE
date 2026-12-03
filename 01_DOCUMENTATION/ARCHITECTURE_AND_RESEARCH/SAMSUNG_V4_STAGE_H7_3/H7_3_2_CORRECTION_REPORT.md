@@ -7,6 +7,8 @@ ARCHITECTURE ONLY — только документы; ноль кода, нол
 **База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1;
 проверено: = 1237f7e + ровно 23 файла H.7.3.1 — поставка H.7.3.1,
 загруженная владельцем).
+> **АННОТАЦИЯ H.7.3.3:** документ — ИСТОРИЧЕСКИЙ протокол коррекций H.7.3.2; решения и итоги сохраняют силу. Механика двух пунктов ПРЕВЗОЙДЕНА редакцией H.7.3.3 (актуальные редакции имеют приоритет): (1) CORRECTION-1 — baseline новой эпохи: вместо формулы H.7.3.2 «epoch_baseline_version = ResetNotice.state_version_after − 1, первый advance = A» принята якорная модель H.7.3.3 «reset_version_anchor = A; первое обычное событие эпохи == A+2» (обязательный initialize() потребляет A+1; доказано — H7_3_3_RESET_VERSION_TRACE.md); (2) CORRECTION-3 — поле fees_paid разделено на accrued_entry_fee (непогашенная) и fees_paid_total (историческая сумма). Полный протокол — H7_3_3_CORRECTION_REPORT.md.
+
 **Назначение:** протокол устранения трёх блокирующих противоречий,
 выявленных владельцем в H.7.3.1, с каскадными правками и полной
 кросс-документальной сверкой (последняя —
@@ -58,6 +60,10 @@ confirmed=(epoch2, 0) ожидал бы advance с v == 1 → реальный v
    первый advance новой эпохи обязан быть baseline+1; далее —
    confirmed+1. Монотонность H.3 полностью сохранена (после baseline
    153 первый advance — 154, НЕ 1).
+   [H.7.3.3: данная формула (baseline = A−1, первый advance = A) —
+   ИСТОРИЧЕСКАЯ механика H.7.3.2, ПРЕВЗОЙДЕНА якорной моделью
+   CORRECTION-1: первый обычный advance новой эпохи == A+2 — см.
+   H7_3_3_RESET_VERSION_TRACE.md.]
 3. **Смежность эпох:** stream_epoch_after обязан быть
    confirmed.epoch + 1 (H.3 инкрементирует строго на 1); «перепрыгивание»
    и устаревшие RESET → EPOCH_MISMATCH. RESET не обходит контроль
@@ -72,7 +78,9 @@ confirmed=(epoch2, 0) ожидал бы advance с v == 1 → реальный v
    [ФАКТ instance.py:386-389]).
 5. **Replay:** recover() восстанавливает watermark'и И
    epoch_baseline_version каждой эпохи из on_reset-записей журнала
-   (бит-в-бит; N-23).
+   (бит-в-бит; N-23). [H.7.3.3: поле epoch_baseline_version
+   превзойдено reset_version_anchor = ResetNotice.state_version_after
+   (якорная модель CORRECTION-1) — см. H7_3_3_RESET_VERSION_TRACE.md.]
 6. **Идемпотентность подтверждений:** повторная доставка advance
    (v ≤ confirmed) — no-op (защита от дублей доставки без ложных
    ошибок); GAP — только при v > confirmed+1 (реальный пропуск).
@@ -82,8 +90,8 @@ confirmed=(epoch2, 0) ожидал бы advance с v == 1 → реальный v
 | Документ | Правка |
 |---|---|
 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md | §0 (факты H.3), §1 (baseline-модель; инварианты), §2-§3 (advance-only), §5 (F-2/F-3/F-4/F-9), §6, §8, §9 |
-| DATA_CONTRACTS_H7_3.md | §7.2 freshness (+epoch_baseline_version); §4.2 watermark_after; §8/§9 (+BASELINE_UNRESOLVED); §10 |
-| PUBLIC_API_AND_DEPENDENCIES.md | §3 (advance-only; on_reset baseline; epoch_baseline(); BASELINE_UNRESOLVED), §5-§6 |
+| DATA_CONTRACTS_H7_3.md | §7.2 freshness (+epoch_baseline_version [H.7.3.3: заменено reset_version_anchor]); §4.2 watermark_after; §8/§9 (+BASELINE_UNRESOLVED); §10 |
+| PUBLIC_API_AND_DEPENDENCIES.md | §3 (advance-only; on_reset baseline [H.7.3.3: якорь-модель A+2]; прежний читатель эпохи [H.7.3.3: переименован в reset_version_anchor()]; BASELINE_UNRESOLVED), §5-§6 |
 | POSITION_LIFECYCLE_MODEL.md | §2 (ситуации 10/12/13), §3 (стражи 0/3), §4, §6 |
 | IDEMPOTENCY_REPLAY_AND_RESET.md | §2 (№7/№10/№16), §3, §4 (baseline-восстановление), §5 (S-матрица 11 сценариев RESET/replay ТЗ §8) |
 | RISK_CONTEXT_DATA_PROVIDER.md | §2 (свежесть с baseline) |

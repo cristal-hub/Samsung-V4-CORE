@@ -4,6 +4,9 @@
 **Дата:** 2026-12-02 (стадия H.7.3.2 — Critical Architecture
 Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
 **База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+
+> **АННОТАЦИЯ H.7.3.3:** аудит отражает состояние пакета НА МОМЕНТ H.7.3.2 (историческая редакция). Актуальный аудит редакции H.7.3.3 — H7_3_3_CROSS_DOCUMENT_AUDIT.md; механика baseline (CORRECTION-1) и fees_paid (CORRECTION-3) обновлена в H.7.3.3.
+
 **Объект:** все 26 файлов каталога
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/`
 (22 обновлённых .md-документа H.7.3.1 → H.7.3.2 + 3 новых документа

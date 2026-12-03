@@ -1,14 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # EXECUTION_PRICE_PROVENANCE_CONTRACT — КОНТРАКТ ЦЕНЫ ИСПОЛНЕНИЯ (PD-6/PD-7/PD-8)
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY /
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY /
 ARCHITECTURE ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
-**Статус:** [УТВЕРЖДЕНО РЕШЕНИЯМИ ВЛАДЕЛЬЦА PD-6/PD-7/PD-8; редакция
-H.7.3.2 устраняет Блокер №2 — циклическую зависимость валидации
-цены от watermark]. Полный контракт цены исполнения; изменения
-против H.7.3.1 — §9; протокол коррекции — `H7_3_2_CORRECTION_REPORT.md`.
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
+**Статус:** [УТВЕРЖДЕНО РЕШЕНИЯМИ ВЛАДЕЛЬЦА PD-6/PD-7/PD-8;
+CORRECTION-2 H.7.3.3 подтверждает: цена НЕ зависит от watermark'ов
+VPM — валидация только по якорям сигнала; канонический порядок —
+EVENT_ORDERING §3 и H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX].
+Правила цены §1-§8 стабильно перенесены из H.7.3.2 (изменения против
+H.7.3.1 — §9; протокол коррекции — `H7_3_3_CORRECTION_REPORT.md`).
 
 ---
 

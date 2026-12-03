@@ -1,80 +1,100 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # CHANGE_REPORT — ОТЧЁТ ОБ ИЗМЕНЕНИЯХ И ПРОТОКОЛ ПРОВЕРОК ПОСТАВКИ
 
-**Дата:** 2026-12-02. **Стадия:** H.7.3.2 — Virtual Position Manager,
-Critical Architecture Corrections & Cross-Document Consistency Audit
+**Дата:** 2026-12-02. **Стадия:** H.7.3.3 — Virtual Position Manager,
+Targeted Critical Corrections & Protocol Consistency Verification
 (DOCUMENTATION ONLY / ARCHITECTURE ONLY — только документы; ноль
 кода, ноль тестов).
-**Предыдущая поставка:** H.7.3.1 (23 файла; загружена владельцем —
-коммиты 1237f7e…5f91686).
-**База H.7.3.2:** коммит `5f91686a47f54b006c650aa6037394a83c6bfebe`
-(проверено: = 1237f7e + ровно 23 файла H.7.3.1; других изменений в
+**Предыдущая поставка:** H.7.3.2 (26 файлов; загружена владельцем —
+коммиты 5f91686…b90e2f79).
+**База H.7.3.3:** коммит `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8`
+(проверено: = 5f91686 + ровно 26 файлов H.7.3.2; других изменений в
 дереве нет).
 
 ---
 
 ## 0. Назначение стадии
 
-Устранение трёх блокирующих противоречий H.7.3.1 (watermark/RESET;
-циклическая зависимость ExecutionPrice; учёт entry fee в realized
-PnL/period_pnl) + полный кросс-документальный аудит. Решения
-PD-1…PD-20 сохранены (H7_3_2_OWNER_DECISION_RESOLUTION.md).
+Адресные корректировки после независимой проверки H.7.3.2:
+CORRECTION-1 (baseline новой эпохи — доказанная якорная модель A+2),
+CORRECTION-2 (единый канонический порядок advance/context/Risk Gate/
+apply + матрица 12 сценариев), CORRECTION-3 (разделение
+accrued_entry_fee / fees_paid_total / exit_fee_amount), CORRECTION-4
+(пересчёт количества документов манифеста) + полный
+кросс-документальный аудит. Решения PD-1…PD-20 сохранены.
 
-## 1. Изменённые файлы (22 — все существующие .md-документы H.7.3.1 обновлены до H.7.3.2)
+## 1. Изменённые файлы (25 — все существующие .md-документы H.7.3.2 обновлены до H.7.3.3)
 
-| № | Файл | Суть изменений |
+| № | Файл | Суть изменений H.7.3.3 |
 |---|---|---|
-| 1 | README_H7_3.md | статус H.7.3.2; три блокера; состав 26 файлов; порядок чтения |
-| 2 | ARCHITECTURE_H7_3.md | advance-only сценарий; baseline-модель; accrued-fee; BASELINE_UNRESOLVED в ошибках |
-| 3 | DATA_CONTRACTS_H7_3.md | accrued_entry_fee; price_source_policy; advance-only; watermark_after+baseline; новые словари (BASELINE_UNRESOLVED, PRICE_CAUSALITY_REJECTED, PRICE_SOURCE_POLICY_VALUES); §10-отличия |
-| 4 | VIRTUAL_POSITION_MODEL.md | fee-модель v1.2 (§5); двойной счёт исключён (§8) |
-| 5 | POSITION_LIFECYCLE_MODEL.md | стражи 0–9 (цена без watermark; префикс confirmed == (S.epoch, S.version)); ситуации 10/12/13; RESET-раздел |
-| 6 | VIRTUAL_EXECUTION_AND_PRICE_MODEL.md | §4 переписан (причинность по якорям сигнала; price_source_policy); §5 (baseline); §9 (accrued); §10 (watermark-независимость) |
-| 7 | ACCOUNTING_AND_PNL_MODEL.md | accrued-модель (§2); unrealized с комиссиями (§3); §11 — числовые примеры A–E |
-| 8 | RISK_CONTEXT_DATA_PROVIDER.md | свежесть с baseline; period_pnl с обеими комиссиями |
-| 9 | IDEMPOTENCY_REPLAY_AND_RESET.md | идемпотентность advance; baseline-восстановление; S-матрица 11 сценариев RESET/replay (§5.3) |
-| 10 | AUDIT_AND_EVENT_MODEL.md | protocol_violation-причины (+BASELINE_UNRESOLVED); reset_observation с якорем версии; before/after с accrued |
-| 11 | PUBLIC_API_AND_DEPENDENCIES.md | advance-only сигнатуры (confirm_transition_applied удалён); epoch_baseline(); BASELINE_UNRESOLVED; fee-семантика apply; §7-сверка сигнатур |
-| 12 | DOWNSTREAM_INTEGRATION.md | advance-only обязательства glue; price_source_policy; рекомендация api-якоря версии |
-| 13 | OPEN_DECISIONS.md | аннотация H.7.3.2 (архив сохранён) |
-| 14 | OWNER_DECISION_MATRIX.md | графа «Реализация H.7.3.2»; статусы «RESOLVED (коррекция реализации)» |
-| 15 | IMPLEMENTATION_ROADMAP.md | группы C/F/G (блокер-регрессы: baseline; watermark-независимость цены); сценарии A–E в D |
-| 16 | SAFETY_AND_SECURITY_REVIEW.md | новые угрозы-строки (ложный GAP; обход через RESET; двойной учёт комиссий; look-ahead); §6-тесты |
-| 17 | COMPATIBILITY_AND_PROTECTED_FILES.md | состав поставки H.7.3.2; факты H.3/DC-2 для baseline; §5-ограничения ТЗ H.7.3.2 |
-| 18 | ARCHITECTURE_REVIEW_REPORT.md | вердикт H.7.3.2 (PASS WITH NON-BLOCKING NOTES); блокеры; совместимость |
+| 1 | README_H7_3.md | статус H.7.3.3; четыре коррекции; состав 31 файла; порядок чтения |
+| 2 | ARCHITECTURE_H7_3.md | якорная модель (reset_version_anchor; A+2); confirmed == точное равенство в сценарии; fees_paid_total в состоянии; RESET confirmed:="OPEN" |
+| 3 | DATA_CONTRACTS_H7_3.md | accrued_entry_fee (непогашенная) / fees_paid_total (историческая); инварианты OPEN/CLOSED/CLEARED; watermark_after {applied, confirmed\|"OPEN", reset_version_anchor}; §10-отличия |
+| 4 | VIRTUAL_POSITION_MODEL.md | fee-модель v1.3 (§5): три раздельных понятия; recover(); §1 mutable state |
+| 5 | POSITION_LIFECYCLE_MODEL.md | ситуации 1/5/10 (fees_paid_total; якорь A); страж 3 (точное равенство); страж 9 (applied только успешный state-changing) |
+| 6 | VIRTUAL_EXECUTION_AND_PRICE_MODEL.md | §5 (якорная модель A+2); §9 (fee-модель v1.3) |
+| 7 | ACCOUNTING_AND_PNL_MODEL.md | §1-§2: модель v1.3 (три понятия; RESET_CLEARING — сохранение accrued/fees_paid_total); §11: примеры A–E с checkpoints fees_paid_total |
+| 8 | RISK_CONTEXT_DATA_PROVIDER.md | §2: confirmed == РОВНО; reset_version_anchor; applied — только успешный state-changing |
+| 9 | IDEMPOTENCY_REPLAY_AND_RESET.md | §2/§4/§5: якорь A; confirmed:="OPEN"; восстановление fees_paid_total; CORRECTION-3 в double-fee |
+| 10 | AUDIT_AND_EVENT_MODEL.md | before/after с fees_paid_total; reset_observation — якорь A (CORRECTION-1); §1 CLOSED |
+| 11 | PUBLIC_API_AND_DEPENDENCIES.md | advance(): первое событие эпохи == A+2, начальная эпоха v ≥ 2; on_reset(): reset_version_anchor; читатель эпохи переименован в reset_version_anchor(); apply(): точное равенство; applied — только успешный state-changing |
+| 12 | DOWNSTREAM_INTEGRATION.md | §2: обязательная цепочка reinitialize()+activate() после RESET; первое событие == A+2; bootstrap-рекомендация эпохи 1 |
+| 13 | OPEN_DECISIONS.md | аннотация расширена H.7.3.3 (архив сохранён) |
+| 14 | OWNER_DECISION_MATRIX.md | PD-8/PD-13/PD-14/PD-20 — реализация H.7.3.3 |
+| 15 | IMPLEMENTATION_ROADMAP.md | группы B/D/F: checkpoints fees_paid_total; якорная модель A+2; начальная эпоха v ≥ 2 |
+| 16 | SAFETY_AND_SECURITY_REVIEW.md | §3: якорная модель; fees_paid_total; §6-тесты обновлены |
+| 17 | COMPATIBILITY_AND_PROTECTED_FILES.md | состав поставки H.7.3.3 (31 файл); факты H.3/H.5 для якорной модели; H.5 R-5 |
+| 18 | ARCHITECTURE_REVIEW_REPORT.md | вердикт H.7.3.3; CORRECTION-1…4 |
 | 19 | CHANGE_REPORT.md | настоящий отчёт |
-| 20 | H7_3_1_OWNER_DECISIONS.md | аннотация H.7.3.2 в шапке (архивная роль; приоритет актуальных редакций по трём блокерам) |
-| 21 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md | ПЕРЕПИСАН: §0 факты H.3; §1 baseline-модель (Блокер №1); §3 10-шаговый конвейер; §4 причинность без watermark (Блокер №2); §5 F-1…F-10; §9-отличия |
-| 22 | EXECUTION_PRICE_PROVENANCE_CONTRACT.md | §2.1 price_source_policy; §3 ПЕРЕПИСАНА (якоря сигнала; без watermark-верхней границы); §9-отличия |
-| — | SHA256_MANIFEST.txt | перегенерирован (25 записей; manifest исключён) |
+| 20 | H7_3_1_OWNER_DECISIONS.md | аннотация расширена H.7.3.3 |
+| 21 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md | §0 факты H.3/H.5 (K-1…K-15 + тесты + трассировка); §1 ЯКОРНАЯ модель (CORRECTION-1); §3 канонический порядок 10 шагов (CORRECTION-2); §5 F-1…F-10; §9-отличия |
+| 22 | EXECUTION_PRICE_PROVENANCE_CONTRACT.md | редакция H.7.3.3 (шапка; содержательные правила §2-§3 без изменений) |
+| 23 | H7_3_2_CORRECTION_REPORT.md | аннотация H.7.3.3 (историческая редакция; превзойдённая механика помечена) |
+| 24 | H7_3_2_CROSS_DOCUMENT_AUDIT.md | аннотация H.7.3.3 (историческая редакция) |
+| 25 | H7_3_2_OWNER_DECISION_RESOLUTION.md | аннотация H.7.3.3 (историческая редакция) |
+| — | SHA256_MANIFEST.txt | перегенерирован (30 записей; manifest исключён; заголовок синхронизирован — CORRECTION-4) |
 
-## 2. Добавленные файлы (3)
+## 2. Добавленные файлы (5)
 
 | № | Файл | Назначение |
 |---|---|---|
-| 23 | H7_3_2_CORRECTION_REPORT.md | протокол устранения трёх блокеров: диагноз → решение → каскадные правки (по каждому документу) → числовые примеры → оставшиеся неоднозначности |
-| 24 | H7_3_2_CROSS_DOCUMENT_AUDIT.md | полный аудит 25 .md-документов: обязательная таблица 8 проверок (PASS + доказательства), журнал 20 фактических сканов, 20 инвариантов §6 ТЗ |
-| 25 | H7_3_2_OWNER_DECISION_RESOLUTION.md | сохранение PD-1…PD-20 при коррекциях: таблица всех 20 + обоснования трёх уточнений реализаций |
+| 26 | H7_3_3_CORRECTION_REPORT.md | протокол коррекций CORRECTION-1…4: диагноз → решение → каскадные правки → оставшиеся зависимости |
+| 27 | H7_3_3_CROSS_DOCUMENT_AUDIT.md | полный аудит 30 .md-документов: 12 проверок PASS + журнал 20 фактических сканов + инварианты ТЗ |
+| 28 | H7_3_3_RESET_VERSION_TRACE.md | CORRECTION-1: фактическая трассировка state_version/эпох H.3/H.5 (код K-1…K-15, тесты T-1…T-5, динамическая трасса 30 шагов; правило A+2; начальная эпоха; зависимости) |
+| 29 | H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md | CORRECTION-2: канонический порядок; единая семантика watermark'ов; матрица 12 обязательных сценариев; сверка с API |
+| 30 | H7_3_3_FEES_ACCOUNTING_VERIFICATION.md | CORRECTION-3: модель v1.3; инварианты OPEN/CLOSED/CLEARED; примеры A–E с checkpoints; матрица рисков double-count |
 
 ## 3. Разрешённые противоречия и оставшиеся ограничения
 
-**Устранены:** все три блокера (сводка — ARCHITECTURE_REVIEW_REPORT
-§1; детали — H7_3_2_CORRECTION_REPORT): (№1) baseline-модель
-watermark после RESET — совместима с монотонным state_version H.3;
-(№2) причинность ExecutionPrice по якорям сигнала — циклическая
-зависимость устранена; (№3) accrued-модель комиссий — обе комиссии
-в realized/period_pnl РОВНО один раз (примеры A–E). Каскадные
-несоответствия по всем 25 документам проверены и устранены
-(H7_3_2_CROSS_DOCUMENT_AUDIT — все проверки PASS).
+**Устранены:** все четыре коррекции (детали — H7_3_3_CORRECTION_REPORT):
+(CORRECTION-1) якорная модель baseline — первое обычное событие эпохи
+== ResetNotice.state_version_after + 2 РОВНО, доказано фактическим
+кодом H.3/H.5, тестами принятых стадий и динамической трассировкой
+(H7_3_3_RESET_VERSION_TRACE); H.7.3.2-ошибка «первый advance == A»
+устранена; (CORRECTION-2) единый канонический порядок: advance(S) до
+контекста, confirmed == (S.epoch, S.version_after) РОВНО везде,
+applied — только успешный state-changing переход; матрица 12 сценариев;
+(CORRECTION-3) разделение accrued_entry_fee / fees_paid_total /
+exit_fee_amount — entry fee не исчезает из накопленной суммы при
+закрытии, RESET_CLEARING сохраняет комиссии без двойного списания;
+(CORRECTION-4) манифест: 30 записей, заголовок синхронизирован.
+Каскадные несоответствия по всем 30 документам проверены и устранены
+(H7_3_3_CROSS_DOCUMENT_AUDIT — все проверки PASS).
 
-**Оставшиеся ограничения/зависимости (не блокеры архитектуры VPM):**
-обязательства glue (api-ResetNotice-якорь версии — иначе корректный
-BASELINE_UNRESOLVED fail-closed; provider с price_source_policy;
-advance-only-оркестрация); provider-политика same-event цен — вне
-контракта VPM; отложенные стадии (H.7.4/H.7.5/H.7.6); v1-границы
-PD (кросс-инстанс, partial, FILL, slippage, snapshot, конвертация,
-глобальная цепочка, wall-clock). Полный список —
-H7_3_2_CORRECTION_REPORT §5.
+**Оставшиеся ограничения/зависимости (не блокеры архитектуры VPM; —
+честная фиксация, не «замаскированные формулой»):** (1) правило A+2
+опирается на публичные контракты жизненного цикла H.3/H.5
+(lifecycle.py таблица; instance.py initialize; R-5 H.5) — при их
+будущем изменении владельцем правило переопределяется по методике
+TRACE; (2) bootstrap-версия эпохи 1 не выводится из downstream-
+контрактов (first-observation, v ≥ 2; рекомендация glue фиксировать
+bootstrap-версию); (3) api-ResetNotice-якорь версии (иначе
+BASELINE_UNRESOLVED — fail-closed); (4) provider-политика same-event
+цен — вне контракта VPM; (5) restore_snapshot чужой эпохи после
+сброса → EPOCH_MISMATCH (fail-closed); (6) отложенные стадии
+(H.7.4/H.7.5/H.7.6); (7) v1-границы PD (кросс-инстанс, partial, FILL,
+slippage, snapshot, конвертация, глобальная цепочка, wall-clock).
+Полный список — H7_3_3_CORRECTION_REPORT §5.
 
 **Код и тесты не создавались и не изменялись; защищённые стадии не
 изменялись; коммитов/веток/push не создавалось.**

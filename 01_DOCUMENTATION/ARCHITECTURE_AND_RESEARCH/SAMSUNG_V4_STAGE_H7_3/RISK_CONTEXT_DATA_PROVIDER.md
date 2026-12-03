@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # RISK_CONTEXT_DATA_PROVIDER — ПОСТАВЩИК ДАННЫХ ДЛЯ RISKCONTEXT
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-9/PD-10/PD-14/
 PD-16/PD-20 с коррекциями H.7.3.2 (Блокеры №1/№2). Граница
 ответственности зафиксирована upstream [ФАКТ]: контекст собирает
@@ -28,19 +28,18 @@ VPM НЕ строит RiskContext; адаптер — часть glue-конту
 Протокол — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` (обязательное
 дополнение). Сводка для адаптера:
 
-1. VPM ведёт `confirmed_watermark` (сплошной подтверждённый префикс:
-   строго +1; повторная доставка — идемпотентный no-op; GAP при
-   v > confirmed+1), `applied_watermark` (последний применённый
-   переход; растёт в apply()) и `epoch_baseline_version` (опорная
-   версия эпохи = ResetNotice.state_version_after − 1; после RESET
-   первый advance = baseline+1 — монотонность H.3 сохранена,
-   Блокер №1).
-2. **Префикс для сигнала S подтверждён ⇔ confirmed ≥
-   (S.stream_epoch, S.state_version_after)** (advance(S) выполняется
-   ДО построения контекста — протокол §3 шаг 3; состояние на момент
-   контекста: «все события до S включительно обработаны конвейером;
-   позиционный переход S не применён» — применением управляет
-   вердикт, шаг 6).
+1. VPM ведёт `confirmed_watermark` (первое событие эпохи == A+2, где
+   A = ResetNotice.state_version_after; далее строго +1; повторная
+   доставка — идемпотентный no-op; GAP при нарушении — CORRECTION-1),
+   `applied_watermark` (последний успешный state-changing переход;
+   растёт ТОЛЬКО внутри успешного apply — CORRECTION-2) и
+   `reset_version_anchor` (A = якорь сброса, открывшего эпоху).
+2. **Префикс для сигнала S подтверждён ⇔ confirmed ==
+   (S.stream_epoch, S.state_version_after) РОВНО** (advance(S)
+   выполняется ДО построения контекста — канонический шаг 3;
+   CORRECTION-2; неравенства «≥»/«−1» удалены из всех редакций;
+   состояние на момент контекста: «все события до S включительно
+   обработаны конвейером; позиционный переход S не применён»).
 3. Адаптер строит RiskContext для S ТОЛЬКО при подтверждённом
    префиксе; контекст получает СТРОГО якоря сигнала (F-1):
    `context.stream_epoch = S.stream_epoch`;
@@ -118,7 +117,6 @@ VPM: правила PD-14 (LOSS/WIN/BREAKEVEN/RESET_CLEARING); всегда
 
 `PortfolioView` (DATA_CONTRACTS §7.2) — единственный канал: адаптер
 запрашивает снимок экземпляра (опционально с ReferencePrice),
-получает значения/None + freshness {stream_epoch,
-confirmed/applied watermark'и, epoch_baseline_version, reset_seen} +
+получает значения/None + freshness {stream_epoch, confirmed/applied watermark'и, reset_version_anchor, reset_seen} +
 completeness; строит RiskContext с якорями ТЕКУЩЕГО сигнала (F-1)
 после проверки префикса (§2). VPM не знает о RiskContext (PD-16).

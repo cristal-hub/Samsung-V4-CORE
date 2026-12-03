@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # VIRTUAL_POSITION_MODEL — МОДЕЛЬ ВИРТУАЛЬНОЙ ПОЗИЦИИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-1…PD-20
 с коррекциями H.7.3.2 (Блокер №3 — accrued_entry_fee). Контракт
 DC-7 (§9 H.6.2 [ФАКТ документа]) детализируется, НЕ переопределяется.
@@ -17,7 +17,7 @@ DC-7 (§9 H.6.2 [ФАКТ документа]) детализируется, Н�
 | Категория | Объекты | Мутабельность |
 |---|---|---|
 | Immutable identity/provenance | `position_id`, slot-поля, `position_seq`, родословная (decision/signal/verdict/execution_price sha), `opened_*_anchor` | НИКОГДА не изменяется |
-| Mutable position state | `remaining_qty`, `avg_entry_price`, `accrued_entry_fee`, `realized_pnl`, `fees_paid`, `status`, `pnl_unresolved`, `last_transition_anchor`, watermark'и + epoch_baseline (PD-20), счётчики экземпляра | изменяется ТОЛЬКО переходами через FSM |
+| Mutable position state | `remaining_qty`, `avg_entry_price`, `accrued_entry_fee`, `fees_paid_total`, `realized_pnl`, `status`, `pnl_unresolved`, `last_transition_anchor`, watermark'и + reset_version_anchor (PD-20; CORRECTION-1), счётчики экземпляра | изменяется ТОЛЬКО переходами через FSM |
 | Immutable lifecycle events | записи `PositionJournal` | append-only; RESET не очищает [ФАКТ DC-2(б)] |
 | Calculated snapshots | `PositionView`/`PortfolioView` | перегенерируются; identity-хешей не имеют |
 
@@ -84,19 +84,31 @@ QUANTITY_UNAVAILABLE. Лоты/делимость — не проверяютс�
   валидной цены НЕВОЗМОЖЕН (FORBIDDEN_PRICE_FALLBACKS).
 * **Exit price**: из ExecutionPrice закрывающего сигнала; CLOSED без
   валидной цены невозможен. RESET_CLEARING — БЕЗ цены (PD-11).
-* **Fees** (Блокер №3 — модель v1.2 «начисление/погашение»):
-  * OPENED: `fees_amount = entry_fee_amount`; на вхождении
-    начисляется `accrued_entry_fee = entry_fee_amount`; НИКАКОГО
+* **Fees** (CORRECTION-3 — модель v1.3, три раздельных понятия):
+  * `accrued_entry_fee` — НЕПОГАШЕННАЯ entry fee, ожидающая
+    включения в результат закрытия;
+  * `fees_paid_total` — ИСТОРИЧЕСКАЯ сумма фактически начисленных
+    комиссий за весь жизненный цикл вхождения (никогда не
+    уменьшается);
+  * `exit_fee_amount` — комиссия конкретного закрывающего перехода;
+  * OPENED: `fees_amount = entry_fee_amount`;
+    `accrued_entry_fee = entry_fee_amount`;
+    `fees_paid_total = 0 + entry_fee_amount`; НИКАКОГО
     realized-результата (OPENED — не торговый исход);
   * CLOSED: `fees_amount = exit_fee_amount`;
-    `realized_pnl_delta = gross − accrued_entry_fee −
+    `fees_paid_total += exit_fee_amount` (== entry + exit; СОХРАНЯЕТ
+    обе); `realized_pnl_delta = gross − accrued_entry_fee −
     exit_fee_amount` — ОБЕ комиссии, РОВНО один раз; accrued
-    погашается (→ 0; инвариант DATA_CONTRACTS §3: status=CLOSED ⇒
-    accrued_entry_fee == 0);
-  * `fees_paid` = entry + exit по завершённому циклу (для
-    OPEN-вхождения == accrued_entry_fee — промежуточное);
-  * RESET_CLEARING: fees_amount=None; НЕ-погашенный accrued —
-    sunk cost в pre-reset снимке (PD-11);
+    погашается (→ 0; инвариант DATA_CONTRACTS §3: CLOSED ⇒
+    accrued == 0 И fees_paid_total == entry + exit И realized ==
+    gross − fees_paid_total);
+  * RESET_CLEARING: fees_amount=None; accrued_entry_fee и
+    fees_paid_total СОХРАНЯЮТСЯ (accrued — неразрешённый остаток в
+    pre-reset снимке; fees_paid_total — исторический факт: entry fee
+    УЖЕ учтена при OPENED; без повторного начисления и без двойного
+    списания; PD-11);
+  * recover(): fees_paid_total восстанавливается из журнала
+    бит-в-бит;
   * обе суммы — ОБЯЗАТЕЛЬНЫЕ поля политики (отсутствие ≠ 0 →
     PositionConfigError; явный 0 допустим; PD-8).
 * Точность (PD-7): ROUNDING_POLICY=NONE; несоответствие
@@ -144,7 +156,9 @@ DC-9 [ФАКТ]).
 * Двойной счёт исключён структурно: v1 без partial; realized
   вхождения = единственный член CLOSED; **entry fee вычитается
   РОВНО один раз (погашение accrued при CLOSED; повторное CLOSED
-  невозможно — state-registry + терминальность)** — Блокер №3.
+  невозможно — state-registry + терминальность)** — CORRECTION-3;
+  fees_paid_total сохраняет обе комиссии после закрытия и при
+  RESET_CLEARING.
 * Аудит: каждая запись самоверифицируема (record_sha256) и несёт
   полную родословную + provenance цены; трассировка «сделка →
   вердикт → сигнал → решение → событие + цена» без приватных полей.

@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # SAFETY_AND_SECURITY_REVIEW — ОБЗОР БЕЗОПАСНОСТИ И ЗАЩИТНЫХ МЕХАНИЗМОВ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
 коррекциями H.7.3.2 (Блокеры №1/№2/№3). Зеркало роли
 SAFETY_AND_SECURITY_REVIEW H.7.2.3 и принципов SAFETY_AND_STATE_MODEL
@@ -55,12 +55,12 @@ H.6.2 (S-1…S-12, VIRTUAL EXECUTION ONLY, READ ONLY DATA, P-23/P-24).
 | **look-ahead** | цена «до сигнала» невозможна (state_version ≥ signal.state_version_after); same-event цена — только через заявленную политику SAME_EVENT_LATER_POINT; future-цена — только LATER_EVENT с явной причинностью; MARK_PRICE как execution запрещён | PD-6 (Блокер №2) |
 | скрытый sizing | только явные значения; FORBIDDEN_QUANTITY_SOURCES; AST/тест-группа G | PD-4 |
 | двойное открытие/закрытие/реализация | state-registry; терминальность CLOSED/CLEARED | PD-17 |
-| **двойной учёт комиссий** | accrued_entry_fee: начисление РОВНО один раз (OPENED), погашение РОВНО один раз (CLOSED; инвариант status=CLOSED ⇒ accrued==0); повторное CLOSED невозможно | PD-8 (Блокер №3) |
+| **двойной учёт комиссий** | разделены accrued_entry_fee (непогашенная), fees_paid_total (историческая сумма, монотонна) и exit_fee_amount; начисление РОВНО один раз (OPENED), вычет РОВНО один раз (CLOSED; CLOSED ⇒ accrued==0 И fees_paid_total==entry+exit); повторное CLOSED невозможно; RESET_CLEARING сохраняет accrued/fees_paid_total без двойного списания | PD-8 (CORRECTION-3) |
 | журнальные дубли диагностики | diagnostic dedup-реестр | PD-17 |
 | «воскрешение» позиции после RESET | CLEARED терминален; epoch в position_id; epoch-страж; реестры очищены, журнал сохранён | PD-1/11 |
 | применение старой эпохи | epoch-страж (EPOCH_MISMATCH); N-14 | — |
-| **ложный GAP после RESET / обход последовательности через RESET** | baseline-модель: epoch_baseline_version = ResetNotice.state_version_after − 1 (доверенный якорь DC-2 из DispatchOutcome H.3); смежность эпох +1; сплошность новой эпохи от baseline; BASELINE_UNRESOLVED при отсутствии якоря (fail-closed) | PD-20 (Блокер №1) |
-| **ложная свежесть RiskContext** | advance-only протокол: подтверждение события ДО контекста; сплошной префикс (GAP при v > confirmed+1; повтор — идемпотентный no-op); контекст только при подтверждённом префиксе; F-1 H7.2.3 НЕ ослаблен; applied ≤ confirmed | PD-20 (Блокеры №1/№2) |
+| **ложный GAP после RESET / обход последовательности через RESET** | якорная модель (CORRECTION-1): reset_version_anchor = ResetNotice.state_version_after; первое обычное событие эпохи == A+2 РОВНО (обязательный initialize потребляет A+1 — доказано кодом/тестами/трассировкой H7_3_3_RESET_VERSION_TRACE); смежность эпох +1; confirmed:="OPEN" до первого события; BASELINE_UNRESOLVED при отсутствии якоря (fail-closed) | PD-20 (CORRECTION-1) |
+| **ложная свежесть RiskContext** | advance-only протокол (CORRECTION-2): подтверждение события ДО контекста; контекст ТОЛЬКО при confirmed == (S.epoch, S.version_after) РОВНО; F-1 H7.2.3 НЕ ослаблен; applied ≤ confirmed; applied двигается только успешным state-changing переходом | PD-20 (CORRECTION-2) |
 | **фиктивный PnL при RESET** | RESET_CLEARING без цены/комиссии/PnL (None, не ноль); pnl_unresolved=True; pre-reset снимок (вкл. accrued_entry_fee — sunk cost); вне win/loss статистики | PD-11 (Блокер №3) |
 | молчаливое искажение данных | «отсутствие ≠ 0» во всех снимках (completeness); NaN/±Infinity запрещены; None ≠ 0 для fees (отсутствие поля → ConfigError) | PD-8/9/10/15 |
 | несанкционированное изменение политики | frozen; position_config_sha256 в identity; смена при непустом реестре → ConfigError | PD-17 |
@@ -103,11 +103,14 @@ H.6.2 (S-1…S-12, VIRTUAL EXECUTION ONLY, READ ONLY DATA, P-23/P-24).
    (Scenario E).
 4. Тест «воскрешение невозможно» (старая эпоха/повтор/терминальность).
 5. Тест «missing ≠ 0» на всех снимках и отказах.
-6. Тесты PD-20-протокола: все failure cases F-1…F-10; baseline-модель
-   (первый advance после RESET = baseline+1; BASELINE_UNRESOLVED;
-   смежность эпох); «контекст не строится без подтверждённого
-   префикса»; advance-идемпотентность.
-7. Тесты fee-модели (Блокер №3): сценарии A–E (ACCOUNTING §11);
-   инвариант «обе комиссии ровно один раз»; period_pnl == Σ
-   CLOSED-delta; replay бит-в-бит.
+6. Тесты PD-20-протокола: все failure cases F-1…F-10; якорная модель
+   (первое событие после RESET == A+2; BASELINE_UNRESOLVED; смежность
+   эпох; начальная эпоха v ≥ 2); «контекст не строится без точного
+   confirmed == S-якоря»; advance-идемпотентность (CORRECTION-1/2).
+7. Тесты fee-модели (CORRECTION-3): сценарии A–E с checkpoints
+   fees_paid_total (до открытия/после OPENED/после CLOSED/после
+   RESET_CLEARING/после recover()); инвариант CLOSED ⇒
+   fees_paid_total == entry+exit И realized == gross −
+   fees_paid_total; инвариант CLEARED ⇒ accrued == fees_paid_total ==
+   entry (сохранены); period_pnl == Σ CLOSED-delta; replay бит-в-бит.
 8. Листинг-аудит отсутствия брокерных/order-like сущностей.

@@ -1,11 +1,11 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # ARCHITECTURE — VIRTUAL POSITION MANAGER (RESEARCH ONLY / ARCHITECTURE ONLY)
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; документация, ноль
-кода, ноль тестов).
-**База:** коммит `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1;
-проверено: = 1237f7e + 23 файла H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; документация, ноль кода, ноль
+тестов).
+**База:** коммит `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2;
+проверено: = 5f91686 + 26 файлов H.7.3.2).
 **Стадия:** H.7.3 — Virtual Position Manager (VPM) — архитектура
 H.7.3.2: решения PD-1…PD-20 RESOLVED (H.7.3.1) + устранены три
 блокирующих противоречия (watermark/RESET; циклическая зависимость
@@ -21,7 +21,7 @@ H.6.2+H.6.2.1 (DC-5…DC-9; N-1…N-24; S-1…S-12), H.5
 ещё не реализован [ФАКТ состава репозитория] — реализация H.7.3
 стартует после H.7.2 (ROADMAP §1).
 **Статус:** архитектура — [ФИНАЛИЗИРОВАНА: PD-1…PD-20 RESOLVED +
-коррекции H.7.3.2]; документы описывают одну архитектуру H.7.3.2.
+коррекции H.7.3.3]; документы описывают одну архитектуру H.7.3.3.
 
 ---
 
@@ -67,7 +67,7 @@ Audit & Accounting Ledger (H.7.4 — будущая) │ Virtual Execution (H.7.
 
 | Компонент | Суть | Что НЕ делает |
 |---|---|---|
-| **VirtualPositionManager** (manager.py) | фасад: apply()/advance()/on_reset()/recover() (advance-only протокол H.7.3.2); ДВА реестра (PD-17); watermark'и + epoch_baseline (PD-20; Блокер №1); views | не вычисляет сигналы; не читает H.3/H.5 |
+| **VirtualPositionManager** (manager.py) | фасад: apply()/advance()/on_reset()/recover() (advance-only протокол; CORRECTION-2); ДВА реестра (PD-17); watermark'и + reset_version_anchor (PD-20; CORRECTION-1); views | не вычисляет сигналы; не читает H.3/H.5 |
 | **PositionStateMachine** (state_machine.py) | FSM slot/вхождения (FLAT/OPEN/CLOSED/CLEARED; 8 kinds; accrued_entry_fee-переходы) | не хранит историю; не решает политику |
 | **PositionOperationPolicy** (policy.py) | frozen-данные владельца: direction, quantity, price, precision, fees (обязательные суммы), units, period/streak, RESET | без эвристик; все значения явные |
 | **pricing.py** | ExecutionPrice (с price_source_policy), ReferencePrice, MarketDataView: валидация + identity-хеши + причинность по якорям сигнала (Блокер №2) | не выбирает цену; без fallback; без watermark-зависимости |
@@ -129,7 +129,7 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md §3, шаги 1–10):
           vpm.advance(rid, epoch, signal.state_version_after) # шаг 3:
                                                              # ПОДТВЕРЖДЕНИЕ
                                                              # ДО контекста
-          if confirmed < (epoch, signal.state_version_after):
+          if confirmed != (epoch, signal.state_version_after):
               continue_without_context()                     # fail-closed
           mark    = provider.reference_price(...)            # VP-6 (снимок)
           view    = vpm.portfolio_view(rid, mark=mark)       # VP-4
@@ -180,14 +180,14 @@ event-якорей с заявленной политикой — Блокер �
   slot-ключ — зеркало H.3 [ФАКТ manager.py:194-195].
 * Мутабельное состояние экземпляра: slot (FLAT/OPEN), активное
   вхождение (remaining_qty, avg_entry_price, **accrued_entry_fee**,
-  realized_pnl, fees_paid, pnl_unresolved), агрегаты эпохи
-  (period_pnl, streak), ДВА реестра (PD-17), ДВА watermark'а +
-  epoch_baseline_version (PD-20). Всё очищается при RESET
-  (baseline-модель).
+  **fees_paid_total**, realized_pnl, pnl_unresolved — CORRECTION-3),
+  агрегаты эпохи (period_pnl, streak), ДВА реестра (PD-17), ДВА
+  watermark'а + reset_version_anchor (PD-20; CORRECTION-1). Всё
+  очищается при RESET (confirmed := "OPEN" с якорем A).
 * Иммутабельная история: PositionJournal (append-only; RESET не
   очищает [ФАКТ DC-2(б)]).
 * PortfolioView — read-only снимок: значения/None + freshness
-  (вкл. epoch_baseline_version) + completeness (None ≠ 0).
+  (вкл. reset_version_anchor — CORRECTION-1) + completeness (None ≠ 0).
 
 ## 8. Граница с RiskContext-адаптером (PD-16)
 
@@ -236,19 +236,22 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md.)
   diagnostic dedup (повторная доставка без новой строки);
   advance-подтверждения идемпотентны (повтор — no-op).
 * RESET (DC-2 (а)(б)(в) [ФАКТ]): валидация эпохи (смежность +1;
-  устаревший → StateError; повтор → no-op+observation); baseline =
-  ResetNotice.state_version_after − 1 (None → BASELINE_UNRESOLVED —
-  fail-closed); RESET_CLEARING при OPEN — без цены/комиссии/PnL,
-  pnl_unresolved=True, pre-reset снимок (вкл. accrued_entry_fee),
-  CLEARED; журнал сохраняется.
+  устаревший → StateError; повтор → no-op+observation); якорь A =
+  ResetNotice.state_version_after (None → BASELINE_UNRESOLVED —
+  fail-closed; CORRECTION-1: первое обычное событие эпохи == A+2 —
+  обязательный initialize потребляет A+1; доказано
+  H7_3_3_RESET_VERSION_TRACE); confirmed := "OPEN";
+  RESET_CLEARING при OPEN — без цены/комиссии/PnL,
+  pnl_unresolved=True, pre-reset снимок (вкл. accrued_entry_fee и
+  fees_paid_total), CLEARED; журнал сохраняется.
 * Recovery (PD-13): replay восстанавливает состояния/агрегаты/
   реестры/водяные знаки/baseline всех эпох; дефект журнала →
   UNRECOVERED; «притворное» состояние невозможно.
-* Порядок (PD-20, H.7.3.2): advance-only (подтверждение события —
-  до контекста; повтор — идемпотентный no-op; GAP при v >
-  confirmed+1); первый advance новой эпохи = baseline+1 (монотонность
-  H.3 сохранена — Блокер №1); applied ≤ confirmed; цена от
-  watermark'ов не зависит (Блокер №2).
+* Порядок (PD-20, H.7.3.3): advance-only (подтверждение события —
+  до контекста; повтор — идемпотентный no-op; первое событие эпохи
+  == A+2; GAP при нарушении); applied продвигается ТОЛЬКО успешным
+  state-changing переходом (CORRECTION-2); applied ≤ confirmed; цена
+  от watermark'ов не зависит.
 
 ## 11. Явные не-цели
 

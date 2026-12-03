@@ -10,7 +10,8 @@ Resolution & Consistency Finalization; DOCUMENTATION ONLY).
 > H.7.3.2 устранила три блокера РЕАЛИЗАЦИИ (watermark/RESET —
 > baseline-модель; циклическая зависимость цены — причинность по
 > якорям сигнала; entry fee — accrued-модель), не пересматривая
-> решения. Протокол — `H7_3_2_CORRECTION_REPORT.md`.
+> решения. Протоколы — `H7_3_2_CORRECTION_REPORT.md` (историческая редакция)
+и `H7_3_3_CORRECTION_REPORT.md` (актуальная).
 
 **Статус:** ВСЕ решения PD-1…PD-20 — **RESOLVED** (решения владельца
 получены и внедрены; действующие формулировки и карта внедрения —

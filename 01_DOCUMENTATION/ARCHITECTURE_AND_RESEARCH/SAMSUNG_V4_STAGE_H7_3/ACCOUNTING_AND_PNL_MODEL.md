@@ -1,14 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # ACCOUNTING_AND_PNL_MODEL — ДЕТЕРМИНИРОВАННАЯ МОДЕЛЬ УЧЁТА И PNL
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-4/PD-5/PD-8/
 PD-9/PD-10/PD-11/PD-12/PD-14/PD-15 (протокол —
-`H7_3_1_OWNER_DECISIONS.md`); редакция H.7.3.2 устраняет **Блокер №3**
-(комиссия за вход не полностью учитывалась в realized PnL и
-period_pnl). Принципы: missing ≠ 0; никакого двойного счёта;
+`H7_3_1_OWNER_DECISIONS.md`); редакции H.7.3.2/H.7.3.3 устраняют
+**Блокер №3 / CORRECTION-3** (комиссия за вход в realized/period_pnl;
+разделение непогашенной и исторической комиссий — проверка:
+`H7_3_3_FEES_ACCOUNTING_VERIFICATION.md`). Принципы: missing ≠ 0; никакого двойного счёта;
 никакого скрытого sizing/partial mechanics; никакой маржи/левериджа.
 
 ---
@@ -19,9 +20,9 @@ period_pnl). Принципы: missing ≠ 0; никакого двойного 
 |---|---|---|---|
 | `opened_qty`, `remaining_qty` | вхождение | политика (PD-4); v1: remaining == opened до CLOSED/CLEARED → 0 | PD-5 |
 | `avg_entry_price` | вхождение | цена ExecutionPrice открытия; НЕ пересчитывается (нет INCREASED) | PD-2/PD-5 |
-| `accrued_entry_fee` | вхождение | entry_fee_amount, начисленный при OPENED; погашается при CLOSED (вычитается из realized РОВНО ОДИН раз) | PD-8 (Блокер №3) |
+| `accrued_entry_fee` | вхождение | НЕПОГАШЕННАЯ entry fee, ожидающая включения в результат закрытия: начисляется при OPENED, вычитается из realized РОВНО ОДИН раз при CLOSED (погашение → 0); после RESET_CLEARING СОХРАНЯЕТСЯ как неразрешённый остаток | PD-8 (CORRECTION-3) |
 | `realized_pnl` (вхождение) | вхождение | единственный член CLOSED-перехода (v1 без partial) | PD-5 |
-| `fees_paid` | вхождение | accrued_entry_fee + exit_fee_amount (по завершённому циклу) | PD-8 |
+| `fees_paid_total` | вхождение | ИСТОРИЧЕСКАЯ сумма начисленных комиссий за весь жизненный цикл вхождения (никогда не уменьшается): +entry при OPENED, +exit при CLOSED; сохраняется при RESET_CLEARING; восстанавливается replay/recover бит-в-бит | PD-8 (CORRECTION-3) |
 | `period_pnl` (экземпляр) | мутабельный агрегат эпохи | Σ realized_pnl_delta CLOSED-переходов текущей эпохи (обе комиссии уже внутри каждого delta) | PD-14 (Блокер №3) |
 | `consecutive_losses` | мутабельный агрегат эпохи | правила исходов PD-14 | PD-14 |
 | `instrument_exposure` | снимок | remaining_qty × mark × sign — при валидном mark | PD-10 |
@@ -31,11 +32,16 @@ period_pnl). Принципы: missing ≠ 0; никакого двойного 
 
 ## 2. Реализованный PnL — строгое определение (Блокер №3 — РЕШЕНИЕ)
 
-**Модель учёта комиссий v1.2 (аккумулирование):** entry fee
-начисляется на ПОЗИЦИЮ при OPENED (как `accrued_entry_fee`; НЕ как
-реализованный убыток — OPENED не создаёт торгового результата);
-при CLOSED обе комиссии вычитаются из gross РОВНО ОДИН раз. Закрытие
-потребляет (обнуляет) accrued_entry_fee — повторное вычитание
+**Модель учёта комиссий v1.3 (CORRECTION-3 — три раздельных
+понятия):** (1) `accrued_entry_fee` — НЕПОГАШЕННАЯ entry fee,
+ожидающая включения в результат закрытия; (2) `fees_paid_total` —
+ИСТОРИЧЕСКАЯ сумма фактически начисленных комиссий за весь жизненный
+цикл вхождения (никогда не уменьшается); (3) `exit_fee_amount` —
+комиссия конкретного закрывающего перехода. Entry fee начисляется
+на ПОЗИЦИЮ при OPENED (НЕ как реализованный убыток — OPENED не
+создаёт торгового результата); при CLOSED обе комиссии вычитаются из
+gross РОВНО ОДИН раз, accrued_entry_fee обнуляется погашением, а
+fees_paid_total СОХРАНЯЕТ обе комиссии. Повторное вычитание
 структурно невозможно (v1: одно открытие ↔ одно закрытие; PD-2/PD-5).
 
 Для вхождения p с направлением d ∈ {LONG=+1, SHORT=−1} (d — только
@@ -43,18 +49,27 @@ period_pnl). Принципы: missing ≠ 0; никакого двойного 
 
 ```
 OPENED-переход:
-  fees_amount        = entry_fee_amount (policy)     # начисление на позицию
-  accrued_entry_fee  = entry_fee_amount              # накоплено на вхождении
-  realized_pnl_delta = None                          # НЕТ торгового результата
-  fees_paid(вхождение) = accrued_entry_fee           # промежуточное
+  fees_amount(перехода) = entry_fee_amount (policy)  # начисление РОВНО ОДИН РАЗ
+  accrued_entry_fee     = entry_fee_amount           # НЕПОГАШЕННАЯ (ожидает закрытия)
+  fees_paid_total       = 0 + entry_fee_amount       # ИСТОРИЧЕСКАЯ сумма
+  realized_pnl_delta    = None                       # НЕТ торгового результата
 
 CLOSED-переход:
   gross = (execution_price − avg_entry_price) × opened_qty × d
-  fees_amount(перехода)        = exit_fee_amount (policy)
-  realized_pnl_delta = gross − accrued_entry_fee − exit_fee_amount
-                                              # ОБЕ комиссии, РОВНО ОДИН РАЗ
-  accrued_entry_fee → 0 (погашено закрытием)
-  fees_paid(вхождение) = entry_fee_amount + exit_fee_amount (итог цикла)
+  fees_amount(перехода)        = exit_fee_amount (policy)   # exit_fee конкретного перехода
+  fees_paid_total              = fees_paid_total + exit_fee_amount
+                               (= entry_fee_amount + exit_fee_amount — СОХРАНЯЕТ ОБЕ)
+  realized_pnl_delta           = gross − accrued_entry_fee − exit_fee_amount
+                               # ОБЕ комиссии, РОВНО ОДИН РАЗ
+  accrued_entry_fee            → 0 (погашено закрытием)
+
+RESET_CLEARING-переход:
+  fees_amount(перехода)        = None (фиктивной exit fee НЕТ)
+  realized_pnl_delta           = None
+  accrued_entry_fee            = БЕЗ ИЗМЕНЕНИЙ (неразрешённый остаток; в pre-reset снимке)
+  fees_paid_total              = БЕЗ ИЗМЕНЕНИЙ (историческая сумма; entry fee УЖЕ
+                                 учтена при OPENED — без повторного начисления
+                                 и без двойного списания; CORRECTION-3)
 ```
 
 Свойства модели (все 10 требований §5.2 ТЗ):
@@ -89,6 +104,14 @@ CLOSED-переход:
   не меняется — PD-14); НЕ «нет данных».
 * Направление d: LONG → +1, SHORT → −1 (формула симметрична через
   множитель d; SHORT: gross = (avg_entry − execution_price) × qty).
+* Инварианты статусов (CORRECTION-3): `OPEN ⇒ accrued_entry_fee ==
+  fees_paid_total == entry_fee_amount`; `CLOSED ⇒ accrued_entry_fee
+  == 0 И fees_paid_total == entry + exit И realized ==
+  gross − fees_paid_total`; `CLEARED ⇒ accrued_entry_fee ==
+  fees_paid_total == entry_fee_amount (сохранены, нереализованы)`.
+* recover(): `fees_paid_total` восстанавливается из журнала
+  (сумма fees_amount по journaled OPENED/CLOSED-переходам
+  вхождения) бит-в-бит; повторного начисления нет.
 * `fees_amount` перехода — КОПИЯ явной суммы политики (данные
   владельца, не расчёт VPM).
 
@@ -188,20 +211,24 @@ IEEE-754 double; фиксированный порядок операций (§2
 
 ## 11. Числовые примеры (обязательные проверочные; §5.3 ТЗ)
 
-Все значения вычислены и проверены кодом (scripts/h732_fee_examples.py;
-assertions пройдены). Общие параметры: qty=10, если не указано иное;
-d — знак направления.
+Все значения вычислены и проверены кодом (scripts/h733_fees_examples.py
+у исполнителя; assertions пройдены). Общие параметры: qty=10, если не
+указано иное; d — знак направления; checkpoints fees_paid_total — до
+открытия / после OPENED / после CLOSED / после RESET_CLEARING / после
+recover() (CORRECTION-3).
 
 ### Сценарий A — LONG с прибылью
 
 | Величина | Значение |
 |---|---|
 | Параметры | qty=10; entry=100; exit=110; entry_fee=2; exit_fee=3; d=+1 |
-| OPENED | fees_amount=2 (accrued_entry_fee=2); realized_pnl_delta=None; period_pnl Δ=0; streak без изменений |
+| OPENED | fees_amount=2 (accrued=2; fees_paid_total: 0→**2**); realized_pnl_delta=None; period_pnl Δ=0; streak без изменений |
 | gross PnL | (110−100)×10×(+1) = **+100** |
 | entry fee | **2** |
 | exit fee | **3** |
-| итоговый realized PnL (CLOSED) | 100 − 2 − 3 = **+95** |
+| итоговый realized PnL (CLOSED) | 100 − 2 − 3 = **+95** (== gross − fees_paid_total) |
+| fees_paid_total после CLOSED | **5** (= entry 2 + exit 3; сохраняет обе) |
+| fees_paid_total после recover() | **5** (bit-identical; из журнала) |
 | period_pnl Δ | **+95** |
 | consecutive_losses Δ | WIN → сброс в **0** |
 | unrealized на mark=110 (до закрытия) | (110−100)×10 −2 −3 = +95 (диагностика) |
@@ -211,6 +238,7 @@ d — знак направления.
 | Величина | Значение |
 |---|---|
 | Параметры | qty=10; entry=100; exit=95; entry_fee=2; exit_fee=3; d=+1 |
+| fees_paid_total | после OPENED **2** → после CLOSED **5** → после recover() **5** |
 | gross PnL | (95−100)×10×(+1) = **−50** |
 | entry fee | **2** |
 | exit fee | **3** |
@@ -223,6 +251,7 @@ d — знак направления.
 | Величина | Значение |
 |---|---|
 | Параметры | qty=10; entry=100; exit=90; entry_fee=2; exit_fee=3; d=−1 |
+| fees_paid_total | после OPENED **2** → после CLOSED **5** → после recover() **5** |
 | gross PnL | (90−100)×10×(−1) = **+100** |
 | entry fee | **2** |
 | exit fee | **3** |
@@ -235,6 +264,7 @@ d — знак направления.
 | Величина | Значение |
 |---|---|
 | Параметры | qty=10; entry=100; exit=110; entry_fee=0; exit_fee=0; d=+1 (LONG) |
+| fees_paid_total | после OPENED **0** → после CLOSED **0** (нулевые комиссии легальны; «нет комиссии» == явный 0 здесь, т.к. суммы ЯВНО заданы политикой) |
 | gross PnL | **+100** |
 | entry fee | **0** |
 | exit fee | **0** |
@@ -248,21 +278,28 @@ d — знак направления.
 |---|---|
 | Параметры | позиция LONG qty=10 @100; accrued_entry_fee=2; RESET до закрытия |
 | RESET_CLEARING | exit_price=**None** (фиктивной цены НЕТ); fees_amount=**None** (фиктивной комиссии НЕТ); realized_pnl_delta=**None** (PnL не выдумывается) |
+| accrued_entry_fee | **2 — СОХРАНЯЕТСЯ** (неразрешённый остаток в pre-reset снимке; НЕ обнуляется и НЕ реализуется) |
+| fees_paid_total | **2 — СОХРАНЯЕТСЯ** (историческая сумма; entry fee УЖЕ учтена при OPENED; без повторного начисления и без двойного списания) |
+| fees_paid_total после recover() | **2** (bit-identical; из журнала) |
 | pnl_unresolved | **true**; статус вхождения → CLEARED (не «обычная закрытая сделка») |
-| period_pnl Δ | **0** (ничего не начисляется; accrued_entry_fee=2 — sunk cost, только в pre-reset снимке) |
+| period_pnl Δ | **0** (ничего не начисляется) |
 | consecutive_losses Δ | БЕЗ изменения (RESET_CLEARING — не торговый результат) |
 | диагностика | pre-reset снимок {qty=10, entry=100, accrued_entry_fee=2, якоря} — в append-only журнале навсегда |
 
 ### Сводная таблица (A–D)
 
-| Сценарий | entry | exit | entry_fee | exit_fee | gross | realized | period_pnl Δ | streak |
-|---|---|---|---|---|---|---|---|---|
-| A LONG прибыль | 100 | 110 | 2 | 3 | +100 | **+95** | +95 | WIN → 0 |
-| B LONG убыток | 100 | 95 | 2 | 3 | −50 | **−55** | −55 | LOSS → +1 |
-| C SHORT прибыль | 100 | 90 | 2 | 3 | +100 | **+95** | +95 | WIN → 0 |
-| D нулевые комиссии | 100 | 110 | 0 | 0 | +100 | **+100** | +100 | WIN → 0 |
+| Сценарий | entry | exit | entry_fee | exit_fee | gross | realized | fees_paid_total @OPEN/@CLOSED | period_pnl Δ | streak |
+|---|---|---|---|---|---|---|---|---|---|
+| A LONG прибыль | 100 | 110 | 2 | 3 | +100 | **+95** | 2 / **5** | +95 | WIN → 0 |
+| B LONG убыток | 100 | 95 | 2 | 3 | −50 | **−55** | 2 / **5** | −55 | LOSS → +1 |
+| C SHORT прибыль | 100 | 90 | 2 | 3 | +100 | **+95** | 2 / **5** | +95 | WIN → 0 |
+| D нулевые комиссии | 100 | 110 | 0 | 0 | +100 | **+100** | 0 / **0** | +100 | WIN → 0 |
+| E RESET при открытой | 100 | — | 2 | — | — | **None** | 2 / **2 (сохранены)** | 0 | unchanged |
 
-Инвариант двойного счёта (проверяется replay'ем и тестами группы D):
-`realized_pnl(вхождения) == gross − entry_fee − exit_fee` (ровно
-один вычет каждой комиссии); `period_pnl == Σ CLOSED-delta` (бит-в-бит;
-N-23).
+Инварианты двойного счёта (проверяются replay'ем и тестами группы D;
+подтверждение — H7_3_3_FEES_ACCOUNTING_VERIFICATION.md):
+`realized_pnl(CLOSED) == gross − fees_paid_total` (ровно один вычет
+каждой комиссии; accrued обнулён погашением, историческая сумма
+сохраняет обе); `period_pnl == Σ CLOSED-delta` (бит-в-бит; N-23);
+`fees_paid_total` монотонно не убывает и восстанавливается
+recover() бит-в-бит.

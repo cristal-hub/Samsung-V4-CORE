@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # AUDIT_AND_EVENT_MODEL — МОДЕЛЬ СОБЫТИЙ И АУДИТА ПОЗИЦИЙ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** реализует РЕШЁННЫЕ решения владельца PD-11/PD-13/PD-17/
 PD-19/PD-20 с коррекциями H.7.3.2. Словарь исходов — `transition_kind`
 DC-7 [ФАКТ DATA_CONTRACTS.md §9 H.6.2]; журнальная модель — зеркало
@@ -24,7 +24,7 @@ H.7.2.3.
 | POSITION_CREATED / POSITION_ACTIVATED | `OPENED` (DIRECT v1: атомарно; отдельная активация — только FILL-режим H.7.5) |
 | POSITION_UPDATED | UNSUPPORTED_IN_V1 (PD-2/PD-5) → `UNSUPPORTED_OPERATION` при попытке |
 | POSITION_PARTIALLY_CLOSED | UNSUPPORTED_IN_V1 (PD-5) → `UNSUPPORTED_OPERATION` |
-| POSITION_CLOSED | `CLOSED` (обычная сделка; обе комиссии в realized — Блокер №3) |
+| POSITION_CLOSED | `CLOSED` (обычная сделка; обе комиссии в realized; fees_paid_total == entry+exit сохраняет обе — CORRECTION-3) |
 | сброшенная RESET'ом позиция | `RESET_CLEARING` → статус CLEARED (PD-11; НЕ «обычная закрытая») |
 | POSITION_OPERATION_REJECTED | `ENTRY_IGNORED_POSITION_OPEN` / `EXIT_IGNORED_NO_POSITION` / `EXECUTION_PRICE_REJECTED` / `POSITION_DATA_UNAVAILABLE` / `UNSUPPORTED_OPERATION` (диагностические) |
 | POSITION_STATE_ERROR | `PositionStateError` (исключение) + журнальная запись `protocol_violation` (PD-20) |
@@ -58,7 +58,7 @@ journal_for(rid), count(), count_for(rid), digest(), digest_for(rid).
 | causal ancestry | `decision_sha256` → `signal_sha256` → `verdict_sha256` + event-блок + `execution_price_sha256` (с price_source_policy в объекте) + `position_config_sha256` | N-15; для RESET — якорь ResetNotice (state_version_after) |
 | sequence | `position_seq` (вхождение) + `record_index` (журнал) + `sequence_number` (исходное событие) | три уровня, монотонны в своих scope |
 | position reference | slot-поля + `position_id` (+seq); slot-level диагностик — `position_key_sha256` | §3/§4 DATA_CONTRACTS |
-| before/after state | `before_state`/`after_state` {status, remaining_qty, avg_entry_price, **accrued_entry_fee**, realized_pnl, fees_paid} | None-правила §4.2 DATA_CONTRACTS |
+| before/after state | `before_state`/`after_state` {status, remaining_qty, avg_entry_price, **accrued_entry_fee**, **fees_paid_total**, realized_pnl} | None-правила §4.2 DATA_CONTRACTS (CORRECTION-3) |
 | deterministic payload | закрытые словари; без свободного текста; NaN/±Infinity запрещены; canonical_json | [ФАКТ конвенций] |
 | integrity/hash | `transition_sha256` + `record_sha256`; digest()/digest_for(rid) — сверка Ledger (DC-9 [ФАКТ]) | §6 |
 | replay behavior | append-only; повтор прогона воспроизводит журнал бит-в-бит (N-23); recovery — PD-13 | §4 IDEMPOTENCY |
@@ -76,10 +76,11 @@ identity-хеш (V-9=B; PD-19).
 
 * **RESET при OPEN:** `transition` (kind=RESET_CLEARING;
   pnl_unresolved=True; price/fees/delta=None; pre-reset снимок с
-  accrued_entry_fee — sunk cost) + `position_reset_observation`
-  (trigger, stream_epoch_after, state_version_after — якорь
-  baseline новой эпохи, Блокер №1; event_id nullable при
-  trigger="api" [ФАКТ notices.py:134-143]).
+  accrued_entry_fee И fees_paid_total — СОХРАНЕНЫ без реанимации
+  (CORRECTION-3)) + `position_reset_observation`
+  (trigger, stream_epoch_after, state_version_after — ЯКОРЬ A новой
+  эпохи: первое обычное событие == A+2 (CORRECTION-1); event_id
+  nullable при trigger="api" [ФАКТ notices.py:134-143]).
 * **RESET при FLAT:** только `position_reset_observation`.
 * **Повтор RESET (защита глубины):** `position_reset_observation`
   (audit-only; no-op).

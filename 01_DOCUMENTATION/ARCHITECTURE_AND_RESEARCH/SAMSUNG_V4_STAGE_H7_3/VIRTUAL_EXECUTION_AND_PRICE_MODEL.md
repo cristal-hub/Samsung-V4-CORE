@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.3.2
+# SAMSUNG V4 — STAGE H.7.3.3
 # VIRTUAL_EXECUTION_AND_PRICE_MODEL — ВИРТУАЛЬНОЕ ИСПОЛНЕНИЕ И МОДЕЛЬ ЦЕНЫ
 
-**Дата:** 2026-12-02 (редакция H.7.3.2 — Critical Architecture
-Corrections & Cross-Document Consistency Audit; DOCUMENTATION ONLY).
-**База:** `5f91686a47f54b006c650aa6037394a83c6bfebe` (H.7.3.1).
+**Дата:** 2026-12-02 (редакция H.7.3.3 — Targeted Critical Corrections
+& Protocol Consistency Verification; DOCUMENTATION ONLY).
+**База:** `b90e2f79d41c9dc7e6d95ddc282854a5f90b43c8` (H.7.3.2).
 **Статус:** модель реализует РЕШЁННЫЕ решения владельца PD-6/PD-7/
 PD-8/PD-15 с коррекцией H.7.3.2 (Блокер №2 — циклическая зависимость
 валидации цены устранена). Полный ценовой контракт —
@@ -108,10 +108,10 @@ H.7.3 такую цену НЕ выбирает самостоятельно.
   как готовый объект от provider'а; VPM не агрегирует тики и не
   интерпретирует OHLC.
 * **Порядок событий:** VPM обрабатывает строго в порядке потока
-  (T-1 [ФАКТ]); PD-20-протокол (advance-only; baseline-модель)
-  гарантирует сплошной подтверждённый префикс (GAP при v >
-  confirmed+1; повтор — идемпотентный no-op; после RESET отсчёт от
-  epoch_baseline — Блокер №1).
+  (T-1 [ФАКТ]); PD-20-протокол (advance-only; CORRECTION-2)
+  гарантирует сплошной подтверждённый префикс: первое событие эпохи
+  == A+2 (якорь сброса; CORRECTION-1), далее +1; повтор —
+  идемпотентный no-op; GAP при нарушении.
 * **Stale/missing цена:** «stale»-семантика H.7.3.1 (по watermark)
   удалена; причины отказа: PRICE_UNAVAILABLE (нет объекта),
   PRICE_CAUSALITY_REJECTED (нарушение §4), PRICE_EPOCH_MISMATCH,
@@ -156,12 +156,15 @@ replay журнала VPM (PD-13; до завершения — UNRECOVERED fail
 
 fees_policy: PER_TRANSITION_AMOUNT; ОБЯЗАТЕЛЬНЫЕ явные суммы
 entry_fee_amount/exit_fee_amount (отсутствие ≠ 0 →
-PositionConfigError; явный 0 допустим). Модель учёта v1.2: OPENED
-начисляет accrued_entry_fee (без realized-результата); CLOSED
-вычитает ОБЕ комиссии РОВНО один раз (realized = gross −
-accrued_entry_fee − exit_fee_amount; погашение accrued). RESET_CLEARING
-— без комиссии. Slippage — только provenance. Полная модель и
-числовые примеры A–E — ACCOUNTING_AND_PNL_MODEL.md §2/§11.
+PositionConfigError; явный 0 допустим). Модель v1.3 (CORRECTION-3):
+раздельно accrued_entry_fee (непогашенная), fees_paid_total
+(историческая сумма, никогда не уменьшается) и exit_fee_amount
+(конкретного перехода); OPENED: accrued := entry, fees_paid_total :=
+entry; CLOSED: realized = gross − accrued − exit; fees_paid_total +=
+exit (== entry+exit, сохраняет обе); accrued → 0. RESET_CLEARING —
+без комиссии; accrued/fees_paid_total СОХРАНЕНЫ. Slippage — только
+provenance. Полная модель и примеры A–E с checkpoints fees_paid_total
+— ACCOUNTING_AND_PNL_MODEL.md §2/§11.
 
 ## 10. Явные не-допущения (anti-silent-assumptions)
 
