@@ -1,13 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.3.4.1
-# H7_3_4_CROSS_DOCUMENT_AUDIT — КРОСС-ДОКУМЕНТАЛЬНЫЙ АУДИТ РЕДАКЦИЙ H.7.3.4 / H.7.3.4.1
+# SAMSUNG V4 — STAGE H.7.3.4.2
+# H7_3_4_CROSS_DOCUMENT_AUDIT — КРОСС-ДОКУМЕНТАЛЬНЫЙ АУДИТ РЕДАКЦИЙ H.7.3.4 / H.7.3.4.1 / H.7.3.4.2
 
-**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
-Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
-Consistency; DOCUMENTATION ONLY).
-**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4).
-Предыдущая архитектурная база: b8d7314 (H.7.3.3).
-**Ред. 2 (H.7.3.4.1):** §1-§4 — аудит редакции H.7.3.4 (сохраняется
-как история); §5 — аудит H.7.3.4.1 (закрытие замечаний C1-C4).
+**Дата:** 2026-12-03 (стадия H.7.3.4.2 — Final Targeted Documentation
+Correction & Delivery Recovery; DOCUMENTATION ONLY).
+**База:** `d9aa32e4032a00f2758e1b4c3b320b1cbf757d0b` (фактический
+HEAD; = интегрированная поставка H.7.3.4.1). Исходная база H.7.3.4:
+0d31d47; предыдущая версия H.7.3.3: b8d7314.
+**Ред. 2 (H.7.3.4.1):** §1-§4 — аудит H.7.3.4; §5 — аудит H.7.3.4.1
+(закрытие C1-C4); §6 — вердикт.
+**Ред. 3 (H.7.3.4.2):** §7 — повторный аудит H.7.3.4.2 (каноническая
+модель; полная таблица fail-closed сценариев; REVIEW/SAFETY проверены
+отдельно).
 **Объект:** все 35 .md-документов каталога
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/`
 (30 документов H.7.3.3 — адресно обновлены или аннотированы + 5 новых
@@ -125,6 +128,39 @@ K+1); CHANGE_REPORT переписан; PUBLIC_API синхронизирова�
 противоречий между 36 документами не обнаружено. Оставшиеся
 зависимости — H7_3_4_1_CORRECTION_REPORT §5 (orchestration requirement
 для шагов recover/gate; RECOVERY_CONSISTENCY_UNPROVEN при
-недостаточности данных). Статус поставки — READY FOR OWNER REVIEW;
-окончательная приёмка выполняется владельцем после независимого
-аудита и локальных проверок.
+недостаточности данных). Поставка H.7.3.4.1 интегрирована владельцем
+(d9aa32e, побайтово).
+
+## 7. Аудит ред. 3 (H.7.3.4.2 — Final Targeted Documentation Correction & Delivery Recovery)
+
+Объект: 36 .md-документов каталога + SHA256_MANIFEST.txt (36 записей).
+Минимальный перечень ТЗ проверен детально; остальные документы,
+затрагивающие RESET/snapshot/restore/lifecycle/watermark — сканом
+канонической модели. База — фактический HEAD d9aa32e (интеграция
+H.7.3.4.1 побайтово; 2994634 == 0d31d47 — пустой diff).
+
+| Проверка H.7.3.4.2 | Документы | Результат | Доказательство |
+|---|---|---|---|
+| Каноническая 14-шаговая последовательность (шаги 11-13 разделены) | TRACE ред. 3 §3 (эталон); PROTOCOL §1.2/§5; PUBLIC_API §6.5 | **PASS** | 11: VPM только из СВОЕГО PositionJournal; 12: confirmed/applied ОТДЕЛЬНО; 13: RECOVERY_CONSISTENCY (RECOVERY_CONSISTENCY_PASSED); 14: K+1 ТОЛЬКО после успешного gate |
+| restore ≠ start; явный start() → подтверждение ACTIVE | TRACE §3 шаги 7/9/10, §4 N1/N2, §4a F-1…F-3; PUBLIC_API §6.5; PROTOCOL §2 C-7 | **PASS** | lifecycle.py:13/35-46; instance.py:405-407/326-328; lifecycle_controller.py:79-104; динамический прогон (restore вернул K, статус INITIALIZED; событие до start — отказ; после start — K+1) |
+| Полный перечень fail-closed сценариев ТЗ (10 пунктов) | TRACE §4a (F-1…F-12); MATRIX (случаи 1/2/3/4/5/6/8/9/11/14/15/16, R17/R18) | **PASS** | start не вызван (F-1); start неуспешен (F-2); не достиг ACTIVE (F-3); snapshot отсутствует/повреждён (F-4/F-5); journal отсутствует/повреждён (F-6/F-7); identity (F-8); epoch (F-9); state_version (F-10); confirmed ≠ restored H3 version (F-11); пропуски/неподтверждённые (F-12) — ни один не разрешает K+1 автоматически |
+| A+1 / A+2 скоупинг / K / K+1 | TRACE §3; EVENT_ORDERING §1.3.1(д)/§1.3.9; PROTOCOL §1.1/§4; PUBLIC_API advance; REVIEW §(аннотация); SAFETY §(аннотация) | **PASS** | A+1 — initialize после RESET; A+2 — только сценарий A; snapshot = K; K+1 — только после восстановления обеих сторон + явный start + gate |
+| confirmed ≠ applied; VPM из СВОЕГО журнала; snapshot не заменяет journal | PROTOCOL §6; PUBLIC_API recover/§6.5; IDEMPOTENCY §4; DOWNSTREAM §4b; TRACE шаги 11-12 | **PASS** | отдельные независимые watermark'и; приравнивание запрещено; H3 snapshot не источник/доказательство |
+| RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED | PUBLIC_API recover/§6.5; PROTOCOL §4; TRACE §5; IDEMPOTENCY §4 | **PASS** | два статуса разных уровней; RECOVERED не даёт права на обработку |
+| Gate: не заменяет восстановление; не выполняет скрытый lifecycle transition | PUBLIC_API §6.5 (строка gate усилена); TRACE §3 шаг 13 | **PASS** | явные свойства зафиксированы; активация — только явный start()/activate() |
+| ARCHITECTURE_REVIEW_REPORT / SAFETY_AND_SECURITY_REVIEW | оба документа | **PASS — без правок** | A+2 корректно скоупирован («только сценарий A; сценарий B — K+1 от восстановленного watermark»); противоречий канонической модели нет; переписывать без необходимости не стали |
+| Защищённые решения не пересмотрены | все | **PASS** | PD-1…PD-20; advance/apply; Risk Gate precedence; fee accounting; RESET semantics; H7.2.3; DC-1…DC-6 — без изменений |
+| Состав/manifest | SHA256_MANIFEST.txt; ZIP | **PASS** | 37 файлов (36 .md + manifest); 36 записей; 36/36 OK независимой проверкой; без дубликатов/пропусков; manifest исключён |
+
+## 8. Вердикт аудита (ред. 3, H.7.3.4.2)
+
+**PASS** — каноническая модель восстановления подтверждена во всех
+действующих формулировках 36 документов; фактическое поведение H3
+(restore → INITIALIZED; явный start() → ACTIVE) отражено без ошибок и
+подтверждено динамической трассировкой на принятом коде; полный
+перечень fail-closed сценариев зафиксирован (ни один не разрешает
+K+1 автоматически). Оставшиеся зависимости — H7_3_4_1_CORRECTION_
+REPORT §5 (orchestration requirement для шагов recover/gate;
+RECOVERY_CONSISTENCY_UNPROVEN при недостаточности данных). Статус
+поставки — READY FOR OWNER REVIEW; окончательная приёмка выполняется
+владельцем после независимого аудита и локальных проверок.

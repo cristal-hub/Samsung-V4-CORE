@@ -1,12 +1,25 @@
 # SAMSUNG V4 — STAGE H.7.3.4.1
 # H7_3_4_1_CORRECTION_REPORT — ПРОТОКОЛ КОРРЕКЦИИ: SNAPSHOT-RESTORE LIFECYCLE TRACE, CHANGE REPORT & CROSS-DOCUMENT CONSISTENCY
 
-**Дата:** 2026-12-02. **Стадия:** H.7.3.4.1 — Targeted Correction
-(DOCUMENTATION ONLY / ARCHITECTURE ONLY — ZERO CODE CHANGES, ZERO
-TEST IMPLEMENTATION; только документы внутри каталога H7.3).
-**База поставки:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4;
-проверено: = b8d7314 + ровно 23 файла — 18 изменённых + 5 новых
-документов H.7.3.4). **Предыдущая архитектурная база:**
+> **ДОСТАВКА (H.7.3.4.2):** настоящая поставка H.7.3.4.1 была
+> интегрирована владельцем побайтово без изменений (коммит
+> `d9aa32e4032a00f2758e1b4c3b320b1cbf757d0b`; предыдущий коммит
+> `2994634…` идентичен H.7.3.4 — на тот момент correction report
+> отсутствовал). Стадия H.7.3.4.2 (Final Targeted Documentation
+> Correction & Delivery Recovery) завершила оставшиеся пункты ТЗ
+> H.7.3.4.1: каноническая 14-шаговая последовательность в TRACE
+> (ред. 3; шаги 11-13 разделены: восстановление VPM из СВОЕГО журнала
+> → ОТДЕЛЬНОЕ восстановление confirmed/applied watermark →
+> RECOVERY_CONSISTENCY gate → только после успешного gate событие
+> K+1) и полный перечень fail-closed сценариев (TRACE §4a, F-1…F-12).
+
+**Дата:** 2026-12-02/03. **Стадия:** H.7.3.4.1 — Targeted Correction;
+доставка завершена в составе H.7.3.4.2 (DOCUMENTATION ONLY /
+ARCHITECTURE ONLY — ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION;
+только документы внутри каталога H7.3).
+**База поставки H.7.3.4.1:** `0d31d474607f50c91c62e84302e3dee17f7d37d0`
+(H.7.3.4; проверено: = b8d7314 + ровно 23 файла — 18 изменённых + 5
+новых документов H.7.3.4). **Предыдущая архитектурная база:**
 `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
 
 ---

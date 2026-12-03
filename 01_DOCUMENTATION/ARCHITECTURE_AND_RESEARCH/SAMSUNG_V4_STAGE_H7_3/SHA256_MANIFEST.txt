@@ -1,73 +1,82 @@
-# SAMSUNG V4 - STAGE H.7.3.4.1 - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.3.4.2 - SHA256_MANIFEST
 # Checksums of the delivery files of the Virtual Position Manager
-# Targeted Correction package: Snapshot-Restore Lifecycle Trace,
-# Change Report & Cross-Document Consistency (DOCUMENTATION ONLY /
-# ARCHITECTURE ONLY - ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION):
-# exactly 36 markdown documents in SAMSUNG_V4_STAGE_H7_3/ and this
-# manifest itself (excluded, 36 entries below; no additional or
-# missing files; NO documents deleted). Baseline 0d31d474607f50c91c62
-# e84302e3dee17f7d37d0 (stage H.7.3.4, owner-uploaded); previous
-# architecture baseline b8d7314d3ba01ba9b75c13edab6058009bc73b7f
-# (H.7.3.3). This stage closes four audit findings of the H.7.3.4
-# delivery WITHOUT revising accepted decisions H.7.3.3/H.7.3.4:
-# (C1) the snapshot/restore lifecycle trace is corrected to the
-# ACTUAL H.3 lifecycle - restore_snapshot() restores the state but
-# does NOT activate the instance: after a successful restore the
-# instance REMAINS INITIALIZED (lifecycle.py:35-46 "after restore
-# the instance STAYS in INITIALIZED, activation is an explicit
-# start()"); processing continues ONLY after an explicit start()
-# (INITIALIZED->ACTIVE, lifecycle.py:13; H5 equivalent
-# RuntimeLifecycleController.activate(), lifecycle_controller.py:
-# 79-104) and confirmation of ACTIVE status; an event before start()
-# is rejected (InvalidLifecycleTransition, instance.py:405-407),
-# a repeated start() is rejected too. The trace is rewritten as a
-# 14-step sequence: RESET (anchor A, new epoch) -> initialize (A+1)
-# -> regular events (first == A+2, Scenario A) -> snapshot at
-# version K -> RESTORE_TARGET preparation (INITIALIZED) ->
-# restore_snapshot() returns K, status stays INITIALIZED -> identity/
-# state verification (8 immutable identity fields, bitwise) ->
-# explicit start() -> ACTIVE confirmed -> VPM recover() from its OWN
-# append-only PositionJournal (RECOVERED; confirmed/applied restored
-# INDEPENDENTLY; H3 snapshot is NOT a journal substitute) ->
-# RECOVERY_CONSISTENCY gate (identity 8 fields; epoch equality;
-# K == J EXACT; success result named RECOVERY_CONSISTENCY_PASSED,
-# distinct from RECOVERED) -> all admission conditions verified ->
-# next regular event K+1 (NOT A+2; the A+2 rule stays scoped to
-# Scenario A only). Negative cases: no VPM journal (BLOCK), J != K
-# (BLOCK, no watermark auto-adjust), epoch/identity mismatch (BLOCK),
-# restore ok but start() not performed (BLOCK - R17), start() failed
-# (BLOCK without status change - R18), VPM recovery incomplete
-# (BLOCK); in every failing case the next event is NOT admitted.
-# (C2) CHANGE_REPORT rewritten entirely: actual git-diff file lists,
-# exact counts (14 modified + 1 new + manifest; 0 deleted), stale
-# H.7.3.2-era sections removed. (C3) PUBLIC_API_AND_DEPENDENCIES
-# synchronized: header/status/baseline; three-way distinction
-# (H3 snapshot/restore restores ONLY the RuntimeInstance state and
-# does NOT activate; VPM recover restores ONLY from its OWN journal;
-# RECOVERY_CONSISTENCY gate runs AFTER both restorations and admits
-# further processing only on RECOVERY_CONSISTENCY_PASSED); the
-# restore->INITIALIZED->explicit start()->ACTIVE lifecycle chain is
-# fixed in API dependencies; owner-level orchestration is marked as
-# an orchestration requirement, NOT an API; no new public methods
-# invented. (C4) cross-document consistency: 17 related documents
-# verified, contradictions removed (stale "epoch_baseline" mentions
-# replaced by reset_version_anchor; K+1 everywhere conditioned on
-# explicit start + gate; RECOVERED != RECOVERY_CONSISTENCY_PASSED;
-# restore_snapshot() != start()), manifest regenerated. Accepted
-# decisions preserved unchanged: PD-1..PD-20; H.7.3.3 decisions
-# (RESET version anchor, advance/apply protocol, confirmed/applied
-# watermark separation, ExecutionPrice causality, fees accounting
-# accrued_entry_fee/fees_paid_total, RESET_CLEARING semantics);
-# H7.2.3 canonical precedence; DC-1..DC-6; all protected stages.
-# NO Python source, NO tests, NO configuration; no changes outside
+# Final Targeted Documentation Correction & Delivery Recovery package
+# (completion of H.7.3.4.1; DOCUMENTATION ONLY / ARCHITECTURE ONLY -
+# ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION): exactly 36 markdown
+# documents in SAMSUNG_V4_STAGE_H7_3/ and this manifest itself
+# (excluded, 36 entries below; no additional or missing files; NO
+# documents deleted, NO files added in this stage). Baseline
+# d9aa32e4032a00f2758e1b4c3b320b1cbf757d0b - the ACTUAL repository
+# HEAD verified by fetch (the owner-integrated H.7.3.4.1 delivery,
+# byte-identical to the delivered 16-file set; the preceding commit
+# 2994634 is identical to 0d31d47/H.7.3.4 - empty diff). Original
+# architecture baseline H.7.3.4: 0d31d474607f50c91c62e84302e3dee17f7
+# d37d0; previous version H.7.3.3: b8d7314d3ba01ba9b75c13edab6058009b
+# c73b7f. This stage closes the remaining documentation findings of
+# the H.7.3.4.1 task WITHOUT new architecture and WITHOUT revising
+# H.7.3.4: (C1) the snapshot/restore/start lifecycle trace is
+# restructured to the CANONICAL 14-step recovery sequence (edition 3):
+# RESET accepted -> new stream_epoch -> initialize gives A+1 ->
+# regular events -> H3 snapshot at version K -> target H3
+# RuntimeInstance prepared INITIALIZED -> restore_snapshot() restores
+# state and state_version VERBATIM and does NOT call start() (the
+# instance REMAINS INITIALIZED) -> runtime/instrument/execution/
+# definition-profile identity and restored state_version K verified ->
+# explicit start() called -> ACTIVE confirmed -> VPM restores its own
+# state EXCLUSIVELY from its OWN append-only PositionJournal ->
+# confirmed watermark and applied watermark restored SEPARATELY and
+# independently (confirmed=(epoch,K), applied=(epoch,M<=K);
+# equating them is forbidden) -> RECOVERY_CONSISTENCY gate runs ONLY
+# after BOTH restorations, checks identity/epoch/state_version/
+# watermark consistency, does NOT replace either restoration and does
+# NOT perform any hidden lifecycle transition; success result is
+# RECOVERY_CONSISTENCY_PASSED (distinct from RECOVERED) -> ONLY after
+# the successful gate the next regular event K+1 is admitted (never
+# A+2; the A+2 rule stays scoped to the no-snapshot/restore scenario).
+# The trace adds the complete fail-closed scenario table (F-1..F-12):
+# start() not called; start() failed; instance did not reach ACTIVE;
+# H3 snapshot missing or corrupted; VPM PositionJournal missing or
+# corrupted; identity mismatch; epoch mismatch; state_version
+# mismatch; confirmed watermark != restored H3 state_version; gaps or
+# unconfirmed events - NONE of them automatically admits K+1 (no
+# automatic watermark transitions, no PositionJournal substitution by
+# H3 snapshot, no lifecycle bypass). Verified against actual code:
+# lifecycle.py:5-25/35-46 (after restore the instance STAYS
+# INITIALIZED; activation is an explicit start()); instance.py:405-407
+# (events only in ACTIVE), 688-756 (verbatim restore), 326-328;
+# lifecycle_controller.py:79-104 (H5 activate() pre-condition
+# INITIALIZED; errors unwrapped); dynamic trace on the accepted code
+# reproduced every outcome. (C2) CHANGE_REPORT rewritten: actual
+# baseline d9aa32e with integration history, git-diff-accurate lists
+# (7 modified .md + manifest; added 0; deleted 0), exact counts,
+# stale H.7.3.2-era numbers excluded, zero-test/zero-acceptance
+# honesty. (C3) PUBLIC_API_AND_DEPENDENCIES header/status H.7.3.4.2;
+# section 6.5 explicit distinction: H3 (snapshot / restore_snapshot()
+# / lifecycle / explicit start() / ACTIVE confirmation) vs VPM (OWN
+# PositionJournal / OWN restoration / SEPARATE confirmed watermark /
+# SEPARATE applied watermark) vs RECOVERY_CONSISTENCY (after both
+# sides; identity/epoch/state_version/watermark checks; does not
+# replace either restoration; no hidden lifecycle transition); no new
+# public methods invented. (C4) cross-document consistency re-audit:
+# canonical model verified across all active formulations (A+1; A+2
+# scoped; K; restore != start; explicit start + ACTIVE; VPM own
+# journal; confirmed != applied; RECOVERED != RECOVERY_CONSISTENCY_
+# PASSED; K+1 gated; H3 snapshot never replaces the journal);
+# ARCHITECTURE_REVIEW_REPORT and SAFETY_AND_SECURITY_REVIEW checked -
+# already consistent, intentionally NOT rewritten; manifest
+# regenerated. Protected decisions preserved unchanged: PD-1..PD-20;
+# advance/apply protocol; Risk Gate precedence; fee accounting;
+# RESET semantics; H7.2.3 canonical precedence; DC-1..DC-6; stages
+# H2/H3/H5/H6/H7.0/H7.1/H7.2 untouched (code only read). NO Python
+# source, NO tests, NO configuration, NO secrets; no changes outside
 # the H7.3 directory; ZIP unpacks directly into the repository root.
 # Generated: 2026-12-03
 0ed94a8f9ccf37ad189c2f30ef71e99abeda7ee7f33d697e2e356b41bc4d75ea  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/ACCOUNTING_AND_PNL_MODEL.md
 541d10f280f1853c5a4d8e5851ffc7d4e9f39f2ee297c027eddd12f78555fe97  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/ARCHITECTURE_H7_3.md
 f60b98ba46d8b4cbb9f168156bba55e99d1a1f1540eb6bef3542b29f89a31526  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/ARCHITECTURE_REVIEW_REPORT.md
 b5674624d65188527c35a0e5860ff99dd80727003e3740f807e43aa8a04fd736  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/AUDIT_AND_EVENT_MODEL.md
-4fd674e1fdaa8e3569b652dc35ce40c3048c6a425e0e13434e29866bb4cd6f47  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/CHANGE_REPORT.md
-8c60498adff811911b2e8c59789c608f065235e847e9bbd1d04e376528229983  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/COMPATIBILITY_AND_PROTECTED_FILES.md
+61781abcb7956130c00b49697cba4abd9f5bbb1fdcdd8ae23a8a35de58f4d60c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/CHANGE_REPORT.md
+0c3143c08b13617b694dfd4f32e9da05ecbd6fbff47bd78534c86f02f9244d93  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/COMPATIBILITY_AND_PROTECTED_FILES.md
 af16dd29967793c266872eb14be04f10b874f594dae2d7e6f2806c52a6efa5ff  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/DATA_CONTRACTS_H7_3.md
 334f3ea6b5028b16a84a7f2b2a7d4c3ac335d0fd233faefc260504ee4f703fd0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/DOWNSTREAM_INTEGRATION.md
 22838bd9ca95f5e0b4a1b05449d59bed4695da4d829dca060c80fd6ff09874b3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md
@@ -81,19 +90,19 @@ a4940ae3f4c1a698ec1b38a466a7b9a41d5e49be9b6dba3a40d0c5a6b64df1d3  01_DOCUMENTATI
 2bb64a5399110b1cf9d17b6fc03bb06d459eb8bc637cfc0338ff38058af837d4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_3_CROSS_DOCUMENT_AUDIT.md
 7e3a8a0e45d3069a0b838e46eda3554f895282a811b80b6ed1afe9d7a1bbd440  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_3_FEES_ACCOUNTING_VERIFICATION.md
 15735bd389ec1e7780b60cc26179ad222b2348c769feec67593e45673655bfe4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_3_RESET_VERSION_TRACE.md
-3590b0d46194a9c487258ea2eafde3ba9031546adc87931fe4cfe9ba5c1cbf91  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_1_CORRECTION_REPORT.md
+2062bce1df8898ffefd6fd9c50310d7578f1f1471ccdc7327683024610010762  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_1_CORRECTION_REPORT.md
 81150371d2fff55994e24106ad7d38b1bc168a5b1a6c2891d63be02584289975  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_CORRECTION_REPORT.md
-333872b007f9741a7ba766f17a5022b29e05646e3545bab9580a4ddca8ced972  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_CROSS_DOCUMENT_AUDIT.md
+272da62ee35fdd4617a64dbc2bfa4fdcf0870c62468fcf40c745f6ea0fad6f29  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_CROSS_DOCUMENT_AUDIT.md
 6ff90c08d81447be43bb92223e389170c255b06f61e0d2b64fe2849890cfcbb7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md
 e87a70639dda1695227c6147d0c0ce38e7bc8836f385869881d02e11b46a8f02  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_RECOVERY_SCENARIO_MATRIX.md
-612a0c25c9e550b6f74f47443202915bd6352fae8601914b0dfda25185255af7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md
+31f0de422665925c0a4a84d80335c39621b6c297d7138550c07856127e56f436  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md
 87706f41e55ad981ca959dba51d4f6725354f74440e7b77d2a6617cc571353b9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IDEMPOTENCY_REPLAY_AND_RESET.md
 78c7aaa2da33a2c8ca62b06a10ac696b23f0397aeda7496b34c1514eef667a7a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION_ROADMAP.md
 299497069cea507c3c1f8427eb8f5a7a5ad67dd9b2b8bef9e8c6f21c53027e5a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/OPEN_DECISIONS.md
 86122334c25259c630b157e42a443874d0b42c568604ef9e6250433a0f455ab1  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/OWNER_DECISION_MATRIX.md
 c0588cde668396a2e2463a68508c9e54da5d41730c1265833239d6ec89ae1d91  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/POSITION_LIFECYCLE_MODEL.md
-168aca9baad2664aacb13315e43429b1112dd5248415e121b1e170c3bbf2aba1  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/PUBLIC_API_AND_DEPENDENCIES.md
-9eda224468516ac7fe6423eab555438c343b1f5d51dba4133c46e2702e3cfff0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/README_H7_3.md
+8f0f21ff3c126d2a9fe257e994c6a13ea5b620b9284d2752bfaea2b56f9d754a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/PUBLIC_API_AND_DEPENDENCIES.md
+2243d9295cd098b2f38052e58fb9347acc84f32c522aec04d7cdf62f55efa1b4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/README_H7_3.md
 7c06051fd69b6ee46ca89d37fe0da7551e0fec2888e138c1f0b080812d065326  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/RISK_CONTEXT_DATA_PROVIDER.md
 06d54bb1c6794dc865881c276e74c06996bb8eb25663daf214e3f7cf5c45282f  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/SAFETY_AND_SECURITY_REVIEW.md
 f7be63683804cbb5b958f816dae81114418b1afef34b0fea780d110f410c1743  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/VIRTUAL_EXECUTION_AND_PRICE_MODEL.md

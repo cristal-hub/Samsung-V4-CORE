@@ -1,14 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.3.4.1
+# SAMSUNG V4 — STAGE H.7.3.4.2
 # README — VIRTUAL POSITION MANAGER: RESET / SNAPSHOT-RESTORE / VPM RECOVERY CONSISTENCY (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
-Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
-Consistency — закрытие четырёх замечаний аудита H.7.3.4: C1 трасса
-restore/START/ACTIVE (restore НЕ активирует экземпляр; явный start()
-обязателен); C2 CHANGE_REPORT переписан; C3 PUBLIC_API синхронизирован
-(вкл. различение snapshot/recover/gate, статус RECOVERY_CONSISTENCY_
-PASSED ≠ RECOVERED); C4 кросс-документальная согласованность.
-Стадия H.7.3.4 (предыдущая):  правило «первое событие эпохи == ResetNotice.state_version_
+**Дата:** 2026-12-03 (стадия H.7.3.4.2 — Final Targeted Documentation
+Correction & Delivery Recovery: завершение H.7.3.4.1). Поставка
+H.7.3.4.1 (закрытие четырёх замечаний аудита H.7.3.4: C1 трасса
+restore/START/ACTIVE — restore НЕ активирует экземпляр, явный start()
+обязателен; C2 CHANGE_REPORT; C3 PUBLIC_API; C4 согласованность)
+интегрирована владельцем побайтово (коммит d9aa32e; коммит 2994634
+идентичен H.7.3.4). H.7.3.4.2: TRACE ред. 3 — каноническая
+последовательность (шаги 11-13 разделены) и полный перечень fail-closed
+сценариев; PUBLIC_API §6.5 усилен. Стадия H.7.3.4 (исходная база):  правило «первое событие эпохи == ResetNotice.state_version_
 after + 2» ОГРАНИЧЕНО сценарием A (обычный RESET без
 snapshot-восстановления); для сценария B (snapshot после нескольких
 событий новой эпохи) введён протокол согласования трёх состояний

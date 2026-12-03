@@ -1,12 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.3.4.1
+# SAMSUNG V4 — STAGE H.7.3.4.2
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.4.1 — Targeted Correction:
-Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
-Consistency; DOCUMENTATION ONLY / ZERO CODE CHANGES).
-**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4).
-Предыдущая архитектурная база: `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`
-(H.7.3.3).
+**Дата:** 2026-12-03 (редакция H.7.3.4.2 — Final Targeted Documentation
+Correction & Delivery Recovery: завершение H.7.3.4.1; DOCUMENTATION
+ONLY / ZERO CODE CHANGES).
+**База:** `d9aa32e4032a00f2758e1b4c3b320b1cbf757d0b` (фактический HEAD;
+= интегрированная поставка H.7.3.4.1). Исходная архитектурная база
+H.7.3.4: `0d31d474607f50c91c62e84302e3dee17f7d37d0`. Предыдущая версия
+H.7.3.3: `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`.
 **Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
 коррекциями H.7.3.3/H.7.3.4/H.7.3.4.1 (CORRECTION-1 H.7.3.3: якорь
 A = ResetNotice.state_version_after, первое событие эпохи == A+2 —
@@ -330,9 +331,9 @@ RECOVERY_CONSISTENCY_PASSED → допускается событие K+1. Лю�
 
 | Сущность | Что делает | Чего НЕ делает |
 |---|---|---|
-| H3 snapshot/restore (`snapshot()`/`restore_snapshot()`, публичные API H.3) | восстанавливает СОСТОЯНИЕ RuntimeInstance (вербатимно: версия K, эпоха, курсоры, блоки, processed_event_ids; identity 8 полей проверяется) | не восстанавливает VPM; **не запускает экземпляр** (статус остаётся INITIALIZED; активация — отдельный явный start()); НЕ является PositionJournal |
-| VPM recover() (контракт H.7.3) | восстанавливает VPM ТОЛЬКО из СВОЕГО append-only PositionJournal: переходы, диагностики, ОБА watermark'а НЕЗАВИСИМО (confirmed + applied), якорь эпохи, реестры; RECOVERED | не может использовать H3 snapshot как замену журнала; не управляет lifecycle H.3; RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED |
-| RECOVERY_CONSISTENCY gate (orchestration requirement) | после восстановления ОБЕИХ сторон проверяет согласованность identity (8 полей), epoch, version (K == J РОВНО) и recovery status обеих сторон; успех → RECOVERY_CONSISTENCY_PASSED | не выполняется до завершения обоих восстановлений; не двигает watermark'ы; при неуспехе/недоступности данных — RECOVERY_CONSISTENCY_UNPROVEN (fail-closed) |
+| H3 (публичные API H.3) — `snapshot()` / `restore_snapshot()` / lifecycle / явный `start()` / подтверждение ACTIVE | `snapshot()` — конверт {identity, lifecycle_status, state}; `restore_snapshot()` восстанавливает СОСТОЯНИЕ RuntimeInstance (вербатимно: версия K, эпоха, курсоры, блоки, processed_event_ids; identity 8 полей проверяется побитово) | не восстанавливает VPM; **не запускает экземпляр** (restore ≠ start(): статус остаётся INITIALIZED; продолжение — только явный start() и подтверждение ACTIVE [lifecycle.py:13/35-46]); НЕ является PositionJournal |
+| VPM (контракт H.7.3) — СВОЙ PositionJournal / СВОЁ восстановление (`recover()`) / ОТДЕЛЬНЫЙ confirmed watermark / ОТДЕЛЬНЫЙ applied watermark | восстанавливает VPM ТОЛЬКО из СВОЕГО append-only PositionJournal: переходы, диагностики, якорь эпохи, реестры; confirmed watermark и applied watermark — ОТДЕЛЬНЫЕ, НЕЗАВИСИМО восстановленные значения (confirmed=(эпоха, K), applied=(эпоха, M ≤ K); приравнивание запрещено); RECOVERED | не может использовать H3 snapshot как замену журнала; не управляет lifecycle H.3 (не вызывает start()); RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED |
+| RECOVERY_CONSISTENCY gate (orchestration requirement) | выполняется ТОЛЬКО после восстановления ОБЕИХ сторон; проверяет согласованность identity (8 полей), epoch, state_version (K == J РОВНО) и watermark (confirmed == (эпоха, K)) и recovery status обеих сторон; успех → RECOVERY_CONSISTENCY_PASSED | НЕ заменяет восстановление H3 или VPM (сам ничего не восстанавливает); НЕ выполняет скрытый lifecycle transition (активация — только явный start()/activate()); не двигает watermark'ы; при неуспехе/недоступности данных — RECOVERY_CONSISTENCY_UNPROVEN (fail-closed) |
 
 ## 7. Согласованность сигнатур (H.7.3.2-сверка)
 
