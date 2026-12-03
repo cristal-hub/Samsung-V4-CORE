@@ -1,18 +1,24 @@
-# SAMSUNG V4 — STAGE H.7.3.4
+# SAMSUNG V4 — STAGE H.7.3.4.1
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ
 
-**Дата:** 2026-12-02 (редакция H.7.3.4 — RESET / Snapshot-Restore / VPM
-Recovery Consistency; DOCUMENTATION ONLY).
-**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
+**Дата:** 2026-12-02 (редакция H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency; DOCUMENTATION ONLY / ZERO CODE CHANGES).
+**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4).
+Предыдущая архитектурная база: `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`
+(H.7.3.3).
 **Статус:** API реализует РЕШЁННЫЕ решения владельца PD-1…PD-20 с
-коррекциями H.7.3.3 (CORRECTION-1: якорь A = ResetNotice.state_version_after,
-первое событие эпохи == A+2 — доказано H7_3_3_RESET_VERSION_TRACE;
-CORRECTION-2: единый advance-first порядок; CORRECTION-3:
-fees_paid_total). Реализация появится в ТЗ
-реализации H.7.3 после приёмки H.7.3.2. Зеркало структуры PUBLIC_API
-H.7.2.3. Протокол порядка —
-`EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`; ценовой контракт —
-`EXECUTION_PRICE_PROVENANCE_CONTRACT.md`.
+коррекциями H.7.3.3/H.7.3.4/H.7.3.4.1 (CORRECTION-1 H.7.3.3: якорь
+A = ResetNotice.state_version_after, первое событие эпохи == A+2 —
+ТОЛЬКО сценарий A; CORRECTION-2 H.7.3.3: единый advance-first порядок;
+CORRECTION-3 H.7.3.3: fees_paid_total; H.7.3.4: RECOVERY_CONSISTENCY
+gate, сценарии A/B, R1…R16; H.7.3.4.1: lifecycle-цепочка
+restore → INITIALIZED → explicit start() → ACTIVE — restore НЕ
+активирует экземпляр). Реализация появится в ТЗ реализации H.7.3
+после приёмки. Зеркало структуры PUBLIC_API H.7.2.3. Протокол порядка
+— `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`; ценовой контракт —
+`EXECUTION_PRICE_PROVENANCE_CONTRACT.md`; трассировка
+snapshot/restore — `H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md`.
 
 ---
 
@@ -24,7 +30,7 @@ virtual_position/
                        mirror decision_stream/__init__.py [ФАКТ])
     manager.py       — VirtualPositionManager: apply()/advance()/
                        on_reset()/recover(), два реестра, watermark'и
-                       + epoch_baseline, views
+                       + reset_version_anchor, views
     state_machine.py — PositionStateMachine: переходы slot/вхождения
     policy.py        — PositionOperationPolicy (+units/precision/
                        fees/period-блоки)
@@ -85,8 +91,11 @@ class VirtualPositionManager:
         - СЦЕНАРИЙ B (после snapshot/restore, эпоха уже имеет
           подтверждения): v == confirmed + 1 от ВОССТАНОВЛЕННОГО
           watermark (K+1 при восстановленном K) — НЕ A+2; возобновление
-          доставки — только после RECOVERY_CONSISTENCY gate
-          (H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §2/§4);
+          доставки — только после ЯВНОЙ активации H3 (restore оставляет
+          INITIALIZED — явный start()/activate() → подтверждённый
+          ACTIVE) И успешного RECOVERY_CONSISTENCY gate
+          (результат RECOVERY_CONSISTENCY_PASSED;
+          H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §2/§4);
         - ПЕРВАЯ эпоха (bootstrap, сброса не было): first-observation
           с нижней границей v ≥ 2 (точное значение зависит от
           bootstrap владельца — задокументированная зависимость);
@@ -160,9 +169,15 @@ class VirtualPositionManager:
         position_recovery_completed; ВОССТАНОВЛЕНИЕ ТОЛЬКО ИЗ
         СОБСТВЕННОГО PositionJournal — H3 snapshot не является
         источником или доказательством восстановления VPM (протокол
-        H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §6). После
-        RECOVERED возобновление доставки событий — только после
-        RECOVERY_CONSISTENCY gate (C-1…C-10: identity 8 полей; epoch;
+        H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §6). RECOVERED ≠
+        RECOVERY_CONSISTENCY_PASSED: восстановление VPM не даёт права
+        на обработку. Возобновление доставки событий — только после
+        (i) ЯВНОЙ активации H3: restore_snapshot() оставляет
+        INITIALIZED — требуется явный start()/activate()
+        (INITIALIZED→ACTIVE; lifecycle.py:13/35-46;
+        lifecycle_controller.py:79-104) и подтверждения статуса
+        ACTIVE; (ii) успешного RECOVERY_CONSISTENCY gate — результат
+        RECOVERY_CONSISTENCY_PASSED (C-1…C-10: identity 8 полей; epoch;
         H3 restored state_version == confirmed РОВНО; протокол §2);
         несоответствие или недоступность данных →
         RECOVERY_CONSISTENCY_UNPROVEN (fail-closed).
@@ -298,6 +313,26 @@ position_config_sha256; RECOVERED_EMPTY при пустом журнале /
 UNRECOVERED при непустом) → при необходимости recover() → только
 после этого apply/advance легальны. Зеркало bootstrap Risk Gate
 H.7.2.3.
+
+### 6.5. Восстановление после сбоя (H.7.3.4.1 — различение сущностей)
+
+**Orchestration requirement (владелец/glue), НЕ публичный API:** сам
+гейт и цепочка восстановления выполняются orchestration-уровнем на
+существующих публичных API; нового метода не вводится. Обязательная
+цепочка: RESTORE_TARGET (CREATED→initialize()) →
+restore_snapshot() [возвращает K; экземпляр ОСТАЁТСЯ в INITIALIZED —
+АКТИВАЦИИ НЕТ] → явный start()/activate() → подтверждение ACTIVE →
+recover() VPM из СВОЕГО PositionJournal (RECOVERED; confirmed/applied
+НЕЗАВИСИМО) → RECOVERY_CONSISTENCY gate → при успешном результате
+RECOVERY_CONSISTENCY_PASSED → допускается событие K+1. Любое
+недоказанное звено → fail-closed (RECOVERY_CONSISTENCY_UNPROVEN;
+доставка запрещена). Различение трёх сущностей:
+
+| Сущность | Что делает | Чего НЕ делает |
+|---|---|---|
+| H3 snapshot/restore (`snapshot()`/`restore_snapshot()`, публичные API H.3) | восстанавливает СОСТОЯНИЕ RuntimeInstance (вербатимно: версия K, эпоха, курсоры, блоки, processed_event_ids; identity 8 полей проверяется) | не восстанавливает VPM; **не запускает экземпляр** (статус остаётся INITIALIZED; активация — отдельный явный start()); НЕ является PositionJournal |
+| VPM recover() (контракт H.7.3) | восстанавливает VPM ТОЛЬКО из СВОЕГО append-only PositionJournal: переходы, диагностики, ОБА watermark'а НЕЗАВИСИМО (confirmed + applied), якорь эпохи, реестры; RECOVERED | не может использовать H3 snapshot как замену журнала; не управляет lifecycle H.3; RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED |
+| RECOVERY_CONSISTENCY gate (orchestration requirement) | после восстановления ОБЕИХ сторон проверяет согласованность identity (8 полей), epoch, version (K == J РОВНО) и recovery status обеих сторон; успех → RECOVERY_CONSISTENCY_PASSED | не выполняется до завершения обоих восстановлений; не двигает watermark'ы; при неуспехе/недоступности данных — RECOVERY_CONSISTENCY_UNPROVEN (fail-closed) |
 
 ## 7. Согласованность сигнатур (H.7.3.2-сверка)
 

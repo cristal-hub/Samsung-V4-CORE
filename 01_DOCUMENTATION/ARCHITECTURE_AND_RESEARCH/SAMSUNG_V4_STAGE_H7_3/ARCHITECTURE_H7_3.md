@@ -72,7 +72,7 @@ Audit & Accounting Ledger (H.7.4 — будущая) │ Virtual Execution (H.7.
 | **pricing.py** | ExecutionPrice (с price_source_policy), ReferencePrice, MarketDataView: валидация + identity-хеши + причинность по якорям сигнала (Блокер №2) | не выбирает цену; без fallback; без watermark-зависимости |
 | **model.py** | VirtualPosition (с accrued_entry_fee), PositionTransition, Views, словари | — |
 | **PositionJournal** (journal.py) | append-only; digest()/digest_for() — зеркало ReaderJournal [ФАКТ] | никогда не изменяет/не удаляет записи |
-| **views.py** | PositionView/PortfolioView builder (freshness с epoch_baseline; completeness) | не строит RiskContext (PD-16) |
+| **views.py** | PositionView/PortfolioView builder (freshness с reset_version_anchor; completeness) | не строит RiskContext (PD-16) |
 | **errors.py** | иерархия §9 | — |
 
 ## 3. Входы и выходы
@@ -85,7 +85,7 @@ Audit & Accounting Ledger (H.7.4 — будущая) │ Virtual Execution (H.7.
 | `RiskVerdict` | DC-6 [ФАКТ H7.2.3] | glue | allowed=True — обязательное условие apply |
 | `ExecutionPrice` | VP-5 (PD-6) | доверенный provider (через glue) | ОБЯЗАТЕЛЕН для OPENED/CLOSED; OWNER_EXPLICIT; price_source_policy {SAME_EVENT_LATER_POINT, LATER_EVENT}; причинность — по якорям сигнала (Блокер №2) |
 | `ReferencePrice` | VP-6 (PD-9/PD-10) | provider → снимки | mark; никогда не цена перехода |
-| `ResetNotice` | DC-2 [ФАКТ] | glue | единственный управляющий элемент; state_version_after — якорь epoch_baseline (Блокер №1) |
+| `ResetNotice` | DC-2 [ФАКТ] | glue | единственный управляющий элемент; state_version_after — якорь reset_version_anchor (Блокер №1) |
 | `MarketDataView` | VP-1 | glue | справочный контекст; НЕ источник цены |
 | `PositionOperationPolicy` | VP-2 | владелец | frozen; все правила явные |
 | `processing_timestamp` | V-9=B [ПРИНЯТО] | glue | НЕ-identity |

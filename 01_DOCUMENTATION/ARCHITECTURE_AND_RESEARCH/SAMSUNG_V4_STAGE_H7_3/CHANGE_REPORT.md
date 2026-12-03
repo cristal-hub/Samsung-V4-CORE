@@ -1,133 +1,120 @@
-# SAMSUNG V4 — STAGE H.7.3.4
+# SAMSUNG V4 — STAGE H.7.3.4.1
 # CHANGE_REPORT — ОТЧЁТ ОБ ИЗМЕНЕНИЯХ И ПРОТОКОЛ ПРОВЕРОК ПОСТАВКИ
 
-**Дата:** 2026-12-02. **Стадия:** H.7.3.4 — Virtual Position Manager,
-RESET / Snapshot-Restore / VPM Recovery Consistency — Targeted
-Architecture Correction (DOCUMENTATION ONLY / ARCHITECTURE ONLY —
-только документы; ноль кода, ноль тестов).
-**Предыдущая поставка:** H.7.3.3 (31 файл; загружена владельцем —
-коммиты b90e2f79…b8d7314).
-**База H.7.3.4:** коммит `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`
-(проверено: = b90e2f79 + ровно 31 файл H.7.3.3; других изменений в
+**Дата:** 2026-12-02. **Стадия:** H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency (DOCUMENTATION ONLY / ARCHITECTURE ONLY — ZERO CODE
+CHANGES, ZERO TEST IMPLEMENTATION).
+**База поставки:** коммит `0d31d474607f50c91c62e84302e3dee17f7d37d0`
+(H.7.3.4; проверено: = b8d7314 + ровно 23 файла — 18 изменённых + 5
+новых документов H.7.3.4, загруженных владельцем; других изменений в
 дереве нет).
+**Предыдущая архитектурная база:** коммит
+`b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3) — указана
+отдельно, как основа поставки H.7.3.4.
 
 ---
 
 ## 0. Назначение стадии
 
-Адресная корректировка H.7.3.3 после независимого review:
-CORRECTION-1 (разделение сценариев A/B — A+2 ограничен обычным
-RESET; сценарий B — K+1 от восстановленного watermark),
-CORRECTION-2 (RECOVERY_CONSISTENCY gate C-1…C-10; строгое K == J;
-без автоподгонки watermark), CORRECTION-3 (матрица R1…R16),
-CORRECTION-4 (разделение ответственности snapshot ↔ journal ↔ trace).
-Advance/apply и fees H.7.3.3 — без регрессий (NO CHANGE). Решения
-PD-1…PD-20 сохранены.
+Закрытие четырёх замечаний аудита поставки H.7.3.4 (не пересматривая
+принятые решения H.7.3.3/H.7.3.4):
 
-## 1. Изменённые файлы (14: 11 адресно + 3 аннотации — все существующие .md-документы H.7.3.3 проверены)
+* **C1 — Snapshot/restore lifecycle trace:** трассировка
+  H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE приведена к фактическому
+  lifecycle H.3: restore_snapshot() восстанавливает состояние, но НЕ
+  запускает экземпляр (после restore — INITIALIZED); обработка
+  продолжается ТОЛЬКО после явного start() (INITIALIZED→ACTIVE) и
+  подтверждения статуса ACTIVE. Трасса переписана как 14-шаговая
+  последовательность (RESET → новая эпоха → initialize (A+1) → события
+  → snapshot (K) → подготовка RESTORE_TARGET → restore (K) → проверка
+  identity/состояния → явный start() → подтверждение ACTIVE →
+  независимый recover() VPM из СВОЕГО PositionJournal →
+  RECOVERY_CONSISTENCY gate (успешный результат —
+  RECOVERY_CONSISTENCY_PASSED) → проверка условий допуска → событие
+  K+1); добавлены негативные случаи: событие ДО start() — отклонено
+  (InvalidLifecycleTransition, instance.py:405-407), повторный
+  start() — отклонён (lifecycle.py:13), start неуспешен — отказ без
+  изменения статуса (lifecycle_controller.py:88-99).
+* **C2 — CHANGE_REPORT:** настоящий отчёт переписан целиком;
+  разделы 4–5 прежней редакции (устаревшие описания проверок эпохи
+  H.7.3.2 — «5f91686», «25/25 OK», «26 файлов») удалены и заменены
+  актуальными проверками H.7.3.4.1 (§4-§5).
+* **C3 — PUBLIC_API_AND_DEPENDENCIES:** заголовок/дата/baseline/статус
+  синхронизированы с H.7.3.4.1; описание восстановления различает три
+  сущности (H3 snapshot/restore — только RuntimeInstance, БЕЗ
+  активации; VPM recover — только из СВОЕГО PositionJournal; RECOVERY_
+  CONSISTENCY gate — отдельный шаг после восстановления ОБЕИХ сторон);
+  lifecycle-цепочка restore → INITIALIZED → explicit start() → ACTIVE
+  зафиксирована в API-зависимостях; owner-level orchestration помечен
+  как orchestration requirement (не API).
+* **C4 — Cross-document consistency:** проверены 17 связанных
+  документов (§4); устранены противоречия формулировок (K+1 теперь
+  везде обусловлен явным start() и успешным RECOVERY_CONSISTENCY_
+  PASSED; RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED; restore_snapshot()
+  ≠ start()); manifest перегенерирован.
 
-| № | Файл | Суть изменений H.7.3.4 |
-|---|---|---|
-| 1 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md | §0 (факт snapshot/restore §0.8; скоупинг §0.5); §1.3.1(д) — окно до первого события; §1.3.9 — сценарий B (K+1, гейт); §5 — F-11 CONFLICTING_RESET, F-12 RECOVERY_CONSISTENCY_UNPROVEN; §9 — строка H.7.3.4 |
-| 2 | PUBLIC_API_AND_DEPENDENCIES.md | advance(): скоупинг сценария A/B; recover(): восстановление только из своего журнала, независимые watermark'и, RECOVERY_CONSISTENCY gate/UNPROVEN; recovery_status: +UNPROVEN; state_snapshot(): данные гейта |
-| 3 | IDEMPOTENCY_REPLAY_AND_RESET.md | §4: независимые watermark'и, запрет подмен (snapshot≠journal, trace≠PositionJournal), гейт C-1…C-10; S-матрица +S-12…S-15 |
-| 4 | DATA_CONTRACTS_H7_3.md | §7.2 freshness (скоупинг A+2/B); §10 + строка recovery-гейта (K == J; без автоподгонки) |
-| 5 | POSITION_LIFECYCLE_MODEL.md | §6 + строка recovery (recover из своего журнала; гейт) |
-| 6 | AUDIT_AND_EVENT_MODEL.md | словарь protocol_violation +CONFLICTING_RESET/+RECOVERY_CONSISTENCY_UNPROVEN; position_recovery_completed — независимые watermark, запрет повторного применения |
-| 7 | DOWNSTREAM_INTEGRATION.md | §4b — RECOVERY_CONSISTENCY gate: обязательства glue (публичные API; K==J; BLOCK/UNPROVEN; запрет подмен) |
-| 8 | IMPLEMENTATION_ROADMAP.md | группа F: сценарий B (K+1; K==J; UNPROVEN; CONFLICTING_RESET; R1…R16) |
-| 9 | COMPATIBILITY_AND_PROTECTED_FILES.md | состав H.7.3.4 (36 файлов); база b8d7314 |
-| 10 | README_H7_3.md | статус H.7.3.4; состав 36 файлов; порядок чтения; зависимости §5 |
-| 11 | CHANGE_REPORT.md | настоящий отчёт |
-| 12 | H7_3_3_RESET_VERSION_TRACE.md | аннотация H.7.3.4 (скоупинг A+2; факт (д) — окно до первого события) |
-| 13 | H7_3_3_CORRECTION_REPORT.md | аннотация H.7.3.4 (A+2 — сценарий A) |
-| 14 | H7_3_3_ADVANCE_APPLY_SCENARIO_MATRIX.md | аннотация H.7.3.4 (A+2 — сценарий A; recovery — R1…R16) |
-| — | SHA256_MANIFEST.txt | перегенерирован (35 записей; manifest исключён) |
+## 1. Изменённые документы (14 + manifest)
 
+Список соответствует фактическому git diff относительно baseline
+0d31d474607f50c91c62e84302e3dee17f7d37d0 (проверено перед упаковкой —
+§4, проверка 3; 14 изменённых .md + 1 новый + manifest).
 
-## 2. Добавленные файлы (5)
+| № | Файл | Суть изменений H.7.3.4.1 | Замечание |
+|---|---|---|---|
+| 1 | H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md | ред. 2: 14-шаговая lifecycle-последовательность (вкл. явный start() и подтверждение ACTIVE); факты L-1…L-6 (lifecycle.py:5-25, 35-46; instance.py:405-407, 326-328; lifecycle_controller.py:79-104); негативные случаи N1-N4; 11 условий допуска; 12 сценариев §3.3 | C1 |
+| 2 | CHANGE_REPORT.md | настоящий отчёт (полная перезапись; устаревшие §4-§5 эпохи H.7.3.2 удалены) | C2 |
+| 3 | PUBLIC_API_AND_DEPENDENCIES.md | ред. H.7.3.4.1: шапка/статус; restore-раздел (без активации; INITIALIZED→start→ACTIVE); трёхчастное различение snapshot/recover/gate; orchestration requirement; RECOVERY_CONSISTENCY_PASSED | C3 |
+| 4 | H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md | ред. 2: статус RECOVERY_CONSISTENCY_PASSED (успех гейта) введён и отличён от RECOVERED; §1.2/§4/§5 — явный start() в последовательности; §2 — условие C-7 уточнено (ACTIVE после явного start) | C4 |
+| 5 | H7_3_4_RECOVERY_SCENARIO_MATRIX.md | ред. 2: строки R-таблицы дополнены lifecycle-условием (ACTIVE); новые R17 (restore успешен, start не выполнен → BLOCK) и R18 (start неуспешен → BLOCK); случай 11 матрицы ТЗ уточнён | C4 |
+| 6 | H7_3_4_CORRECTION_REPORT.md | аннотация H.7.3.4.1 (ред. 2 трассы; RECOVERY_CONSISTENCY_PASSED) | C4 |
+| 7 | H7_3_4_CROSS_DOCUMENT_AUDIT.md | ред. 2: проверки согласованности H.7.3.4.1 (C1-C4; журнал сканов дополнен) | C4 |
+| 8 | DOWNSTREAM_INTEGRATION.md | §4b дополнен lifecycle-цепочкой restore→INITIALIZED→explicit start()/activate()→ACTIVE (обязательство glue до возобновления доставки) | C4 |
+| 9 | EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md | §1.3.9: сценарий B требует явного start()+ACTIVE до K+1; F-12 уточнён (незавершённый lifecycle → UNPROVEN) | C4 |
+| 10 | IDEMPOTENCY_REPLAY_AND_RESET.md | §4: явный start() в recovery-цепочке; S-12/S-15 уточнены | C4 |
+| 11 | IMPLEMENTATION_ROADMAP.md | группа F: + явный start()/ACTIVE в recovery-тестах (N1/N2-случаи) | C4 |
+| 12 | README_H7_3.md | статус H.7.3.4.1; состав 37 файлов; порядок чтения | C4 |
+| 13 | COMPATIBILITY_AND_PROTECTED_FILES.md | состав H.7.3.4.1 (37 файлов); база 0d31d47 |
+| 14 | ARCHITECTURE_H7_3.md | остатки «epoch_baseline» в views.py-таблице и ResetNotice-строке заменены на reset_version_anchor (C4) | C4 |
+| — | SHA256_MANIFEST.txt | перегенерирован после последней правки (36 записей; manifest исключён) | C4 |
+
+## 2. Добавленные документы (1)
 
 | № | Файл | Назначение |
 |---|---|---|
-| 32 | H7_3_4_CORRECTION_REPORT.md | протокол коррекции H.7.3.4: CORRECTION-1…4 (сценарии A/B; гейт; R1…R16; разделение ответственности) + NO CHANGE для advance/apply и fees |
-| 33 | H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md | фактическая трассировка snapshot/restore H.3 (факты S-1…S-10; динамическая трасса 20 шагов: сценарий A — A+2; сценарий B — restore K=10 → событие 11 = K+1; дубликаты; cross-epoch restore) |
-| 34 | H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md | протокол согласования трёх состояний: сценарии A/B; гейт C-1…C-10; правила K==J / J<K / K<J; первый event после restore; кросс-recovery трасса (A=100 … следующее событие 105; applied 102 < confirmed 104 — допустимо); разделение ответственности; RECOVERY_CONSISTENCY_UNPROVEN |
-| 35 | H7_3_4_RECOVERY_SCENARIO_MATRIX.md | матрица R1…R16 + детальное поведение всех 16 обязательных случаев ТЗ §6 (статус/продолжение/повтор/watermark'ы/журнал/внешний RESET) |
-| 36 | H7_3_4_CROSS_DOCUMENT_AUDIT.md | аудит редакции H.7.3.4: 12 проверок PASS + журнал сканов + NO CHANGE для advance/apply и fees |
+| 1 | H7_3_4_1_CORRECTION_REPORT.md | протокол коррекции H.7.3.4.1: исходные замечания C1-C4; исследованные H3/H5 API (lifecycle.py, instance.py, lifecycle_controller.py); фактическая lifecycle-последовательность; исправленная трассировка; результаты C1-C4; ограничения |
 
-## 3. Разрешённые противоречия и оставшиеся ограничения
+## 3. Удалённые документы: **0** (ни один документ каталога H7.3 не удалён)
 
-**Устранены (H.7.3.4; детали — H7_3_4_CORRECTION_REPORT):**
-(CORRECTION-1) правило A+2 ограничено сценарием A (обычный RESET);
-сценарий B — следующее событие == K+1 от восстановленного watermark
-(доказано кодом S-1…S-10 и динамической трассой 20 шагов: restore
-K=10 → событие 11; H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE);
-(CORRECTION-2) RECOVERY_CONSISTENCY gate C-1…C-10: строгое K == J
-при совпадении identity/epoch; J<K — BLOCK (без автоперескока),
-K<J — BLOCK (без автоотката); RECOVERY_CONSISTENCY_UNPROVEN;
-(CORRECTION-3) матрица R1…R16 с детальным поведением;
-(CORRECTION-4) разделение ответственности snapshot ↔ journal ↔ trace.
-Advance/apply и fees H.7.3.3 — БЕЗ РЕГРЕССИЙ (NO CHANGE;
-H7_3_4_CROSS_DOCUMENT_AUDIT §3). Каскадные несоответствия по всем 35
-документам проверены и устранены (аудит H.7.3.4 — все проверки PASS).
-
-**Оставшиеся ограничения/зависимости (не блокеры архитектуры VPM; —
-честная фиксация, не «замаскированные формулой»):** (1)
-RECOVERY_CONSISTENCY gate — обязательство glue на ПУБЛИЧНЫХ API
-(restore return value / state_payload / state_sha256 H3;
-state_snapshot()/recover() VPM); новый контракт H3/H5 НЕ требуется;
-недоступность данных → RECOVERY_CONSISTENCY_UNPROVEN (fail-closed);
-(2) правило A+2 (сценарий A) опирается на публичные контракты
-жизненного цикла H.3/H.5 (lifecycle.py таблица; instance.py
-initialize; R-5 H.5) — переопределение только при их изменении
-владельцем; (3) bootstrap-версия эпохи 1 не выводится из downstream-
-контрактов (first-observation, v ≥ 2; рекомендация glue фиксировать
-bootstrap-версию); (4) api-ResetNotice-якорь версии (иначе
-BASELINE_UNRESOLVED — fail-closed); (5) cross-epoch restore откатывает
-эпоху H.3 verbatim (опасный путь; VPM fail-closed по эпохе);
-(6) CONFLICTING_RESET требует владельческого разрешения;
-(7) provider-политика same-event цен — вне контракта VPM;
-(8) отложенные стадии (H.7.4/H.7.5/H.7.6); (9) v1-границы PD
-(кросс-инстанс, partial, FILL, slippage, snapshot, конвертация,
-глобальная цепочка, wall-clock). Полный список —
-H7_3_4_CORRECTION_REPORT §5.
-
-**Код и тесты не создавались и не изменялись; защищённые стадии не
-изменялись; коммитов/веток/push не создавалось.**
-
-## 4. Протокол фактических проверок поставки
+## 4. Протокол фактических проверок поставки H.7.3.4.1
 
 | № | Проверка | Метод | Результат |
 |---|---|---|---|
-| 1 | База | git: 5f91686 существует; = 1237f7e + 23 файла H.7.3.1; побайтовое сравнение с поставленным ZIP H.7.3.1 | подтверждено |
-| 2 | Защищённые файлы | побайтовая сверка рабочего дерева против 5f91686 вне каталога H7.3 (git status/diff) | изменений вне H7.3 — 0; удалений — 0 |
-| 3 | Состав поставки | листинг каталога | 26 файлов (22 обновлённых .md + 3 новых .md + manifest); без вложенных каталогов |
-| 4 | Чистая распаковка ZIP | распаковка во временный каталог | корень = 01_DOCUMENTATION/…/SAMSUNG_V4_STAGE_H7_3/; без wrapper-папки |
-| 5 | SHA256_MANIFEST | sha256sum --check в корне распаковки | 25/25 OK (manifest исключён) |
-| 6 | Код/тесты/секреты/кэш | листинг ZIP (.py/.env/__pycache__/test) | не обнаружены; только .md + manifest .txt |
-| 7 | Файлы вне каталога H7.3 | листинг ZIP: все пути под SAMSUNG_V4_STAGE_H7_3/ | подтверждено |
-| 8 | Кросс-документальная согласованность | 20 сканов по 25 документам (журнал — H7_3_2_CROSS_DOCUMENT_AUDIT §2) | все PASS (вкл. отсутствие H.7.3.1-артефактов «(epoch_after, 0)», «confirmed_watermark_after», «gross − exit_fee» как действующих правил; отсутствие confirm_transition_applied в сигнатурах) |
-| 9 | Согласованность с upstream | ARCHITECTURE_REVIEW_REPORT §3 + COMPATIBILITY §3 | H2/H3/H5/H6/H7.0/H7.1/H7.2 не менялись; DC-1…DC-6 не менялись; F-1 не ослаблен |
-| 10 | Числовые примеры A–E | вычисление кодом (assertions): A +95, B −55, C +95, D +100, E — без фиктивных значений | подтверждено (sync ACCOUNTING §11 = CORRECTION_REPORT §3.3) |
-| 11 | RESET/replay-сценарии §8 ТЗ | матрица S-1…S-11 (IDEMPOTENCY §5.3) с запрет-критериями | все сценарии — без запрещённых исходов |
-| 12 | Вердикт аудита | H7_3_2_CROSS_DOCUMENT_AUDIT (8/8 PASS) + ARCHITECTURE_REVIEW_REPORT §0 | PASS WITH NON-BLOCKING NOTES |
+| 1 | База | git: 0d31d47 существует; = b8d7314 + ровно 23 файла H.7.3.4 (18 M + 5 A); побайтовая сверка всех 23 файлов | подтверждено |
+| 2 | Защищённые файлы | git diff/status против 0d31d47 вне каталога H7.3 | изменений вне H7.3 — 0; удалений — 0 |
+| 3 | Список изменённых файлов | git diff --name-status 0d31d47 → рабочее дерево | совпадает с §1 (13 .md + manifest) и §2 (1 новый) |
+| 4 | H3 lifecycle API (C1) | чтение lifecycle.py:5-25/35-46, instance.py:405-407/688-756/326-328, lifecycle_controller.py:79-104 + динамическая трассировка на принятом коде | restore → INITIALIZED (без активации); событие до start() → InvalidLifecycleTransition; явный start() → ACTIVE; повторный start() → InvalidLifecycleTransition; после start() событие K+1 принято (11 при A=5, K=10) |
+| 5 | Кросс-документальная согласованность (C4) | 17 документов, сканы терминов (K+1+start; RECOVERY_CONSISTENCY_PASSED; restore ≠ start; RECOVERED ≠ PASSED) | противоречия устранены (H7_3_4_CROSS_DOCUMENT_AUDIT ред. 2) |
+| 6 | SHA256_MANIFEST | перегенерация после последней правки; независимая проверка sha256sum --check | 36/36 OK; без пропусков/дубликатов; manifest исключён |
+| 7 | Состав поставки | листинг ZIP | 37 файлов (36 .md + manifest); без вложенных каталогов |
+| 8 | Чистая распаковка ZIP | распаковка во временный каталог | корень = 01_DOCUMENTATION/…/SAMSUNG_V4_STAGE_H7_3/; без wrapper-папки; готово к распаковке в корень репозитория |
+| 9 | Код/тесты/секреты/кэш | листинг ZIP (.py/.env/__pycache__/test) | не обнаружены; только .md + manifest .txt — ZERO CODE CHANGES, ZERO TEST IMPLEMENTATION |
 
-Проверки, НЕ выполнявшиеся (прямо): динамические тесты (реализация
-запрещена); commit/push (запрещены); проверка будущих стадий.
+Проверки, НЕ выполнявшиеся (прямо): Python-тесты принятых стадий
+(запуск не заявляется); commit/push (запрещены); локальная приёмка
+владельцем (не выполнялась — это обязанность владельца).
 
-## 5. Соответствие обязательным ограничениям задания H.7.3.2 (§2/§11)
+## 5. Соответствие ограничениям задания H.7.3.4.1 (§7-§9)
 
 | Ограничение | Статус |
 |---|---|
-| только документация; без Python-кода/тестов | выполнено |
-| без изменения H2/H3/H5/H6/H7.0/H7.1/H7.2 | выполнено |
-| без изменения DC-1…DC-6 и правил H7.2.3 | выполнено (baseline использует существующее поле DC-2) |
-| без ослабления Risk Gate | выполнено (усиления только) |
-| без брокерных/LIVE/ордеров | выполнено |
-| без стратегических условий/индикаторов/sizing | выполнено |
-| без авт выбора цены/fallback | выполнено (усилено price_source_policy) |
-| без изменения смысла PD-1…PD-20 | выполнено (RESOLUTION) |
+| DOCUMENTATION ONLY / ARCHITECTURE ONLY; ноль кода; ноль тестов | выполнено |
+| без изменения H3/H5/H6/H7.0/H7.1/H7.2 | выполнено (только чтение кода) |
+| PD-1…PD-20, решения H.7.3.3/H.7.3.4 (RESET anchor; advance/apply; watermark'ы; ExecutionPrice causality; fees accrued_entry_fee/fees_paid_total; RESET_CLEARING), H7.2.3, DC-1…DC-6 — не пересмотрены | выполнено |
+| без изменения стратегических правил/thresholds/risk policy/sizing/execution semantics | выполнено |
 | изменения только в каталоге H7.3 | выполнено |
-| ZIP без wrapper-папки, готов к распаковке в корень | выполнено |
-| без .env/токенов/секретов/кэша | выполнено |
-| manifest актуален, хеши проверены | выполнено (25/25) |
+| без несуществующих API / скрытых lifecycle-переходов | выполнено (orchestration requirements помечены явно) |
+| ZIP без wrapper-папки; распаковка в корень репозитория | выполнено |
+| без .git/.env/secrets/venv/cache | выполнено |
+| manifest актуален; хеши проверены независимо | выполнено (36/36) |
+| приёмка владельцем не заявляется | подтверждено — READY FOR OWNER REVIEW |

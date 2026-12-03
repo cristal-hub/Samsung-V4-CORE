@@ -1,10 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.3.4
+# SAMSUNG V4 — STAGE H.7.3.4.1
 # README — VIRTUAL POSITION MANAGER: RESET / SNAPSHOT-RESTORE / VPM RECOVERY CONSISTENCY (RESEARCH ONLY)
 
-**Дата:** 2026-12-02 (стадия H.7.3.4 — RESET / Snapshot-Restore / VPM
-Recovery Consistency — Targeted Architecture Correction: после
-независимого review H.7.3.3 выполнена адресная коррекция протокола
-версий — правило «первое событие эпохи == ResetNotice.state_version_
+**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency — закрытие четырёх замечаний аудита H.7.3.4: C1 трасса
+restore/START/ACTIVE (restore НЕ активирует экземпляр; явный start()
+обязателен); C2 CHANGE_REPORT переписан; C3 PUBLIC_API синхронизирован
+(вкл. различение snapshot/recover/gate, статус RECOVERY_CONSISTENCY_
+PASSED ≠ RECOVERED); C4 кросс-документальная согласованность.
+Стадия H.7.3.4 (предыдущая):  правило «первое событие эпохи == ResetNotice.state_version_
 after + 2» ОГРАНИЧЕНО сценарием A (обычный RESET без
 snapshot-восстановления); для сценария B (snapshot после нескольких
 событий новой эпохи) введён протокол согласования трёх состояний
@@ -19,9 +23,10 @@ H.7.3.4, DOCUMENTATION ONLY / RESEARCH ONLY.
 **Тип стадии:** RESEARCH ONLY / ARCHITECTURE ONLY. Реализация кода
 запрещена. В поставке — ТОЛЬКО документы (ноль файлов кода, ноль
 тестов).
-**База поставки:** коммит `b8d7314d3ba01ba9b75c13edab6058009bc73b7f`
-(проверено: = b90e2f79 + ровно 31 файл H.7.3.3 — поставка H.7.3.3,
-загруженная владельцем; других изменений нет).
+**База поставки:** коммит `0d31d474607f50c91c62e84302e3dee17f7d37d0`
+(H.7.3.4; проверено: = b8d7314 + ровно 23 файла — 18 изменённых + 5
+новых, загруженных владельцем; других изменений нет). Предыдущая
+архитектурная база: b8d7314 (H.7.3.3).
 **Архитектурная основа (проверена по фактическому коду, [ФАКТ]):**
 H.6.2+H.6.2.1, H.5, H.6, H.7.0, H.7.1, H.7.2.3. Пакет `risk_gate/`
 ещё не реализован [ФАКТ] — реализация H.7.3 стартует после H.7.2.
@@ -87,7 +92,7 @@ VPM НЕ: генерирует сигналы; считает индикатор
 (N-12 — H.7.5); поддерживает partial close/пирамидинг (PD-2/PD-5);
 конвертирует валюты (PD-12); агрегирует кросс-экземплярно (PD-10).
 
-## 2. Состав поставки (36 файлов: 35 .md + manifest)
+## 2. Состав поставки (37 файлов: 36 .md + manifest)
 
 ```
 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/
@@ -125,16 +130,17 @@ VPM НЕ: генерирует сигналы; считает индикатор
     H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md  — НОВЫЙ: трассировка snapshot/restore (S-1…S-10)
     H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md — НОВЫЙ: гейт RECOVERY_CONSISTENCY C-1…C-10
     H7_3_4_RECOVERY_SCENARIO_MATRIX.md      — НОВЫЙ: матрица R1…R16
-    H7_3_4_CROSS_DOCUMENT_AUDIT.md          — НОВЫЙ: аудит редакции H.7.3.4
-    SHA256_MANIFEST.txt                     — 35 записей (manifest исключён)
+    H7_3_4_CROSS_DOCUMENT_AUDIT.md          — аудит редакций H.7.3.4/4.1
+    H7_3_4_1_CORRECTION_REPORT.md           — НОВЫЙ: протокол коррекции H.7.3.4.1 (C1-C4)
+    SHA256_MANIFEST.txt                     — 36 записей (manifest исключён)
 ```
 
 ## 3. Порядок чтения
 
 1. Этот README (статус и границы).
-2. `H7_3_4_CORRECTION_REPORT.md` (что и почему исправлено — главная
-   точка входа H.7.3.4) → `H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md`
-   (факты кода snapshot/restore) →
+2. `H7_3_4_1_CORRECTION_REPORT.md` (что и почему исправлено — главная
+   точка входа H.7.3.4.1) → `H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE.md`
+   (ред. 2: 14 шагов вкл. явный start()/ACTIVE; факты L-1…L-6) →
    `H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md` (гейт C-1…C-10) →
    `H7_3_4_RECOVERY_SCENARIO_MATRIX.md` (R1…R16).
 3. `H7_3_2_OWNER_DECISION_RESOLUTION.md` (сохранение решений) →
@@ -154,8 +160,8 @@ VPM НЕ: генерирует сигналы; считает индикатор
 ## 4. Статус и границы
 
 * Архитектура — [ФИНАЛИЗИРОВАНА: PD-1…PD-20 RESOLVED + коррекции
-  H.7.3.2…H.7.3.4 выполнены]; все 35 документов описывают одну
-  архитектуру H.7.3.4 (проверка — H7_3_4_CROSS_DOCUMENT_AUDIT.md;
+  H.7.3.2…H.7.3.4.1 выполнены]; все 36 документов описывают одну
+  архитектуру (проверка — H7_3_4_CROSS_DOCUMENT_AUDIT.md, ред. 2;
   вердикт PASS).
 * Изменённые файлы вне каталога H7.3: **0** (CHANGE_REPORT §5);
   код/тесты/секреты: отсутствуют; H2/H3/H5/H6/H7.0/H7.1/H7.2 не

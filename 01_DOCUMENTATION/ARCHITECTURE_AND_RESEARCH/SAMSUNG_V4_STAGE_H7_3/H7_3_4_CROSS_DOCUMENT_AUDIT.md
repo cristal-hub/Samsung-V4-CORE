@@ -1,9 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.3.4
-# H7_3_4_CROSS_DOCUMENT_AUDIT — КРОСС-ДОКУМЕНТАЛЬНЫЙ АУДИТ РЕДАКЦИИ H.7.3.4
+# SAMSUNG V4 — STAGE H.7.3.4.1
+# H7_3_4_CROSS_DOCUMENT_AUDIT — КРОСС-ДОКУМЕНТАЛЬНЫЙ АУДИТ РЕДАКЦИЙ H.7.3.4 / H.7.3.4.1
 
-**Дата:** 2026-12-02 (стадия H.7.3.4 — RESET / Snapshot-Restore / VPM
-Recovery Consistency; DOCUMENTATION ONLY).
-**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
+**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency; DOCUMENTATION ONLY).
+**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4).
+Предыдущая архитектурная база: b8d7314 (H.7.3.3).
+**Ред. 2 (H.7.3.4.1):** §1-§4 — аудит редакции H.7.3.4 (сохраняется
+как история); §5 — аудит H.7.3.4.1 (закрытие замечаний C1-C4).
 **Объект:** все 35 .md-документов каталога
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/`
 (30 документов H.7.3.3 — адресно обновлены или аннотированы + 5 новых
@@ -83,7 +87,7 @@ H7_3_4_*) + SHA256_MANIFEST.txt (35 записей).
 | 15 | Все документы H.3 согласованы | PASS | таблица §1 (16 проверок) + журнал §2 (20 сканов) |
 | 16 | Manifest соответствует фактическому набору файлов | PASS | 35/35 OK; скан 17-18 |
 
-## 4. Вердикт аудита
+## 4. Вердикт аудита (ред. 1, H.7.3.4)
 
 **PASS** — коррекция H.7.3.4 выполнена: сценарии A/B разделены,
 A+2 ограничен, протокол согласования трёх состояний и гейт
@@ -93,3 +97,34 @@ RECOVERY_CONSISTENCY зафиксированы, 16 сценариев опис�
 H7_3_4_CORRECTION_REPORT §5 (честная фиксация; RECOVERY_CONSISTENCY_
 UNPROVEN при недостаточности данных). Поставка — для независимого
 review владельца; заявление о принятии не делается.
+
+## 5. Аудит ред. 2 (H.7.3.4.1 — закрытие замечаний C1-C4)
+
+Объект: 36 .md-документов каталога (35 после H.7.3.4 + 1 новый
+H7_3_4_1_CORRECTION_REPORT.md) + SHA256_MANIFEST.txt (36 записей).
+
+| Проверка H.7.3.4.1 | Документы | Результат | Доказательство |
+|---|---|---|---|
+| C1: restore НЕ активирует; явный start() обязателен | TRACE ред. 2 (L-1…L-6; 14 шагов); PUBLIC_API §6.5/advance/recover; PROTOCOL §1.2/§2 C-7/§4/§5; MATRIX R2/R3/R17/R18; EVENT_ORDERING §1.3.9; IDEMPOTENCY §4/S-12/S-16; DOWNSTREAM §4b; ROADMAP F | **PASS** | lifecycle.py:13/35-46 («после restore экземпляр ОСТАЁТСЯ в INITIALIZED»); instance.py:405-407 (событие только в ACTIVE); instance.py:326-328; lifecycle_controller.py:79-104; динамический прогон N1/N2 (отказы) и шаг 14 (K+1 после start) |
+| C1: событие до start() / неуспешный start() — НЕ допускается | TRACE §4 N1-N4, §6; MATRIX R17/R18 + случай 11 | **PASS** | N1: InvalidLifecycleTransition (INITIALIZED); N2: повторный start() отклонён; N4: отказ без изменения статуса |
+| RECOVERY_CONSISTENCY_PASSED ≠ RECOVERED | PUBLIC_API recover/§6.5; PROTOCOL §4; TRACE §5; IDEMPOTENCY §4; EVENT_ORDERING §1.3.9 | **PASS** | два статуса разных уровней; RECOVERED не даёт права на обработку |
+| K+1 обусловлен явным start()+gate всюду | все действующие формулировки сценария B | **PASS** | скан: «K+1» в действующем тексте сопровождается условием ACTIVE/RECOVERY_CONSISTENCY_PASSED |
+| restore_snapshot() ≠ start() | TRACE §5; PUBLIC_API §6.5; MATRIX инвариант 4; PROTOCOL §1.2 | **PASS** | восстановление подменяет состояние; активация — отдельный явный переход |
+| C2: CHANGE_REPORT актуален | CHANGE_REPORT (переписан) | **PASS** | база 0d31d47; списки по git diff; количества: 13 изменённых + 1 новый + manifest; удалённых 0; устаревшие §4-§5 эпохи H.7.3.2 удалены |
+| C3: PUBLIC_API синхронизирован | PUBLIC_API (шапка/статус/база; §6.5) | **PASS** | трёхчастное различение snapshot/recover/gate; orchestration requirement помечен; нового API не введено |
+| C4: терминологическая согласованность | 17 документов (список ТЗ §6) | **PASS** | A+1/A+2/K/K+1/confirmed/applied — единые определения; устранены: «epoch_baseline» в структуре пакета PUBLIC_API, устаревшая база в COMPATIBILITY §2 |
+| Защищённые решения не пересмотрены | все | **PASS** | PD-1…PD-20; решения H.7.3.3/H.7.3.4 (якорь; advance/apply; watermark'ы; causality; fees; RESET_CLEARING); H7.2.3; DC-1…DC-6 — без изменений |
+| Manifest | SHA256_MANIFEST.txt | **PASS** | 36 записей (36 .md, manifest исключён); перегенерирован после последней правки; sha256sum --check 36/36 OK |
+
+## 6. Вердикт аудита (ред. 2, H.7.3.4.1)
+
+**PASS** — все четыре замечания C1-C4 закрыты: трасса приведена к
+фактическому lifecycle (restore → INITIALIZED → явный start() →
+ACTIVE → recover() из СВОЕГО журнала → RECOVERY_CONSISTENCY_PASSED →
+K+1); CHANGE_REPORT переписан; PUBLIC_API синхронизирован;
+противоречий между 36 документами не обнаружено. Оставшиеся
+зависимости — H7_3_4_1_CORRECTION_REPORT §5 (orchestration requirement
+для шагов recover/gate; RECOVERY_CONSISTENCY_UNPROVEN при
+недостаточности данных). Статус поставки — READY FOR OWNER REVIEW;
+окончательная приёмка выполняется владельцем после независимого
+аудита и локальных проверок.

@@ -1,130 +1,155 @@
-# SAMSUNG V4 — STAGE H.7.3.4
-# H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE — ФАКТИЧЕСКАЯ ТРАССИРОВКА RESET / SNAPSHOT / RESTORE В H.3 (CORRECTION-1)
+# SAMSUNG V4 — STAGE H.7.3.4.1
+# H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE — ФАКТИЧЕСКАЯ ТРАССИРОВКА RESET / SNAPSHOT / RESTORE / START / RECOVERY В H.3 (CORRECTION-1, ред. 2)
 
-**Дата:** 2026-12-02 (стадия H.7.3.4 — RESET / Snapshot-Restore / VPM
-Recovery Consistency — Targeted Architecture Correction; DOCUMENTATION
-ONLY / ARCHITECTURE ONLY — только документы; ноль кода, ноль тестов).
-**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (= b90e2f79 +
-ровно 31 файл H.7.3.3 — поставка H.7.3.3, загруженная владельцем).
-**Назначение:** фактическое поведение H.3 `snapshot()` /
-`restore_snapshot()` и его взаимодействие с RESET/initialize — по
-реальному коду и динамической трассировке (не по архитектурным
-описаниям). Исправляет неполноту доказательства H.7.3.3: правило
-«первое событие эпохи == A+2» подтверждено ТОЛЬКО для сценария A
-(обычный RESET без snapshot-восстановления); для сценария B
-(snapshot после нескольких событий новой эпохи) действует правило
-восстановленного watermark — H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md.
+**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency; DOCUMENTATION ONLY / ARCHITECTURE ONLY — ноль кода, ноль
+тестов).
+**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4; =
+b8d7314 + ровно 23 файла поставки H.7.3.4 — 18 изменённых + 5 новых,
+проверено по git diff). Предыдущая архитектурная база: b8d7314
+(H.7.3.3).
+**Назначение (CORRECTION-1 H.7.3.4.1):** трассировка приведена в
+соответствие с фактическим lifecycle H.3: `restore_snapshot()`
+восстанавливает состояние, но **НЕ запускает экземпляр** — после
+успешного restore экземпляр ОСТАЁТСЯ в INITIALIZED; продолжение
+обработки требует **явного start()** (INITIALIZED→ACTIVE), и только
+после подтверждённого перехода в ACTIVE допускается следующее обычное
+событие. Редакция 1 (H.7.3.4) показывала обработку K+1 после restore,
+но не показывала обязательный start() — замечание аудита устранено.
 
 ---
 
 ## 1. Метод исследования
 
-1. Чтение кода принятых стадий на базе b8d7314 (координаты — §2).
+1. Чтение кода принятых стадий на базе 0d31d47 (координаты — §2).
 2. Динамическая трассировка: скрипт импортирует ПРИНЯТЫЙ H.3
-   `RuntimeInstance` (фикстуры H.3), прогоняет сценарии A/B/C/D/E и
-   печатает (state_version, stream_epoch, статус) после каждой
-   операции; все инварианты проверены assert'ами. Скрипт сохранён вне
-   репозитория (scripts/h734_snapshot_trace.py у исполнителя; в
-   поставку не входит — не документ стадии).
+   RuntimeInstance (фикстуры H.3), прогоняет полную
+   lifecycle-последовательность сценария B и негативные случаи N1/N2,
+   печатает (state_version, stream_epoch, lifecycle_status) после
+   КАЖДОЙ операции; инварианты проверены assert'ами. Скрипт сохранён
+   вне репозитория (scripts/h7341_trace.py у исполнителя; в поставку
+   не входит — не документ стадии).
 
-## 2. Факты кода (база b8d7314)
+## 2. Факты lifecycle-кода (база 0d31d47)
 
-Факты жизненного цикла K-1…K-15 — без изменений против
-`H7_3_3_RESET_VERSION_TRACE.md` §2 (код базы идентичен; координаты
-сохраняются). Новые факты snapshot/restore:
+Факты K-1…K-15 жизненного цикла и факты snapshot/restore S-1…S-10
+(ред. 1, база b8d7314) действуют — код идентичен. Ключевые
+snapshot-факты: конверт {snapshot_schema_version, identity (8
+иммутабельных полей), lifecycle_status, state-payload} со штампом
+[S-1]; restore ТОЛЬКО в INITIALIZED, identity побитово, состояние
+VERBATIM, возвращает восстановленную версию [S-3]; trace не очищается
+и записи restore не создаёт [S-4]; курсоры/processed_event_ids
+вербатимно — дубликаты отклоняются H.3 [S-5]; cross-epoch restore
+откатывает эпоху verbatim (опасный путь) [S-6]; restore не вызывается
+компонентами H.5 — orchestration/владелец [S-7]. Новые/уточнённые
+lifecycle-факты (CORRECTION-1 ред. 2):
 
 | # | Факт | Координата |
 |---|---|---|
-| S-1 | `snapshot()` возвращает замороженный конверт {snapshot_schema_version, identity, lifecycle_status, state} со штампом целостности; identity — 8 ИММУТАБЕЛЬНЫХ полей: runtime_instance_id, strategy_id, strategy_version, definition_hash, profile_id, profile_version, instrument_id, execution_run_id | strategy_runtime/instance.py:674-685; strategy_runtime/identity.py:17-23; strategy_runtime/state.py:356-376 |
-| S-2 | state-payload конверта несёт: state_version, event_stream_epoch, events_processed, last_event, session_open, last_price, last_bar, blocks (состояния stateful-блоков), processed_event_ids; плюс детерминированный отпечаток `state_sha256()` (канонический JSON) | strategy_runtime/state.py:145-178; instance.py:826-830 |
-| S-3 | `restore_snapshot(envelope)`: (а) только в заранее подготовленный экземпляр статуса INITIALIZED; (б) snapshot_status строго из {INITIALIZED, ACTIVE, PAUSED} (FAILED/COMPLETED/RESET/CREATED запрещены); (в) identity payload обязан ПОБИТОВО совпадать с identity экземпляра (все 8 полей, вкл. definition_hash и profile identity) — иначе StateIntegrityError; (г) состояние собирается VERBATIM из payload (state_version, event_stream_epoch, курсоры, блоки, processed_event_ids); (д) **возвращает восстановленный state_version** | instance.py:688-756 (валидация 695-746; verbatim-сборка 747-751; return 755); state.py:600-628 |
-| S-4 | restore НЕ добавляет запись в execution_trace и НЕ очищает журнал (append-only); журнал H3 ведётся весь срок жизни объекта; initialize()/restore_snapshot() журнал не очищают | instance.py:747-754, 758-786 |
-| S-5 | Курсоры и processed_event_ids восстанавливаются verbatim → повторная доставка event_id, обработанного ДО snapshot, отклоняется H3 (DuplicateEvent) после restore | state.py:620-628 (frozenset processed_event_ids); динамическая трассировка §4-C |
-| S-6 | Эпоха восстанавливается verbatim: restore снапшота ДРУГОЙ эпохи возвращает экземпляр в старый поток, и H3 ПРИНИМАЕТ события старой эпохи (в H.3 нет guard'а «эпоха против истории») — ОПАСНЫЙ путь: downstream обязан fail-closed по проверке эпохи | динамическая трассировка §4-D; instance.py:747-751 |
-| S-7 | НИ ОДИН компонент runtime_orchestration (H.5) не вызывает restore_snapshot/save/load: восстановление — уровень владельца/glue; RuntimeLifecycleController выполняет только activate()/reinitialize() (R-5) | grep по runtime_orchestration/*.py — 0 вхождений; runtime_orchestration/lifecycle_controller.py:79-135 |
-| S-8 | `persistence.SnapshotStore` — write-once файловое сохранение конвертов (атомарно; перезапись запрещена) и строгая загрузка (fail-closed); отдельный уровень, wire'ится glue | strategy_runtime/persistence.py:72-110 |
-| S-9 | `execution_trace()` H.3 — append-only журнал ИСПОЛНЕНИЯ экземпляра (записи событий/сбросов); НЕ является и не может служить заменой VPM PositionJournal (другая сущность: позиционные переходы, watermark'и, реестры VPM) | instance.py:771-786; контраст — IDEMPOTENCY_REPLAY_AND_RESET.md §3/§4 |
-| S-10 | `state_sha256()` и `state_payload()` — ПУБЛИЧНЫЕ читатели состояния экземпляра (для диагностики/replay): glue может получить восстановленные (state_version, event_stream_epoch) напрямую | instance.py:816-830 |
+| L-1 | Таблица переходов единственная и явная: `INITIALIZED --start--> ACTIVE`; любой переход вне таблицы — InvalidLifecycleTransition (неявные переходы запрещены) | strategy_runtime/lifecycle.py:5-25 |
+| L-2 | Политика восстановления: restore ТОЛЬКО в подготовленный экземпляр RESTORE_TARGET_STATUS = INITIALIZED (CREATED→initialize()); снапшоты строго из {INITIALIZED, ACTIVE, PAUSED}; **после restore из ACTIVE/PAUSED-снапшота экземпляр ОСТАЁТСЯ в INITIALIZED, активация — явным start()** (для PAUSED start() эквивалентен resume; неявного изменения жизненного цикла НЕТ) | lifecycle.py:35-46 |
+| L-3 | Обработка событий допускается ТОЛЬКО в статусе ACTIVE: process_event в INITIALIZED (в т.ч. сразу после restore) отклоняется InvalidLifecycleTransition | instance.py:405-407; трасса §4, N1 |
+| L-4 | restore не выполняет скрытый переход в ACTIVE и не создаёт записей в execution_trace (статус после restore — INITIALIZED; вербатимно подменяется ТОЛЬКО state) | instance.py:688-756; трасса §3, шаг 11 |
+| L-5 | Повторный start() (уже ACTIVE) — InvalidLifecycleTransition; «частично активированных» экземпляров не существует | lifecycle.py:13; instance.py:326-328; трасса §4, N2 |
+| L-6 | H5-эквивалент явной активации — `RuntimeLifecycleController.activate()` (единственное место orchestration для start()): предусловие lifecycle_status == INITIALIZED, затем instance.start() (атомарный переход instance.py:326-328); ошибки H.3 InvalidLifecycleTransition пробрасываются БЕЗ обёртки (активация CREATED/PAUSED/FAILED/RESET и повторная активация — контролируемый отказ, статус не изменяется) | runtime_orchestration/lifecycle_controller.py:79-104 |
 
-## 3. Ключевое следствие для протокола версий
+## 3. Обязательная последовательность восстановления (14 шагов; CORRECTION-1 ред. 2)
 
-`restore_snapshot` заменяет состояние VERBATIM (S-3(г)): если snapshot
-снят в новой эпохе ПОСЛЕ нескольких обычных событий (версия
-K ≥ A+2), восстановленный экземпляр продолжает с версии K, и
-следующее событие несёт **K+1** — НЕ A+2. Формула H.7.3.3
-«первое событие эпохи == A+2» описывает ТОЛЬКО первый
-OPEN→первое-подтверждение переход эпохи (сценарий A). Уточнённая
-формулировка H.7.3.3-факта (д) (TRACE H.7.3.3 §5.1): «до первого
-события эпохи никакая операция, кроме обязательного initialize(),
-не потребляет версию, а restore-снапшот этой же эпохи может нести
-только версию A+1» — верно ТОЛЬКО для окна до первого события;
-после начала событийной цепочки эпохи снапшоты легально несут
-версии K > A+1 (S-2/S-3; трассировка §4-B). Протокол —
-H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md §2-§4.
+Число шагов пересчитано против ред. 1: включены подготовка RESTORE_
+TARGET, явный start(), подтверждение ACTIVE и оркестрационные шаги
+VPM. Шаги 1-10 подтверждены динамической трассировкой кода H.3 (все
+значения — фактический прогон); шаги 11-13 — контрактно-оркестрационные
+(VPM-контракт H.7.3; orchestration requirement — runtime VPM в этой
+документальной стадии не существует); шаг 14 подтверждён трассой
+после шагов 1-10.
 
-## 4. Динамическая трассировка (фактические переходы)
+| Шаг | Операция | state_version | Эпоха | Статус | Уровень |
+|---|---|---|---|---|---|
+| 1 | RESET в старой эпохе: RESET_REQUESTED при эпохе 1 (версия 5) → якорь A, статус RESET | 5 (A) | 2 | RESET | [ФАКТ, трасса] |
+| 2 | Новая эпоха создана (смежность +1: 1→2); VPM on_reset: confirmed:="OPEN", applied:=None, якорь A | — | 2 | RESET | [ФАКТ + контракт] |
+| 3 | initialize() — обязательный, потребляет A+1 | 6 | 2 | INITIALIZED | [ФАКТ, трасса] |
+| 4 | Обработка событий новой эпохи: первое == A+2 = 7 (сценарий A до точки восстановления), далее 8, 9, 10 | 7→10 | 2 | ACTIVE | [ФАКТ, трасса] |
+| 5 | Snapshot на версии K: конверт {schema, identity (8 полей), lifecycle_status=ACTIVE, state{state_version=10, эпоха 2, курсоры, processed_event_ids}} | 10 (K) | 2 | ACTIVE | [ФАКТ, трасса] |
+| 6 | Подготовка целевого H3 instance: CREATED→initialize() → RESTORE_TARGET (INITIALIZED) | 1 | 1 | INITIALIZED | [ФАКТ, трасса] |
+| 7 | restore_snapshot(): восстановление версии K=10 VERBATIM; возвращает 10; **статус ОСТАЁТСЯ INITIALIZED — скрытой активации НЕТ** [L-2/L-4] | 10 | 2 | INITIALIZED | [ФАКТ, трасса] |
+| 8 | Проверка восстановленного состояния и identity: identity конверта побитово == identity экземпляра (проверена самим restore — StateIntegrityError при чужом [S-3]); state_payload == payload конверта; return == K == 10 | 10 | 2 | INITIALIZED | [ФАКТ, трасса] |
+| 9 | **Явный start()** (INITIALIZED→ACTIVE; H5-эквивалент — activate() [L-6]) | 10 | 2 | ACTIVE | [ФАКТ, трасса] |
+| 10 | Подтверждение lifecycle status == ACTIVE (без него — N1: событие отклоняется) | 10 | 2 | ACTIVE | [ФАКТ, трасса] |
+| 11 | Независимое восстановление VPM из СВОЕГО PositionJournal: recover() → RECOVERED; confirmed=(2, 10), applied=(2, 8) — НЕЗАВИСИМО (applied < confirmed допустимо; иллюстративные значения); H3 snapshot не источник/доказательство; подтверждённые OPENED/CLOSED/RESET_CLEARING повторно не применяются | — | 2 | — | [контракт, orchestration requirement] |
+| 12 | RECOVERY_CONSISTENCY gate (после восстановления ОБЕИХ сторон): identity 8 полей; epoch (2 == 2); **K == J (10 == 10) точно**; оба recovery завершены; нет пропусков/конфликтных RESET/незавершённых операций → результат **RECOVERY_CONSISTENCY_PASSED** | 10 | 2 | — | [контракт, orchestration requirement] |
+| 13 | Проверка всех условий допуска (§5) — все 11 условий выполнены | — | — | ACTIVE | [контракт + ФАКТ] |
+| 14 | Обработка следующего обычного события: **K+1 = 11** (НЕ A+2 = 7); до явного start() событие отклонено (N1) | 11 | 2 | ACTIVE | [ФАКТ, трасса] |
 
-Результат прогона scripts/h734_snapshot_trace.py (все assert'ы
-пройдены):
+Значения A=5/K=10 — фактический прогон на принятом коде; в
+H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §5 приведена эквивалентная
+последовательность с иллюстративными числами A=100…K=104…K+1=105 (не
+реальные значения H3). Дубликат event_id после восстановления
+отклоняется H.3 (курсоры verbatim [S-5]; сценарий C ред. 1,
+воспроизведён на базе 0d31d47).
 
-| # | Операция | state_version | Эпоха | Статус |
-|---|---|---|---|---|
-| 1 | обычное событие seq=1 | 2 | 1 | ACTIVE |
-| 2 | обычное событие seq=2 | 3 | 1 | ACTIVE |
-| 3 | обычное событие seq=3 | 4 | 1 | ACTIVE |
-| 4 | **A: api reset — ЯКОРЬ A=5** | **5** | 2 | RESET |
-| 5 | A: initialize() (обязательный, A+1) | 6 | 2 | INITIALIZED |
-| 6 | **A: первое событие эпохи = A+2 = 7** | **7** | 2 | ACTIVE |
-| 7 | обычное событие seq=2 | 8 | 2 | ACTIVE |
-| 8 | обычное событие seq=3 | 9 | 2 | ACTIVE |
-| 9 | **B: событие seq=4 → K=10; snapshot снят (ACTIVE)** | **10** | 2 | ACTIVE |
-| 10 | B: свежий экземпляр initialize() | 1 | 1 | INITIALIZED |
-| 11 | **B: restore_snapshot → VERBATIM (K=10, эпоха сохранена)** | **10** | 2 | INITIALIZED |
-| 12 | **B: следующее событие = K+1 = 11 (НЕ A+2 = 7)** | **11** | 2 | ACTIVE |
-| 13 | C: дубль event_id (обработан до snapshot) → DuplicateEvent, отклонён | 11 | 2 | ACTIVE |
-| 14 | D: (новый экземпляр) события эпохи 1 | 2 | 1 | ACTIVE |
-| 15 | D: событие seq=2 | 3 | 1 | ACTIVE |
-| 16 | D: pre-RESET snapshot (эпоха 1, J=3) | 3 | 1 | ACTIVE |
-| 17 | D: reset → новая эпоха | 4 | 2 | RESET |
-| 18 | D: initialize() (A+1) | 5 | 2 | INITIALIZED |
-| 19 | **D: restore СТАРОГО снапшота → эпоха ОТКАТИЛАСЬ verbatim** | **3** | 1 | INITIALIZED |
-| 20 | D: событие СТАРОЙ эпохи ПРИНЯТО H.3 (опасный путь) | 4 | 1 | ACTIVE |
+## 4. Негативные lifecycle-случаи (фактические результаты прогона)
 
-## 5. Разделение сценариев (результат CORRECTION-1)
+| # | Случай | Результат | Обоснование |
+|---|---|---|---|
+| N1 | Обычное событие ПОСЛЕ restore, ДО явного start() | **Отклонено**: InvalidLifecycleTransition «process_event: обработка событий допускается только в статусе ACTIVE; текущий статус INITIALIZED» | [L-3]: instance.py:405-407 |
+| N2 | Повторный start() (статус уже ACTIVE) | **Отклонено**: InvalidLifecycleTransition «переход запрещён: ACTIVE --start-->?» | [L-5]: lifecycle.py:13; instance.py:326-328 |
+| N3 | restore успешен, но start() не выполнен (активация пропущена) | События не допускаются (N1); orchestration обязан выполнить start()/activate() [L-6]; условие 4 §5 не доказано → fail-closed | §5 |
+| N4 | start() неуспешен (из неподдерживаемого статуса) | Контролируемый отказ, статус НЕ изменяется (InvalidLifecycleTransition; activate() пробрасывает без обёртки); восстановление повторяется с корректной подготовкой RESTORE_TARGET | [L-6]: lifecycle_controller.py:88-99 |
 
-**Сценарий A — обычный RESET без snapshot-восстановления** (трасса
-шаги 1-6): текущая эпоха E → RESET (якорь A = state_version_after,
-эпоха E+1) → обязательный initialize (A+1) → ПЕРВОЕ обычное событие
-**A+2** → далее confirmed+1. Формула H.7.3.3 сохраняется для ЭТОГО
-сценария.
+## 5. Условия допуска после восстановления (§3.2 ТЗ H.7.3.4.1)
 
-**Сценарий B — snapshot после нескольких событий новой эпохи**
-(шаги 4-12): RESET (A) → initialize (A+1) → обычные события
-A+2 … K → snapshot (ACTIVE, версия K, эпоха E+1) → restore
-(VERBATIM: K, эпоха E+1; возвращает K) → следующее событие **K+1**.
-Требовать A+2 здесь НЕЛЬЗЯ. Валидация следующего события —
-относительно ВОССТАНОВЛЕННОГО ПОДТВЕРЖДЁННОГО watermark VPM (K),
-не относительно reset-якоря. Допустимо только при доказанной
-согласованности H3 snapshot ↔ VPM journal (identity + epoch +
-version: K == J) — H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md.
+Обработка K+1 допускается ТОЛЬКО при ОДНОВРЕМЕННОМ выполнении всех
+условий; любое недоказанное условие → fail-closed (доставка
+запрещена; никаких автоматических переходов watermark, подмены
+PositionJournal H3 snapshot или обхода lifecycle):
 
-**Сценарий C** (шаг 13): дубликаты после restore отклоняются самим
-H.3 (курсоры verbatim) — на стороне VPM дубль остаётся
-идемпотентным no-op (F-2)/state-registry.
+| # | Условие | Уровень проверки |
+|---|---|---|
+| 1 | H3 restore завершён успешно (restore_snapshot() вернул версию без исключения) | H3 API |
+| 2 | H3 identity совпадает с требуемой (8 полей) | H3 restore (StateIntegrityError) + glue |
+| 3 | H3 state_version == K (return value restore) | H3 API |
+| 4 | **H3 lifecycle status == ACTIVE** (после ЯВНОГО start(); restore сам статус не меняет) | [L-2/L-6] |
+| 5 | VPM recover завершён успешно из СВОЕГО PositionJournal (RECOVERED) | [контракт] |
+| 6 | VPM recovery status допускает дальнейшую проверку (RECOVERED/RECOVERED_EMPTY; UNRECOVERED → stop) | [контракт] |
+| 7 | VPM confirmed watermark == (epoch, K) | [контракт] |
+| 8 | VPM applied watermark восстановлен НЕЗАВИСИМО (≤ confirmed; приравнивание запрещено) | [контракт] |
+| 9 | Runtime identity, execution_run_id, instrument_id, definition/profile hashes и stream_epoch согласованы между H3 и VPM | glue |
+| 10 | Нет пропущенных, неподтверждённых или конфликтующих событий (сплошность эпохи; CONFLICTING_RESET отсутствует) | glue + VPM |
+| 11 | RECOVERY_CONSISTENCY gate завершился успешным результатом (**RECOVERY_CONSISTENCY_PASSED**) | glue (orchestration requirement) |
 
-**Сценарий D** (шаги 14-20): cross-epoch restore (снапшот ДО сброса
-после сброса) откатывает эпоху verbatim, и H.3 принимает события
-старой эпохи. VPM обязан отклонить (EPOCH_MISMATCH — проверка эпохи
-advance/on_reset); путь вне протокола, требует внешнего
-владелец-решения.
+RECOVERED (VPM восстановлен из журнала) ≠ RECOVERY_CONSISTENCY_PASSED
+(согласованность обеих сторон доказана) — РАЗНЫЕ статусы разных
+уровней; восстановление не даёт права на обработку без гейта.
+restore_snapshot() ≠ start(): восстановление подменяет состояние,
+активация — отдельный явный переход [L-2/L-6].
 
-## 6. Связь с другими документами
+## 6. Сценарии проверки (§3.3 ТЗ H.7.3.4.1)
 
-* Протокол согласования трёх состояний и условие восстановления —
-  `H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL.md`.
-* Сценарная матрица и 16 fail-closed сценариев —
-  `H7_3_4_RECOVERY_SCENARIO_MATRIX.md`.
-* Сводка коррекции — `H7_3_4_CORRECTION_REPORT.md`;
-  аудит — `H7_3_4_CROSS_DOCUMENT_AUDIT.md`.
-* Предыдущая трассировка (жизненный цикл) —
-  `H7_3_3_RESET_VERSION_TRACE.md` (факты K-1…K-15 действуют).
+| Сценарий | Следующее событие | Допуск |
+|---|---|---|
+| snapshot после нескольких событий (K=10) + restore + start + recover + gate PASSED | K+1 = 11 | **ДА** (§3, шаги 1-14) |
+| restore в INITIALIZED (RESTORE_TARGET) | — | штатный путь [L-2] |
+| явный start перед событием | K+1 | **ДА** (§3, шаги 9-10) |
+| VPM восстановлен (RECOVERED), watermark'и совпадают | K+1 | **ДА** (при gate PASSED) |
+| applied < confirmed при корректно восстановленной истории (applied=(2,8), confirmed=(2,10)) | K+1 | **ДА** — при confirmed==K и остальных условиях; приравнивание запрещено |
+| VPM journal отсутствует | — | **НЕТ** — fail-closed (R4) |
+| state_version не совпадает (J≠K) | — | **НЕТ** — fail-closed (R5/R6; без автоподгонки) |
+| epoch не совпадает | — | **НЕТ** — fail-closed (R7) |
+| identity не совпадает | — | **НЕТ** — H3 restore отклоняет (StateIntegrityError); glue fail-closed (R8) |
+| restore успешен, но start() НЕ выполнен | K+1 | **НЕТ** — N1: InvalidLifecycleTransition (INITIALIZED); условие 4 §5 не выполнено |
+| start() неуспешен | — | **НЕТ** — N4: отказ, статус не изменён; условия 4/11 не выполнены |
+| восстановление VPM не завершено (UNRECOVERED/не выполнялось) | K+1 | **НЕТ** — fail-closed (R12; условия 5/6/11) |
+
+## 7. Связь с другими документами
+
+* Полный протокол согласования — H7_3_4_CROSS_RECOVERY_CONSISTENCY_
+  PROTOCOL.md (ред. 2: RECOVERY_CONSISTENCY_PASSED, lifecycle-цепочка
+  restore→start→ACTIVE); матрица сценариев — H7_3_4_RECOVERY_SCENARIO_
+  MATRIX.md (ред. 2); сводка коррекций H.7.3.4.1 —
+  H7_3_4_1_CORRECTION_REPORT.md; аудит согласованности —
+  H7_3_4_CROSS_DOCUMENT_AUDIT.md (ред. 2).
+* Факты ред. 1 (база b8d7314) сохраняются: код идентичен; правило
+  A+2 действует ТОЛЬКО для сценария A (первый OPEN→подтверждение
+  переход эпохи без snapshot-восстановления; H7_3_3_RESET_VERSION_
+  TRACE.md, аннотация H.7.3.4).

@@ -123,12 +123,15 @@ watermark'ов/baseline — `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md`.
    execution_trace() H.3 не является заменой PositionJournal
    (разделение ответственности — протокол
    H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL §6). После RECOVERED
-   возобновление доставки — только после RECOVERY_CONSISTENCY gate
-   (§2 протокола): identity; epoch; H3 restored state_version ==
+   возобновление доставки — только после ЯВНОЙ активации H3
+   (restore оставляет INITIALIZED — явный start()/activate() →
+   подтверждённый ACTIVE [L-2/L-6]) и RECOVERY_CONSISTENCY gate
+   (§2 протокола; успех — RECOVERY_CONSISTENCY_PASSED;
+   RECOVERED ≠ PASSED): identity; epoch; H3 restored state_version ==
    confirmed РОВНО (J < K и K < J — BLOCK без автоподгонки;
    противоречие/недоступность данных → RECOVERY_CONSISTENCY_UNPROVEN,
    fail-closed). Матрица сценариев —
-   H7_3_4_RECOVERY_SCENARIO_MATRIX.md (R1…R16). Завершение →
+   H7_3_4_RECOVERY_SCENARIO_MATRIX.md (R1…R18). Завершение →
    position_recovery_completed (digest-якорь).
 3. **Replay нескольких эпох (§8 ТЗ):** журнал содержит все эпохи
    подряд; replay обрабатывает их в порядке записей: каждая
@@ -190,10 +193,11 @@ streak не меняются; RiskContext новой эпохи — с нуля
 | S-8 | Replay с отсутствующим фрагментом | §4.4: StateError; UNRECOVERED | частичное «восстановление» |
 | S-9 | Повторное получение старого события после RESET | epoch-страж → StateError (EPOCH_MISMATCH); advance старой эпохи не подтверждает ничего | воскресение позиции/ложный префикс |
 | S-10 | Перезапуск при неполном журнале | §4.5: UNRECOVERED; все операции → StateError; fees_paid_total восстанавливается только из полного журнала | «притворное» состояние |
-| S-12 | Snapshot/restore после событий новой эпохи (сценарий B) | следующий event == K+1 от ВОССТАНОВЛЕННОГО watermark (K == J строго; гейт C-1…C-10); НЕ A+2 | автоперескок/автооткат watermark (R5/R6) |
+| S-12 | Snapshot/restore после событий новой эпохи (сценарий B) | следующий event == K+1 от ВОССТАНОВЛЕННОГО watermark (K == J строго; гейт C-1…C-10 → RECOVERY_CONSISTENCY_PASSED; явный start() до ACTIVE — restore сам НЕ активирует); НЕ A+2 | автоперескок/автооткат watermark (R5/R6); событие без ACTIVE (R17/R18) |
 | S-13 | Повторный RESET той же эпохи с другим якорем | CONFLICTING_RESET → PositionStateError (F-11/R13) | «мягкий» no-op по эпохе без проверки якоря |
 | S-14 | Дубль последнего event после recovery | идемпотентный no-op (F-2); H3 сам отклоняет дубли (курсоры verbatim [S-5]) | повторный apply через реестр |
 | S-15 | Гейт согласованности невыполним (данные недоступны) | RECOVERY_CONSISTENCY_UNPROVEN — доставка запрещена (F-12/R14) | продолжение «по умолчанию» |
+| S-16 | restore успешен, start() не выполнен / неуспешен | событие отклоняется InvalidLifecycleTransition (instance.py:405-407; lifecycle.py:13); статус не меняется (R17/R18) | скрытая активация |
 | S-11 | api-RESET без state_version_after | BASELINE_UNRESOLVED (fail-closed) до RESET с якорем/recover | произвольный baseline/GAP-риск |
 
 Ни один сценарий не приводит к: восстановлению старой позиции;

@@ -1,9 +1,18 @@
-# SAMSUNG V4 — STAGE H.7.3.4
-# H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL — СОГЛАСОВАННОЕ ВОССТАНОВЛЕНИЕ H3 RUNTIME / VPM / EVENT STREAM (CORRECTION-2)
+# SAMSUNG V4 — STAGE H.7.3.4.1
+# H7_3_4_CROSS_RECOVERY_CONSISTENCY_PROTOCOL — СОГЛАСОВАННОЕ ВОССТАНОВЛЕНИЕ H3 RUNTIME / VPM / EVENT STREAM (CORRECTION-2, ред. 2)
 
-**Дата:** 2026-12-02 (стадия H.7.3.4 — RESET / Snapshot-Restore / VPM
-Recovery Consistency; DOCUMENTATION ONLY / ARCHITECTURE ONLY).
-**База:** `b8d7314d3ba01ba9b75c13edab6058009bc73b7f` (H.7.3.3).
+**Дата:** 2026-12-02 (стадия H.7.3.4.1 — Targeted Correction:
+Snapshot-Restore Lifecycle Trace, Change Report & Cross-Document
+Consistency; DOCUMENTATION ONLY / ARCHITECTURE ONLY).
+**База:** `0d31d474607f50c91c62e84302e3dee17f7d37d0` (H.7.3.4).
+Предыдущая архитектурная база: b8d7314 (H.7.3.3).
+**Ред. 2 (H.7.3.4.1):** (а) явная lifecycle-цепочка —
+restore_snapshot() НЕ активирует экземпляр (после restore —
+INITIALIZED); обработка продолжается ТОЛЬКО после явного start()
+(INITIALIZED→ACTIVE, [L-2/L-6] TRACE ред. 2) и подтверждения ACTIVE;
+(б) успешный результат гейта получил явное имя
+**RECOVERY_CONSISTENCY_PASSED**, отличённое от RECOVERED (восстановлен
+VPM) — два разных статуса разных уровней.
 **Назначение:** формальный протокол согласования трёх состояний после
 восстановления — (1) H3 RuntimeInstance (восстановлен из snapshot),
 (2) H7.3 VPM (восстановлен через recover() из собственного append-only
@@ -45,12 +54,18 @@ confirmed == "OPEN" (ни одного подтверждённого обычн
    конверт несёт state_version = K, эпоху, курсоры, блоки].
 3. H3 восстанавливается из snapshot по публичному контракту:
    `restore_snapshot()` заменяет состояние VERBATIM и возвращает K
-   [ФАКТ S-3]; эпоха сохраняется (снапшот этой же эпохи).
+   [ФАКТ S-3]; эпоха сохраняется (снапшот этой же эпохи); **статус
+   ОСТАЁТСЯ INITIALIZED — restore НЕ активирует экземпляр** [L-2/L-4].
+3b. **Явный start()** (INITIALIZED→ACTIVE; H5-эквивалент — activate()
+   [L-6]) и подтверждение lifecycle_status == ACTIVE — обязательное
+   звено до обработки событий (событие в INITIALIZED отклоняется
+   InvalidLifecycleTransition [L-3]; TRACE ред. 2 §4 N1/N2).
 4. VPM восстанавливается через recover() из СВОЕГО append-only
    PositionJournal: переходы + диагностики + ОБА watermark'а
    (confirmed = (E+1, K), applied = (E+1, M), M ≤ K) + якорь A +
    статус эпохи — бит-в-бит [контракт IDEMPOTENCY §4; PD-13].
-5. После восстановления поступает следующее обычное событие.
+5. После восстановления ОБЕИХ сторон и прохождения гейта (§2, успех —
+   RECOVERY_CONSISTENCY_PASSED) поступает следующее обычное событие.
 
 **Главное правило (CORRECTION-1):** в этом сценарии НЕЛЬЗЯ требовать
 A+2 от следующего события, если RuntimeInstance восстановлен на
@@ -75,7 +90,7 @@ glue/оркестрацией на ПУБЛИЧНЫХ API до возобнов�
 | C-4 | stream_epoch совпадает: H3 restored event_stream_epoch == VPM текущая эпоха | H3: state_payload()["event_stream_epoch"] / payload конверта [S-2/S-10]; VPM: state_snapshot() (freshness.stream_epoch) |
 | C-5 | **H3 restored state_version == VPM confirmed watermark version — ТОЧНОЕ РАВЕНСТВО (K == J)** | H3: возвращаемое значение restore_snapshot() [S-3(д)] или state_payload()["state_version"]; VPM: state_snapshot() (confirmed watermark) |
 | C-6 | VPM recover() завершён успешно (RECOVERED); журнал полон | recover() — контракт IDEMPOTENCY §4; до завершения — UNRECOVERED (fail-closed) |
-| C-7 | H3 restore завершён без ошибки; экземпляр приведён в ACTIVE явным start() | restore_snapshot() возвращает версию без исключения; lifecycle: INITIALIZED→start [ФАКТ] |
+| C-7 | H3 restore завершён без ошибки; экземпляр приведён в ACTIVE ЯВНЫМ start()/activate() (restore сам активации не выполняет — после restore статус INITIALIZED [L-2]) | restore_snapshot() возвращает версию без исключения; lifecycle_status == ACTIVE после start() [ФАКТ lifecycle.py:13/35-46; instance.py:326-328; lifecycle_controller.py:79-104] |
 | C-8 | Нет пропущенного или неподтверждённого события внутри эпохи | сплошность журнала VPM (confirmed+1-цепочка от A+2 или от восстановления); частичность журнала → UNRECOVERED |
 | C-9 | Нет конфликтующего RESET: якорь/эпоха журнала VPM согласованы с notice-цепочкой; повторный notice той же эпохи с ДРУГИМ якорем → CONFLICTING_RESET (fail-closed) | on_reset-правила (протокол §6/§5 F-11) |
 | C-10 | Нет незавершённой операции, которая могла изменить позицию, но не попала в журнал | атомарность журналирования VPM: переход фиксируется ОДНОЙ записью вместе с применением; «половинного» применения не существует (PD-13; IDEMPOTENCY §4.4) |
@@ -103,10 +118,12 @@ glue/оркестрацией на ПУБЛИЧНЫХ API до возобнов�
 
 ## 4. Первый event после restore (правило)
 
-Если (i) восстановленный H3 state_version = K; (ii) VPM confirmed
-watermark = (та же эпоха, K); (iii) identity совпадает (C-1…C-3);
-(iv) recovery VPM завершён успешно (RECOVERED) и гейт C-1…C-10
-пройден — то следующий обычный event обязан иметь версию **K+1**:
+Если (i) восстановленный H3 state_version = K; (ii) H3 lifecycle
+status == ACTIVE (после ЯВНОГО start() [L-2/L-6]); (iii) VPM confirmed
+watermark = (та же эпоха, K); (iv) identity совпадает (C-1…C-3);
+(v) recovery VPM завершён успешно (RECOVERED) и гейт C-1…C-10
+завершён успешным результатом (**RECOVERY_CONSISTENCY_PASSED**) — то
+следующий обычный event обязан иметь версию **K+1**:
 advance(K+1) == confirmed+1 — штатная mid-epoch непрерывность.
 Правило работает при любом K > A+1 (в т.ч. K ≫ A+2). Дубль K —
 идемпотентный no-op (F-2); K+2 и далее — GAP_DETECTED (F-1).
@@ -118,7 +135,12 @@ confirmed+1 — VPM проверяет это независимо от glue (с
 журнал). Если glue не может выполнить гейт (недоступны публичные
 данные какой-либо стороны) → RECOVERY_CONSISTENCY_UNPROVEN —
 доставка запрещена; это явная архитектурная зависимость, а не
-«формула по умолчанию».
+«формула по умолчанию». Статусы различаются: RECOVERED/RECOVERED_EMPTY
+— восстановлен VPM (recover() завершён); **RECOVERY_CONSISTENCY_
+PASSED** — гейт согласованности ОБЕИХ сторон пройден (право на
+обработку); RECOVERY_CONSISTENCY_UNPROVEN — гейт не пройден/невыполним
+(fail-closed). RECOVERED не даёт права на обработку без
+RECOVERY_CONSISTENCY_PASSED и подтверждённого ACTIVE.
 
 ## 5. Кросс-recovery трасса (обязательный сценарий; иллюстративные числа)
 
@@ -138,11 +160,11 @@ applied 102; следующий event = 105.
 | 7 | обычное событие | 104 | E+1 | (E+1, 104) | (E+1, 102) | advance(104) OK; без state-changing перехода |
 | 8 | snapshot() снят (ACTIVE) | 104 | E+1 | (E+1, 104) | (E+1, 102) | конверт: identity, lifecycle_status=ACTIVE, state{state_version=104, epoch=E+1, …} |
 | 9 | — сбой/перезапуск — | — | — | — | — | |
-| 10 | initialize() свежего экземпляра | 1 | 1 | — | — | подготовка RESTORE_TARGET |
-| 11 | restore_snapshot(envelope) | **104 (verbatim)** | E+1 | — | — | возвращает 104; identity/эпоха конверта сохранены; журнал H3 не очищен |
-| 12 | start() → ACTIVE | 104 | E+1 | — | — | |
-| 13 | recover() VPM из PositionJournal | — | — | **(E+1, 104)** | **(E+1, 102)** | RECOVERED: переходы, диагностики, ОБА watermark'а, якорь 100 — бит-в-бит |
-| 14 | **RECOVERY_CONSISTENCY gate (glue)** | 104 | E+1 | (E+1, 104) | (E+1, 102) | C-1…C-10: identity ✓, epoch ✓, **K=104 == J=104** ✓ → ПРОДОЛЖЕНИЕ |
+| 10 | initialize() свежего экземпляра | 1 | 1 | — | — | подготовка RESTORE_TARGET (INITIALIZED) |
+| 11 | restore_snapshot(envelope) | **104 (verbatim)** | E+1 | — | — | возвращает 104; identity/эпоха конверта сохранены; журнал H3 не очищен; **статус ОСТАЁТСЯ INITIALIZED — активации НЕТ** [L-2] |
+| 12 | **Явный start()** → подтверждение ACTIVE | 104 | E+1 | — | — | lifecycle.py:13/35-46; H5-эквивалент activate() [L-6]; без него событие отклоняется (N1) |
+| 13 | recover() VPM из PositionJournal | — | — | **(E+1, 104)** | **(E+1, 102)** | RECOVERED: переходы, диагностики, ОБА watermark'а, якорь 100 — бит-в-бит; НЕЗАВИСИМО |
+| 14 | **RECOVERY_CONSISTENCY gate (glue)** | 104 (ACTIVE) | E+1 | (E+1, 104) | (E+1, 102) | C-1…C-10: identity ✓, epoch ✓, **K=104 == J=104** ✓, ACTIVE ✓ → **RECOVERY_CONSISTENCY_PASSED** |
 | 15 | следующее обычное событие | **105 = K+1** | E+1 | (E+1, 105) | по вердикту | advance(105) == confirmed+1 ✓; НЕ A+2 |
 
 **Почему applied (102) < confirmed (104) — ДОПУСТИМО:** события 103 и

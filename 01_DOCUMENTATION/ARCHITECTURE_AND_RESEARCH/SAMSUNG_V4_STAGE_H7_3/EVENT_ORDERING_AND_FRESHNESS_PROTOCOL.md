@@ -218,14 +218,18 @@ E.stream_epoch == confirmed.stream_epoch
    из публичного state_payload H.3 и передаёт её владельцу/аудиту;
    VPM-параметр не требуется).
 9. **Сценарий B — snapshot/restore после событий новой эпохи
-   (H.7.3.4).** Если эпоха открыта on_reset (якорь A), получила
-   подтверждения A+2 … K (VPM journal: confirmed = (E+1, K)), затем
-   H3 snapshot снят (ACTIVE, версия K) и восстановлен verbatim
-   [ФАКТ §0.8], а VPM восстановлен через recover() из СВОЕГО журнала
+   (H.7.3.4, ред. 2 H.7.3.4.1).** Если эпоха открыта on_reset (якорь
+   A), получила подтверждения A+2 … K (VPM journal: confirmed =
+   (E+1, K)), затем H3 snapshot снят (ACTIVE, версия K) и
+   восстановлен verbatim [ФАКТ §0.8; после restore экземпляр
+   ОСТАЁТСЯ в INITIALIZED — явный start()/activate() обязателен],
+   а VPM восстановлен через recover() из СВОЕГО журнала
    (confirmed = (E+1, K), applied — независимо) — то следующее
    обычное событие проверяется относительно ВОССТАНОВЛЕННОГО
    ПОДТВЕРЖДЁННОГО watermark: **K+1** (НЕ A+2; правило действует
-   при любом K > A+1). Возобновление доставки — только после
+   при любом K > A+1) и допускается ТОЛЬКО после явного start() →
+   подтверждённого ACTIVE и успешного RECOVERY_CONSISTENCY gate
+   (RECOVERY_CONSISTENCY_PASSED; RECOVERED ≠ PASSED). Возобновление доставки — только после
    RECOVERY_CONSISTENCY gate (identity 8 полей; epoch; **K == J
    точное равенство** H3 restored vs VPM confirmed; оба recovery
    завершены; нет пропусков/конфликтных RESET/незавершённых
@@ -359,7 +363,7 @@ EXECUTION_PRICE_PROVENANCE_CONTRACT.md §3.)
 | F-9 | RESET в середине последовательности | on_reset() | RESET_CLEARING при OPEN; epoch/якорь/watermark'и новой эпохи; сплошность от A+2 (сценарий A) / от восстановленного watermark (сценарий B, §1.3.9) |
 | F-10 | Цена: причинность нарушена (§4) | apply() | EXECUTION_PRICE_REJECTED (диагностика; retry допустим) |
 | F-11 | CONFLICTING_RESET: повторный notice той же эпохи с ДРУГИМ якорем (A' ≠ A) | on_reset() | `PositionStateError`; fail-closed (две версии одного сброса; R13) |
-| F-12 | RECOVERY_CONSISTENCY_UNPROVEN: гейт восстановления не пройден/невыполним (J ≠ K; identity/epoch mismatch; recover не завершён) | recovery gate (до возобновления доставки) | `PositionStateError`; доставка запрещена до внешнего RESET/нового согласованного восстановления (R4-R8, R12, R14) |
+| F-12 | RECOVERY_CONSISTENCY_UNPROVEN: гейт восстановления не пройден/невыполним (J ≠ K; identity/epoch mismatch; recover не завершён; H3 не приведён в ACTIVE явным start()) | recovery gate (до возобновления доставки) | `PositionStateError`; доставка запрещена до внешнего RESET/нового согласованного восстановления (R4-R8, R12, R14, R17, R18) |
 
 Инварианты: I-1 applied ≤ confirmed; I-2 сплошность от A+2 (сценарий
 A) / от восстановленного watermark (сценарий B) / от bootstrap-якоря

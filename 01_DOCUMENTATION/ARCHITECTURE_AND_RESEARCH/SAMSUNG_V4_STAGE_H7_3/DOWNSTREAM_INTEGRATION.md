@@ -76,8 +76,13 @@ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md):
    RECOVERY_CONSISTENCY_UNPROVEN (fail-closed; доставка запрещена).
    Подмены запрещены: H3 snapshot не восстанавливает VPM; VPM journal
    не восстанавливает H3; execution_trace() H.3 не заменяет
-   PositionJournal. Сценарии — H7_3_4_RECOVERY_SCENARIO_MATRIX
-   (R1…R16). НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.3: для api-сбросов
+   PositionJournal. **Lifecycle-цепочка (H.7.3.4.1):** restore_snapshot()
+   НЕ активирует экземпляр — после restore статус INITIALIZED; glue
+   обязан выполнить явный start()/activate() (INITIALIZED→ACTIVE;
+   lifecycle.py:13/35-46; lifecycle_controller.py:79-104) и
+   подтвердить ACTIVE ДО возобновления доставки; успешный результат
+   гейта — RECOVERY_CONSISTENCY_PASSED (≠ RECOVERED). Сценарии —
+   H7_3_4_RECOVERY_SCENARIO_MATRIX (R1…R18). НАСТОЯТЕЛЬНАЯ РЕКОМЕНДАЦИЯ H.7.3.3: для api-сбросов
    передавать в ResetNotice фактическую H.3-версию (поле
    state_version_after существует и Optional [ФАКТ notices.py];
    данные есть в DispatchOutcome api-сброса [ФАКТ
