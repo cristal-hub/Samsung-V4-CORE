@@ -1,28 +1,56 @@
-# SAMSUNG V4 - STAGE H.7.3.2 - OWNER DECISION RATIFICATION - SHA256 MANIFEST (SUPPLEMENT EDITION 20261203)
-# Supplement manifest of the supplement-package documents; updated by the
-# H.7.3.2 ratification edition (NQ-1..NQ-9 ratified by the owner).
-# Included: 18 .md documents of the supplement package = 12 documents of
-# the first delivery preserved unchanged + 3 SUPPLEMENT files +
-# README.md, ARCHITECTURE_CHANGELOG.md, TRACEABILITY_MATRIX.md,
-# RISK_GATE_INTEGRATION_CONTRACT.md,
-# IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md and
-# OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md (updated by H.7.3.2) +
-# NQ_OWNER_DECISION_RATIFICATION_20261203.md (added by H.7.3.2).
+# SAMSUNG V4 - STAGE H.7.3.2.1 - README STATUS CONSISTENCY CORRECTION - SHA256 MANIFEST (SUPPLEMENT EDITION 20261203)
+# Supplement manifest of the supplement-package documents. This manifest
+# contains EXACTLY 18 entries (the 18 .md documents of the supplement
+# package); the manifest itself is NOT included (precedent H.7.3.4.2.1).
+# Non-overlapping decomposition of the 18 entries (11 + 6 + 1 = 18;
+# every entry belongs to EXACTLY ONE category; no document is counted
+# twice):
+#   (a) 11 documents preserved unchanged since the H.7.3.1 collision-
+#       correction edition: ACCOUNTING_MODEL.md,
+#       ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md, ERROR_MODEL.md,
+#       EVENT_PROCESSING_AND_IDEMPOTENCY.md,
+#       PREEXISTING_H7_3_RECONCILIATION.md, PUBLIC_API_PROPOSAL.md,
+#       RESET_AND_RECOVERY.md, SIGNAL_INTEGRATION_CONTRACT.md,
+#       THREAT_AND_FAILURE_ANALYSIS.md, VIRTUAL_POSITION_DOMAIN_MODEL.md,
+#       VIRTUAL_POSITION_LIFECYCLE.md;
+#   (b) 6 documents updated by the H.7.3.2 ratification edition:
+#       README.md, ARCHITECTURE_CHANGELOG.md, TRACEABILITY_MATRIX.md,
+#       RISK_GATE_INTEGRATION_CONTRACT.md,
+#       IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md,
+#       OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md;
+#   (c) 1 document added by H.7.3.2: NQ_OWNER_DECISION_RATIFICATION_20261203.md.
+# (The three *_SUPPLEMENT_20261203.md files are distributed across
+# categories (a) and (b): ARCHITECTURE_H7_3_SUPPLEMENT_20261203.md is in
+# (a); OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md and
+# IMPLEMENTATION_ROADMAP_SUPPLEMENT_20261203.md are in (b).)
+# Updated by the H.7.3.2.1 edition (README STATUS CONSISTENCY CORRECTION,
+# 2026-12-03): only README.md changed in this edition (§0 of the README
+# converted to a historically correct form; §1-§6 unchanged); its SHA-256
+# below is recomputed over the actual file bytes after final editing.
+# The other 17 entries and their SHA-256 values are unchanged.
+# History of this manifest: created by the H.7.3.1 collision correction;
+# updated by the H.7.3.2 ratification edition (NQ-1..NQ-9 ratified by
+# the owner); updated by the H.7.3.2.1 README correction.
 # The ratified original manifest SHA256_MANIFEST.txt (set H.7.3.4.2.1,
 # SHA-256 985ce39808ca337cab6a302f449bd034e0eec885dc2d37e3abbc9e839d35c2ae)
 # is NOT modified; the 4 protected files (ARCHITECTURE_H7_3.md,
 # OWNER_DECISION_MATRIX.md, IMPLEMENTATION_ROADMAP.md,
 # SHA256_MANIFEST.txt) and the original 38-document set are unchanged
 # and remain covered by that ratified manifest.
-# The manifest itself is excluded (precedent H.7.3.4.2.1).
-# Delivery ZIP: SAMSUNG_V4_STAGE_H7_3_2_OWNER_DECISION_RATIFICATION.zip
-# (unpacks directly into the repository root; no wrapper folder;
-# contains ONLY the 8 changed/new documents of this edition).
-# NQ results: NQ-1 OPTION B - MERGE; NQ-2..NQ-8 OPTION A; NQ-9 OPTION B -
-# DEFER (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE). PD-1..PD-20,
-# RQ-1..RQ-12, V-1..V-12 preserved without reopening. Implementation of
-# virtual_position/ NOT started and NOT authorized by the ratification.
-# Date: 2026-12-03. Status: READY FOR OWNER REVIEW.
+# Delivery ZIP (this edition):
+# SAMSUNG_V4_STAGE_H7_3_2_1_README_CORRECTION.zip (unpacks directly into
+# the repository root; no wrapper folder; contains ONLY README.md and
+# this manifest). Previous edition ZIP:
+# SAMSUNG_V4_STAGE_H7_3_2_OWNER_DECISION_RATIFICATION.zip.
+# NQ results (unchanged; NOT reopened): NQ-1 OPTION B - MERGE (APPROVED);
+# NQ-2..NQ-8 OPTION A (APPROVED); NQ-9 OPTION B - DEFER
+# (DEFERRED_PENDING_H7_2_5_OWNER_LOCAL_ACCEPTANCE). H.7.2.5 remains on
+# preliminary owner check; H.7.3 implementation SOW not started.
+# PD-1..PD-20, RQ-1..RQ-12, V-1..V-12 preserved without reopening.
+# Implementation of virtual_position/ NOT started and NOT authorized
+# by the ratification.
+# Date: 2026-12-03 (editions H.7.3.1 / H.7.3.2 / H.7.3.2.1).
+# Status: READY FOR OWNER REVIEW.
 # ARCHITECTURE ONLY / DOCUMENTATION ONLY (zero code, zero tests, zero
 # secrets, no .env). Hashes recomputed over the actual file bytes after
 # final editing.
@@ -36,7 +64,7 @@ ef00edfcd6c8c480210bd9db89cd6bf0eb902a3c8b15718db8d9c6f64c98240a  01_DOCUMENTATI
 3a38dac274ecaee5c7f71d143c1e70c6715a895520f1dff62d5943170053080e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/OWNER_DECISION_MATRIX_SUPPLEMENT_20261203.md
 e9bb6dd40d265d50144ccb4af26b022f5c486c162952c81ce925d98b04c5b883  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/PREEXISTING_H7_3_RECONCILIATION.md
 9f56f3bd5e7ca8935261f681ed7c1ccb7a21e15d4c6d8bbc53fce7532068cbfc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/PUBLIC_API_PROPOSAL.md
-7b2e46b4bbc079375458ad5da96e82bcfcc261caab6b5fbbd92049e9ff9ded09  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/README.md
+22f2863273d4ee5d7c74922b1c9b3c59bd8de791331ed55d70de192d170365e4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/README.md
 b6904d163292b13d400866187a9d2683a41f3e0f5acf5c61de934305d42c755e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/RESET_AND_RECOVERY.md
 957f1a86b04a1bb252e855d479338ba530b7271838eeb5710c31d23a43d6cc98  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/RISK_GATE_INTEGRATION_CONTRACT.md
 259b334e614d787a0011c6b1c723f026ef74fefdb4b21cf2bf053cb0c663eba6  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/SIGNAL_INTEGRATION_CONTRACT.md
