@@ -315,7 +315,7 @@ UNRECOVERED при непустом) → при необходимости recov
 после этого apply/advance легальны. Зеркало bootstrap Risk Gate
 H.7.2.3.
 
-### 6.5. Восстановление после сбоя (H.7.3.4.1 — различение сущностей)
+### 6.5. Восстановление после сбоя (H.7.3.4.2 — lifecycle и recovery consistency)
 
 **Orchestration requirement (владелец/glue), НЕ публичный API:** сам
 гейт и цепочка восстановления выполняются orchestration-уровнем на
