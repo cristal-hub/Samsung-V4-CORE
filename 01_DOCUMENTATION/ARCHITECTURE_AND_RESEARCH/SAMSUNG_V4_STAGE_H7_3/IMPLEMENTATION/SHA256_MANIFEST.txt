@@ -3,7 +3,8 @@
 # ГРУППЫ A–G + CORRECTIVE PATCH H7.3.1 (virtual_position/ + IMPLEMENTATION/)
 
 **Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch «Corrective
-Integrity & Recovery Patch»).
+Integrity & Recovery Patch»; ред. H7.3.1/TCF — test coverage fix
+test_H1_3: настоящий ERROR_SIGNAL от H7.1 по integration contract).
 **База:** main `c9970b8f0064f7b503f3c571c43c2a942c60e412`
 (Samsung-V4-CORE; = H7.3.5 correction 272c2202… + H7.3 implementation
 delivery; исходная поставка групп A–G — от
@@ -26,6 +27,13 @@ test_group_g2_audit_determinism.py, все 11 документов
 IMPLEMENTATION (кроме манифеста); добавлены 3 тестовых файла H1/H2/H3
 и H7_3_1_CORRECTIVE_ADDENDUM.md; ни один файл не удалён; файлы вне
 virtual_position/ и IMPLEMENTATION/ отсутствуют.
+**Изменения ред. H7.3.1/TCF (test coverage fix):** изменён ТОЛЬКО
+test_group_h1_advance_confirmation.py (test_H1_3: DC-5 ERROR_SIGNAL
+получается РЕАЛЬНОЙ цепочкой принятых фабрик H.6 → H.7.0 Reader →
+H.7.1 Interpreter по integration contract, вместо прежнего прямого
+вызова manager.advance(); production-код virtual_position/ и файлы
+защищённых стадий H2/H3/H5/H6/H7.0/H7.1/H7.2/Stage A НЕ изменены;
+полный набор VPM-тестов: 207 passed).
 **Граница:** манифест покрывает ТОЛЬКО файлы поставки H.7.3
 IMPLEMENTATION; исходные манифесты каталога H7.3
 (SHA256_MANIFEST.txt каталога; SHA256_MANIFEST_H7_3_SUPPLEMENT_
@@ -60,7 +68,7 @@ e75bd1d922d88cba8c5f05843b1772ac6af860783b2a6cc877a7fa0533868fcc  virtual_positi
 d0bcada7b52b4b97b66e7981d5916cf7e656808630636eecf91dc8f8efa21344  virtual_position/tests/test_group_f_manager_protocols.py
 a518a666e99c86c789eda9e3d545d65c71fe3169ffc3212de45e04f70edbeb55  virtual_position/tests/test_group_g2_audit_determinism.py
 2d55941e27c68e7dfe9392dc2f9282e32f55a31d0ec86f636f3d2e3dabab5c12  virtual_position/tests/test_group_g_boundaries_ast.py
-82c8629900261b493fd14b7e25ed7525832aefb489295e06429c6fba6c44ffbd  virtual_position/tests/test_group_h1_advance_confirmation.py
+bfaa45f6c4b85026e8e5923f6a4d34013633331f0c49fc3ee74c5870d1a1eabd  virtual_position/tests/test_group_h1_advance_confirmation.py
 44063c2ea8fb39d42b8a1572bfa8025daa114729414b5753be3178ab5982cbc7  virtual_position/tests/test_group_h2_public_api_contract.py
 0382988c86baff870c6b909d92d000bc9954b199b6f9dc3c8cdc9adc71c07b32  virtual_position/tests/test_group_h3_recovery_identity.py
 c4a699fc5a1d2fdba819548939866fea6cc0783917863a8bc31b7b843577c111  virtual_position/tests/vpm_test_helpers.py

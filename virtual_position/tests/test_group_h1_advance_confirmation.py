@@ -55,6 +55,46 @@ def no_signal_for(entry_env, event_id, sequence_number,
     return step.signal
 
 
+def error_signal_for(entry_env, event_id, sequence_number,
+                     state_version_after):
+    """DC-5 ERROR_SIGNAL из РЕАЛЬНОГО H7.1-контракта (V-12=A) —
+    штатная цепочка принятых фабрик H.6 → H.7.0 → H.7.1 (прецедент
+    feed_error H.7.1 / test_A6_decision_signal_mapping):
+      1. DECISION_ERROR DecisionResult — ПУБЛИЧНАЯ фабрика H.6
+         (build_decision_result через принятую фабрику H.7.0
+         build_error_result; V-12=A: обычный результат Decision
+         Engine, а НЕ ручная имитация);
+      2. DC-1 DecisionEvent — реальный Reader H.7.0 (consume с
+         перекрёстной сверкой конверта и result);
+      3. DC-5 SignalRecord — реальный Signal Interpreter H.7.1
+         (interpret по закрытой таблице политики v1).
+    ЯВНЫЙ state_version_after (advance-first якорь glue): принятая
+    fixture-фабрика h71_test_fixtures.feed_error фиксирует
+    state_version_after=1, что ниже нижней границы bootstrap VPM
+    (первое событие эпохи несёт v == A+2 == 2 — anchor-модель
+    ARCHITECTURE_H7_3; v=1 → GAP_DETECTED). Состав такта ТОЧНО тот
+    же, что у feed_error, с открытым публичным параметром версии
+    h6f.unit_input / h7f.build_error_result: НИКАКИХ новых API,
+    изменений fixture H.6/H.7.0/H.7.1 или подмены результата."""
+    import h6_test_fixtures as h6f
+    import h7_test_fixtures as h7f
+    event = h6f.make_bar_event(event_id, sequence_number=sequence_number)
+    decision_input = h6f.unit_input(
+        entry_env.engine, event, dict(h7f.DEMO_BLOCK_OUTPUTS),
+        runtime_instance_id=entry_env.runtime_instance_id,
+        instrument_id=entry_env.instrument_id,
+        execution_run_id=entry_env.execution_run_id,
+        state_version_after=state_version_after)
+    error_result = h7f.build_error_result(
+        entry_env, event, state_version_after=state_version_after)
+    assert error_result.decision == "DECISION_ERROR"
+    items = h7f.feed_raw(entry_env, event, decision_input.outcome,
+                         error_result)
+    signal = entry_env.interpreter.interpret(items[0])
+    assert signal.signal_kind == "ERROR_SIGNAL"
+    return signal
+
+
 # --- append для принятых advance без позиционного перехода ------------------
 
 
@@ -95,18 +135,52 @@ def test_H1_2_no_signal_event_advance_journaled(vpm_env):
 
 
 def test_H1_3_error_signal_event_advance_journaled(vpm_env):
-    """H1-3 (ТЗ §6.3): ERROR_SIGNAL — glue вызывает advance() ТОЛЬКО
-    (SIGNAL_INTEGRATION §5; V-12=A); подтверждение журналируется;
-    позиционного перехода НЕТ; приостановки НЕТ."""
+    """H1-3 (ТЗ §6.3): ERROR_SIGNAL — НАСТОЯЩИЙ DC-5 от принятого
+    Signal Interpreter H.7.1 (V-12=A: DECISION_ERROR → ERROR_SIGNAL;
+    SIGNAL_INTEGRATION §5). Glue вызывает advance() ТОЛЬКО
+    (INTEGRATION_DOCKING §1; ROUTABLE_SIGNAL_KINDS): check()/apply()
+    НЕ вызываются; подтверждение журналируется; позиционного перехода
+    НЕТ; приостановки НЕТ; исполнительских side-effects НЕТ."""
+    import signal_interpretation as si
+    import h71_test_fixtures as h71f
+
     manager = vpm_env.manager
     rid = vpm_env.rid
-    # glue-сценарий ERROR_SIGNAL (DECISION_ERROR): VPM сигнал kind не
-    # получает — подтверждается ТОЛЬКО advance() события
-    manager.advance(rid, 1, 2)
-    records = advance_records(manager, rid)
-    assert len(records) == 1
+    assert manager.journal.count() == 0
+    # настоящий ERROR_SIGNAL от H7.1: реальная цепочка фабрик H.6 →
+    # H.7.0 Reader → H.7.1 Interpreter (никакой ручной имитации DC-5)
+    signal = error_signal_for(vpm_env.entry_env, "evt_h1_3", 1, 2)
+    assert isinstance(signal, si.SignalRecord)  # DC-5 именно H.7.1
+    # Interpreter H.7.1 сам записал этот сигнал в свой append-only
+    # журнал (источник результата — принятая реализация H.7.1)
+    assert h71f.signal_kinds(vpm_env.entry_env.interpreter) == \
+        ["ERROR_SIGNAL"]
+    # --- glue: advance(S) ТОЛЬКО по якорям НАСТОЯЩЕГО сигнала;
+    # check()/apply() НЕ вызываются (SIGNAL_INTEGRATION §5; V-12=A)
+    manager.advance(rid, signal.stream_epoch, signal.state_version_after)
+    # позиция: перехода НЕТ (FLAT), applied watermark НЕ сдвинут
     assert manager.position_view(rid).status == "FLAT"
     assert manager.applied_watermark(rid) is None
+    # протокольное подтверждение: РОВНО одна запись advance_confirmation
+    records = advance_records(manager, rid)
+    assert len(records) == 1
+    assert records[0]["source"] == "PROTOCOL"
+    assert records[0]["payload"]["stream_epoch"] == signal.stream_epoch
+    assert records[0]["payload"]["state_version"] == \
+        signal.state_version_after
+    assert records[0]["payload"]["watermark_after"]["applied"] is None
+    # подтверждённый watermark == якоря сигнала (glue-инвариант §1
+    # INTEGRATION_DOCKING_CONTRACT)
+    assert manager.confirmed_watermark(rid) == \
+        (signal.stream_epoch, signal.state_version_after)
+    # НИКАКИХ исполнительских/брокерских side-effects: журнал содержит
+    # ТОЛЬКО протокольную запись (без transition/accounting), слотов
+    # позиции нет, результата периода нет
+    assert [r["kind"] for r in manager.journal.all_records()] == \
+        ["advance_confirmation"]
+    snapshot = manager.state_snapshot()["instances"][rid]
+    assert snapshot["slots"] == {}
+    assert snapshot["period_pnl"] == 0.0
 
 
 def test_H1_4_record_content(vpm_env):
