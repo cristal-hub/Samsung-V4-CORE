@@ -1,0 +1,88 @@
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# TRACEABILITY_MATRIX — МАТРИЦА ТРАССИРУЕМОСТИ
+
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Назначение:** двусторонняя трассируемость «требование ТЗ H.7.4 →
+документ пакета → решение/контракт → вышестоящий контракт», проверка
+направления зависимостей и запретных зон (прецедент TRACEABILITY_MATRIX
+H.7.3 [ФАКТ документа]).
+
+---
+
+## 1. Требования задания H.7.4 → документы пакета
+
+| Требование (раздел задания) | Документ(ы) пакета | Раздел |
+|---|---|---|
+| §1 цель (единый владелец глобального аудита; append-only; целостность; связь событий слоёв) | README §1; ARCHITECTURE §1–§3 | — |
+| §2 исследование DC-9 и N-10 | DATA_CONTRACTS §9; AUDIT_RECORD_MODEL §1–§2; OWNER_DECISION_MATRIX §2 | — |
+| §2 PositionJournal публичные API; record_sha256/transition_sha256; digest()/digest_for(rid) | AUDIT_RECORD_MODEL §4/§8; HASH_CHAIN §6–§7; DOWNSTREAM §1 | — |
+| §2 модели событий и идентичности слоёв | AUDIT_RECORD_MODEL §5 (per-kind таблица); DOWNSTREAM §1 | — |
+| §2 RESET, recovery, повторная доставка | RESET_AND_RECOVERY; IDEMPOTENCY | — |
+| §2 границы ответственности слоёв | DOWNSTREAM §1–§2/§6–§7; ARCHITECTURE §4 | — |
+| §3.1 модель AuditRecord и закрытые словари полей | AUDIT_RECORD_MODEL §2/§6; DATA_CONTRACTS §8 | — |
+| §3.2 единая последовательность глобальных audit-записей | AUDIT_RECORD_MODEL §2 (audit_index); HASH_CHAIN §3; IDEMPOTENCY §1.2 | — |
+| §3.3 hash-chain с проверяемой связью prev/current | HASH_CHAIN §2–§5 | — |
+| §3.4 каноническая сериализация и детерминированный SHA-256 | AUDIT_RECORD_MODEL §3; HASH_CHAIN §2 | — |
+| §3.5 append-only и защита от изменения истории | HASH_CHAIN §5; IDEMPOTENCY §3 №8 | — |
+| §3.6 идемпотентность и обнаружение дубликатов | IDEMPOTENCY §1–§3 | — |
+| §3.7 проверка целостности PositionJournal через digest/digest_for | HASH_CHAIN §6–§7 | — |
+| §3.8 обработка расхождений и повреждённых записей | AUDIT_RECORD_MODEL §4 п.2; HASH_CHAIN §6.3; IDEMPOTENCY §2 №3; RESET_AND_RECOVERY §3.4 | — |
+| §3.9 RESET и recovery-сценарии | RESET_AND_RECOVERY §1–§5 | — |
+| §3.10 изоляция runtime_instance_id; системные события без экземпляра | AUDIT_RECORD_MODEL §2 (None-семантика)/§5; IDEMPOTENCY §2 №7 | — |
+| §3.11 публичный API Ledger | PUBLIC_API §3–§9 | — |
+| §3.12 границы будущей интеграции с H.7.5 и H.7.6 | DOWNSTREAM §4–§5 | — |
+| §4 инварианты (единственный писатель; VPM не пишет chain; публичные API; неизменность принятых стадий; None≠0; fail-closed; история не переписывается; повторы без дубликатов; без брокера) | ARCHITECTURE §5 (AL-1…AL-14); FAILURE §1 | — |
+| §5 обязательные результаты (15 документов) | весь пакет; SHA256_MANIFEST.txt | — |
+| §6 проверка перед сдачей | ARCHITECTURE_REVIEW_REPORT §1–§4 | — |
+| §6 открытые вопросы владельца | OWNER_DECISION_MATRIX §3 | — |
+| §7 строгие ограничения поставки | CHANGE_REPORT §1–§4 | — |
+| §8 формат поставки (ZIP, repo-relative) | SHA256_MANIFEST.txt; README §3 | — |
+| §9 критерий завершения | README §4; OWNER_DECISION_MATRIX §4 | — |
+
+## 2. Вышестоящие контракты → документы пакета
+
+| Вышестоящий источник [ФАКТ] | Документ(ы), где реализовано |
+|---|---|
+| DC-9 AuditRecord (H.6.2 `DATA_CONTRACTS.md` §11) | AUDIT_RECORD_MODEL §1–§9; DATA_CONTRACTS §2/§9 |
+| N-10 Audit & Accounting Ledger (H.6.2 README §3/§4.6) | ARCHITECTURE §1; DOWNSTREAM §1/§3; IMPLEMENTATION_ROADMAP §1 |
+| N-18 (v1 независимо; только журналы) | PUBLIC_API §2; IMPLEMENTATION_ROADMAP §1 |
+| N-15/N-4 (родословная; decision_sha256) | AUDIT_RECORD_MODEL §5/§8 |
+| N-14 (эпоха в ключах) | AUDIT_RECORD_MODEL §5 (stream_epoch_after) |
+| N-20/N-21/N-22/N-23 (конвенции/журналы/config/det) | DATA_CONTRACTS §7 (N-22); IDEMPOTENCY §6; FAILURE AL-TF-12 |
+| V-9=B / V-12=A [ПРИНЯТО] | AUDIT_RECORD_MODEL §2–§3; FAILURE §3 |
+| PD-13 / PD-17 / PD-19 / PD-20 [RESOLVED] | RESET_AND_RECOVERY §3; IDEMPOTENCY §1.1; AUDIT_RECORD_MODEL §8; HASH_CHAIN §6 |
+| Граница H.7.3→H.7.4 (DOWNSTREAM_INTEGRATION §3 H.7.3) | DOWNSTREAM §1/§6 |
+| RECOVERY_CONSISTENCY gate C-1…C-10 (H7_3_4 протокол §2) | RESET_AND_RECOVERY §4 |
+| RunSpec run identity [ФАКТ run_registry.py:109-127] | DATA_CONTRACTS §3 |
+| ReaderJournal/SignalJournal/RiskJournal/PositionJournal формы и kinds [ФАКТ] | AUDIT_RECORD_MODEL §5/§7; HASH_CHAIN §6.2 |
+| DecisionJournal.digest() [ФАКТ decision_journal.py:199-205] | HASH_CHAIN §6.2 (OD-10) |
+
+## 3. Решения владельца → документы пакета
+
+| Решение | Документ(ы), где реализовано |
+|---|---|
+| OD-1 (audit_sha256) | AUDIT_RECORD_MODEL §2; HASH_CHAIN §3; DATA_CONTRACTS §9 |
+| OD-2 (genesis) | HASH_CHAIN §2 |
+| OD-3 (record_sha256=None для LEDGER) | AUDIT_RECORD_MODEL §2/§7 |
+| OD-4 (dedup key/no-op) | IDEMPOTENCY §1.1/§2 |
+| OD-5 (audit_index 0-based) | AUDIT_RECORD_MODEL §2; DATA_CONTRACTS §9 |
+| OD-6 (RunIdentity из публичных полей RunSpec) | DATA_CONTRACTS §3; PUBLIC_API §2/§5 |
+| OD-7 (LEDGER_RECORD_KINDS) | AUDIT_RECORD_MODEL §6 |
+| OD-8 (триггер сверок) | HASH_CHAIN §6; DOWNSTREAM §2 |
+| OD-9 (MISMATCH → инцидент+отчёт) | HASH_CHAIN §6.3; OWNER_DECISION_MATRIX §1 |
+| OD-10 (digest-only H.6) | HASH_CHAIN §6.2 |
+| OD-11 (checkpoint) | HASH_CHAIN §8; AUDIT_RECORD_MODEL §6 |
+| OD-12 (имя пакета) | PUBLIC_API §1 |
+| OD-13 (сводки v1) | DOWNSTREAM §3 |
+| OD-14 (смена config при непустом журнале) | DATA_CONTRACTS §7 |
+
+## 4. Проверка направления зависимостей и запретных зон
+
+| Проверка | Результат | Документ |
+|---|---|---|
+| audit_ledger не импортирует decision_engine/H.5/H.3/candidate | зафиксировано; AST-гейт в ТЗ реализации | PUBLIC_API §5.2 |
+| upstream никогда не импортирует audit_ledger | зафиксировано | PUBLIC_API §2 |
+| Ledger не пишет в слой-журналы | зафиксировано (READ ONLY к слоям) | DOWNSTREAM §7; FAILURE AL-TF-16 |
+| VPM не изменяется ради Ledger | зафиксировано | DOWNSTREAM §6/§7 |
+| слои H.2/H.3/H.5/H.6/H.7.0/H.7.1/H.7.2.5/H.7.3.1 без изменений | зафиксировано | IMPLEMENTATION_ROADMAP §6; CHANGE_REPORT §3 |
+| ноль кода/тестов в поставке фазы 1 | зафиксировано | CHANGE_REPORT §1 |
