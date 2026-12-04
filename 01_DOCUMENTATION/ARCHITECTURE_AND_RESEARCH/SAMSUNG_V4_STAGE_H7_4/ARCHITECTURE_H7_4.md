@@ -1,10 +1,17 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # ARCHITECTURE_H7_4 — AUDIT & ACCOUNTING LEDGER: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
-реализация кода на этой фазе ЗАПРЕЩЕНА (задание §7).
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d` (HEAD main;
-= H7.3.1 Test Coverage Fix интегрирован владельцем).
+реализация кода на этой фазе ЗАПРЕЩЕНА.
+**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
+№1 (семантика времени/identity projection — §6), №2 (сводки v1 —
+§1 п.5: только audit_summary, OD-13=B), №3 (H.6 DecisionJournal —
+внешний digest-only источник — §4), №4 (LEDGER-операции —
+отдельная идемпотентность — §5 AL-9, §8).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…` — diff базы содержит ТОЛЬКО добавление каталога
+SAMSUNG_V4_STAGE_H7_4/).
 **Источники [ФАКТ]:** DC-9 AuditRecord (H.6.2 `DATA_CONTRACTS.md` §11);
 N-10 (H.6.2 README §3 + DOWNSTREAM_ARCHITECTURE §4.6); N-16–N-23;
 PD-13/PD-17/PD-19/PD-20 [RESOLVED H.7.3]; V-9=B/V-12=A [ПРИНЯТО
@@ -28,7 +35,9 @@ Audit & Accounting Ledger (H.7.4) — ЕДИНСТВЕННЫЙ владелец 
 4. **сверка digest** слой-журналов через публичные digest()/digest_for()
    [ФАКТ] — расхождение = аудит-инцидент;
 5. **сводки учёта** — производные READ-ONLY агрегаты ТОЛЬКО по
-   записанным событиям (N-10: «ничего не вычисляет торгово»).
+   записанным событиям (N-10: «ничего не вычисляет торгово»);
+   v1 — РОВНО `audit_summary()` (OD-13=B, корректировка PHASE 1.1
+   №2; position/accounting-сводки — deferred scope, DOWNSTREAM §3).
 
 Ledger НЕ является источником решений, не выполняет торговых
 вычислений «для прибыли», ничего не пишет в другие слои, не меняет
@@ -71,8 +80,8 @@ H.7.2.5 Risk Gate ── DC-6 ──▶ H.7.3.1 VPM ── DC-7 ──▶ (H.7.5
 
 | Слой | Владеет | Ledger делает |
 |---|---|---|
-| H.6 | DecisionJournal, decision_sha256 | digest-only сверка (OD-10) |
-| H.7.0 | ReaderJournal: записи DC-1..DC-4, record_sha256, digest()/digest_for() | ингест записей; digest-сверка |
+| H.6 | DecisionJournal, decision_sha256 | digest-only сверка КАК ВНЕШНИЙ ИСТОЧНИК (OD-10; НЕ слой AUDIT_LAYERS — записи в chain НЕ входят; source_id="DECISION_JOURNAL" — HASH_CHAIN §6.2) |
+| H.7.0 | ReaderJournal: записи DC-1..DC-4, record_sha256, digest()/digest_for() | ингест записей слоя DECISION_STREAM (ПОЛНОЦЕННЫЙ слой AUDIT_LAYERS); digest-сверка |
 | H.7.1 | SignalJournal: DC-5 SignalRecord, signal_sha256 | ингест записей; digest-сверка |
 | H.7.2.5 | RiskJournal: DC-6 RiskVerdict, verdict_sha256 | ингест записей; digest-сверка |
 | H.7.3.1 | PositionJournal: DC-7 transitions (+ advance_confirmation H7.3.1), transition_sha256, record_sha256, digest()/digest_for(rid) | ингест записей; digest-сверка [ФАКТ DC-9 «для сверки»] |
@@ -92,20 +101,32 @@ H.7.2.5 Risk Gate ── DC-6 ──▶ H.7.3.1 VPM ── DC-7 ──▶ (H.7.5
 | AL-6 | отсутствие данных НЕ подменяется нулём/фиктивным значением (None-семантика) | AUDIT_RECORD_MODEL §5/§9; FAILURE AL-TF-05 |
 | AL-7 | неоднозначность целостности → fail-closed | HASH_CHAIN §4/§6.3; PUBLIC_API §7 |
 | AL-8 | исторические записи не переписываются и не удаляются | DC-9 [ФАКТ]; HASH_CHAIN §5; IDEMPOTENCY §3 №8 |
-| AL-9 | повторная обработка не создаёт дубликатов аудита | IDEMPOTENCY §1.1/§2 |
+| AL-9 | повторная обработка не создаёт дубликатов аудита: слой-записи — дедуп (layer, record_sha256 hex64), LEDGER-операции — отдельный реестр по ledger_operation_id | IDEMPOTENCY §1.1/§1.2/§2; OD-4/OD-15 |
 | AL-10 | никаких брокерских подключений/реальных ордеров/реальных денег; только stdlib; no I/O/сеть/время/случайность в ядре | N-9/N-12/N-20; PUBLIC_API §5; FAILURE AL-TF-09/TF-21-унаследованный |
 | AL-11 | RESET не очищает audit; chain непрерывна сквозь RESET | DC-9 [ФАКТ]; RESET_AND_RECOVERY §1 |
 | AL-12 | восстановление Ledger — только из собственного журнала | RESET_AND_RECOVERY §3.1 |
 | AL-13 | single-writer; чужой run_identity не сцепляется | HASH_CHAIN §2; RESET_AND_RECOVERY §3.4 №4 |
 | AL-14 | закрытые словари; расширение — отдельное решение владельца | N-20; DATA_CONTRACTS §8 |
 
-## 6. Семантика времени (V-9=B [ПРИНЯТО])
+## 6. Семантика времени и identity projection (V-9=B; корректировка PHASE 1.1 №1)
 
 event_time — verbatim из слой-данных (там, где слой-журнал несёт поле
 [ФАКТ]); processing_timestamp — метка владельца на границе observe;
-ОБА поля — вне identity-хешей. Ledger не обращается к системным
-часам; никакой «аудиторской» отметки времени от самого Ledger не
-существует — её роль выполняет позиция в chain (audit_index + сцепка).
+Ledger не обращается к системным часам; никакой «аудиторской» отметки
+времени от самого Ledger не существует — её роль выполняет позиция в
+chain (audit_index + сцепка).
+
+Identity-хеши Ledger'а (audit_sha256, record_sha256 собственного
+журнала, digest()) вычисляются ТОЛЬКО по identity projection —
+правило P-ID (AUDIT_RECORD_MODEL §3): ключ processing_timestamp
+исключается РЕКУРСИВНО на всех уровнях вложенности; иные поля НЕ
+исключаются автоматически (event_time — содержимое данных события,
+остаётся в identity-представлении; идентичность СОБЫТИЯ — слой-хеши,
+вне пересмотра V-9=B). Исходные значения processing_timestamp
+СОХРАНЯЮТСЯ в доказательном payload (не удаляются и не переписываются).
+Следствие (проверяемые примеры — AUDIT_RECORD_MODEL §10): одинаковое
+событие, обработанное в разное время, даёт ОДИН и тот же audit_sha256
+и побитно одну и ту же hash chain (детерминированный replay N-23).
 
 ## 7. Что H.7.4 сознательно НЕ делает (v1)
 
@@ -126,7 +147,7 @@ event_time — verbatim из слой-данных (там, где слой-жу
 | ингест = слой-ЗАПИСИ журналов (verbatim Mappings), а не DC-объекты | все четыре принятых журнала несут per-record record_sha256 [ФАКТ]; v1-независимость N-18; отсутствие переупаковки | AUDIT_RECORD_MODEL §1/§4 |
 | chain = prev_audit_sha256 + audit_sha256 (OD-1) | tamper-evidence полного содержимого; прецедент record_sha256 | HASH_CHAIN §3 |
 | genesis = canonical({marker, run_identity, policy}) (OD-2) | детерминизм, разведение прогонов, replay-стабильность | HASH_CHAIN §2 |
-| дедуп (layer, record_sha256) → no-op (OD-4) | прецедент PD-17 diag-dedup; N-23 bit-for-bit | IDEMPOTENCY §1.1 |
+| дедуп слой-записей (layer, record_sha256 hex64) → no-op (OD-4); LEDGER-операции — ОТДЕЛЬНЫЙ реестр по ledger_operation_id (OD-15) | None — не идентификатор (запрет (LEDGER, None)); прецедент PD-17 diag-dedup; N-23 bit-for-bit | IDEMPOTENCY §1.1/§1.2/§7 |
 | reconcile = доингест → полнота → digest (OD-8/OD-9) | DC-9 [ФАКТ] «расхождение — инцидент»; устранение ложных расхождений отставания | HASH_CHAIN §6 |
 | LEDGER-само-аудит в единой chain (layer=LEDGER) | DC-9 layer-набор [ФАКТ]; единый tamper-evident поток | AUDIT_RECORD_MODEL §6–§7 |
 | структурный JournalDigestSource вместо импортов классов слоёв | минимизация зависимостей v1; S-12; N-18 | PUBLIC_API §4 |

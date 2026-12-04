@@ -1,7 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # TRACEABILITY_MATRIX — МАТРИЦА ТРАССИРУЕМОСТИ
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.1:** добавлен раздел §5 — трассировка четырёх корректировок
+PHASE 1.1 (замечание → исправление → документы); обновлены строки
+OD-13/OD-15.
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Назначение:** двусторонняя трассируемость «требование ТЗ H.7.4 →
 документ пакета → решение/контракт → вышестоящий контракт», проверка
 направления зависимостей и запретных зон (прецедент TRACEABILITY_MATRIX
@@ -20,11 +26,11 @@ H.7.3 [ФАКТ документа]).
 | §2 RESET, recovery, повторная доставка | RESET_AND_RECOVERY; IDEMPOTENCY | — |
 | §2 границы ответственности слоёв | DOWNSTREAM §1–§2/§6–§7; ARCHITECTURE §4 | — |
 | §3.1 модель AuditRecord и закрытые словари полей | AUDIT_RECORD_MODEL §2/§6; DATA_CONTRACTS §8 | — |
-| §3.2 единая последовательность глобальных audit-записей | AUDIT_RECORD_MODEL §2 (audit_index); HASH_CHAIN §3; IDEMPOTENCY §1.2 | — |
+| §3.2 единая последовательность глобальных audit-записей | AUDIT_RECORD_MODEL §2 (audit_index); HASH_CHAIN §3; IDEMPOTENCY §1.3 | — |
 | §3.3 hash-chain с проверяемой связью prev/current | HASH_CHAIN §2–§5 | — |
-| §3.4 каноническая сериализация и детерминированный SHA-256 | AUDIT_RECORD_MODEL §3; HASH_CHAIN §2 | — |
+| §3.4 каноническая сериализация и детерминированный SHA-256 | AUDIT_RECORD_MODEL §3 (правило P-ID: доказательный payload vs identity projection) и §10 (примеры A/B/C); HASH_CHAIN §2/§3 | — |
 | §3.5 append-only и защита от изменения истории | HASH_CHAIN §5; IDEMPOTENCY §3 №8 | — |
-| §3.6 идемпотентность и обнаружение дубликатов | IDEMPOTENCY §1–§3 | — |
+| §3.6 идемпотентность и обнаружение дубликатов | IDEMPOTENCY §1–§3, §7 (дедуп слой-записей §1.1; реестр LEDGER-операций §1.2; сценарии §7) | — |
 | §3.7 проверка целостности PositionJournal через digest/digest_for | HASH_CHAIN §6–§7 | — |
 | §3.8 обработка расхождений и повреждённых записей | AUDIT_RECORD_MODEL §4 п.2; HASH_CHAIN §6.3; IDEMPOTENCY §2 №3; RESET_AND_RECOVERY §3.4 | — |
 | §3.9 RESET и recovery-сценарии | RESET_AND_RECOVERY §1–§5 | — |
@@ -70,11 +76,12 @@ H.7.3 [ФАКТ документа]).
 | OD-7 (LEDGER_RECORD_KINDS) | AUDIT_RECORD_MODEL §6 |
 | OD-8 (триггер сверок) | HASH_CHAIN §6; DOWNSTREAM §2 |
 | OD-9 (MISMATCH → инцидент+отчёт) | HASH_CHAIN §6.3; OWNER_DECISION_MATRIX §1 |
-| OD-10 (digest-only H.6) | HASH_CHAIN §6.2 |
+| OD-10 (digest-only H.6) | HASH_CHAIN §6.2 (контракт результата; ВНЕШНИЙ источник — НЕ слой AUDIT_LAYERS); DOWNSTREAM §1 |
 | OD-11 (checkpoint) | HASH_CHAIN §8; AUDIT_RECORD_MODEL §6 |
 | OD-12 (имя пакета) | PUBLIC_API §1 |
-| OD-13 (сводки v1) | DOWNSTREAM §3 |
+| OD-13 (сводки v1 — вариант B) | DOWNSTREAM §3; PUBLIC_API §3 (audit_summary единственная сводка v1) |
 | OD-14 (смена config при непустом журнале) | DATA_CONTRACTS §7 |
+| OD-15 (идемпотентность LEDGER-операций) | AUDIT_RECORD_MODEL §6.1–§6.2; IDEMPOTENCY §1.2/§7; PUBLIC_API §3; OWNER_DECISION_MATRIX §1 |
 
 ## 4. Проверка направления зависимостей и запретных зон
 
@@ -86,3 +93,13 @@ H.7.3 [ФАКТ документа]).
 | VPM не изменяется ради Ledger | зафиксировано | DOWNSTREAM §6/§7 |
 | слои H.2/H.3/H.5/H.6/H.7.0/H.7.1/H.7.2.5/H.7.3.1 без изменений | зафиксировано | IMPLEMENTATION_ROADMAP §6; CHANGE_REPORT §3 |
 | ноль кода/тестов в поставке фазы 1 | зафиксировано | CHANGE_REPORT §1 |
+
+## 5. Корректировки PHASE 1.1 → документы пакета (двусторонняя трассировка)
+
+| Замечание PHASE 1.1 | Исправление | Документ(ы) |
+|---|---|---|
+| №1 processing_timestamp/детерминизм hash chain | правило P-ID (рекурсивное исключение processing_timestamp; доказательный payload без потерь; разделение слой-проверка vs audit-identity) | AUDIT_RECORD_MODEL §2/§3/§4/§10; HASH_CHAIN §1/§3/§4/§6.1; DATA_CONTRACTS §2/§4/§9; ARCHITECTURE §6; FAILURE AL-TF-12/AL-TF-21; RESET_AND_RECOVERY §3.3/§3.4 №2; IDEMPOTENCY §6 |
+| №2 OD-13: состав v1 публичного API | variant B зафиксирован во всех документах: v1 = audit_summary() только; position_accounting_summary — deferred | OWNER_DECISION_MATRIX §1/§3/§4; PUBLIC_API §3; DOWNSTREAM §3; ARCHITECTURE §1 п.5; IMPLEMENTATION_ROADMAP §1/§2; TRACEABILITY §3 |
+| №3 H6 DecisionJournal и границы AUDIT_LAYERS | трёхсущностное разграничение; DIGEST_ONLY_SOURCES; контракт результата digest-only (source_id/scope/expected-actual/count/статус/структурное расхождение) | HASH_CHAIN §6.2; DOWNSTREAM §1/§6; AUDIT_RECORD_MODEL §7; DATA_CONTRACTS §5/§8/§9; ARCHITECTURE §4; PUBLIC_API §3/§4; RESET_AND_RECOVERY §2; FAILURE AL-TF-22; OWNER_DECISION_MATRIX §3 №5; TRACEABILITY §3 |
+| №4 собственные LEDGER-записи и idempotency | разделение реестров (§1.1 слой-записи vs §1.2 LEDGER-операции); ledger_operation_id + op_scope; запрет (LEDGER, None) и фиктивного record_sha256; сценарии §7.1–§7.3 | IDEMPOTENCY §1/§2/§3/§4/§7; AUDIT_RECORD_MODEL §2/§6/§9; DATA_CONTRACTS §1/§8; ARCHITECTURE §5 AL-9/§8; PUBLIC_API §3; RESET_AND_RECOVERY §3.3/§3.4 №8; FAILURE AL-TF-03/10/17/20; OWNER_DECISION_MATRIX §1 OD-15; IMPLEMENTATION_ROADMAP §2/§4; TRACEABILITY §3 |
+| Междокументная согласованность | сквозной поиск старых формулировок и синхронизация | все 15 .md; ARCHITECTURE_REVIEW_REPORT §6 (PHASE 1.1 CORRECTION VERIFICATION); README §2/§6; CHANGE_REPORT §2 |

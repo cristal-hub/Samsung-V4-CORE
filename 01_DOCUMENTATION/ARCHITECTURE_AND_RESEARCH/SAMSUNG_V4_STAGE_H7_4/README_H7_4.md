@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # README_H7_4 — AUDIT & ACCOUNTING LEDGER (ARCHITECTURE PACKAGE)
 
 **Дата:** 2026-12-04.
@@ -6,11 +6,14 @@
 RESEARCH ONLY / VIRTUAL EXECUTION ONLY. Реализация Python-кода
 ЗАПРЕЩЕНА (ноль файлов кода, ноль тестов, ноль исполняемых
 артефактов).
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d` (HEAD main
-Samsung-V4-CORE; = интегрированная поставка H7.3.1 Test Coverage Fix).
-**Статус поставки:** READY FOR OWNER REVIEW; реализация H.7.4 НЕ
-начинается без отдельного согласования владельца (критерий завершения
-задания §9; решения OD-1…OD-14 — PROPOSED).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main
+Samsung-V4-CORE; = пакет PHASE 1 интегрирован владельцем; дерево
+КОДА идентично `9659dec…` — diff базы содержит ТОЛЬКО добавление
+каталога SAMSUNG_V4_STAGE_H7_4/).
+**Статус поставки:** READY FOR OWNER REVIEW — H7.4 PHASE 1.1 (четыре
+замечания проверки PHASE 1 устранены; см. §6). Реализация H.7.4 НЕ
+начинается без отдельного согласования владельца (критерий
+завершения задания §9; решения OD-1…OD-15 — PROPOSED).
 
 ---
 
@@ -21,28 +24,36 @@ H.7.4 Audit & Accounting Ledger — единый владелец глобаль
 tamper-evident hash-chain (DC-9 [ФАКТ]), целостность записей,
 проверяемая связь событий разных слоёв, сверка digest'ов слой-журналов
 через принятые публичные API, минимальные сводки учёта по записанным
-фактам. Ledger — пассивный наблюдатель: не источник решений, не
-торговые вычисления, не записи в другие слои, без брокеров/ордеров/
-реальных денег.
+фактам (v1 — РОВНО audit_summary(), OD-13=B). Ledger — пассивный
+наблюдатель: не источник решений, не торговые вычисления, не записи в
+другие слои, без брокеров/ордеров/реальных денег.
+
+**PHASE 1.1 (настоящая поставка):** исправлены четыре противоречия,
+выявленные проверкой PHASE 1: №1 — processing_timestamp/детерминизм
+hash chain (правило P-ID + примеры A/B/C); №2 — OD-13: v1 API без
+position_accounting_summary; №3 — H.6 DecisionJournal как внешний
+digest-only источник (не слой AUDIT_LAYERS); №4 — отдельная
+идемпотентность LEDGER-операций (OD-15). Проверка исправлений —
+ARCHITECTURE_REVIEW_REPORT §6.
 
 ## 2. Карта документов
 
 | Документ | Что фиксирует |
 |---|---|
-| ARCHITECTURE_H7_4.md | назначение, позиция в конвейере, границы слоёв, инварианты AL-1…AL-14, «что НЕ делает» |
-| DATA_CONTRACTS_H7_4.md | контракты (DC-9-конкретизация, RunIdentity, AuditJournal, отчёты, конфигурация), закрытые словари, таблица конкретизации DC-9 |
-| AUDIT_RECORD_MODEL.md | модель AuditRecord (14 полей), identity-payload, per-kind таблица извлечения якорей, LEDGER_RECORD_KINDS |
-| HASH_CHAIN_AND_INTEGRITY.md | genesis, сцепка prev/audit, verify_chain, append-only, сверка digest()/digest_for(), checkpoint |
-| IDEMPOTENCY_AND_REPLAY.md | дедуп (layer, record_sha256), матрицы повторов, replay bit-for-bit |
-| RESET_AND_RECOVERY.md | RESET-семантика (audit не очищается), recover(), матрица повреждений, разграничение с C-1…C-10 |
-| PUBLIC_API_AND_DEPENDENCIES.md | структура пакета audit_ledger/, API AuditLedger, JournalDigestSource, ошибки, запреты импортов |
-| DOWNSTREAM_INTEGRATION.md | glue-интеграция (пассивный наблюдатель в каноническом цикле), границы слоёв, швы H.7.5/H.7.6 |
-| FAILURE_AND_THREAT_ANALYSIS.md | AL-TF-01…20, классы отказов, остаточные риски |
-| OWNER_DECISION_MATRIX.md | OD-1…OD-14 PROPOSED; унаследованные ratified-ограничения |
-| IMPLEMENTATION_ROADMAP.md | blueprint будущего ТЗ реализации: модули, тест-группы A–I, критерии приёмки |
-| TRACEABILITY_MATRIX.md | требование → документ → контракт (двусторонне) |
-| ARCHITECTURE_REVIEW_REPORT.md | перекрёстный аудит: согласованность/совместимость/полнота |
-| CHANGE_REPORT.md | состав поставки, метод сверки, отличия от H.7.3.1 |
+| ARCHITECTURE_H7_4.md | назначение, позиция в конвейере, границы слоёв, инварианты AL-1…AL-14, семантика времени/P-ID (§6), «что НЕ делает» |
+| DATA_CONTRACTS_H7_4.md | контракты (DC-9-конкретизация, RunIdentity, AuditJournal, отчёты вкл. digest-only вариант, конфигурация), закрытые словари (вкл. DIGEST_ONLY_SOURCES/LEDGER_OP_MARKER), таблица конкретизации DC-9 |
+| AUDIT_RECORD_MODEL.md | модель AuditRecord (14 полей), доказательный payload vs identity projection (правило P-ID §3), примеры A/B/C (§10), per-kind таблица извлечения якорей, LEDGER_RECORD_KINDS + ledger_operation_id (§6) |
+| HASH_CHAIN_AND_INTEGRITY.md | genesis, сцепка prev/audit, verify_chain, append-only, сверка digest()/digest_for() с точными контрактными композициями источников (§6.1), трёхсущностное разграничение и контракт digest-only H.6 (§6.2), checkpoint |
+| IDEMPOTENCY_AND_REPLAY.md | три реестра: дедуп слой-записей (§1.1), LEDGER-операции по ledger_operation_id (§1.2, OD-15), ключ chain (§1.3); матрицы повторов; сценарии §7.1–§7.3; replay bit-for-bit |
+| RESET_AND_RECOVERY.md | RESET-семантика (audit не очищается), recover() (восстановление обоих реестров; сверка op_id), матрица повреждений, разграничение с C-1…C-10 |
+| PUBLIC_API_AND_DEPENDENCIES.md | структура пакета audit_ledger/, API AuditLedger (вкл. audit_summary — единственная сводка v1; observe("LEDGER") запрещён), JournalDigestSource + digest-only протокол, ошибки, запреты импортов |
+| DOWNSTREAM_INTEGRATION.md | glue-интеграция (пассивный наблюдатель в каноническом цикле), границы слоёв, трёхсущностное разграничение H.6/H.7.0/H.7.4 (§1), сводки v1 (§3 — OD-13=B), швы H.7.5/H.7.6 |
+| FAILURE_AND_THREAT_ANALYSIS.md | AL-TF-01…22, классы отказов, остаточные риски |
+| OWNER_DECISION_MATRIX.md | OD-1…OD-15 PROPOSED (OD-13=B — направление задано владельцем); унаследованные ratified-ограничения; открытые вопросы §3 №1–№8 |
+| IMPLEMENTATION_ROADMAP.md | blueprint будущего ТЗ реализации: модули, тест-группы A–I (вкл. P-ID и реестры), критерии приёмки |
+| TRACEABILITY_MATRIX.md | требование → документ → контракт (двусторонне) + трассировка корректировок PHASE 1.1 (§5) |
+| ARCHITECTURE_REVIEW_REPORT.md | перекрёстный аудит: согласованность/совместимость/полнота + PHASE 1.1 CORRECTION VERIFICATION (§6) |
+| CHANGE_REPORT.md | состав поставки, метод сверки, изменения PHASE 1.1 |
 | SHA256_MANIFEST.txt | SHA-256 всех .md пакета (сам себя не содержит) |
 
 ## 3. Формат поставки
@@ -55,10 +66,10 @@ ZIP с repo-relative путями (без внешней wrapper-папки), г
 
 ## 4. Критерий завершения и следующий шаг
 
-Фаза 1 завершена: архитектурный аудит выполнен, границы ответственности
-согласованы, implementation blueprint однозначен (при ратификации
-OD-1…OD-14). Следующий шаг — РЕШЕНИЕ ВЛАДЕЛЬЦА по OD-1…OD-14
-(OWNER_DECISION_MATRIX §1) и выдача ТЗ реализации H.7.4
+PHASE 1.1 завершена: четыре замечания проверки PHASE 1 устранены,
+документы взаимно согласованы (ARCHITECTURE_REVIEW_REPORT §6).
+Следующий шаг — РЕШЕНИЕ ВЛАДЕЛЬЦА по OD-1…OD-15 и открытым вопросам
+№1–№8 (OWNER_DECISION_MATRIX §3) и выдача ТЗ реализации H.7.4
 (IMPLEMENTATION_ROADMAP — заготовка). Без отдельного согласования
 владельца реализация не начинается.
 
@@ -67,11 +78,36 @@ OD-1…OD-14). Следующий шаг — РЕШЕНИЕ ВЛАДЕЛЬЦА �
 * DC-9 AuditRecord: `SAMSUNG_V4_STAGE_H6_2_ARCHITECTURE/DATA_CONTRACTS.md` §11–§12.
 * N-10 / §4.6: `SAMSUNG_V4_STAGE_H6_2_ARCHITECTURE/README_H6_2_ARCHITECTURE.md`;
   `DOWNSTREAM_ARCHITECTURE.md` §4.6; `IMPLEMENTATION_ROADMAP.md` (H.7.4).
+* V-9=B (точная формулировка): `OWNER_DECISIONS_H6_2_1.md` §1/§2 —
+  «event time и processing timestamp … не участвующие в идентичности
+  СОБЫТИЯ»; интерпретация для identity-представления AuditRecord —
+  правило P-ID (AUDIT_RECORD_MODEL §3), подтверждение — открытый
+  вопрос №4.
 * Граница H.7.3→H.7.4: `SAMSUNG_V4_STAGE_H7_3/DOWNSTREAM_INTEGRATION.md` §3;
   `AUDIT_AND_EVENT_MODEL.md` §5–§7.
-* Код базы 9659dec: `virtual_position/journal.py` (digest/digest_for/
-  verify_*, 7 kinds вкл. advance_confirmation), `decision_stream/journal.py`,
-  `signal_interpretation/journal.py`, `risk_gate/journal.py`,
-  `decision_engine/decision_journal.py` (digest),
-  `runtime_orchestration/run_registry.py` (RunSpec),
-  `decision_stream/notices.py` (DC-2/3/4).
+* Код базы 1af7d383 (дерево кода идентично 9659dec):
+  `virtual_position/journal.py` (record_identity_payload — ЯВНАЯ
+  6-полевая композиция, digest()/digest_for() БЕЗ record_sha256;
+  verify_*, 7 kinds вкл. advance_confirmation),
+  `virtual_position/model.py` (PositionTransition.as_dict ВКЛЮЧАЕТ
+  processing_timestamp — факт глубины вложенности меток),
+  `decision_stream/journal.py` (record_identity_payload = полная
+  запись минус processing_timestamp — digest ВКЛЮЧАЕТ record_sha256;
+  7 kinds), `signal_interpretation/journal.py` (4 kinds),
+  `risk_gate/journal.py` (5 kinds), `decision_engine/decision_journal.py`
+  (публичный API: all_records/journal_for/count/count_for/digest/
+  digest_for; записи БЕЗ per-record record_sha256; digest = хеш полных
+  записей), `runtime_orchestration/run_registry.py` (RunSpec),
+  `decision_stream/notices.py` (DC-2/3/4),
+  `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/validators/canonical.py`
+  (canonical_json: sort_keys, separators (",",":"), ensure_ascii,
+  allow_nan=False).
+
+## 6. Что исправлено в PHASE 1.1 (сводка)
+
+| № | Замечание проверки PHASE 1 | Где исправлено |
+|---|---|---|
+| 1 | processing_timestamp/детерминизм hash chain | правило P-ID: AUDIT_RECORD_MODEL §3 (доказательный payload vs identity projection; рекурсивное исключение) + примеры A/B/C §10; HASH_CHAIN §3/§4/§6.1; ARCHITECTURE §6; интерпретация V-9=B зафиксирована, подтверждение — вопрос №4 |
+| 2 | OD-13: состав v1 публичного API | вариант B во всех документах: v1 = audit_summary() только (PUBLIC_API §3); position_accounting_summary — deferred (DOWNSTREAM §3); согласованы OWNER_DECISION_MATRIX/PUBLIC_API/DOWNSTREAM/ARCHITECTURE/DATA_CONTRACTS/IMPLEMENTATION_ROADMAP |
+| 3 | H6 DecisionJournal и границы AUDIT_LAYERS | трёхсущностное разграничение (H.6 — внешний digest-only источник; DECISION_STREAM — слой H.7.0; H.7.4 — владелец chain): HASH_CHAIN §6.2, DOWNSTREAM §1, AUDIT_RECORD_MODEL §7, ARCHITECTURE §4; контракт результата digest-only (source_id/scope/counts/статус/структурное расхождение); реальные публичные методы H.6 [ФАКТ]; ограничение базлайна — вопрос №5 |
+| 4 | собственные LEDGER-записи и idempotency | разделение реестров: §1.1 слой-записи (ключ (layer, record_sha256 hex64); None — не идентификатор) и §1.2 LEDGER-операции (ledger_operation_id по закрытым op_scope; восстановление replay'ем; без фиктивного record_sha256); сценарии §7.1–§7.3; OD-15 |

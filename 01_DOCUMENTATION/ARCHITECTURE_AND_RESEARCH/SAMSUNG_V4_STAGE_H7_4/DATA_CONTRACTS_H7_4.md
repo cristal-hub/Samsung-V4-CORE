@@ -1,10 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # DATA_CONTRACTS_H7_4 — КОНТРАКТЫ ДАННЫХ AUDIT LEDGER
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY /
-ARCHITECTURE ONLY — только документы; ноль кода, ноль тестов.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d` (HEAD main;
-= интегрированная поставка H7.3.1 Test Coverage Fix).
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+только документы; ноль кода, ноль тестов.
+**PHASE 1.1:** документ согласован с корректировками №1 (правило
+P-ID — §2/§4), №2 (сводки v1 — только audit_summary, OD-13=B),
+№3 (DIGEST_ONLY_SOURCES, AL-3 для digest-only — §5/§8), №4
+(идемпотентность LEDGER-операций — §1/OD-15).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** контракты конкретизируют DC-9 (`DATA_CONTRACTS.md` §11
 H.6.2 [ФАКТ документа]) и N-10 [ФАКТ README_H6_2 §3/§4.6] с учётом
 ратифицированных решений: V-9=B, V-12=A, PD-13, PD-19, N-4, N-11,
@@ -21,7 +26,7 @@ allow_nan=False); закрытые словари; время — только e
 
 | ID | Объект | Источник → Потребитель | Идемпотентность | RESET |
 |---|---|---|---|---|
-| DC-9 | `AuditRecord` | AuditLedger → владелец (инспекция), H.7.6 (экспорт), будущие отчётные стадии | audit_index + hash-chain (запись) / (layer, record_sha256) (вход) | audit НЕ очищается [ФАКТ DC-9] |
+| DC-9 | `AuditRecord` | AuditLedger → владелец (инспекция), H.7.6 (экспорт), будущие отчётные стадии | audit_index + hash-chain (запись) / (layer, record_sha256 hex64) (вход слой-записей, §1.1 IDEMPOTENCY) / ledger_operation_id (вход LEDGER-операций — OD-15, §1.2 IDEMPOTENCY) | audit НЕ очищается [ФАКТ DC-9] |
 | AL-1 | `RunIdentity` | glue (владелец) → AuditLedger | run_identity_sha256 | не применимо (identity прогона) |
 | AL-2 | `AuditJournal` (записи) | AuditLedger → владелец/Ledger | record-хеш цепочки | журнал НЕ очищается |
 | AL-3 | `ReconciliationReport` | AuditLedger → glue/владелец | производный снимок сверки | не очищается; результат дублируется LEDGER-записью |
@@ -34,18 +39,24 @@ DeliveryFailureNotice [ФАКТ decision_stream]; DC-5 SignalRecord [ФАКТ
 H7.1]; DC-6 RiskVerdict [ФАКТ H7.2.3 §2.1]; DC-7 PositionTransition /
 VP-3 PositionJournal-записи [ФАКТ H7.3 DATA_CONTRACTS §4/§8];
 PositionJournal.digest()/digest_for(rid) [ФАКТ journal.py:149-159].
-Ledger НЕ создаёт объекты DC-1…DC-8 — только потребляет их верbatim
+Ledger НЕ создаёт объекты DC-1…DC-8 — только потребляет их verbatim
 (в payload) и выпускает DC-9.
 
 ## 2. DC-9/AuditRecord — детализация
 
-Полная модель полей, identity-payload, закрытая per-kind таблица
-извлечения якорей и LEDGER_RECORD_KINDS — `AUDIT_RECORD_MODEL.md` §2–§7.
-Кратко: 14 полей (audit_index, layer, record_kind, record_sha256,
-decision_sha256, runtime_instance_id, event_id, stream_epoch, payload,
-run_identity, event_time, processing_timestamp, prev_audit_sha256,
-audit_sha256); identity-payload — все поля, кроме audit_sha256 и
-processing_timestamp.
+Полная модель полей, доказательный payload, identity projection
+(правило P-ID), закрытая per-kind таблица извлечения якорей и
+LEDGER_RECORD_KINDS с ledger_operation_id — `AUDIT_RECORD_MODEL.md`
+§2–§10. Кратко: 14 полей (audit_index, layer, record_kind,
+record_sha256, decision_sha256, runtime_instance_id, event_id,
+stream_epoch, payload, run_identity, event_time, processing_timestamp,
+prev_audit_sha256, audit_sha256); identity-payload — все поля, кроме
+самого audit_sha256; **audit_sha256 = canonical_sha256(project_identity(identity_payload))**,
+где project_identity (правило P-ID — AUDIT_RECORD_MODEL §3)
+исключает ключ processing_timestamp РЕКУРСИВНО на всех уровнях
+вложенности (иные поля не исключаются — корректировка PHASE 1.1 №1);
+исходные значения processing_timestamp сохраняются в доказательном
+payload без изменений.
 
 ## 3. AL-1 RunIdentity — идентичность прогона
 
@@ -84,15 +95,17 @@ runtime_orchestration ядром Ledger ЗАПРЕЩЁН (N-11-зеркало; P
 | `source` | РОВНО одно значение `LEDGER` (закрытый словарь AUDIT_JOURNAL_SOURCES = {LEDGER}) |
 | `runtime_instance_id` | == runtime_instance_id AuditRecord (str \| None; None-семантика сохранена) |
 | `event_time` | == event_time AuditRecord (None-правило V-9=B) |
-| `payload` | ПОЛНАЯ AuditRecord как Mapping (frozen) — самодостаточность восстановления chain |
-| `record_sha256` | canonical_sha256({record_index, kind, source, runtime_instance_id, event_time, payload}) — вне хеша processing_timestamp (V-9=B) |
-| `processing_timestamp` | НЕ-identity (V-9=B) |
+| `payload` | ПОЛНАЯ AuditRecord как Mapping (frozen) — самодостаточность восстановления chain; вложенные метки processing_timestamp сохраняются в доказательном payload |
+| `record_sha256` | canonical_sha256({record_index, kind, source, runtime_instance_id, event_time, project_identity(payload)}) — правило P-ID применяется к payload-компоненту (полная AuditRecord несёт вложенные метки); вне хеша processing_timestamp РЕКУРСИВНО (V-9=B; корректировка PHASE 1.1 №1) |
+| `processing_timestamp` | НЕ-identity (V-9=B); проекция P-ID исключает её и на верхнем уровне записи журнала |
 
 API (прецеденты [ФАКТ] — РОВНО принятый набор): append (только
 внутреннее), all_records(), journal_for(rid), count(), count_for(rid),
 digest(), digest_for(rid), verify_record(record), verify_digest(expected),
 verify_continuity(); ДОПОЛНИТЕЛЬНО ledger-специфика: last_audit_sha256(),
 chain_anchor() (= audit_sha256 последней записи \| genesis-значение).
+digest()/digest_for(rid) журнала вычисляются по record_identity_payload
+записей С ЕДИНОЙ проекцией P-ID (детерминизм сквозь вложенные метки).
 RESET журнал НЕ очищает [ФАКТ DC-2(б)-зеркало]. digest() журнала ==
 audit_digest() Ledger'а (одна последовательность).
 
@@ -102,20 +115,24 @@ Frozen Mapping:
 
 | Поле | Тип | Правило |
 |---|---|---|
-| `layer` | str AUDIT_LAYERS | сверяемый слой |
-| `runtime_instance_id` | str \| None | None — сверка whole-journal digest(); str — digest_for(rid) |
-| `status` | str, закрытый словарь `RECONCILIATION_STATUSES` | {RECONCILED, MISMATCH_DIGEST, MISMATCH_COUNT, SOURCE_UNAVAILABLE} — расширение = решение владельца |
-| `expected_digest` | str hex64 | digest, пересчитанный Ledger'ом по СВОИМ наблюдённым записям слоя (bit-for-bit последовательность payload) |
+| `layer` | str AUDIT_LAYERS \| None | сверяемый слой; None ТОЛЬКО для digest-only внешнего источника (тогда обязателен source_id) |
+| `source_id` | str \| None | идентификатор ВНЕШНЕГО digest-only источника (закрытый словарь DIGEST_ONLY_SOURCES — §8: v1 {DECISION_JOURNAL}); None для слой-сверок; РОВНО одно из layer/source_id задано (корректировка PHASE 1.1 №3: H.6 DecisionJournal — НЕ слой AUDIT_LAYERS) |
+| `runtime_instance_id` | str \| None | None — сверка whole-journal digest(); str — digest_for(rid); для digest-only — scope сверки H.6 (digest()/digest_for(rid) [ФАКТ decision_journal.py]) |
+| `status` | str, закрытый словарь `RECONCILIATION_STATUSES` | {RECONCILED, MISMATCH_DIGEST, MISMATCH_COUNT, SOURCE_UNAVAILABLE} — расширение = решение владельца; для digest-only в v1 применимы RECONCILED / MISMATCH_DIGEST / SOURCE_UNAVAILABLE (MISMATCH_COUNT не возникает: нет входного ожидаемого счётчика — не выдумывается) |
+| `expected_digest` | str hex64 \| None | для слой-сверок — digest, пересчитанный Ledger'ом по СВОИМ наблюдённым записям слоя РОВНО по контрактной композиции источника (HASH_CHAIN §6.1); для digest-only — базлайн, ПРЕДОСТАВЛЕННЫЙ владельцем (Ledger не может пересчитать digest H.6 из chain — не выдумывается); None при SOURCE_UNAVAILABLE |
 | `actual_digest` | str hex64 \| None | публичный digest()/digest_for(rid) источника; None при SOURCE_UNAVAILABLE |
-| `observed_count` | int | число записей слоя, отражённых в chain |
-| `source_count` | int \| None | публичный count()/count_for(rid) источника; None при SOURCE_UNAVAILABLE |
+| `observed_count` | int \| None | число записей слоя, отражённых в chain; None для digest-only (per-record наблюдения источника не существует) |
+| `source_count` | int \| None | публичный count()/count_for(rid) источника; None при SOURCE_UNAVAILABLE; для H.6 — доступен [ФАКТ decision_journal.py:193-197] и РЕПОРТУЕТСЯ |
 | `checked_at_audit_index` | int | audit_index последней записи chain на момент сверки |
 
+Описание расхождения — СТРУКТУРНОЕ (без свободного текста, N-20):
+(status; expected_digest/actual_digest; observed_count/source_count).
 Правила: отчёт НЕ мутирует chain; факт сверки дублируется LEDGER-записью
 (`ledger_reconciliation`; инциденты — `ledger_digest_mismatch`/
-`ledger_completeness_violation` — AUDIT_RECORD_MODEL §6). SOURCE_UNAVAILABLE
-(источник не отвечает публичным API / дефект вызова) — fail-closed
-инцидент, НЕ «успех по умолчанию».
+`ledger_completeness_violation` — AUDIT_RECORD_MODEL §6).
+SOURCE_UNAVAILABLE (источник не отвечает публичным API / дефект вызова) — fail-closed
+инцидент, НЕ «успех по умолчанию». Идемпотентность результата сверки —
+IDEMPOTENCY §1.2 (OD-15).
 
 ## 6. AL-4 ChainVerificationReport — результат проверки chain
 
@@ -141,8 +158,16 @@ Frozen Mapping:
 ## 8. Закрытые словари H.7.4 (сводка)
 
 * `AUDIT_LAYERS` — {DECISION_STREAM, SIGNAL, RISK, POSITION, EXECUTION,
-  LEDGER} — РОВНО DC-9 [ФАКТ].
-* `LEDGER_RECORD_KINDS` — 5 значений (AUDIT_RECORD_MODEL §6).
+  LEDGER} — РОВНО DC-9 [ФАКТ]. Граница (корректировка PHASE 1.1 №3):
+  DECISION_STREAM — слой H.7.0 (ReaderJournal); H.6 DecisionJournal в
+  AUDIT_LAYERS НЕ входит и слоем не объявляется — он ВНЕШНИЙ
+  digest-only источник (ниже).
+* `DIGEST_ONLY_SOURCES` — {DECISION_JOURNAL} — внешние источники
+  digest-only сверки (записи НЕ ингестируются, в chain НЕ входят;
+  контракт результата — HASH_CHAIN §6.2; [ПРЕДЛОЖЕНИЕ OD-10]);
+  расширение — решение владельца (N-20).
+* `LEDGER_RECORD_KINDS` — 5 значений (AUDIT_RECORD_MODEL §6);
+  payload каждой LEDGER-записи несёт ledger_operation_id (OD-15).
 * `AUDIT_JOURNAL_SOURCES` — {LEDGER}.
 * `RECONCILIATION_STATUSES` — {RECONCILED, MISMATCH_DIGEST,
   MISMATCH_COUNT, SOURCE_UNAVAILABLE}.
@@ -152,6 +177,8 @@ Frozen Mapping:
   STRUCTURAL_VALIDATION_FAILED, DUPLICATE_CONFLICT, JOURNAL_DEFECT,
   SOURCE_UNAVAILABLE}.
 * `GENESIS_MARKER` — константа "AUDIT_CHAIN_GENESIS" (HASH_CHAIN §2).
+* `LEDGER_OP_MARKER` — константа "AUDIT_LEDGER_OPERATION"
+  (ledger_operation_id — AUDIT_RECORD_MODEL §6.1, OD-15).
 
 Расширение любого словаря — отдельное решение владельца (N-20).
 
@@ -163,7 +190,7 @@ Frozen Mapping:
 | audit_index | «монотонный int в рамках прогона» | 0-based, непрерывность 0..n−1, паритет record_index собственного журнала | [ПРЕДЛОЖЕНИЕ OD-5] |
 | layer | закрытый набор 6 значений | БЕЗ ИЗМЕНЕНИЙ; EXECUTION — резерв до H.7.5 | [ФАКТ] |
 | run_identity | «execution_run_id + run_spec-хеши» | контракт AL-1 (публичные поля RunSpec, без created_at_utc) | [ПРЕДЛОЖЕНИЕ OD-6] |
-| time_policy | «event time и processing timestamp как отдельные поля вне identity» | РОВНО семантика V-9=B: поля event_time/processing_timestamp вне identity-хешей; отдельного строкового поля time_policy не вводится (маркер политики — версия контракта) | [ФАКТ V-9=B; интерпретация зафиксирована] |
+| time_policy | «event time и processing timestamp как отдельные поля вне identity» | конкретизация по корректировке PHASE 1.1 №1 (правило P-ID): processing_timestamp — вне identity-хешей Ledger'а РЕКУРСИВНО (все уровни вложенности), исходные значения сохраняются в доказательном payload; event_time — verbatim-содержимое данных события, входит в identity-представление AuditRecord («остальные поля не исключаются автоматически»); идентичность СОБЫТИЯ — слой-хеши (вне пересмотра V-9=B). Подтверждение интерпретации — открытый вопрос №4 (OWNER_DECISION_MATRIX §3) | [ФАКТ V-9=B; P-ID закреплён корректировкой №1] |
 | record_kind | «record_kind» без конкретизации | verbatim kind слоя + LEDGER_RECORD_KINDS | конкретизация |
-| сверка digest | «периодическая и по требованию» | reconcile()/reconcile_digest_only() — ВЫЗЫВАЕТСЯ glue (владелец определяет периодичность); Ledger сам не планирует | [ПРЕДЛОЖЕНИЕ OD-8] |
+| сверка digest | «периодическая и по требованию» | reconcile()/reconcile_digest_only() — ВЫЗЫВАЕТСЯ glue (владелец определяет периодичность); Ledger сам не планирует; digest-only результат — AL-3 с source_id (H.6 — внешний digest-only источник, НЕ слой AUDIT_LAYERS) | [ПРЕДЛОЖЕНИЕ OD-8/OD-10; корректировка №3] |
 | RESET | «audit не очищается» | БЕЗ ИЗМЕНЕНИЙ (RESET_AND_RECOVERY §2) | [ФАКТ] |

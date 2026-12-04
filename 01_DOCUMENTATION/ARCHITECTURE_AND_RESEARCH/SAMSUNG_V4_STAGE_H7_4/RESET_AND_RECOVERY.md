@@ -1,8 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # RESET_AND_RECOVERY — RESET И ВОССТАНОВЛЕНИЕ AUDIT LEDGER
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** документ согласован с корректировками №1 (пересчёт
+хешей при recover() — только через P-ID) и №4 (recover()
+восстанавливает РЕЕСТРЫ §1.1/§1.2 — включая сверку ledger_operation_id).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** реализует DC-9 [ФАКТ: «RESET: audit не очищается»] и
 DC-2 (а)(б)(в) зеркала [ФАКТ IDEMPOTENCY_REPLAY_AND_RESET §5 H.7.3];
 PD-13 (in-memory + append-only + replay; fail-closed до
@@ -41,7 +46,7 @@ ResetNotice (DC-2 [ФАКТ]) — управляет СЛОЯМИ, не Ledger'�
 | Слой | RESET-поведение [ФАКТ] | Ledger |
 |---|---|---|
 | H.3 | состояние сброшено, epoch+1, anchor A | (безынстансно для Ledger; виден через записи слоёв) |
-| H.6 | reset_record (state_version_after, stream_epoch_after) | digest-only сверка [ПРЕДЛОЖЕНИЕ OD-10] |
+| H.6 | reset_record (state_version_after, stream_epoch_after) | digest-only сверка ВНЕШНЕГО источника [ПРЕДЛОЖЕНИЕ OD-10; HASH_CHAIN §6.2; НЕ слой AUDIT_LAYERS] |
 | H.7.0 Reader | очистка реестров; floor=epoch_after; журнал сохранён | ингест kind=reset |
 | H.7.1/H.7.2 | очистка реестров; повтор → no-op+audit | ингест reset/reset_repeat |
 | H.7.3 VPM | §5 H7.3 IDEMPOTENCY: observation (+ RESET_CLEARING при OPEN) | ингест как обычные записи |
@@ -77,13 +82,19 @@ RESET-цепочки (периодичность — решение владел
    verify_continuity() (дыра → AuditStateError; «додумывание» дыр
    запрещено — PD-13-зеркало).
 2. Верификация chain от genesis: prev-сцепка + пересчёт audit_sha256
-   каждой записи (HASH_CHAIN §4); любая невязка → AuditStateError +
+   каждой записи по ЕДИНОЙ проекции P-ID (HASH_CHAIN §4;
+   AUDIT_RECORD_MODEL §3); любая невязка → AuditStateError +
    LEDGER-инцидент невозможен (сам журнал дефектен) — статус
    UNRECOVERED, fail-closed.
 3. run_identity всех записей == конфигурации бит-в-бит (иначе
    RUN_IDENTITY_MISMATCH → UNRECOVERED).
-4. Пересборка реестра дедупа из записей chain (детерминированно,
-   IDEMPOTENCY §1.1).
+4. Пересборка реестра дедупа слой-записей из записей chain
+   (детерминированно, IDEMPOTENCY §1.1) И реестра LEDGER-операций
+   (IDEMPOTENCY §1.2 — для каждой chain-записи layer=LEDGER
+   ledger_operation_id пересчитывается из payload по закрытым формам
+   AUDIT_RECORD_MODEL §6.2 и сверяется со значением в payload;
+   несовпадение → JOURNAL_DEFECT → AuditStateError/UNRECOVERED —
+   fail-closed; корректировка PHASE 1.1 №4).
 5. Успех → RECOVERED (+ повторный verify_chain — идемпотентная
    перепроверка).
 
@@ -92,12 +103,13 @@ RESET-цепочки (периодичность — решение владел
 | # | Сценарий | Поведение |
 |---|---|---|
 | 1 | дыра record_index | UNRECOVERED (fail-closed) |
-| 2 | изменён payload исторической записи | AUDIT_SHA_MISMATCH → UNRECOVERED |
+| 2 | изменено identity-содержимое исторической записи (любое поле, кроме processing_timestamp) | AUDIT_SHA_MISMATCH → UNRECOVERED. Примечание (V-9=B/P-ID): изменение ТОЛЬКО processing_timestamp audit_sha256 не меняет (метка вне identity — корректировка PHASE 1.1 №1); tamper-evidence меток — внешние процедуры владельца (FAILURE AL-TF-21; остаточный риск §4 п.6) |
 | 3 | разрыв prev-сцепки | PREV_LINK_MISMATCH → UNRECOVERED |
 | 4 | чужой run_identity в журнале | RUN_IDENTITY_MISMATCH → UNRECOVERED (чужой прогон не «продолжается») |
 | 5 | пустой журнал при непустой конфигурации | RECOVERED_EMPTY — легальное начало прогона |
 | 6 | частичный журнал (обрыв процесса) | recover() успешен на доступном префиксе, ЕСЛИ chain префикса целая: восстановленное состояние честно отражает записанный префикс; инцидентом НЕ считается (append-only журнал = фактическая история), но факт «обрыва» виден внешне (audit_digest отличается от внешних якорей checkpoint — если ведутся) |
 | 7 | подмена «journal = слой-журнал» (попытка восстановления из чужого журнала) | контрактно невозможна: recover() не принимает источников; AL-TF-11 |
+| 8 | ledger_operation_id в payload LEDGER-записи не сходится с пересчётом из op_scope (дефект/подмена payload) | JOURNAL_DEFECT → AuditStateError → UNRECOVERED (fail-closed; IDEMPOTENCY §1.2; AUDIT_RECORD_MODEL §6.1) — корректировка PHASE 1.1 №4 |
 
 ## 4. Recovery слоёв и Ledger (разграничение)
 

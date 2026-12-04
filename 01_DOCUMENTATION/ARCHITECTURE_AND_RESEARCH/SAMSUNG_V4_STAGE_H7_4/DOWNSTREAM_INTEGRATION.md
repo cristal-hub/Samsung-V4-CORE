@@ -1,8 +1,15 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # DOWNSTREAM_INTEGRATION — ИНТЕГРАЦИЯ И ГРАНИЦЫ С H.7.5 / H.7.6
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
+№2 (§3: состав сводок v1 согласован с OD-13=B — ТОЛЬКО
+audit_summary(); position_accounting_summary выведен из v1 в
+deferred scope) и №3 (§1: H.6 DecisionJournal — внешний digest-only
+источник, НЕ слой AUDIT_LAYERS; трёхсущностное разграничение).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** фиксирует границы Ledger'а с glue-оркестрацией владельца,
 принятыми слоями (H.7.0/H.7.1/H.7.2.5/H.7.3.1), будущими H.7.5
 (Virtual Execution Engine, DC-8 [ФАКТ]) и H.7.6 (персистентность/
@@ -18,10 +25,30 @@
 | Слой | Что Ledger потребляет | Публичный API [ФАКТ] | Чего Ledger НЕ делает со слоем |
 |---|---|---|---|
 | H.7.0 Reader | записи ReaderJournal (DC-1…DC-4 + audit-only kinds) | all_records()/count()/count_for()/digest()/digest_for() [ФАКТ journal.py:150-172] | не вызывает consume()/replay(); не влияет на floor/dedup реестры |
-| H.7.1 Interpreter | записи SignalJournal (DC-5 в payload signal-записей) | все_records()/digest()/digest_for() [ФАКТ journal.py:156-165] | не вызывает interpret()/on_reset() |
+| H.7.1 Interpreter | записи SignalJournal (DC-5 в payload signal-записей) | all_records()/digest()/digest_for() [ФАКТ journal.py:156-165] | не вызывает interpret()/on_reset() |
 | H.7.2.5 Risk Gate | записи RiskJournal (DC-6 в payload verdict-записей) | all_records()/digest()/digest_for() [ФАКТ journal.py:176-185] | не вызывает check()/apply_reset(); не читает RiskProfile |
 | H.7.3.1 VPM | записи PositionJournal (DC-7 transitions, advance_confirmation, диагностики, recovery-факты) | all_records()/journal_for()/count()/count_for()/digest()/digest_for()/verify_record()/verify_digest() [ФАКТ journal.py:67-199] | не вызывает advance/apply/on_reset/recover; не читает приватные структуры (_InstanceState — S-12 [ФАКТ]); не «чинит» VPM при расхождении digest (инцидент — владельцу) |
-| H.6 Decision Engine | digest-only сверка DecisionJournal [ФАКТ decision_journal.py:199-205] | digest() | не ингестирует записи (нет per-record record_sha256 [ФАКТ]); не вызывает decide() |
+
+**Корректировка PHASE 1.1 №3 — разграничение трёх сущностей
+(НЕ смешивать):**
+
+| Сущность | Роль в H.7.4 | Записи в audit-chain |
+|---|---|---|
+| H.6 DecisionJournal | ВНЕШНИЙ digest-only источник проверки (вне AUDIT_LAYERS; идентификация — source_id="DECISION_JOURNAL", DATA_CONTRACTS §8; публичный API [ФАКТ decision_journal.py]: all_records/journal_for/count/count_for/digest/digest_for) | НЕТ — записи не ингестируются (нет per-record record_sha256 [ФАКТ]); только digest-сверка (HASH_CHAIN §6.2; OD-10) |
+| H.7.0 Decision Stream Reader | ПОЛНОЦЕННЫЙ слой AUDIT_LAYERS под именем DECISION_STREAM | ДА — записи ReaderJournal ингестируются verbatim (AUDIT_RECORD_MODEL §5/§7) |
+| H.7.4 Audit Ledger | единственный владелец глобальной audit-chain (layer=LEDGER — собственные операции) | ДА — единственный писатель (AL-1) |
+
+Строка H.6 ниже сохранена как отдельная категория контакта (НЕ как
+слой AUDIT_LAYERS):
+
+| Контакт | Что Ledger потребляет | Публичный API [ФАКТ] | Чего Ledger НЕ делает |
+|---|---|---|---|
+| H.6 Decision Engine (внешний digest-only источник) | результат digest()/digest_for(rid) [ФАКТ decision_journal.py:199-205]; счётчик count()/count_for(rid) [ФАКТ :193-197] — для отчёта | digest()/digest_for()/count()/count_for() | не ингестирует записи (нет per-record record_sha256 [ФАКТ]); не вызывает decide(); НЕ представляет H.6 как слой AUDIT_LAYERS; не требует от H.6 новых публичных методов |
+
+Контракт результата digest-only сверки H.6 — HASH_CHAIN §6.2
+(идентификация/scope/expected-actual digest/count/статус/структурное
+описание расхождения); ограничение — источник базлайна
+expected_digest — решение владельца (OWNER_DECISION_MATRIX §3 №5).
 
 Ledger НЕ верифицирует самосвязанность слоя глубже пересчёта
 record_sha256 доставленной записи (AUDIT_RECORD_MODEL §4 п.2) —
@@ -73,21 +100,33 @@ JournalDigestSource-методов чтения (PUBLIC_API §4).
 ## 3. Сводки учёта (N-10 [ФАКТ: «сводки учёта результатов ТОЛЬКО по
 уже записанным событиям»])
 
-v1 scope: Ledger предоставляет производные READ-ONLY сводки ИСКЛЮЧИТЕЛЬНО
-по записям собственной chain (никаких внешних источников):
+**Корректировка PHASE 1.1 №2 (OD-13=B):** v1 scope — РОВНО одна
+сводка. Ledger предоставляет производные READ-ONLY сводки
+ИСКЛЮЧИТЕЛЬНО по записям собственной chain (никаких внешних
+источников):
 
-* `audit_summary()` — счётчики по (layer, record_kind), по
-  runtime_instance_id, по stream_epoch (детерминированно);
+* `audit_summary()` — детерминированная сводка chain: счётчики по
+  layer, по (layer, record_kind), по runtime_instance_id (именованные
+  экземпляры) + count_without_instance (записи с
+  runtime_instance_id=None — None-семантика сохранена, фиктивный
+  ключ-заменитель НЕ вводится); контракт сигнатуры — PUBLIC_API §3.
+
+**Deferred scope (НЕ входит в обязательный публичный API v1):**
+
 * `position_accounting_summary(rid)` — агрегаты по payload
-  transition-записей слоя POSITION (число OPENED/CLOSED/RESET_CLEARING,
-  Σ realized_pnl_delta закрытий, Σ fees_amount) — ТОЛЬКО пересчёт
-  уже записанных фактов, БЕЗ торговых вычислений «для прибыли»
-  (N-10 [ФАКТ]); отсутствующие значения → None/пусто с причиной,
-  никакой подмены нулём.
+  transition-записей слоя POSITION (число OPENED/CLOSED/
+  RESET_CLEARING, Σ realized_pnl_delta закрытий, Σ fees_amount) —
+  ВЫВЕДЕНО из v1 решением владельца (корректировка PHASE 1.1 №2:
+  OD-13=B); кандидат будущей ОТДЕЛЬНОЙ фазы. Ни один документ v1 не
+  подразумевает его в обязательном API; реализация НЕ требует
+  изменений контрактов VPM (AL-4). Возврат в scope — отдельное
+  решение владельца (OWNER_DECISION_MATRIX §3 №6).
 
-Расширение состава сводок — решение владельца ([ПРЕДЛОЖЕНИЕ OD-13]).
-Сводки НЕ являются новым источником истины: истина — chain; расхождение
+Расширение состава сводок сверх audit_summary() — решение владельца
+(OD-13; статус направления — OWNER_DECISION_MATRIX §1). Сводки НЕ
+являются новым источником истины: истина — chain; расхождение
 сводки с chain невозможно по построению (одна последовательность).
+Торговые вычисления «для прибыли» отсутствуют (N-10 [ФАКТ]).
 
 ## 4. Шов: Virtual Execution Engine (H.7.5, FILL-режим)
 
@@ -130,7 +169,7 @@ v1 scope: Ledger предоставляет производные READ-ONLY с�
 | H.2 | validators.canonical/immutability | использование по [ФАКТ] публичному API; без изменений |
 | H.3 | run identity (RunSpec поля) | только публичные поля через glue (OD-6); без изменений H.3 |
 | H.5 | dispatch порядок (T-1) | Ledger не импортирует H.5; порядок обеспечивает glue |
-| H.6 | DecisionJournal.digest() [ФАКТ] | digest-only сверка (OD-10); без изменений H.6 |
+| H.6 | DecisionJournal.digest()/digest_for() [ФАКТ] | digest-only сверка (OD-10) как ВНЕШНИЙ источник (НЕ слой AUDIT_LAYERS; source_id="DECISION_JOURNAL"); без изменений H.6 |
 | H.7.0 | ReaderJournal записи/digest | read-only; без изменений |
 | H.7.1 | SignalJournal записи/digest | read-only; без изменений |
 | H.7.2.5 | RiskJournal записи/digest | read-only; без изменений |

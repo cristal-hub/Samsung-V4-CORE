@@ -1,9 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ AUDIT LEDGER
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY / ZERO
 CODE CHANGES.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
+№2 (v1-состав сводок: audit_summary() добавлен в §3 как единственная
+обязательная сводка OD-13=B; position_accounting_summary в v1
+ОТСУТСТВУЕТ — deferred scope) и №3/№4 (reconcile_digest_only —
+контракт результата и scope; реестры идемпотентности в §3).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** blueprint публичного API для будущего ТЗ РЕАЛИЗАЦИИ
 H.7.4. Зеркало структуры PUBLIC_API_AND_DEPENDENCIES H.7.3.4.2
 [ФАКТ документа] и конвенций принятых пакетов (keyword-only стиль,
@@ -85,8 +92,13 @@ class AuditLedger:
     def observe(self, layer: str, record: Mapping[str, Any], *,
                 processing_timestamp: str | None = None) -> AuditRecord:
         """Наблюдение ОДНОЙ слой-записи (порядок — T-1 glue
-        [DOWNSTREAM §2]). Валидация per-layer (AUDIT_RECORD_MODEL §4)
-        → дедуп (layer, record_sha256) → append chain. Повтор →
+        [DOWNSTREAM §2]). layer — ТОЛЬКО слой-источники
+        {DECISION_STREAM, SIGNAL, RISK, POSITION}; layer="LEDGER"
+        → AuditInputError (LEDGER-записи создаются ТОЛЬКО операциями
+        Ledger'а — AL-TF-10; корректировка PHASE 1.1 №4). Валидация
+        per-layer (AUDIT_RECORD_MODEL §4) → дедуп (layer,
+        record_sha256 hex64; реестр §1.1 IDEMPOTENCY) → append chain.
+        Повтор →
         no-op (None-возврат невозможен: возвращает AuditRecord новой
         записи или РОВНО ту же ранее записанную AuditRecord —
         детерминированный ответ, без второй записи)."""
@@ -102,12 +114,21 @@ class AuditLedger:
         """Сверка слой-журнала с chain (доингест хвоста → полнота →
         digest; HASH_CHAIN §6.1). source — объект публичного
         журнального протокола §4. Итог — ReconciliationReport +
-        LEDGER-записи (факт/инциденты). НИКАКОЙ авто-коррекции."""
+        LEDGER-записи (факт/инциденты — с идемпотентностью §1.2
+        IDEMPOTENCY, OD-15). НИКАКОЙ авто-коррекции."""
 
     def reconcile_digest_only(self, source, *,
-                              expected_digest: str) -> ReconciliationReport:
-        """Digest-only сверка источника без per-record identity
-        (H.6 DecisionJournal [ФАКТ]; OD-10)."""
+                              expected_digest: str,
+                              runtime_instance_id: str | None = None
+                              ) -> ReconciliationReport:
+        """Digest-only сверка ВНЕШНЕГО источника без per-record
+        identity (H.6 DecisionJournal [ФАКТ]; OD-10). Отчёт:
+        layer=None, source_id="DECISION_JOURNAL" (DIGEST_ONLY_SOURCES);
+        scope — digest()/digest_for(runtime_instance_id) источника;
+        source_count из count()/count_for() [ФАКТ]; MISMATCH_COUNT
+        не применим (нет входного счётчика — не выдумывается).
+        Контракт результата — HASH_CHAIN §6.2. Идемпотентность —
+        §1.2 IDEMPOTENCY (OD-15)."""
 
     # --- чтение chain ---------------------------------------------------
     def audit_records(self) -> tuple: ...
@@ -119,6 +140,19 @@ class AuditLedger:
     def audit_digest_for(self, runtime_instance_id: str) -> str: ...
     def last_audit_sha256(self) -> str:
         """Текущий якорь chain (genesis при пустой chain)."""
+
+    # --- сводки (N-10; OD-13=B — единственная обязательная сводка v1) ---
+    def audit_summary(self) -> Mapping:
+        """Детерминированная READ-ONLY сводка по СОБСТВЕННОЙ chain:
+        {audit_count, by_layer: {layer: count},
+         by_record_kind: {layer: {kind: count}},
+         by_runtime_instance_id: {rid: count},
+         count_without_instance: int}.
+        Никаких торговых вычислений (N-10); отсутствующее значение не
+        подменяется (None-семантика: безынстансные записи — в
+        count_without_instance, фиктивный ключ-заменитель НЕ вводится).
+        position_accounting_summary в v1 ОТСУТСТВУЕТ (deferred scope —
+        DOWNSTREAM §3, OD-13=B; корректировка PHASE 1.1 №2)."""
 
     # --- целостность ------------------------------------------------------
     def verify_chain(self) -> ChainVerificationReport:
@@ -165,6 +199,16 @@ SOURCE_UNAVAILABLE — любой отказ вызова (fail-closed инци�
 POSITION дополнительно используются record-поля записи слоя
 (record_index/kind/source/runtime_instance_id/event_time/payload/
 record_sha256) — они входят в Mapping из all_records() [ФАКТ].
+
+**Digest-only источник (H.6 DecisionJournal):** для
+reconcile_digest_only источник обязан предоставлять ЛИШЬ публичные
+методы, РЕАЛЬНО существующие у DecisionJournal [ФАКТ
+decision_journal.py]: digest() / digest_for(runtime_instance_id) /
+count() / count_for(runtime_instance_id) (структурное подмножество
+§4; все_records() НЕ требуется — записи не ингестируются). Требовать
+от H.6 новых публичных методов запрещено (AL-4/AL-5; корректировка
+PHASE 1.1 №3); недоступность метода → SOURCE_UNAVAILABLE (fail-closed
+инцидент, не «успех по умолчанию»).
 
 ## 5. Ограничения зависимостей
 
@@ -240,8 +284,12 @@ VPM/Risk Gate [ФАКТ PUBLIC_API H.7.3 §6.4].
 
 ## 9. Согласованность сигнатур
 
-Сигнатуры §3 согласованы с: AUDIT_RECORD_MODEL §2–§7 (поля/таблицы);
-HASH_CHAIN_AND_INTEGRITY §2–§8 (genesis/сцепка/верификация/сверка);
-IDEMPOTENCY_AND_REPLAY §1–§2 (реестры/правила observe);
-RESET_AND_RECOVERY §3 (статусы); DATA_CONTRACTS §1–§8 (контракты/словари).
-Полная таблица сверки — ARCHITECTURE_REVIEW_REPORT §2.
+Сигнатуры §3 согласованы с: AUDIT_RECORD_MODEL §2–§10 (поля/таблицы/
+ledger_operation_id/примеры P-ID);
+HASH_CHAIN_AND_INTEGRITY §2–§8 (genesis/сцепка/верификация/сверка,
+в т.ч. контракт digest-only §6.2);
+IDEMPOTENCY_AND_REPLAY §1–§7 (реестры §1.1/§1.2/правила observe/
+сценарии);
+RESET_AND_RECOVERY §3 (статусы); DATA_CONTRACTS §1–§8 (контракты/
+словари, вкл. DIGEST_ONLY_SOURCES).
+Полная таблица сверки — ARCHITECTURE_REVIEW_REPORT §1–§6.

@@ -1,8 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # IDEMPOTENCY_AND_REPLAY — ИДЕМПОТЕНТНОСТЬ, ДУБЛИКАТЫ, REPLAY
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** документ исправлен по замечанию проверки PHASE 1 №4 —
+разделены два независимых механизма: дедупликация ВХОДЯЩИХ слой-
+записей (§1.1) и идемпотентность СОБСТВЕННЫХ LEDGER-операций
+(§1.2 — ledger_operation_id, [ПРЕДЛОЖЕНИЕ OD-15]); None больше
+никогда не является компонентом ключа; добавлены обязательные
+сценарии §7 с конкретными данными.
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** конкретизирует N-10/N-18/N-23 [ФАКТ] и правила DC-9;
 зеркалит принятые реестры идемпотентности: decision_sha256 (N-4 [ФАКТ]),
 диагностический dedup PD-17 (IDEMPOTENCY_REPLAY_AND_RESET §1 H.7.3
@@ -13,13 +21,28 @@
 
 ---
 
-## 1. Два реестра Ledger'а (разделение обязанностей)
+## 1. Три реестра Ledger'а (разделение обязанностей)
 
-### 1.1. Реестр дедупликации входа (ingest dedup registry)
+**Корректировка PHASE 1.1 №4:** единый ключ (layer, record_sha256)
+некорректен для собственных записей Ledger'а (record_sha256=None
+дал бы ложный универсальный ключ (LEDGER, None) → ошибочная
+дедупликация разных LEDGER-операций). Механизмы разделены:
 
-* Ключ: `(layer, record_sha256)` — record_sha256 = identity-хеш
-  записи слоя [ФАКТ: все четыре журнала несут per-record хеш,
-  record_index монотонен → ключ уникален в рамках прогона].
+### 1.1. Реестр дедупликации входящих слой-записей (ingest dedup registry)
+
+* Область действия — ТОЛЬКО слой-записи источников:
+  layer ∈ {DECISION_STREAM, SIGNAL, RISK, POSITION} (v1; EXECUTION —
+  fail-closed до H.7.5; layer=LEDGER в реестр НЕ ПОПАДАЕТ —
+  наблюдение с layer="LEDGER" → AuditInputError: LEDGER-записи
+  создаются только операциями самого Ledger'а, generic-ingest
+  отсутствует — FAILURE AL-TF-10).
+* Ключ: `(layer, record_sha256)`, где record_sha256 — hex64,
+  ПЕРЕСЧИТАННЫЙ при наблюдении по контракту источника
+  (AUDIT_RECORD_MODEL §4 п.2) [ФАКТ: все четыре журнала несут
+  per-record хеш, record_index монотонен → ключ уникален в рамках
+  прогона]. **None НИКОГДА не является компонентом ключа**:
+  слой-запись без верифицируемого hex64 record_sha256 — структурный
+  дефект (§2 №3), а не «универсальный идентификатор».
 * Назначение: повторная доставка ТОЙ ЖЕ слой-записи (повтор элемента
   потока, replay Reader'а, повторная доставка после сбоя glue,
   повторный вызов observe_many на том же журнале) → **no-op БЕЗ новой
@@ -36,10 +59,41 @@
   AUDIT_RECORD_MODEL §4 п.2): расхождение фиксируется как
   `ledger_integrity_violation` (DUPLICATE_CONFLICT) → fail-closed.
 * Реестр — in-memory состояние Ledger'а, полностью восстанавливается
-  replay собственного журнала (каждая AuditRecord несёт layer +
-  record_sha256 → ключи выводимы детерминированно; PD-13-зеркало).
+  replay собственного журнала (каждая AuditRecord с layer ∈
+  источников несёт layer + record_sha256 hex64 → ключи выводимы
+  детерминированно; PD-13-зеркало).
 
-### 1.2. audit-chain (сам реестр «что уже отражено»)
+### 1.2. Реестр идемпотентности собственных LEDGER-операций
+
+[ПРЕДЛОЖЕНИЕ OD-15; формула и op_scope — AUDIT_RECORD_MODEL §6.1–§6.2.]
+
+* LEDGER-записи (layer=LEDGER, record_sha256=None) НЕ помещаются в
+  реестр §1.1 ни в каком виде; их идентификация — отдельный
+  детерминированный `ledger_operation_id`:
+  canonical_sha256({"ledger_operation": "AUDIT_LEDGER_OPERATION",
+  "op_kind", "op_scope"}) — вид операции + закрытая per-kind
+  устойчивая идентичность результата в рамках scope (AUDIT_RECORD_MODEL
+  §6.2); фиктивный record_sha256 НЕ создаётся.
+* Семантика: выполнение операции Ledger (reconcile/
+  reconcile_digest_only/checkpoint/инцидент) с op_id, УЖЕ присутствующим
+  в реестре → **no-op БЕЗ новой записи**: возвращается РОВНО ранее
+  записанная AuditRecord (детерминированный ответ — зеркало повторов
+  observe §2 №2). Операция с НОВЫМ op_id (изменились наблюдённые
+  наборы/digest'ы/счётчики/статус/subject) → новая LEDGER-запись.
+* Что это гарантирует: (а) две РАЗНЫЕ LEDGER-операции всегда
+  дают разные записи (scope различен → op_id различен); (б) РОВНО
+  идентичный повтор результата операции (в т.ч. после restart)
+  не создаёт дубликат аудита; (в) маскировка невозможна: у
+  инцидента в scope входят expected/actual значения — «успешная»
+  повторная сверка имеет ДРУГОЙ статус → другой op_id → новая
+  запись, инцидент остаётся в chain навсегда (append-only).
+* Реестр — in-memory, восстанавливается при recover() РОВНО из
+  chain: для каждой chain-записи layer=LEDGER op_id ПЕРЕСЧИТЫВАЕТСЯ
+  из payload по закрытым формам §6.2 (payload обязан нести полный
+  op_scope) и сверяется со значением в payload (несовпадение →
+  JOURNAL_DEFECT → fail-closed, RESET_AND_RECOVERY §3.3).
+
+### 1.3. audit-chain (ключ записей chain)
 
 * Ключ записи chain: `audit_index` (монотонный, непрерывный) +
   prev/audit-сцепка (DC-9 [ФАКТ]: «ключ идемпотентности: audit_index +
@@ -50,16 +104,17 @@
 
 | # | Ситуация | Поведение Ledger'а |
 |---|---|---|
-| 1 | новая слой-запись (ключ отсутствует) | валидация §4 AUDIT_RECORD_MODEL → append AuditRecord → занятие ключа реестра |
-| 2 | повторная доставка той же записи | no-op БЕЗ новой audit-записи (§1.1) |
-| 3 | запись слоя с невалидным record_sha256 (пересчёт не сошёлся) | запись НЕ попадает в chain; LEDGER-инцидент `ledger_integrity_violation` (LAYER_RECORD_SHA_MISMATCH); ключ реестра НЕ занимает (дефектную запись можно доставить повторно после исправления источника — PD-15-зеркало) |
+| 1 | новая слой-запись источника (ключ §1.1 отсутствует) | валидация §4 AUDIT_RECORD_MODEL → append AuditRecord → занятие ключа реестра |
+| 2 | повторная доставка той же слой-записи | no-op БЕЗ новой audit-записи (§1.1) |
+| 3 | запись слоя с невалидным record_sha256 (пересчёт не сошёлся) | запись НЕ попадает в chain; LEDGER-инцидент `ledger_integrity_violation` (LAYER_RECORD_SHA_MISMATCH; идемпотентность инцидента — §1.2: РОВНО тот же дефект повторно → no-op); ключ реестра §1.1 НЕ занимает (дефектную запись можно доставить повторно после исправления источника — PD-15-зеркало) |
 | 4 | структурно некорректная запись (нет обязательных полей слоя) | AuditInputError (класс A) — НОЛЬ эффектов, БЕЗ audit-записи |
 | 5 | слой вне enabled_layers / EXECUTION в v1 | AuditInputError (fail-closed; не тихий пропуск) — DATA_CONTRACTS §7 |
 | 6 | unknown layer / unknown kind слоя | AuditInputError (закрытые словари; TF-19-зеркало) |
-| 7 | None-запись слоя (безынстансное событие [ФАКТ]) | наблюдается verbatim: runtime_instance_id=None в AuditRecord; семантика None сохранена; audit_for(rid) её не возвращает, глобальная chain — возвращает |
-| 8 | observe при UNRECOVERED | AuditStateError (fail-closed до recover(); PD-13-зеркало «нельзя притворяться, что состояние сохранилось») |
-| 9 | observe при разрыве сцепки (prev ≠ якорю) | AuditStateError (вилка chain невозможна; HASH_CHAIN §5) |
-| 10 | слой-журнал содержит записи, которых Ledger не видел (отставание) | легально: следующий reconcile() доингестит хвост (HASH_CHAIN §6.1); chain не «перепрыгивает» сама |
+| 7 | observe с layer="LEDGER" | AuditInputError (LEDGER-записи создаются ТОЛЬКО операциями Ledger'а; в реестр §1.1 не попадают; реестр §1.2 — отдельно; AL-TF-10; корректировка PHASE 1.1 №4) |
+| 8 | None-запись слоя (безынстансное событие [ФАКТ]) | наблюдается verbatim: runtime_instance_id=None в AuditRecord; семантика None сохранена; audit_for(rid) её не возвращает, глобальная chain — возвращает |
+| 9 | observe при UNRECOVERED | AuditStateError (fail-closed до recover(); PD-13-зеркало «нельзя притворяться, что состояние сохранилось») |
+| 10 | observe при разрыве сцепки (prev ≠ якорю) | AuditStateError (вилка chain невозможна; HASH_CHAIN §5) |
+| 11 | слой-журнал содержит записи, которых Ledger не видел (отставание) | легально: следующий reconcile() доингестит хвост (HASH_CHAIN §6.1); chain не «перепрыгивает» сама |
 
 ## 3. Повторная доставка — матрица сценариев
 
@@ -68,7 +123,7 @@
 | 1 | glue повторно доставил DC-1-запись ReaderJournal (replay Reader'а) | dedup → no-op | дубликат аудита |
 | 2 | glue повторно доставил PositionJournal-запись после сбоя доставки | dedup → no-op | дубликат аудита |
 | 3 | обе доставки РАЗНЫХ записей одного layer-журнала в разном порядке | каждая наблюдается; порядок chain = порядок observe (glue обязан доставлять в T-1-порядке — DOWNSTREAM_INTEGRATION §2); reconcile() обнаружит расхождение порядка digest'ом | скрытая перестановка |
-| 4 | повторное выполнение reconcile() по неизменному журналу | доингест — пусто; digest совпал → RECONCILED + LEDGER-запись (факт сверки аудируется) | «тихая» сверка |
+| 4 | повторное выполнение reconcile() по неизменному журналу и неизменной chain | РОВНО тот же результат сверки → no-op по реестру LEDGER-операций (§1.2, OD-15): существующая запись возвращается, новая НЕ создаётся; РАЗНЫЙ результат (новые записи слоя, изменившиеся digest'ы/счётчики/статус) → новая LEDGER-запись (факт РАЗЛИЧНОЙ сверки аудируется) | «тихая» сверка; дубликат аудита |
 | 5 | полный replay прогона (N-23): тот же поток слой-записей в том же порядке | chain воспроизводится бит-в-бит: genesis, все audit_sha256, audit_index, LEDGER-записи сверки (детерминированные входы — те же результаты) | недетерминированный аудит |
 | 6 | доставка РАЗНЫХ записей с совпавшим (layer, record_sha256) | невозможна (хеш содержимого); попытка подделки хеша → пересчёт не сойдётся → §2 №3 | подмена с сохранением ключа |
 | 7 | двойной Ledger на одном прогоне (две chain) | вне контракта одного Ledger'а; обнаружение — внешнее сравнение genesis/chain (AL-TF-11); single-writer — конвенция DC-9 | fork chain |
@@ -78,7 +133,10 @@
 
 * recover() — детерминированный replay AuditJournal (PD-13-зеркало):
   верификация chain (HASH_CHAIN §4), восстановление реестра дедупа
-  (§1.1), восстановление якоря chain; БЕЗ обращения к сло-журналам
+  слой-записей (§1.1), восстановление реестра LEDGER-операций
+  (§1.2: для каждой chain-записи layer=LEDGER op_id пересчитывается
+  из payload и сверяется — несовпадение → JOURNAL_DEFECT →
+  fail-closed), восстановление якоря chain; БЕЗ обращения к слой-журналам
   (собственный журнал — единственный источник восстановления Ledger'а;
   mirror TF-11: «восстановление только из собственного журнала»).
 * Восстановление идемпотентно: повторный recover() на RECOVERED —
@@ -102,3 +160,87 @@
 входы, собственный журнал): никаких часов/сети/случайности в
 identity-путях (N-20, PD-19; AST-гейт реализации). Повтор прогона →
 бит-в-бит chain и журнал (N-23).
+
+## 7. Обязательные сценарии разделения дедуп/идемпотентности
+(корректировка PHASE 1.1 №4)
+
+Все значения вычислены по конвенции H.2 canonical_json [ФАКТ
+validators/canonical.py]; константы-маркеры: GENESIS_MARKER
+"AUDIT_CHAIN_GENESIS", LEDGER_OP_MARKER "AUDIT_LEDGER_OPERATION".
+
+### Сценарий 1 — повторно поступила одна и та же исходная запись
+
+Вход: DC-1-запись ReaderJournal (record_index=4, kind="decision",
+source="READER", runtime_instance_id="rti_demo_a",
+event_time="2026-12-04T10:00:00Z", payload={event_id:
+"evt-2026-12-04-0007", decision_sha256:
+5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457,
+stream_epoch: 3}). Контрактный пересчёт источника (AUDIT_RECORD_MODEL
+§4 п.2):
+
+```
+record_sha256 = b0d314ed637686bb861bef73b34c3b272a1c26bfc6f1c9030d85a9d0cc8dad6f
+ключ реестра §1.1 = ("DECISION_STREAM",
+                     "b0d314ed637686bb861bef73b34c3b272a1c26bfc6f1c9030d85a9d0cc8dad6f")
+```
+
+Шаги: первая доставка → валидация + append (audit_index=k) →
+занятие ключа; вторая доставка ТОЙ ЖЕ записи (любая метка
+processing_timestamp уровня Ledger) → ключ присутствует → **no-op:
+ни новой записи chain, ни нового ключа; observe возвращает РОВНО
+ранее записанную AuditRecord**. Ожидаемое поведение дедупликации:
+дубликат аудита НЕ создан (§1.1; OD-4); record_sha256 — hex64, None
+в ключе не участвует.
+
+### Сценарий 2 — поступили две разные LEDGER-owned операции
+
+Операция 1 — reconcile(POSITION, scope=rti_demo_a), результат
+RECONCILED, observed_count=source_count=8:
+
+```
+expected_digest = c6fd03b495d895b73b2ccf9f932be3c1c48399679015679311828ee732e7624a
+actual_digest   = 4e0dfc4c03befd81240b5d14386daecf3aaf3f56bc71c1ca53945bf8fc3a41ba
+op_scope_1 = {layer: "POSITION", runtime_instance_id: "rti_demo_a",
+              status: "RECONCILED", expected_digest, actual_digest,
+              observed_count: 8, source_count: 8}
+ledger_operation_id = 0daa806d724b6a83ba26616861afdfdc7814d56cb814324a291113dc11a70af7
+```
+
+Операция 2 — checkpoint() при audit_index=12:
+
+```
+audit_digest = 513e568cde2d05191aa336c010510b3737843d49c200c8011e62f8ec70ce1c27
+op_scope_2 = {audit_index: 12, audit_digest}
+ledger_operation_id = bb71209c50b2cbffed963812538e7bc10c85360ff9f80db5d92eaaac9f2a980e
+```
+
+Шаги: op_id_1 отсутствует в реестре §1.2 → append
+ledger_reconciliation (audit_index=k); op_id_2 ≠ op_id_1 (разные
+op_kind/op_scope) → append ledger_chain_checkpoint (audit_index=k+1).
+Ожидаемое поведение: ОБЕ операции записаны; ни одна не коснулась
+реестра §1.1; ключ (LEDGER, None) НЕ СОЗДАЁТСЯ ни на каком шаге
+(корректировка PHASE 1.1 №4); record_sha256 обеих записей = None
+(OD-3), целостность — audit_sha256 цепочки.
+
+### Сценарий 3 — restart, ранее обработанная LEDGER-owned операция поступила повторно
+
+Шаги: (1) до restart: chain содержит ledger_chain_checkpoint с
+op_id = bb71209c50b2…980e (сценарий 2); (2) restart: recover()
+восстанавливает реестр §1.2 РОВНО из chain — для каждой LEDGER-записи
+op_id пересчитывается из payload (формы §6.2) и сверяется →
+реестр = {op_id_reconciliation, op_id_checkpoint}; (3) после
+восстановления та же операция поступает повторно (повторный вызов
+checkpoint() при НЕИЗМЕННОЙ chain: audit_index=12 и
+audit_digest=513e568c…1c27 не сменились → op_scope идентичен →
+op_id = bb71209c…980e).
+
+Результат: op_id найден в реестре → **no-op: новая запись НЕ
+создаётся, возвращается существующая AuditRecord**; дубликат аудита
+исключён. Контраст: если chain изменилась (появились новые записи →
+новый audit_index/audit_digest) — op_scope различен → новая запись
+checkpoint (корректный новый факт, не дубликат). Механизм
+сохранения/восстановления: op_id хранится в payload записи chain
+(самодостаточность AuditJournal) и детерминированно пересчитывается
+при recover() — никакого отдельного хранилища не требуется
+(PD-13-зеркало). Фиктивный record_sha256 не создаётся ни на каком
+шаге (OD-3/OD-15; AL-6).

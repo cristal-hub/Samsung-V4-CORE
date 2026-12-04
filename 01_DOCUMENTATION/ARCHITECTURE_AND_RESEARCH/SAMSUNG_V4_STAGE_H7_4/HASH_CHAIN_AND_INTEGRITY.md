@@ -1,8 +1,17 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # HASH_CHAIN_AND_INTEGRITY — HASH-CHAIN, ЦЕЛОСТНОСТЬ, СВЕРКА DIGEST
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
+№1 (audit_sha256 только через проекцию P-ID; точные контрактные
+композиции digest() источников — §6.1), №3 (H6 DecisionJournal —
+внешний digest-only источник и контракт результата сверки — §6.2),
+№4 (LEDGER-операции — идемпотентность по ledger_operation_id,
+§6.1 п.4 — OD-15).
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…` — diff базы содержит ТОЛЬКО добавление каталога
+SAMSUNG_V4_STAGE_H7_4/).
 **Статус:** реализует DC-9 [ФАКТ: «prev_audit_sha256 — цепочка хешей
 (tamper-evident)»] и N-10 [ФАКТ: «сверяет digest'ы журналов слоёв»];
 PD-19 (глобальная цепочка — собственность ТОЛЬКО Ledger'а; слои
@@ -19,7 +28,7 @@ bit-for-bit replay). Прецеденты [ФАКТ]: canonical_sha256
 |---|---|
 | Tamper-evident | каждая запись несёт prev_audit_sha256 (= audit_sha256 предыдущей) и собственный audit_sha256; изменение ЛЮБОГО исторического поля ломает ВСЮ последующую chain |
 | Append-only | AuditJournal не предоставляет ни одной операции изменения/удаления (mirror [ФАКТ] принятых журналов: приватный список, наружу — только tuple-копии) |
-| Детерминизм | genesis и все хеши — чистые функции содержимого + run_identity; никаких часов/случайности/UUID (V-9=B, PD-19, N-20) |
+| Детерминизм | genesis и все хеши — чистые функции содержимого + run_identity; никаких часов/случайности/UUID (V-9=B, PD-19, N-20); identity-хеши Ledger'а вычисляются ТОЛЬКО через проекцию P-ID (AUDIT_RECORD_MODEL §3) — processing_timestamp исключён рекурсивно на всех уровнях, поэтому метки наблюдения не влияют на chain |
 | Bit-for-bit replay (N-23) | повторный прогон одного и того же потока слой-записей воспроизводит chain бит-в-бит (включая genesis) |
 | Single-writer | единственный писатель chain — AuditLedger (DC-9 [ФАКТ]); «вторая цепочка» того же прогона = инцидент (FAILURE AL-TF-11) |
 
@@ -49,8 +58,14 @@ genesis_sha256 = canonical_sha256({
 ```
 record[k].prev_audit_sha256 == record[k-1].audit_sha256   (РОВНО)
 record[0].prev_audit_sha256 == genesis_sha256             (РОВНО)
-record[k].audit_sha256 == canonical_sha256(identity_payload(record[k]))
+record[k].audit_sha256 == canonical_sha256(project_identity(identity_payload(record[k])))
 ```
+
+(корректировка PHASE 1.1 №1: audit_sha256 каждой записи
+вычисляется ТОЛЬКО по проекции P-ID — AUDIT_RECORD_MODEL §3;
+prev_audit_sha256 следующей записи = РОВНО этому значению, поэтому
+детерминизм хешей распространяется на всю chain — метки
+наблюдения не «протекают» в сцепку.)
 
 Никаких исключений и «перепрыгиваний»: любая невязка =
 CHAIN_VIOLATION_REASONS-код (DATA_CONTRACTS §6) → fail-closed.
@@ -66,6 +81,8 @@ CHAIN_VIOLATION_REASONS-код (DATA_CONTRACTS §6) → fail-closed.
    GENESIS_MISMATCH).
 4. Для k ≥ 1: prev-сцепка (иначе PREV_LINK_MISMATCH на позиции k).
 5. audit_sha256 каждой записи пересчитывается по identity-payload
+   через ЕДИНУЮ проекцию P-ID (AUDIT_RECORD_MODEL §3; то же правило,
+   что при создании — иначе невозможно однозначное восстановление)
    (иначе AUDIT_SHA_MISMATCH на позиции k).
 6. Всё сошлось → ChainVerificationReport{status=VERIFIED}.
 
@@ -96,39 +113,110 @@ count()/count_for(rid)/digest()/digest_for(rid) [ФАКТ — все четыр�
 журнала]):
 
 1. **Доингест хвоста:** все записи источника, ещё не отражённые в
-   chain (dedup по (layer, record_sha256)), наблюдаются через
+   chain (dedup по (layer, record_sha256) — реестр ТОЛЬКО слой-
+   записей, IDEMPOTENCY §1.1), наблюдаются через
    observe_many (IDEMPOTENCY §2) — устраняет ложные расхождения из-за
    простого отставания наблюдения.
 2. **Проверка полноты:** source.count() (или count_for(rid)) ==
    observed_count Ledger'а; расхождение → MISMATCH_COUNT +
    `ledger_completeness_violation`.
 3. **Проверка digest:** source.digest() (или digest_for(rid)) ==
-   canonical_sha256 последовательности identity-форм наблюдённых
-   записей слоя, хранимых Ledger'ом (bit-for-bit порядок). Расхождение
+   digest, пересчитанный Ledger'ом по СВОИМ наблюдённым записям
+   слоя РОВНО по контрактной композиции digest() ИСТОЧНИКА
+   (таблица ниже; bit-for-bit порядок). Применение проекции P-ID
+   к этой сверке ЗАПРЕЩЕНО (корректировка PHASE 1.1 №1 п.4 —
+   проверка источника идёт по контракту источника). Расхождение
    → MISMATCH_DIGEST + `ledger_digest_mismatch` — аудит-инцидент
    [ФАКТ DC-9]; никакого «тихого исправления» ни в одну сторону
    (Ledger не правит слой-журнал, слой-журнал не правит Ledger).
 4. Результат — ReconciliationReport (AL-3) + LEDGER-запись
-   `ledger_reconciliation` (факт сверки аудируется всегда — и успех
-   тоже).
+   `ledger_reconciliation` (факт сверки аудируется — успех и
+   инцидент; РОВНО идентичный повтор результата сверки — no-op
+   по реестру LEDGER-операций, IDEMPOTENCY §1.2 — [ПРЕДЛОЖЕНИЕ
+   OD-15]).
+
+**Точные контрактные композиции digest() источников** (Ledger
+пересчитывает ожидаемый digest ТОЛЬКО так, по verbatim-записям,
+хранённым в AuditRecord.payload [ФАКТ record_identity_payload
+соответствующих журналов]):
+
+| Источник | Композиция record_identity_payload (элемента последовательности) | Вход в digest? |
+|---|---|---|
+| ReaderJournal (DECISION_STREAM) | ПОЛНАЯ запись минус ключ processing_timestamp: {record_index, kind, source, runtime_instance_id, event_time, payload, record_sha256} — record_sha256 ВХОДИТ [ФАКТ decision_stream/journal.py:74-80,159-166] | да |
+| SignalJournal | полная запись минус processing_timestamp: {record_index, kind, runtime_instance_id, payload, record_sha256} [ФАКТ signal_interpretation/journal.py] | да |
+| RiskJournal | полная запись минус processing_timestamp: {record_index, kind, runtime_instance_id, payload, record_sha256} [ФАКТ risk_gate/journal.py] | да |
+| PositionJournal | ЯВНАЯ 6-полевая форма: {record_index, kind, source, runtime_instance_id, event_time, payload} — record_sha256 НЕ входит [ФАКТ virtual_position/journal.py:40-53,149-159] | нет |
+
+digest = canonical_sha256(список identity-форм записей в порядке
+record_index); digest_for(rid) — то же по записям экземпляра.
+Обе композиции не зависят от меток наблюдения (Reader/Signal/Risk —
+по построению композиции; Position — по явному составу), поэтому
+сверка детерминированна. Для POSITION ожидаемый digest зависит от
+verbatim-содержимого payload (включая метку уровня перехода,
+входящую в контрактный состав слоя [ФАКТ model.py as_dict]) — при
+наблюдении той же layer-последовательности бит-в-бит digest
+совпадает bit-for-bit; расхождение хранимых данных и источника
+выявляется как MISMATCH_DIGEST.
 
 ### 6.2. Scope сверки
 
-| Слой | Источник | digest-метод [ФАКТ] |
+| Слой/источник | Статус | digest-метод [ФАКТ] |
 |---|---|---|
-| DECISION_STREAM | ReaderJournal | digest()/digest_for(rid) (journal.py:159-172) |
-| SIGNAL | SignalJournal | digest()/digest_for(rid) (journal.py:156-165) |
-| RISK | RiskJournal | digest()/digest_for(rid) (journal.py:176-185) |
-| POSITION | PositionJournal | digest()/digest_for(rid) (journal.py:149-159) |
-| EXECUTION | — | резерв H.7.5 |
+| DECISION_STREAM (H.7.0 ReaderJournal) | слой AUDIT_LAYERS — полный ингест | digest()/digest_for(rid) (journal.py:159-172) |
+| SIGNAL (H.7.1 SignalJournal) | слой AUDIT_LAYERS — полный ингест | digest()/digest_for(rid) (journal.py:156-165) |
+| RISK (H.7.2.5 RiskJournal) | слой AUDIT_LAYERS — полный ингест | digest()/digest_for(rid) (journal.py:176-185) |
+| POSITION (H.7.3.1 PositionJournal) | слой AUDIT_LAYERS — полный ингест | digest()/digest_for(rid) (journal.py:149-159) |
+| EXECUTION | резерв H.7.5 | — |
 | LEDGER | AuditJournal | digest() — самосверка chain (verify_chain §4) |
+| H.6 DecisionJournal | ВНЕШНИЙ digest-only источник — НЕ слой AUDIT_LAYERS, записи в chain НЕ входят | digest()/digest_for(rid) (decision_journal.py:199-205) — сверка БЕЗ ингеста |
 
-Digest-only источник: H.6 DecisionJournal (digest()
-[ФАКТ decision_journal.py:199-205]) — сверка БЕЗ ингеста записей
-(reconcile_digest_only: сравнение digest источника с digest,
-предоставленным владельцем/из отчёта прогона) — [ПРЕДЛОЖЕНИЕ OD-10].
-Причина: записи DecisionJournal не несут per-record record_sha256
-[ФАКТ], verbatim-ингест нарушил бы модель §4 AUDIT_RECORD_MODEL.
+**Корректировка PHASE 1.1 №3 — три РАЗЛИЧНЫЕ сущности:**
+(а) H.6 DecisionJournal — ВНЕШНИЙ digest-only источник проверки
+(вне AUDIT_LAYERS; идентификация в отчётах/LEDGER-записях —
+source_id="DECISION_JOURNAL", закрытый словарь DIGEST_ONLY_SOURCES
+— DATA_CONTRACTS §8); (б) H.7.0 Decision Stream Reader —
+ПОЛНОЦЕННЫЙ слой AUDIT_LAYERS под именем DECISION_STREAM (его
+записи ингестируются verbatim — AUDIT_RECORD_MODEL §7); (в) H.7.4
+Audit Ledger — единственный владелец глобальной chain. Смешение
+этих ролей запрещено: H.6 не объявляется слоем AUDIT_LAYERS и
+его записи не попадают в chain; слой DECISION_STREAM относится
+только к H.7.0.
+
+**Документальный контракт результата digest-only сверки H.6
+(reconcile_digest_only — [ПРЕДЛОЖЕНИЕ OD-10]):**
+
+* Идентификация источника: source_id="DECISION_JOURNAL";
+  layer отчёта = None (НЕ значение AUDIT_LAYERS).
+* Scope: runtime_instance_id — str → digest_for(rid)
+  [ФАКТ decision_journal.py:203-205]; None → digest() всего
+  журнала [ФАКТ :199-201].
+* expected_digest — hex64, ПРЕДОСТАВЛЯЕТСЯ владельцем (базлайн
+  из отчёта прогона/ранее зафиксированной сверки); Ledger НЕ может
+  пересчитать ожидаемый digest H.6 из своей chain (записи H.6 не
+  ингестируются) — подмена/выдумывание значения запрещены
+  (AL-6); отсутствие базлайна → вызов невозможен (AuditInputError,
+  fail-closed; открытый вопрос №5 — OWNER_DECISION_MATRIX §3).
+* actual_digest — публичный digest()/digest_for(rid) источника;
+  None при SOURCE_UNAVAILABLE.
+* source_count — публичный count()/count_for(rid) [ФАКТ
+  decision_journal.py:193-197] — доступен и РЕПОРТУЕТСЯ всегда,
+  кроме SOURCE_UNAVAILABLE (None).
+* observed_count — None (per-record наблюдения H.6 не существует);
+  проверка MISMATCH_COUNT для digest-only в v1 НЕ применима (нет
+  входного ожидаемого счётчика; не выдумывается).
+* status ∈ RECONCILIATION_STATUSES: RECONCILED / MISMATCH_DIGEST /
+  SOURCE_UNAVAILABLE.
+* Описание расхождения — СТРУКТУРНОЕ (без свободного текста,
+  N-20): пара (expected_digest, actual_digest) + source_count +
+  статус; инцидент дублируется LEDGER-записью ledger_reconciliation
+  (layer=None, source_id="DECISION_JOURNAL") и — при MISMATCH —
+  ledger_digest_mismatch (AUDIT_RECORD_MODEL §6).
+* Идемпотентность результата — как у всех LEDGER-операций
+  (IDEMPOTENCY §1.2, OD-15).
+
+Причина digest-only: записи DecisionJournal не несут per-record
+record_sha256 [ФАКТ], verbatim-ингест нарушил бы модель
+§4 AUDIT_RECORD_MODEL; H.6 НЕ изменяется ради Ledger (AL-4/AL-5).
 
 ### 6.3. Правила отказа сверки
 
@@ -136,7 +224,10 @@ Digest-only источник: H.6 DecisionJournal (digest()
   источника) → инцидент-запись + статус SOURCE_UNAVAILABLE;
   продолжение обработки НЕ запрещено (Ledger — пассивный наблюдатель),
   но инцидент не «тихо» исчезает — он в chain навсегда.
-* Повторная сверка после инцидента: новая LEDGER-запись; старые записи
+* Повторная сверка после инцидента: новый РЕЗУЛЬТАТ (изменившиеся
+  digest'ы/статусы/счётчики) → новая LEDGER-запись; РОВНО
+  идентичный повтор результата — no-op (реестр LEDGER-операций,
+  IDEMPOTENCY §1.2 — OD-15); старые записи
   не переписываются (история инцидентов сохраняется).
 * Ledger НИКОГДА не подменяет digest значением-заглушкой и не
   «заполняет» недоступность нулём (None ≠ 0).

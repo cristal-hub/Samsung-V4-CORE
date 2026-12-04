@@ -1,11 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # ARCHITECTURE_REVIEW_REPORT — ОТЧЁТ АРХИТЕКТУРНОГО АУДИТА ПАКЕТА
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Метод:** перекрёстная сверка всех документов пакета между собой и с
 [ФАКТ]-источниками принятых стадий (прецедент H7_3_x_CROSS_DOCUMENT_AUDIT
-[ФАКТ]); проверка задание §6 по пунктам.
+[ФАКТ]); проверка задание §6 по пунктам; PHASE 1.1 — дополнительная
+верификация четырёх корректировок (§6).
 
 ---
 
@@ -13,16 +16,16 @@
 
 | Связка | Проверяемое | Результат |
 |---|---|---|
-| AUDIT_RECORD_MODEL ↔ DATA_CONTRACTS | состав полей AuditRecord (14), identity-payload, словари | СОГЛАСОВАНО (§2/§8 ↔ §2/§8) |
-| AUDIT_RECORD_MODEL ↔ HASH_CHAIN | genesis/сцепка/audit_sha256 | СОГЛАСОВАНО (§3 ↔ §2–§4) |
-| AUDIT_RECORD_MODEL ↔ IDEMPOTENCY | ключ дедупа; no-op-повторы; None-семантика | СОГЛАСОВАНО (§4/§5 ↔ §1.1/§2 №7) |
-| HASH_CHAIN ↔ RESET_AND_RECOVERY | verify_chain в recover(); непрерывность сквозь RESET | СОГЛАСОВАНО (§4 ↔ §3.3) |
-| PUBLIC_API ↔ HASH_CHAIN/IDEMPOTENCY | сигнатуры observe/reconcile/verify_chain/recover; JournalDigestSource | СОГЛАСОВАНО (§3/§4 ↔ профильные) |
-| DOWNSTREAM ↔ ARCHITECTURE | границы слоёв; H.7.5/H.7.6 швы | СОГЛАСОВАНО (§1–§5 ↔ §2/§4/§7) |
-| OWNER_DECISION_MATRIX ↔ остальные | OD-1…OD-14 упоминаются РОВНО в профильных документах; рекомендация OD-13 = B отражена в DOWNSTREAM §3 | СОГЛАСОВАНО (TRACEABILITY §3) |
-| IMPLEMENTATION_ROADMAP ↔ PUBLIC_API | структура пакета/модулей; группы тестов A–I | СОГЛАСОВАНО |
-| FAILURE ↔ ARCHITECTURE | AL-1…AL-14 ↔ AL-TF-01…20; TF-унаследованные | СОГЛАСОВАНО |
-| README ↔ все | карта документов; критерии завершения | СОГЛАСОВАНО |
+| AUDIT_RECORD_MODEL ↔ DATA_CONTRACTS | состав полей AuditRecord (14), доказательный payload/проекция P-ID, словари (вкл. DIGEST_ONLY_SOURCES/LEDGER_OP_MARKER) | СОГЛАСОВАНО (§2/§3/§6/§9 ↔ §2/§4/§8) |
+| AUDIT_RECORD_MODEL ↔ HASH_CHAIN | genesis/сцепка/audit_sha256 (через P-ID) | СОГЛАСОВАНО (§3 ↔ §2–§4) |
+| AUDIT_RECORD_MODEL ↔ IDEMPOTENCY | ключ дедупа слой-записей (hex64); реестр LEDGER-операций (op_id §6.1–§6.2); запрет (LEDGER, None); None-семантика | СОГЛАСОВАНО (§6/§9 ↔ §1.1/§1.2/§2 №7) |
+| HASH_CHAIN ↔ RESET_AND_RECOVERY | verify_chain в recover() (P-ID); восстановление обоих реестров; непрерывность сквозь RESET | СОГЛАСОВАНО (§4/§6 ↔ §3.3/§3.4) |
+| PUBLIC_API ↔ HASH_CHAIN/IDEMPOTENCY | сигнатуры observe/reconcile/reconcile_digest_only/verify_chain/recover/audit_summary; JournalDigestSource + digest-only протокол | СОГЛАСОВАНО (§3/§4 ↔ профильные) |
+| DOWNSTREAM ↔ ARCHITECTURE | границы слоёв; трёхсущностное разграничение H.6/H.7.0/H.7.4; сводки v1 (OD-13=B); H.7.5/H.7.6 швы | СОГЛАСОВАНО (§1/§3 ↔ §1 п.5/§4/§7) |
+| OWNER_DECISION_MATRIX ↔ остальные | OD-1…OD-15 упоминаются РОВНО в профильных документах; OD-13=B отражена в DOWNSTREAM §3/PUBLIC_API §3/ARCHITECTURE §1; OD-15 — AUDIT_RECORD_MODEL §6/IDEMPOTENCY §1.2 | СОГЛАСОВАНО (TRACEABILITY §3/§5) |
+| IMPLEMENTATION_ROADMAP ↔ PUBLIC_API | структура пакета/модулей; группы тестов A–I (вкл. P-ID/реестры/observe("LEDGER")) | СОГЛАСОВАНО |
+| FAILURE ↔ ARCHITECTURE | AL-1…AL-14 ↔ AL-TF-01…22; TF-унаследованные | СОГЛАСОВАНО |
+| README ↔ все | карта документов; сводка корректировок §6; критерии завершения | СОГЛАСОВАНО |
 
 ## 2. Отсутствие противоречий контрактам предыдущих этапов (проверка §6.2)
 
@@ -33,10 +36,12 @@
 | PD-19: VPM без глобальных цепочек; ancestry | Ledger не пересчитывает слой-хеши; VPM не знает о Ledger | СОВМЕСТИМО |
 | DOWNSTREAM_INTEGRATION §3 H.7.3 (4 требования к Ledger) | п.1 layer=POSITION/record_kind/record_sha256 — AUDIT_RECORD_MODEL §5/§7; п.2 digest-сверка — HASH_CHAIN §6; п.3 единственный писатель — AL-1; п.4 protocol_violation/position_recovery_completed как обычные записи — AUDIT_RECORD_MODEL §5 | СОВМЕСТИМО |
 | AUDIT_AND_EVENT_MODEL §7 (экспорт — H.7.6) | v1 без I/O | СОВМЕСТИМО |
-| DC-2 (а)(б)(в) зеркала [ФАКТ] | RESET-записи слоёв верbatim; journal не очищается | СОВМЕСТИМО |
+| DC-2 (а)(б)(в) зеркала [ФАКТ] | RESET-записи слоёв verbatim; journal не очищается | СОВМЕСТИМО |
 | C-1…C-10 gate [ФАКТ] | Ledger — не участник; не подменяет gate | СОВМЕСТИМО (RESET_AND_RECOVERY §4) |
 | IDEMPOTENCY_REPLAY_AND_RESET §1.3 (H.7.3) (таблица upstream-ключей) | Ledger добавляет СВОИ ключи (chain/dedup), не переопределяя upstream | СОВМЕСТИМО |
-| Названия/kinds слоёв (ReaderJournal 7 / SignalJournal 4 / RiskJournal 5 / PositionJournal 7 [ФАКТ]) | per-kind таблица — только существующие значения | СОВМЕСТИМО (проверено по коду базы 9659dec) |
+| Названия/kinds слоёв (ReaderJournal 7 / SignalJournal 4 / RiskJournal 5 / PositionJournal 7 [ФАКТ]) | per-kind таблица — только существующие значения | СОВМЕСТИМО (проверено по коду базы 1af7d383; дерево кода идентично 9659dec) |
+| DecisionJournal публичный API [ФАКТ decision_journal.py: all_records/journal_for/count/count_for/digest/digest_for] | digest-only контракт использует ТОЛЬКО реально существующие методы; новых требований к H.6 нет; записи H.6 не ингестируются | СОВМЕСТИМО (корректировка №3) |
+| Контрактные композиции record_sha256/digest() журналов [ФАКТ-код] | AUDIT_RECORD_MODEL §4 п.2 и HASH_CHAIN §6.1 воспроизводят их ТОЧНО (Reader/Signal/Risk — «вся запись минус processing_timestamp» вкл. record_sha256; Position — 6-полевая форма без record_sha256; Signal/Risk base — 4 поля) | СОВМЕСТИМО (корректировка №1 п.4 — проверка по контракту источника) |
 
 ## 3. Отсутствие изменения защищённых решений (проверка §6.3)
 
@@ -67,30 +72,186 @@
 * Однозначность реализации: состав полей/словарей закрыт; сигнатуры
   API приведены; алгоритмы (genesis/сцепка/верификация/сверка/replay)
   пошаговые; per-kind таблица извлечения конкретна до имён полей
-  [ФАКТ]; открытые позиции РОВНО OD-1…OD-14 помечены.
-* Traceability: требование → документ → контракт (TRACEABILITY §1–§4)
-  — двустороннее покрытие всех пунктов задания §2/§3/§4/§5/§6/§7/§8/§9.
+  [ФАКТ]; открытые позиции РОВНО OD-1…OD-15 помечены.
+* Traceability: требование → документ → контракт (TRACEABILITY §1–§5)
+  — двустороннее покрытие всех пунктов задания §2/§3/§4/§5/§6/§7/§8/§9
+  и четырёх корректировок PHASE 1.1.
 
 ## 5. Замечания и ограничения аудита
 
-1. Рекомендация OD-13 — консервативная (минимальные сводки v1);
-   расширение — владелец.
+1. OD-13 — вариант B закреплён во всём пакете (направление задано
+   корректировкой PHASE 1.1 №2); расширение сводок — владелец
+   (вопрос №6).
 2. Digest-only сверка H.6 не даёт per-record гарантий (фиксировано в
-   FAILURE §4 п.4) — это следствие [ФАКТ-формы DecisionJournal], не
-   дефект архитектуры.
+   FAILURE §4 п.4; AL-TF-22) — это следствие [ФАКТ-формы
+   DecisionJournal], не дефект архитектуры; H.6 не изменяется.
 3. Фактические payload-формы диагностических kinds (protocol_violation
    и т.п.) позиционируются правилом «поле присутствует → извлечь;
    нет → None»; точная per-kind конкретизация этих позиций входит в
    ТЗ реализации (по коду реализации H.7.3.1) — расширение таблицы
    потребует решения владельца только при добавлении НОВЫХ kinds.
-4. Аудит выполнен на текстовом уровне фазы 1; реализационные проверки
-   (AST/тесты) — предмет будущего ТЗ реализации (IMPLEMENTATION_ROADMAP
-   §2 группа G).
+4. Аудит выполнен на текстовом уровне фазы 1.1; реализационные проверки
+   (AST/тесты/воспроизведение примеров в коде) — предмет будущего
+   ТЗ реализации (IMPLEMENTATION_ROADMAP §2 группы A/C/H).
 
-## 6. Вердикт
+## 6. PHASE 1.1 CORRECTION VERIFICATION
+
+### 6.1. Замечание №1 — processing_timestamp и детерминированность hash chain
+
+* Исходное противоречие: processing_timestamp объявлен неидентификационным,
+  но не было определено, исключается ли он РЕКУРСИВНО из вложенного
+  payload перед расчётом хешей; AuditRecord сохраняет слой-запись
+  целиком (метки встречаются на 3 уровнях для POSITION [ФАКТ
+  model.py as_dict]) → одинаковое событие в разное время потенциально
+  давало бы разные audit_sha256 и разные chain.
+* Исправление: введено ЕДИНОЕ правило P-ID (AUDIT_RECORD_MODEL §3):
+  доказательный payload сохраняет ВСЕ исходные значения (не удаляются,
+  не переписываются); identity projection рекурсивно исключает РОВНО
+  ключ processing_timestamp на всех уровнях вложенности; остальные
+  поля не исключаются автоматически; audit_sha256 =
+  canonical_sha256(project_identity(identity_payload)); РОВНО то же
+  правило при создании/recovery/replay/reconciliation; слой-проверка
+  record_sha256 и ожидаемые digest() источников вычисляются по
+  контрактным композициям ИСТОЧНИКОВ (без P-ID) — AUDIT_RECORD_MODEL
+  §4 п.2; HASH_CHAIN §6.1 (таблица композиций).
+* Документы: AUDIT_RECORD_MODEL (§2/§3/§4/§10; примеры A/B/C с
+  конкретными входами, преобразованиями и вычисленными SHA-256);
+  HASH_CHAIN_AND_INTEGRITY (§1/§3/§4/§6.1); DATA_CONTRACTS_H7_4
+  (§2/§4/§9); ARCHITECTURE_H7_4 (§6); FAILURE (AL-TF-12/AL-TF-21);
+  RESET_AND_RECOVERY (§3.3/§3.4 №2); IDEMPOTENCY (§6).
+* Способ проверки: примеры §10 воспроизводимы любым исполнителем
+  (конвенция canonical_json H.2 [ФАКТ] + правило P-ID; значения:
+  A — audit_sha256 одинаков при разных метках (b6cf55d4…91c9 оба
+  прогона); B — проекция идентична при разных метках двух уровней,
+  0 вхождений подстроки в проекции при 3 в доказательной записи;
+  C — изменение event_id меняет слой-хеш (0c94ef81…aa94 →
+  433ec064…c662), audit_sha256 (b6cf55d4…91c9 → c38c76a3…9b9b) и
+  выявляется PREV_LINK_MISMATCH при подмене в chain).
+* Остаточные ограничения: метки processing_timestamp сознательно вне
+  хеш-покрытия (V-9=B ratified) — tamper-evidence меток не хеш-
+  механический (AL-TF-21, остаточный риск §4 п.6); интерпретация
+  «event_time входит в identity-представление» — открытый вопрос №4
+  (OWNER_DECISION_MATRIX §3), не скрытое предположение.
+
+### 6.2. Замечание №2 — OD-13: состав v1 публичного API
+
+* Исходное противоречие: OWNER_DECISION_MATRIX OD-13 = вариант B
+  («только audit_summary»), но DOWNSTREAM_INTEGRATION §3 описывал в
+  v1 одновременно position_accounting_summary() с агрегированием
+  realized PnL/fees.
+* Исправление: во всех документах зафиксирован вариант B (направление
+  задано владельцем): v1 — РОВНО audit_summary() (сигнатура и состав
+  добавлены в PUBLIC_API §3, где сводки ранее отсутствовали вовсе);
+  position_accounting_summary выведен из обязательного API v1 в
+  deferred scope будущей отдельной фазы; расчёт/агрегирование
+  realized PnL/fees в v1 отсутствуют; контракты VPM не изменяются.
+* Документы: OWNER_DECISION_MATRIX (OD-13 со статусом; открытый
+  вопрос №6); PUBLIC_API_AND_DEPENDENCIES (§3); DOWNSTREAM_INTEGRATION
+  (§3 — переписан); ARCHITECTURE_H7_4 (§1 п.5); DATA_CONTRACTS_H7_4
+  (заголовок/согласование); IMPLEMENTATION_ROADMAP (§1); README (§1/§2/§6);
+  TRACEABILITY (§3/§5).
+* Способ проверки: сквозной поиск по всем 15 документам пакета (метод
+  и результаты — CHANGE_REPORT §3): упоминания
+  position_accounting_summary существуют ТОЛЬКО в контексте
+  deferred scope; ни один документ не подразумевает его в
+  обязательном API v1.
+* Остаточные ограничения: возврат accounting-сводки — решение
+  владельца (открытый вопрос №6); торговые вычисления остаются
+  запрещены (N-10) независимо от решения.
+
+### 6.3. Замечание №3 — H6 DecisionJournal и границы AUDIT_LAYERS
+
+* Исходное противоречие: OD-10 предлагал digest-only сверку для H.6,
+  но словарь AUDIT_LAYERS содержит DECISION_STREAM, и документы
+  не разграничивали H.6 DecisionJournal / H.7.0 Decision Stream /
+  записи, реально входящие в глобальную chain; контракт результата
+  digest-only проверки не был определён.
+* Исправление: (а) введено трёхсущностное разграничение — H.6
+  DecisionJournal = ВНЕШНИЙ digest-only источник проверки (вне
+  AUDIT_LAYERS; записи в chain НЕ входят; идентификация
+  source_id="DECISION_JOURNAL" через закрытый словарь
+  DIGEST_ONLY_SOURCES — DATA_CONTRACTS §8); H.7.0 Decision Stream
+  Reader = ПОЛНОЦЕННЫЙ слой AUDIT_LAYERS под именем DECISION_STREAM
+  (полный verbatim-ингест); H.7.4 Audit Ledger = единственный владелец
+  chain; (б) определён документальный контракт результата digest-only
+  сверки (HASH_CHAIN §6.2): идентификация (source_id; layer=None),
+  scope (digest()/digest_for(rid) [ФАКТ decision_journal.py]),
+  expected_digest (базлайн владельца — Ledger не выдумывает),
+  actual_digest, доступный count()/count_for(rid) [ФАКТ] как
+  source_count, статус из закрытого словаря, СТРУКТУРНОЕ описание
+  расхождения (без свободного текста); observed_count=None для
+  digest-only (не выдумывается); (в) публичный API H.6 зафиксирован
+  РОВНО по коду (all_records/journal_for/count/count_for/digest/
+  digest_for) — новые методы H.6 НЕ требуются.
+* Документы: HASH_CHAIN_AND_INTEGRITY (§6.2); DOWNSTREAM_INTEGRATION
+  (§1 — переписан; §6); AUDIT_RECORD_MODEL (§7); DATA_CONTRACTS_H7_4
+  (§5/§8/§9); ARCHITECTURE_H7_4 (§4); PUBLIC_API_AND_DEPENDENCIES
+  (§3/§4); RESET_AND_RECOVERY (§2); FAILURE (AL-TF-22);
+  OWNER_DECISION_MATRIX (открытый вопрос №5); README (§5/§6);
+  TRACEABILITY (§3/§5).
+* Способ проверки: сопоставление с decision_journal.py базы 1af7d383
+  (дерево кода идентично 9659dec) — все упомянутые методы существуют,
+  ни один не выдуман; сквозной поиск: DECISION_STREAM нигде не
+  описан как источник записей H.6; H.6 нигде не объявлен слоем
+  AUDIT_LAYERS.
+* Остаточные ограничения: per-record гарантии для H.6 невозможны без
+  изменения H.6 (запрещено) — OD-10/B-альтернатива сохранена;
+  происхождение базлайна expected_digest — открытый вопрос №5
+  (OWNER_DECISION_MATRIX §3); AL-TF-22 описывает последствия
+  некорректного базлайна.
+
+### 6.4. Замечание №4 — собственные LEDGER-записи и idempotency
+
+* Исходное противоречие: единый dedup-ключ (layer, record_sha256) при
+  record_sha256=None для LEDGER-записей давал бы ложный универсальный
+  ключ (LEDGER, None) → ошибочная дедупликация разных LEDGER-операций.
+* Исправление: два независимых механизма (IDEMPOTENCY §1): (A) дедуп
+  входящих слой-записей — ключ (layer, record_sha256 hex64), ТОЛЬКО
+  слой-источники; None НИКОГДА не компонент ключа; observe("LEDGER")
+  → AuditInputError (LEDGER-записи создаются только операциями
+  Ledger'а); (B) идемпотентность собственных LEDGER-операций —
+  отдельный детерминированный `ledger_operation_id =
+  canonical_sha256({LEDGER_OP_MARKER, op_kind, op_scope})` с закрытыми
+  per-kind op_scope формами (AUDIT_RECORD_MODEL §6.1–§6.2),
+  сохраняется в payload записи chain и восстанавливается/сверяется
+  при recover(); РОВНО идентичный повтор результата операции → no-op
+  с возвратом существующей записи; фиктивный record_sha256 НЕ
+  создаётся (record_sha256=None — OD-3). Сценарии §7.1–§7.3 с
+  конкретными данными и вычисленными op_id.
+* Документы: IDEMPOTENCY_AND_REPLAY (§1.1/§1.2/§1.3/§2 №7/§3 №4/§4/
+  §7); AUDIT_RECORD_MODEL (§2/§6/§9); DATA_CONTRACTS_H7_4 (§1/§8);
+  ARCHITECTURE_H7_4 (AL-9/§8); PUBLIC_API_AND_DEPENDENCIES (§3);
+  RESET_AND_RECOVERY (§3.3/§3.4 №8); FAILURE (AL-TF-03/10/17/20);
+  OWNER_DECISION_MATRIX (OD-15); IMPLEMENTATION_ROADMAP (§2/§4);
+  TRACEABILITY (§3/§5); README (§2/§6).
+* Способ проверки: сценарии §7 воспроизводимы (конвенция H.2;
+  op_id сценариев 2/3: 0daa806d…0af7 и bb71209c…980e — при РОВНО
+  указанных op_scope); сквозной поиск: ни один документ больше не
+  описывает LEDGER-записи как участников дедуп-реестра слой-записей;
+  ключ (LEDGER, None) нигде не допустим.
+* Остаточные ограничения: семантика «каждая сверка — отдельная
+  запись» сужена до «каждый РАЗЛИЧНЫЙ результат сверки — отдельная
+  запись» (HASH_CHAIN §6.1 п.4; FAILURE AL-TF-20 пересказаны) —
+  следствие OD-15/A; OD-15 — PROPOSED (не выдаётся за принятый
+  контракт), альтернативы и последствия — в OWNER_DECISION_MATRIX.
+
+### 6.5. Междокументная согласованность после корректировок
+
+* Проведён сквозной поиск по всем 15 документам пакета (метод и
+  перечень проверенных шаблонов — CHANGE_REPORT §3): старые
+  формулировки заменены РОВНО во всех местах; «исправление
+  одного документа при устаревшей версии в другом» устранено
+  (перечень связок — §1; перечень правок — CHANGE_REPORT §2).
+* Открытые вопросы владельца ЯВНО перечислены (OWNER_DECISION_MATRIX
+  §3 №1–№8) — ни одно нерешённое положение не скрыто за
+  предположением; новые предложения помечены [ПРЕДЛОЖЕНИЕ OD-x].
+
+## 7. Вердикт
 
 Пакет согласован, противоречий принятым контрактам не выявлено,
-защищённые решения не затронуты, сценарии отказа полны, неявных
-fallback нет, реализация однозначна (при ратификации OD-1…OD-14),
-traceability полна. Статус: READY FOR OWNER REVIEW — реализация H.7.4
+защищённые решения не затронуты (четыре замечания PHASE 1 устранены
+— §6), сценарии отказа полны (вкл. AL-TF-21/22), неявных fallback нет,
+реализация однозначна (при ратификации OD-1…OD-15 и решении открытых
+вопросов №1–№8), traceability полна (вкл. §5 TRACEABILITY_MATRIX).
+Статус: READY FOR OWNER REVIEW — H7.4 PHASE 1.1; реализация H.7.4
 не начинается без отдельного согласования владельца (задание §9).

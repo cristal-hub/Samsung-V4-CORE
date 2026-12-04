@@ -1,10 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1: ARCHITECTURE)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ H.7.4 (BLUEPRINT ДЛЯ ТЗ РЕАЛИЗАЦИИ)
 
 **Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `9659deccef9ae173b68a3744070da09b42f1443d`.
+**PHASE 1.1:** план согласован с корректировками №1–№4: P-ID в
+группах A/H; digest-only H.6 (внешний источник) в группе B; реестры
+§1.1/§1.2 и observe("LEDGER") в группах C/G/I; сводка v1 —
+только audit_summary (OD-13=B); OD-1…OD-15 — prerequisite.
+**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
+= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
+`9659dec…`).
 **Статус:** roadmap для БУДУЩЕГО ТЗ реализации H.7.4 (создаётся ТОЛЬКО
-после ратификации владельцем OD-1…OD-14 — задание §9: «Не начинать
+после ратификации владельцем OD-1…OD-15 — задание §9: «Не начинать
 реализацию H.7.4 без отдельного согласования владельца»). Зеркало
 структуры roadmap upstream [ФАКТ H6_2 IMPLEMENTATION_ROADMAP
 «H.7.4 — Audit & Accounting Ledger»].
@@ -15,25 +21,25 @@
 
 | Атрибут | Содержание |
 |---|---|
-| Назначение | единый append-only аудит DC-9; сверка digest'ов журналов всех слоёв; сводки учёта (минимальные — OD-13) |
+| Назначение | единый append-only аудит DC-9; сверка digest'ов журналов всех слоёв (+ digest-only внешний источник H.6 — OD-10); сводки учёта (v1 — РОВНО audit_summary(), OD-13=B; accounting — deferred, OWNER_DECISION_MATRIX §3 №6) |
 | Входные контракты | записи layer-журналов (ReaderJournal/SignalJournal/RiskJournal/PositionJournal [ФАКТ]) + digest API; RunIdentity (публичные поля RunSpec [ФАКТ run_registry.py:109-127]) |
-| Выходные контракты | DC-9 AuditRecord; AuditJournal; ReconciliationReport; ChainVerificationReport; сводные summary |
+| Выходные контракты | DC-9 AuditRecord; AuditJournal; ReconciliationReport (вкл. digest-only вариант с source_id); ChainVerificationReport; audit_summary() (единственная сводка v1 — OD-13=B) |
 | Новые модули | пакет `audit_ledger/`: ledger.py, journal.py, model.py, dictionaries.py, reconcile.py, errors.py, tests/ (upstream предложение [ФАКТ] расширено на journal/model/dictionaries по прецеденту virtual_position/) |
 | Зависимости | H.2 validators (canonical_sha256, immutability); layer-журналы через структурный протокол (PUBLIC_API §4); decision_stream-классы НЕ требуются в v1 (N-18 [ФАКТ]) |
-| Предварительные решения владельца | V-9=B, V-12=A [ПРИНЯТЫ H.6.2.1 — ФАКТ]; OD-1…OD-14 — ратификация ТРЕБУЕТСЯ до старта |
+| Предварительные решения владельца | V-9=B, V-12=A [ПРИНЯТЫ H.6.2.1 — ФАКТ]; OD-1…OD-15 — ратификация ТРЕБУЕТСЯ до старта (OD-13=B — направление задано корректировкой PHASE 1.1 №2; P-ID — закреплён корректировкой №1) |
 
 ## 2. Группы тестов будущей реализации (расширение upstream-матрицы [ФАКТ])
 
 | Группа | Сценарии (blueprint) | Источник требований |
 |---|---|---|
-| A — chain (tamper-evident) | genesis-детерминизм; сцепка prev/audit; verify_chain VERIFIED/BROKEN по каждой причине CHAIN_VIOLATION_REASONS; append O(1); вилка chain невозможна | HASH_CHAIN §2–§5 |
-| B — сверка digest | RECONCILED по каждому слою; искусственное расхождение → MISMATCH_DIGEST + инцидент-запись (без «тихого исправления»); digest_for(rid) по каждому rid; SOURCE_UNAVAILABLE | HASH_CHAIN §6 |
-| C — полнота | каждый доставленный элемент отражён; MISMATCH_COUNT при пропуске; дедуп: повтор → no-op (без дубликата) | IDEMPOTENCY §2–§3; upstream группа C [ФАКТ] |
+| A — chain (tamper-evident) | genesis-детерминизм; сцепка prev/audit; verify_chain VERIFIED/BROKEN по каждой причине CHAIN_VIOLATION_REASONS; append O(1); вилка chain невозможна; P-ID: записи с разными processing_timestamp (все уровни вложенности) → одинаковый audit_sha256/chain (примеры AUDIT_RECORD_MODEL §10 A/B/C — ОБЯЗАТЕЛЬНЫЙ тест-набор) | HASH_CHAIN §2–§5; AUDIT_RECORD_MODEL §3/§10 |
+| B — сверка digest | RECONCILED по каждому слою (пересчёт ожидаемого digest РОВНО по контрактным композициям HASH_CHAIN §6.1); искусственное расхождение → MISMATCH_DIGEST + инцидент-запись (без «тихого исправления»); digest_for(rid) по каждому rid; SOURCE_UNAVAILABLE; digest-only H.6: ВНЕШНИЙ источник, layer=None/source_id, source_count из count()/count_for() [ФАКТ], без выдуманных значений | HASH_CHAIN §6 |
+| C — полнота и идемпотентность | каждый доставленный элемент отражён; MISMATCH_COUNT при пропуске; дедуп слой-записей: повтор → no-op (без дубликата); РЕЕСТР LEDGER-операций: две разные операции → две записи; РОВНО идентичный повтор (в т.ч. после restart/recover) → no-op с возвратом существующей записи; сценарии IDEMPOTENCY §7.1–§7.3 — ОБЯЗАТЕЛЬНЫЙ тест-набор | IDEMPOTENCY §1–§3, §7 |
 | D — RESET/приостановка/сервисные события | RESET-записи всех слоёв в chain; chain непрерывна сквозь RESET; реестр дедупа переживает RESET; suspension/delivery_failure/evaluation-error verbatim | RESET_AND_RECOVERY §1–§2 |
 | E — независимость v1 | Ledger работает на журналах DECISION_STREAM+SIGNAL до приёмки иных слоёв (N-18 [ФАКТ]); layer=EXECUTION → fail-closed | upstream группа E [ФАКТ]; DOWNSTREAM §4 |
 | F — recovery | recover() из собственного журнала: статусы UNRECOVERED/RECOVERED_EMPTY/RECOVERED; матрица повреждений §3.4 (дыра/правка/разрыв/чужой run_identity/обрыв); повторный recover — no-op | RESET_AND_RECOVERY §3 |
-| G — boundaries/AST | запрет импортов decision_engine/H.5/сети/I/O/времени в identity; запрет записи в слой-журналы; закрытые словари (unknown → fail-closed); None-семантика | PUBLIC_API §5; прецедент групп G виртуальной позиции [ФАКТ] |
-| H — determinism/N-23 | повторный прогон одного потока записей → chain бит-в-бит; ledger_summary детерминирован | IDEMPOTENCY §5–§6 |
+| G — boundaries/AST | запрет импортов decision_engine/H.5/сети/I/O/времени в identity; запрет записи в слой-журналы; observe("LEDGER",…) → AuditInputError; закрытые словари (unknown → fail-closed); None-семантика; record_sha256=None для LEDGER без подстановок | PUBLIC_API §5; AUDIT_RECORD_MODEL §9; IDEMPOTENCY §2 №7 |
+| H — determinism/N-23 | повторный прогон одного потока записей → chain бит-в-бит; audit_summary детерминирован; пересчёт хешей при recover() идентичен созданию (P-ID — единое правило) | IDEMPOTENCY §5–§6; AUDIT_RECORD_MODEL §3 |
 | I — публичный API | контракты §3 PUBLIC_API: сигнатуры, ошибки (AuditError-иерархия), frozen-объекты, UNRECOVERED-гейты | PUBLIC_API §3/§7 |
 
 ## 3. Критерии приёмки (upstream [ФАКТ] + конкретизация)
@@ -50,11 +56,15 @@
 
 ## 4. Порядок реализации (предлагаемый; для ТЗ реализации)
 
-1. dictionaries.py + model.py (AuditRecord/RunIdentity/отчёты) —
-   после ратификации OD-1/OD-3/OD-5;
-2. journal.py (AuditJournal — зеркало PositionJournal) ;
-3. ledger.py (observe/dedup/chain — OD-2/OD-4);
-4. reconcile.py (HASH_CHAIN §6 — OD-8/OD-9/OD-10);
+1. dictionaries.py + model.py (AuditRecord/RunIdentity/отчёты;
+   словари вкл. DIGEST_ONLY_SOURCES/LEDGER_OP_MARKER; P-ID —
+   единая функция проекции) — после ратификации OD-1/OD-3/OD-5;
+2. journal.py (AuditJournal — зеркало PositionJournal; record_sha256
+   с P-ID по payload-компоненту);
+3. ledger.py (observe/dedup §1.1/реестр LEDGER-операций §1.2 —
+   OD-2/OD-4/OD-15);
+4. reconcile.py (HASH_CHAIN §6 — OD-8/OD-9/OD-10; контрактные
+   композиции digest() источников §6.1);
 5. errors.py + __init__.py экспорты;
 6. группы тестов A→B→C→D→E→F→G→H→I (каждая — отдельно прогоняемая;
    repo-wide pytest известен конфликтами сбора — прецедент H.7.3.1).
@@ -66,7 +76,7 @@
 | R-25 объём chain [ФАКТ] | append O(1); полные проходы только явные; экспорт — H.7.6 |
 | недисциплина glue (пропуски/перестановки доставки) | reconcile-сверка (полнота/digest); инциденты |
 | эволюция layer-журналов (новые kinds) | закрытые per-kind таблицы; расширение — решение владельца (N-20); unknown → fail-closed |
-| зависимость от ратификации OD-1…OD-14 | реализация блокирована до приёмки (задание §9) |
+| зависимость от ратификации OD-1…OD-15 | реализация блокирована до приёмки (задание §9) |
 
 ## 6. Защищённые компоненты
 
