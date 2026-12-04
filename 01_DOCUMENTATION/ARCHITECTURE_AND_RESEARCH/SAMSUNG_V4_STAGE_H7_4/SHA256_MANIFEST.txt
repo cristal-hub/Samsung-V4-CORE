@@ -1,19 +1,29 @@
-# SAMSUNG V4 - STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS) - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION) - SHA256_MANIFEST
 # Checksums of the Audit & Accounting Ledger architecture package
-# (ARCHITECTURE CORRECTIONS of the PHASE 1 package: processing_timestamp
-# identity projection P-ID + worked examples A/B/C; OD-13=B v1 API scope;
-# H6 DecisionJournal external digest-only source; LEDGER-owned operation
-# idempotency OD-15. READ ONLY / RESEARCH ONLY / ARCHITECTURE ONLY /
-# VIRTUAL EXECUTION ONLY - zero Python files, zero code changes, zero
-# test changes, zero modifications of protected files): exactly 15
-# markdown documents in SAMSUNG_V4_STAGE_H7_4/ (this manifest itself
-# excluded, 15 entries below; no additional or missing files). Actual
-# baseline 1af7d383c5fd1c0409d4e93ef463a38ee505ef94 - the ACTUAL
-# repository HEAD verified by fresh clone (HEAD == main == mandated
-# base; = the PHASE 1 package integrated by the owner; the CODE tree is
-# byte-identical to 9659deccef9ae173b68a3744070da09b42f1443d - the diff
-# of the two commits contains ONLY the addition of the
-# SAMSUNG_V4_STAGE_H7_4/ directory).
+# (FINAL ARCHITECTURE CONSISTENCY CORRECTION of the PHASE 1.1 package:
+# three distinct identity concepts - source record identity / AuditRecord
+# identity projection / evidence payload - with the P-ID rule boundary
+# (recursive exclusion from the projection is NOT universal timestamp
+# identity-neutrality; AUDIT_RECORD_MODEL 3.4); exact event_time semantics
+# versus source identity (V-9=B is about the identity of the EVENT; the
+# accepted Reader/Position journal contracts INCLUDE event_time in
+# record_sha256/digest - AUDIT_RECORD_MODEL 2/3.3/4.2); worked examples
+# A/B1/B2/C fully specified with independently recomputed SHA-256 values
+# (illustrative inputs labeled); LEDGER Scenario 2 fixed per owner Option A
+# (MISMATCH_DIGEST + ledger_digest_mismatch + recomputed ledger_operation_id);
+# baseline distinction 48a3da1 (current PHASE 1.2 baseline) vs 1af7d383
+# (previous PHASE 1 documentation baseline, NOT the current HEAD);
+# OD-16 added; open questions renumbered 1-9. READ ONLY / RESEARCH ONLY /
+# ARCHITECTURE ONLY / VIRTUAL EXECUTION ONLY - zero Python files, zero code
+# changes, zero test changes, zero modifications of protected files):
+# exactly 15 markdown documents in SAMSUNG_V4_STAGE_H7_4/ (this manifest
+# itself excluded, 15 entries below; no additional or missing files).
+# CURRENT PHASE 1.2 REPOSITORY BASELINE: 48a3da1eed4f80b19c947af133b391de6f53b076
+# (= the PHASE 1.1 package integrated by the owner; git diff 9659dec..48a3da1
+# contains ONLY the SAMSUNG_V4_STAGE_H7_4/ directory - the CODE tree is
+# byte-identical to 9659deccef9ae173b68a3744070da09b42f1443d). PREVIOUS
+# PHASE 1 H7.4 DOCUMENTATION BASELINE: 1af7d383c5fd1c0409d4e93ef463a38ee505ef94
+# (NOT the current HEAD).
 #
 # Method: SHA-256 over raw file bytes; UTF-8; LF line endings (explicit
 # normalization: file content as-is, no EOL conversion); recomputed
@@ -32,38 +42,43 @@
 # Key architecture facts (details in the documents): DC-9/N-10 ratified
 # constraints are used as constants (single writer, append-only, audit
 # not cleared on RESET, digest mismatch = audit incident, V-9=B, V-12=A);
-# PHASE 1.1 corrections are owner-mandated fixes: P-ID identity
-# projection (processing_timestamp excluded recursively, evidentiary
-# payload preserved verbatim, worked examples A/B/C with reproducible
-# SHA-256 values), OD-13=B (v1 = audit_summary() only;
-# position_accounting_summary deferred), H6 DecisionJournal = external
-# digest-only source (NOT an AUDIT_LAYERS layer; DIGEST_ONLY_SOURCES;
-# result contract in HASH_CHAIN 6.2; only really existing public
-# methods of H6 used), OD-15 LEDGER operation idempotency
-# (ledger_operation_id registry, no (LEDGER, None) key, no fabricated
-# record_sha256; scenarios IDEMPOTENCY 7.1-7.3). All layer journal
-# shapes/kinds and digest APIs referenced as [FACT] of base 1af7d383
-# (code tree identical to 9659dec: ReaderJournal 7 kinds / SignalJournal
-# 4 / RiskJournal 5 / PositionJournal 7 incl. advance_confirmation;
-# digest()/digest_for() all four; DecisionJournal public surface
-# all_records/journal_for/count/count_for/digest/digest_for; RunSpec
-# fields run_registry.py:109-127; H2 canonical_json convention). No
-# changes to H2/H3/H5/H6/H7.0/H7.1/H7.2(.5)/H7.3(.1) - verified by git
+# PHASE 1.2 corrections are owner-mandated fixes: identity split (source
+# record identity verified EXACTLY by the source contract over the
+# delivered record fields, no projection substitution; AuditRecord
+# identity projection P-ID excludes the key "processing_timestamp"
+# recursively while the identity payload INCLUDES the verified source
+# identity; evidence payload verbatim), worked examples A/B1/B2/C with
+# reproducible SHA-256 values (PHASE 1.1 example values annulled as
+# non-reproducible from documented inputs), exact event_time semantics
+# (included in source compositions of Reader/Position journals; not
+# claimed identity-neutral), Scenario 2 = MISMATCH_DIGEST /
+# ledger_digest_mismatch / op_id 52a4fb21... (owner Option A; Scenario 1
+# record_sha256 b0d314ed... and checkpoint op_id bb71209c... confirmed by
+# recomputation), baseline distinction 48a3da1 (current) vs 1af7d383
+# (previous PHASE 1 documentation baseline), OD-16 owner decision (Option A
+# recommended; Option B = future separately approved stage), open questions
+# 1-9. All layer journal shapes/kinds and digest APIs referenced as [FACT]
+# of base 48a3da1 (code tree identical to 9659dec: ReaderJournal 7 kinds /
+# SignalJournal 4 / RiskJournal 5 / PositionJournal 7 incl.
+# advance_confirmation; digest()/digest_for() all four; DecisionJournal
+# public surface all_records/journal_for/count/count_for/digest/digest_for;
+# RunSpec fields run_registry.py:109-127; H2 canonical_json convention).
+# No changes to H2/H3/H5/H6/H7.0/H7.1/H7.2(.5)/H7.3(.1) - verified by git
 # status (only SAMSUNG_V4_STAGE_H7_4/ files replaced in place).
 === REPLACE: SAMSUNG_V4_STAGE_H7_4/ - architecture documents (15 files) ===
 
-a5ff5f12a21fcc44e2f84f97c54b184d059dfef501e33167bcbc948329cb77a7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/ARCHITECTURE_H7_4.md
-e802e92c81013b768186dbeedb542fde4f4ea05bff2f03540011d8f4e6cd3de9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/ARCHITECTURE_REVIEW_REPORT.md
-e5542b541cbf226f4e36eaf857952d28f9f598653f4014bf85523a23f1d5614d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/AUDIT_RECORD_MODEL.md
-1837e61d9a55a9f2dc836586130a0ec62d4983029ae2b240ec7499aec02b8698  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/CHANGE_REPORT.md
-c78793338c63b8094654a83dff858ebec5ec32eed3e1b4f21e8ac6fd28457cbf  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/DATA_CONTRACTS_H7_4.md
-201a5c6cf14dbcfdea04c4cf0d3715ee7210edaf22260be626108c2e23c7c7f0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/DOWNSTREAM_INTEGRATION.md
-c3d539538105a1ad6cb00783770e2c92541bf99f6096892f2327c64b0c80331c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/FAILURE_AND_THREAT_ANALYSIS.md
-ef712760849544e1be1b9ec66206c530bba33b5844804eefae2637ec159250d7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/HASH_CHAIN_AND_INTEGRITY.md
-2399237abdcf4c29af1eae72c6116c4bcdcd2972d48853dd646126858a9501be  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/IDEMPOTENCY_AND_REPLAY.md
-ad5e5b0ec561ccdc0cd78c67a5eb375fdb0762a6257bc6faed69847044c6ee88  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/IMPLEMENTATION_ROADMAP.md
-5c10b492c75aaea1ed0ad2ef82524b718d66e7da446d90876cc02b485dab5fe9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/OWNER_DECISION_MATRIX.md
-0edc8218eb62e5399bf383c396d61376f9194fdfa2916d0c3d5043ee5bba3ce7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/PUBLIC_API_AND_DEPENDENCIES.md
-ff99a59fd211f12a2d86ffc0de8ad974c2d985ac987663f742c72e2494cb1330  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/README_H7_4.md
-024dec56f708efdb9582dfe671994804482d2546446666474834a9264a9cf18b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/RESET_AND_RECOVERY.md
-709e312e4ae93918f29a30aad5e3b815871a2d6eccec81729297da61808e70f5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/TRACEABILITY_MATRIX.md
+cd8f932a89964982177c4636298cd2c526b892d47bab49d56de0a8f276bfff22  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/ARCHITECTURE_H7_4.md
+00c7c3ce6f97491cf115e4758f38bd22a7442a12c0e68de45bf9817b8cc5af9c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/ARCHITECTURE_REVIEW_REPORT.md
+68f0925a0594d98fe98242ce7a74ee5e10cb72a189e677def8caffd7b73323fd  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/AUDIT_RECORD_MODEL.md
+24e11a2ac6d71bd4db4137de63b9858f91b2efca0e6e7fbe5ad3a1b231638a2f  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/CHANGE_REPORT.md
+05192b09182b1b4c9ea81fe5989be0c1ad6a02af7d840b733cf84a5b704bcccf  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/DATA_CONTRACTS_H7_4.md
+81073495b7452cc26dff7b1a28eb2b1354dbd06cb2a2d27327bc26d5ae5856d5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/DOWNSTREAM_INTEGRATION.md
+e1f95593441e4bdbcc4f67bee4782ea13c1656904761c7a7bd585d16c22d981d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/FAILURE_AND_THREAT_ANALYSIS.md
+b9fd5c51a62bff56775a95b675989c04cc80f72899d40b06b3941c9ca7c40c74  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/HASH_CHAIN_AND_INTEGRITY.md
+1e2bd56bb5c8c95534509642279a800cd084d96cc36794801910dbf7fce1f876  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/IDEMPOTENCY_AND_REPLAY.md
+a3ffaf95e0507e98fa49a0fcaf319993c3ddb91661534d66e823fb8ff34706ba  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/IMPLEMENTATION_ROADMAP.md
+24e78f514eba8a877d8ed4445557e2bd23e8146cdc6ce448da091a38fba91491  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/OWNER_DECISION_MATRIX.md
+5ccdd770ce9fe49f399150311f260ee1e7dda2bae02a48a4337d673ec19c8f2d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/PUBLIC_API_AND_DEPENDENCIES.md
+6966d76a73c09fd42c5ef3d430376e888b5a096ae25652e6c3ada903b7ccebf1  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/README_H7_4.md
+dd9339a56921524be50afcee4449e91c39c3ee0ca39f7897cf72f21b9fa3077f  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/RESET_AND_RECOVERY.md
+2ecc4d11de5accb9d0bb4bdd3873a78b458ae19f1b3b93528d0d0323921cb3b5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/TRACEABILITY_MATRIX.md

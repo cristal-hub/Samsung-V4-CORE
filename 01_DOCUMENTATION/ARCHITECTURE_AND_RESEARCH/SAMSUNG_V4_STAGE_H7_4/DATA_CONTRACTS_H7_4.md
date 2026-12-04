@@ -1,23 +1,31 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # DATA_CONTRACTS_H7_4 — КОНТРАКТЫ ДАННЫХ AUDIT LEDGER
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 только документы; ноль кода, ноль тестов.
-**PHASE 1.1:** документ согласован с корректировками №1 (правило
-P-ID — §2/§4), №2 (сводки v1 — только audit_summary, OD-13=B),
-№3 (DIGEST_ONLY_SOURCES, AL-3 для digest-only — §5/§8), №4
-(идемпотентность LEDGER-операций — §1/OD-15).
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…`).
+**PHASE 1.2:** документ согласован с корректировками PHASE 1.2 —
+№1 (граница правила P-ID — §2) и №2 (event_time: точная семантика
+относительно source identity — §2/§4/§9 time_policy). Корректировки
+PHASE 1.1 (правило P-ID — §2/§4; сводки v1 — только audit_summary,
+OD-13=B; DIGEST_ONLY_SOURCES, AL-3 для digest-only — §5/§8;
+идемпотентность LEDGER-операций — §1/OD-15) сохранены.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** контракты конкретизируют DC-9 (`DATA_CONTRACTS.md` §11
 H.6.2 [ФАКТ документа]) и N-10 [ФАКТ README_H6_2 §3/§4.6] с учётом
 ратифицированных решений: V-9=B, V-12=A, PD-13, PD-19, N-4, N-11,
 N-14, N-15, N-20, N-21, N-22, N-23. Конвенции наследуются [ФАКТ]:
 deep-frozen объекты; canonical_json/canonical_sha256 (sort_keys,
 allow_nan=False); закрытые словари; время — только event-time из
-данных; processing timestamp — НЕ-identity (V-9=B); `<layer>_config_sha256`
-(N-22). Модель AuditRecord — `AUDIT_RECORD_MODEL.md`; chain —
+данных; processing timestamp — вне identity-проекции Ledger'а
+(V-9=B/P-ID; при этом event_time входит в контрактные композиции
+record_sha256/digest() журналов Reader/Position [ФАКТ кода] —
+§2/§9); `<layer>_config_sha256` (N-22). Модель AuditRecord —
+`AUDIT_RECORD_MODEL.md`; chain —
 `HASH_CHAIN_AND_INTEGRITY.md`.
 
 ---
@@ -56,7 +64,15 @@ prev_audit_sha256, audit_sha256); identity-payload — все поля, кром
 исключает ключ processing_timestamp РЕКУРСИВНО на всех уровнях
 вложенности (иные поля не исключаются — корректировка PHASE 1.1 №1);
 исходные значения processing_timestamp сохраняются в доказательном
-payload без изменений.
+payload без изменений. Граница (корректировка PHASE 1.2 №1 —
+AUDIT_RECORD_MODEL §3.4): рекурсивное исключение — свойство
+ПРОЕКЦИИ Ledger'а, не универсальный гарант identity-нейтральности
+меток: верифицированное source identity (record_sha256 слоя) входит
+в identity_payload; метка уровня перехода (POSITION) покрыта
+контрактом источника и её изменение меняет audit_sha256 через
+record_sha256 (пример B2 — AUDIT_RECORD_MODEL §10);
+identity-нейтральны только метки вне источник-identity (примеры
+A/B1).
 
 ## 3. AL-1 RunIdentity — идентичность прогона
 
@@ -190,7 +206,7 @@ IDEMPOTENCY §1.2 (OD-15).
 | audit_index | «монотонный int в рамках прогона» | 0-based, непрерывность 0..n−1, паритет record_index собственного журнала | [ПРЕДЛОЖЕНИЕ OD-5] |
 | layer | закрытый набор 6 значений | БЕЗ ИЗМЕНЕНИЙ; EXECUTION — резерв до H.7.5 | [ФАКТ] |
 | run_identity | «execution_run_id + run_spec-хеши» | контракт AL-1 (публичные поля RunSpec, без created_at_utc) | [ПРЕДЛОЖЕНИЕ OD-6] |
-| time_policy | «event time и processing timestamp как отдельные поля вне identity» | конкретизация по корректировке PHASE 1.1 №1 (правило P-ID): processing_timestamp — вне identity-хешей Ledger'а РЕКУРСИВНО (все уровни вложенности), исходные значения сохраняются в доказательном payload; event_time — verbatim-содержимое данных события, входит в identity-представление AuditRecord («остальные поля не исключаются автоматически»); идентичность СОБЫТИЯ — слой-хеши (вне пересмотра V-9=B). Подтверждение интерпретации — открытый вопрос №4 (OWNER_DECISION_MATRIX §3) | [ФАКТ V-9=B; P-ID закреплён корректировкой №1] |
+| time_policy | «event time и processing timestamp как отдельные поля вне identity» | точная семантика (корректировка PHASE 1.2 №2): V-9=B касается identity СОБЫТИЯ (родословная decision_sha256 [ФАКТ decision_model.py:488-490]), а не контрактных композиций принятых журналов: ReaderJournal/PositionJournal ВКЛЮЧАЮТ event_time в record_sha256/digest() и исключают processing_timestamp [ФАКТ кода, база 48a3da1] — H7.4 сохраняет source identity БЕЗ изменений и НЕ заявляет identity-нейтральность event_time. Конкретизация уровня Ledger (правило P-ID — PHASE 1.1 №1): processing_timestamp — вне identity-хешей Ledger'а РЕКУРСИВНО (все уровни вложенности), исходные значения сохраняются в доказательном payload; event_time — verbatim-содержимое данных события, входит в identity-представление AuditRecord («остальные поля не исключаются автоматически») — identity-ЗНАЧИМО; граница универсального гаранта — AUDIT_RECORD_MODEL §3.4 (метки уровня перехода покрыты source record_sha256 — пример B2). Подтверждение интерпретации — открытый вопрос №4; изменение source identity — OD-16 | [ФАКТ V-9=B; источник-контракт [ФАКТ кода]; P-ID закреплён корректировкой №1 PHASE 1.1; граница — №1 PHASE 1.2] |
 | record_kind | «record_kind» без конкретизации | verbatim kind слоя + LEDGER_RECORD_KINDS | конкретизация |
 | сверка digest | «периодическая и по требованию» | reconcile()/reconcile_digest_only() — ВЫЗЫВАЕТСЯ glue (владелец определяет периодичность); Ledger сам не планирует; digest-only результат — AL-3 с source_id (H.6 — внешний digest-only источник, НЕ слой AUDIT_LAYERS) | [ПРЕДЛОЖЕНИЕ OD-8/OD-10; корректировка №3] |
 | RESET | «audit не очищается» | БЕЗ ИЗМЕНЕНИЙ (RESET_AND_RECOVERY §2) | [ФАКТ] |

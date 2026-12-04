@@ -1,16 +1,22 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # AUDIT_RECORD_MODEL — МОДЕЛЬ AUDITRECORD (КОНКРЕТИЗАЦИЯ DC-9)
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
-№1 (processing_timestamp/детерминизм identity-хешей: правило P-ID,
-§3, примеры §10), №3 (H6 DecisionJournal — внешний digest-only
-источник, §7), №4 (LEDGER-операции: отдельная идемпотентность,
-§6/OD-15).
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…` — diff базы содержит ТОЛЬКО добавление каталога
-SAMSUNG_V4_STAGE_H7_4/).
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.2:** документ дополнен по замечаниям проверки PHASE 1.1 —
+№1 (processing_timestamp: разделение source record identity /
+AuditRecord identity projection / evidence payload; граница правила
+P-ID — §3.4; примеры §10 переопределены на ПОЛНОСТЬЮ заданные входы
+с независимо вычисленными SHA-256; B разделён на B1/B2), №2
+(event_time: точная семантика относительно source identity — §2,
+§3.3, §4 п.2). Корректировки PHASE 1.1 (правило P-ID, §7, §6/OD-15)
+сохранены.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
 **Статус:** DC-9 AuditRecord определён upstream как [ПРЕДЛОЖЕНИЕ]
 (`SAMSUNG_V4_STAGE_H6_2_ARCHITECTURE/DATA_CONTRACTS.md` §11: «поля и
 правила утверждаются в ТЗ соответствующих стадий»); настоящий документ
@@ -18,8 +24,11 @@ SAMSUNG_V4_STAGE_H7_4/).
 ограничения (не пересматриваются): единый писатель аудита — только
 Audit Ledger (DC-9/N-10 [ФАКТ]); append-only; audit НЕ очищается
 RESET'ом; расхождение digest — аудит-инцидент, не молчаливая поправка;
-V-9=B (event time и processing timestamp — отдельные не-identity
-поля); N-15 (родословная); N-20/N-21/N-22/N-23 (конвенции).
+V-9=B (event_time и processing_timestamp — отдельные временные поля,
+не участвующие в identity СОБЫТИЯ — родословной decision_sha256
+[ФАКТ OWNER_DECISIONS_H6_2_1 §2 п.2]; при этом принятый контракт
+журналов Reader/Position ВКЛЮЧАЕТ event_time в record_sha256/digest —
+см. §2/§3.4); N-15 (родословная); N-20/N-21/N-22/N-23 (конвенции).
 
 ---
 
@@ -51,10 +60,10 @@ ARCHITECTURE_H7_3_SUPPLEMENT: «VPM не пишет DC-9»].
 | `stream_epoch` | int \| None | извлечённая эпоха (§5; для RESET-записей — stream_epoch_after [ФАКТ notices.py:110]); не извлекается → None | DC-9 [ФАКТ]; N-14 |
 | `payload` | Mapping (frozen) | VERBATIM ПОЛНАЯ запись слоя, как возвращена публичным all_records() слоя (deep-frozen копия, jsonable_copy) — без отбора/переупаковки полей | DC-9 [ФАКТ] |
 | `run_identity` | Mapping (frozen) | идентичность прогона (контракт RunIdentity — DATA_CONTRACTS §3): execution_run_id + run_spec-хеши [ФАКТ run_registry.py:109-127]; одинаков во ВСЕХ записях chain (конструируется один раз, верифицируется при recovery бит-в-бит) | DC-9 [ФАКТ] |
-| `event_time` | str \| None | VERBATIM: event_time записи слоя, ЕСЛИ журнал слоя имеет это поле (ReaderJournal/PositionJournal [ФАКТ]); иначе None (SignalJournal/RiskJournal поля не имеют [ФАКТ]); СОДЕРЖИМОЕ ДАННЫХ: входит в identity-представление AuditRecord (правило P-ID §3 — «остальные поля не исключаются автоматически», корректировка PHASE 1.1 №1); replay-стабильно (данные события, не системное время); идентичность СОБЫТИЯ при этом остаётся в слой-хешах (decision_sha256/record_sha256 — вне пересмотра V-9=B) | V-9=B [ПРИНЯТО]; P-ID §3 |
-| `processing_timestamp` | str \| None | метка владельца на границе наблюдения (V-9=B); Ledger НЕ вычисляет метки самостоятельно; НЕ входит в identity-представление НИ НА ОДНОМ уровне вложенности — исключение РЕКУРСИВНОЕ, правило P-ID §3 (корректировка PHASE 1.1 №1); исходные значения СОХРАНЯЮТСЯ в доказательном payload | V-9=B [ПРИНЯТО]; P-ID §3 |
+| `event_time` | str \| None | VERBATIM: event_time записи слоя, ЕСЛИ журнал слоя имеет это поле (ReaderJournal/PositionJournal [ФАКТ]); иначе None (SignalJournal/RiskJournal поля не имеют [ФАКТ]). СОДЕРЖИМОЕ ДАННЫХ, replay-стабильно (данные события, не системное время). Identity-семантика (корректировка PHASE 1.2 №2, точная): (а) на уровне ИСТОЧНИКА event_time входит в контрактную композицию record_sha256/digest() ReaderJournal и PositionJournal [ФАКТ decision_stream/journal.py:106-125; virtual_position/journal.py:40-53,114-115] — H7.4 сохраняет и верифицирует это identity и НЕ заявляет, что изменение event_time identity-нейтрально; (б) в identity-представлении AuditRecord event_time не исключается (правило P-ID §3 — «остальные поля не исключаются автоматически»), поэтому изменение event_time меняет и audit_sha256; (в) V-9=B касается identity СОБЫТИЯ (родословная decision_sha256 — [ФАКТ decision_model.py:488-490] event_time вне её), а НЕ контрактных композиций принятых журналов | V-9=B [ПРИНЯТО]; P-ID §3; источник-контракт [ФАКТ] |
+| `processing_timestamp` | str \| None | метка владельца на границе наблюдения (V-9=B); Ledger НЕ вычисляет метки самостоятельно; из identity-ПРОЕКЦИИ Ledger'а ключ "processing_timestamp" исключается РЕКУРСИВНО на всех уровнях (правило P-ID §3.2, корректировка PHASE 1.1 №1); исходные значения СОХРАНЯЮТСЯ в доказательном payload. Граница (корректировка PHASE 1.2 №1, §3.4): рекурсивное исключение из проекции НЕ делает метку универсально identity-нейтральной — метка уровня ПЕРЕХОДА (POSITION) входит в payload, покрытый source record_sha256; её изменение меняет слой-хеш и через AuditRecord.record_sha256 — audit_sha256 и chain (пример B2 §10). Identity-нейтральны ТОЛЬКО метки вне источник-identity (AuditRecord-уровень; уровень записи журнала слоя — примеры A/B1 §10) | V-9=B [ПРИНЯТО]; P-ID §3; §3.4 |
 | `prev_audit_sha256` | str hex64 | hash-chain связь: audit_sha256 ПРЕДЫДУЩЕЙ записи chain; для первой записи chain — genesis-значение (HASH_CHAIN §2) | DC-9 [ФАКТ] («prev_audit_sha256 — цепочка хешей») |
-| `audit_sha256` | str hex64 | identity-хеш САМОЙ AuditRecord: canonical_sha256(project_identity(identity-payload всех полей, КРОМЕ самого audit_sha256)) — правило P-ID §3: processing_timestamp исключается РЕКУРСИВНО на всех уровнях вложенности перед канонизацией | [ПРЕДЛОЖЕНИЕ OD-1 + правило P-ID (закреплено корректировкой PHASE 1.1 №1)] |
+| `audit_sha256` | str hex64 | identity-хеш САМОЙ AuditRecord: canonical_sha256(project_identity(identity-payload всех полей, КРОМЕ самого audit_sha256)) — правило P-ID §3: ключ "processing_timestamp" исключается рекурсивно на всех уровнях вложенности перед канонизацией; при этом identity-payload ВКЛЮЧАЕТ верифицированное source identity (record_sha256 слоя) — см. границу правила §3.4 | [ПРЕДЛОЖЕНИЕ OD-1 + правило P-ID (закреплено корректировкой PHASE 1.1 №1; граница — PHASE 1.2 №1)] |
 
 Состав ЗАКРЫТ: добавление/удаление поля — отдельное решение владельца
 (расширение словарей/контрактов — конвенция N-20).
@@ -62,8 +71,14 @@ ARCHITECTURE_H7_3_SUPPLEMENT: «VPM не пишет DC-9»].
 ## 3. Доказательный payload, identity projection (правило P-ID) и канонизация
 
 **Корректировка PHASE 1.1 №1:** исходные данные и идентичность
-разделены ЯВНО. Одно и то же событие, обработанное в разное время,
-обязано давать одинаковый audit_sha256 и одинаковую hash chain.
+разделены ЯВНО. **Корректировка PHASE 1.2 №1:** граница правила
+P-ID уточнена — P-ID есть правило ПРОЕКЦИИ Ledger'а и НЕ является
+универсальным гарантом identity-нейтральности вложенных меток:
+верифицированное source identity (record_sha256 слоя) входит в
+identity-payload как поле и переносит изменения, покрытые контрактом
+ИСТОЧНИКА (§3.4; пример B2 §10). Для меток ВНЕ источник-identity
+действует гарантия: одно и то же событие, обработанное в разное
+время, даёт одинаковый audit_sha256 и одинаковую hash chain.
 
 ### 3.1. Доказательный payload (сохраняется без потери данных)
 
@@ -101,7 +116,9 @@ project_identity(v):
 
 ### 3.3. audit_sha256 и применение правила
 
-* `identity_payload` = ВСЕ поля §2, кроме самого `audit_sha256`.
+* `identity_payload` = ВСЕ поля §2, кроме самого `audit_sha256`
+  (в т.ч. верифицированное source identity — поле record_sha256
+  слоя, §3.4).
 * `audit_sha256 = canonical_sha256(project_identity(identity_payload))`.
 * Порядок: identity_payload → jsonable_copy → project_identity →
   canonical_json H.2 (sort_keys, separators (",",":"),
@@ -112,12 +129,17 @@ project_identity(v):
   ХРАНИМОЙ записи даёт РОВНО то же значение), replay (N-23) и
   reconciliation. Одно правило — всюду; иных вариантов расчёта
   identity-хешей Ledger'а не существует.
-* Универсальность: P-ID управляет ВСЕМИ identity-хешами Ledger'а —
+* Область действия: P-ID управляет ВСЕМИ identity-хешами Ledger'а —
   audit_sha256 AuditRecord, record_sha256 записи AuditJournal
   (payload которой — полная AuditRecord с вложенными метками),
   digest()/digest_for()/audit_digest()/audit_digest_for()
-  (DATA_CONTRACTS §4). ВЛОЖЕННАЯ метка исключается на каждом
-  уровне — в т.ч. внутри payload nesting глубины 2+.
+  (DATA_CONTRACTS §4). Ключ "processing_timestamp" исключается
+  проекцией на каждом уровне вложенности — в т.ч. внутри payload
+  nesting глубины 2+. ГРАНИЦА (корректировка PHASE 1.2 №1): это
+  свойство ПРОЕКЦИИ не тождественно identity-нейтральности меток —
+  изменения, покрытые source identity (метка уровня перехода
+  POSITION), меняют record_sha256 слоя и через него audit_sha256
+  (§3.4; пример B2 §10).
 * Строгая развязка семейств хешей: P-ID — ТОЛЬКО для identity-хешей
   Ledger'а. Слой-хеши (record_sha256 записи слоя при верификации §4
   п.2; ожидаемые digest слоя при reconcile — HASH_CHAIN §6.1)
@@ -129,20 +151,64 @@ project_identity(v):
 * deep-freeze: запись AuditRecord иммутабельна после создания;
   изменение/удаление ранее записанных записей невозможно
   (AuditJournal append-only; HASH_CHAIN §5).
-* Интерпретация V-9=B (зафиксирована): ratified-решение V-9=B
-  («event time и processing timestamp — отдельные поля, не
-  участвующие в идентичности СОБЫТИЯ») выполняется полностью:
-  идентичность события остаётся в слой-хешах (decision_sha256,
-  signal_sha256, verdict_sha256, transition_sha256, layer
-  record_sha256 — Ledger их не пересчитывает); processing_timestamp
-  вне identity-хешей Ledger'а РЕКУРСИВНО; event_time — verbatim-
-  содержимое данных события, входящее в identity-представление
-  AuditRecord по прямому указанию корректировки PHASE 1.1 №1
-  («остальные поля не исключаются автоматически») и по прецеденту
-  принятого кода журналов Reader/Position (event_time входит в их
-  контрактные композиции [ФАКТ journal.py]).
-  Подтверждение интерпретации владельцем — открытый вопрос №4
-  (OWNER_DECISION_MATRIX §3).
+* Интерпретация V-9=B (зафиксирована; уточнена корректировкой
+  PHASE 1.2 №2): ratified-решение V-9=B («event time и processing
+  timestamp — отдельные поля, не участвующие в идентичности
+  СОБЫТИЯ» [ФАКТ OWNER_DECISIONS_H6_2_1 §2 п.2; прецедент
+  decision_model.py:488-490 — оба поля вне decision_sha256])
+  выполняется полностью: идентичность СОБЫТИЯ остаётся в родословной
+  (decision_sha256 → signal_sha256 → verdict_sha256 →
+  transition_sha256). ЭТО НЕ означает identity-нейтральность полей в
+  контрактных композициях принятых журналов [ФАКТ кода, база
+  48a3da1]: ReaderJournal и PositionJournal ВКЛЮЧАЮТ event_time в
+  record_sha256/digest() (и исключают оттуда processing_timestamp);
+  H7.4 сохраняет и верифицирует это source identity БЕЗ изменений.
+  В identity-представлении AuditRecord: event_time не исключается
+  (P-ID — «остальные поля не исключаются автоматически») и потому
+  identity-ЗНАЧИМО (изменение event_time меняет и source record_sha256,
+  и audit_sha256); processing_timestamp (AuditRecord-уровень)
+  исключается P-ID и identity-нейтральна на уровне Ledger'а;
+  вложенные метки — см. §3.4 (нейтральность только вне
+  источник-identity). Подтверждение интерпретации владельцем —
+  открытый вопрос №4 (OWNER_DECISION_MATRIX §3); изменение семантики
+  source identity — OD-16 (вне H7.4).
+
+### 3.4. Три различных понятия identity (граница правила P-ID;
+корректировка PHASE 1.2 №1)
+
+| Понятие | Что это | Кто вычисляет | Правило |
+|---|---|---|---|
+| A. Source record identity | source `record_sha256` записи слоя — контрактный identity-хеш ИСТОЧНИКА (для ReaderJournal/PositionJournal — 6-полевая композиция с event_time и payload VERBATIM; для Signal/Risk — 4-полевая [ФАКТ кода]) | слой при append; Ledger при верификации наблюдения (§4 п.2) | РОВНО контрактная композиция источника (§4 п.2; HASH_CHAIN §6.1), по ПОЛЯМ ДОСТАВЛЕННОЙ записи (verbatim), БЕЗ проекции P-ID; не подменяется и не пересчитывается иначе; несовпадение — ledger_integrity_violation |
+| B. AuditRecord identity projection | проекция, по которой Ledger считает СВОИ identity-хеши (audit_sha256; record_sha256/digest собственного журнала) | Ledger | ЕДИНОЕ правило P-ID §3.2 (ключ "processing_timestamp" исключается рекурсивно; остальные поля не исключаются) поверх identity_payload, который ВКЛЮЧАЕТ верифицированное source identity |
+| C. Evidence payload | доказательное хранение исходных значений | Ledger | payload AuditRecord = полная запись слоя VERBATIM (§3.1) — ничего не удаляется, не переписывается, не фильтруется |
+
+Участие меток processing_timestamp (слой POSITION — ТРИ уровня
+[ФАКТ model.py as_dict; journal.py]):
+
+| Метка (уровень) | В source record_sha256? | В проекции P-ID? | Эффект на audit_sha256/chain |
+|---|---|---|---|
+| AuditRecord.processing_timestamp (уровень Ledger) | нет (поле Ledger, вне слой-контракта) | исключается | не влияет (пример A §10) |
+| payload["processing_timestamp"] (уровень записи журнала слоя) | НЕТ [ФАКТ journal.py — композиция base 6 полей без верхнеуровневой метки] | исключается | не влияет при равенстве прочих identity-полей (пример B1 §10) |
+| payload["payload"]["processing_timestamp"] (уровень перехода) | ДА — входит в payload, покрытый контрактной композицией источника [ФАКТ model.py as_dict] | исключается ИЗ проекции, НО | влияет ОПОСРЕДОВАННО: изменение меняет source record_sha256 → поле AuditRecord.record_sha256 (verbatim) → identity_payload → audit_sha256 → chain (пример B2 §10); при этом transition_sha256 (identity СОБЫТИЯ, PD-19) метку НЕ покрывает — она вне TRANSITION_IDENTITY_FIELDS [ФАКТ model.py:343-364] |
+
+Обязательная формулировка границы: «ключ processing_timestamp
+исключается проекцией P-ID рекурсивно на всех уровнях» — свойство
+ПРОЕКЦИИ Ledger'а; оно НЕ эквивалентно гаранту «изменение любой
+вложенной метки не меняет audit_sha256/chain». Такая универсальная
+гарантия противоречила бы принятому контракту источника (две записи
+с разными вложенными метками уровня перехода — РАЗНЫЕ source
+record_sha256; H7.4 не может и не должен делать их identity-равными)
+и НЕ заявляется. Гарантия детерминизма (одинаковое событие,
+обработанное в разное время → одинаковая chain) действует для меток
+ВНЕ источник-identity — AuditRecord-уровень и уровень записи журнала
+слоя (примеры A/B1 §10; для ReaderJournal — верхнеуровневая метка
+записи журнала аналогично вне композиции [ФАКТ
+decision_stream/journal.py:106-125]). Изменение семантики source
+identity (вкл. вложенные метки и event_time) — отдельное решение
+владельца с ревизией контрактов ИСТОЧНИКА в ОТДЕЛЬНО одобренной
+стадии (OWNER_DECISION_MATRIX OD-16; не входит в H7.4 PHASE 1.2,
+не реализуется и не имитируется Ledger'ом; изменения H7.3.1
+запрещены инвариантом AL-4).
 
 ## 4. Слой-запись и её верификация при наблюдении
 
@@ -155,7 +221,10 @@ Ledger не доверяет доставленной записи слепо:
    identity-композиции ИСТОЧНИКА [ФАКТ]; применение к этой проверке
    проекции P-ID §3 ЗАПРЕЩЕНО (проверка обязана соответствовать
    контракту источника, а не использовать преобразованный payload —
-   корректировка PHASE 1.1 №1 п.4):
+   корректировка PHASE 1.1 №1 п.4; уточнение PHASE 1.2 №1:
+   верификация идёт по ПОЛЯМ ДОСТАВЛЕННОЙ записи — verbatim-форма,
+   а проекция используется ТОЛЬКО для identity-хешей Ledger'а —
+   §3.4):
    * ReaderJournal/PositionJournal — canonical_sha256({record_index,
      kind, source, runtime_instance_id, event_time, payload})
      [ФАКТ decision_stream/journal.py:121-129 (base-состав append);
@@ -163,6 +232,9 @@ Ledger не доверяет доставленной записи слепо:
      полей ДОСТАВЛЕННОЙ записи; поле payload берётся VERBATIM
      (доказательная форма, включая вложенную метку
      processing_timestamp уровня перехода [ФАКТ model.py as_dict]);
+     поле event_time ВХОДИТ в состав источника (корректировка
+     PHASE 1.2 №2 — источник-контракт сохраняется, identity-нейтральность
+     event_time на уровне источника НЕ заявляется, §3.3/§3.4);
      поля record_sha256 и processing_timestamp самой записи в состав
      НЕ входят (исключены ЯВНЫМ перечислением состава, а не
      проекцией); дальнейшие ключи записи (если появятся у слоя) не
@@ -215,8 +287,9 @@ as_dict() соответствующих контрактов]; поле отс�
 
 Таблица ЗАКРЫТА; расширение (новый kind слоя или новая позиция
 извлечения) — отдельное решение владельца (N-20). Все ссылки на поля
-— [ФАКТ] актуальных as_dict()/payload форм базы 1af7d383 (дерево
-кода идентично 9659dec).
+— [ФАКТ] актуальных as_dict()/payload форм базы 48a3da1 (дерево кода
+идентично 9659dec — diff 9659dec..48a3da1 содержит ТОЛЬКО каталог
+SAMSUNG_V4_STAGE_H7_4/).
 
 ## 6. LEDGER_RECORD_KINDS (собственные служебные записи Ledger'а)
 
@@ -335,60 +408,150 @@ run_identity. Ledger НЕ пересчитывает и НЕ заменяет la
   помещения LEDGER-записей в дедуп-реестр слой-записей
   (IDEMPOTENCY §1.1/§1.2).
 
-## 10. Документальные примеры детерминизма (корректировка PHASE 1.1 №1)
+## 10. Документальные примеры детерминизма (корректировки PHASE 1.1 №1 /
+PHASE 1.2 №1–№2)
 
-Все значения ниже вычислены РОВНО по конвенции H.2
-canonical_json (sort_keys=True, separators=(",",":"),
-ensure_ascii=True, allow_nan=False; SHA-256 от UTF-8 текста
-[ФАКТ validators/canonical.py]) и правилу P-ID §3.2. Фиксированные
-якоря примера (все — hex64):
+**Метод и статус значений.** Все «вычисленные» значения ниже получены
+НЕЗАВИСИМЫМ пересчётом PHASE 1.2 РОВНО по конвенции H.2 canonical_json
+(sort_keys=True, separators=(",",":"), ensure_ascii=True,
+allow_nan=False; SHA-256 от UTF-8 текста [ФАКТ
+validators/canonical.py]), правилу P-ID §3.2 и контрактным
+композициям ИСТОЧНИКА §4 п.2; каждый читатель воспроизводит их из
+заданных входов. Входные якоря примера — ИЛЛЮСТРАТИВНЫЕ заданные
+значения (не измерения реального прогона системы); хеши, помеченные
+«вычислено», — детерминированные функции этих входов (не выдуманы).
+Примеры PHASE 1.1 (значения 0c94ef81…, b6cf55d4…, 433ec064…,
+c38c76a3…, f0ba1fef…) НЕ воспроизводились из документированных входов
+(payload примера был задан неполно и не соответствовал ни одному
+валидному transition_kind контракта H.7.3.1: fees_amount=None при
+price=101.5 недопустимо для OPENED/CLOSED/RESET_CLEARING и
+диагностических kinds [ФАКТ model.py __post_init__]) — заменены
+ниже; старые значения аннулированы.
+
+**Входные якоря примера (иллюстративные, заданы):**
 
 ```
-decision_sha256 = 5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457
-signal_sha256   = fd5a32a8da5153808d725f6185905968cfafe2ff55181f1761b17351c96de7f2
-verdict_sha256  = 6825790d485f05d89d1e7c8ac416986aa832531f0a19834c49a98a5a6a2441f7
-transition_sha256 = 5b0ec2c3e3957bf388fc1a21152973645111513044a4e997aad405cb78fef3b6
+decision_sha256   = 5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457
+signal_sha256     = fd5a32a8da5153808d725f6185905968cfafe2ff55181f1761b17351c96de7f2
+verdict_sha256    = 6825790d485f05d89d1e7c8ac416986aa832531f0a19834c49a98a5a6a2441f7
 run_identity_sha256 = 9a3b155c98982980fc192fe369043c83c7e9a11a2c27445dd91f5ab200a039ca
-prev_audit_sha256 (запись №11) = 6140aebd0097de85f77995d70b55e9ff0549fb6274021f092dbf7aa855757be3
-run_identity (сокращённая форма для примера; полный состав — DATA_CONTRACTS §3):
+prev_audit_sha256 (контекст chain: audit_sha256 записи №11) =
+                  6140aebd0097de85f77995d70b55e9ff0549fb6274021f092dbf7aa855757be3
+definition_sha256 = 3ed82e32237b44fdd78cfbe2bb4d8a4957eec7801eb1c029aa0ba60468a6754c
+profile_hash      = 4777bef92a7915654e30cb0de7ade7027c9b7da83c87ee426d1e3204d502e44e
+position_id       = fe5b52fe3671548621380d0f9c39dde56664abc2f903e1db555490211a449986
+position_config_sha256 = 66a7e6515b7327f351bf55d93e6478423fe2c4393b66e1705b65bf479f09c00b
+audit_policy_version (пример) = "ap_v1_demo"
+run_identity (сокращённая форма; полный состав — DATA_CONTRACTS §3):
   {"execution_run_id": "run_h74_demo", "run_identity_sha256": run_identity_sha256}
-genesis_sha256 (OD-2) = f0ba1fef25c9a02525b75cd21b9a856476e553ae0e6927ec366202cba7385da8
 ```
 
-Общая для примеров A/B/C слой-запись POSITION (форма [ФАКТ
-virtual_position/journal.py]): record_index=7, kind="transition",
-source="VPM", runtime_instance_id="rti_demo_a",
-event_time="2026-12-04T10:00:00Z", payload = as_dict() перехода
-(включает decision/signal/verdict/transition_sha256, event_id,
-stream_epoch=3, qty_delta=1.0, price=101.5, realized_pnl_delta=None,
-fees_amount=None И метку processing_timestamp уровня перехода
-"2026-12-04T10:00:03Z" [ФАКТ model.py as_dict]); метка уровня записи
-журнала слоя payload-верхнего уровня задана в каждом примере.
-Слой-хеш записи (контракт ИСТОЧНИКА, не P-ID — §4 п.2):
-record_sha256(R) = 0c94ef8115172a5fa5f0d1b080d33e6fa69d2d09b3fe211298dad41a5ebaaa94.
+**Общая для примеров слой-запись R (POSITION).** payload R — ПОЛНАЯ,
+самосогласованная as_dict()-форма валидного OPENED-перехода DC-7/T
+(состав РОВНО TRANSITION_IDENTITY_FIELDS + transition_sha256 +
+processing_timestamp [ФАКТ model.py:343-364,580-586]; значения полей
+согласованы с проверками __post_init__: before_state=None,
+after_state.accrued_entry_fee == fees_amount == 0.0,
+after_state.fees_paid_total == 0.0, realized_pnl_delta=None):
 
-### Пример A — одинаковые идентификационные поля, разные processing_timestamp
+```
+payload (переход; поля в форме as_dict()):
+{
+  "transition_kind": "OPENED",
+  "runtime_instance_id": "rti_demo_a",
+  "execution_run_id": "run_h74_demo",
+  "instrument_id": "DEMO_FUT",
+  "definition_sha256": definition_sha256 (якорь выше),
+  "profile_hash": profile_hash (якорь выше),
+  "position_id": position_id (якорь выше),
+  "position_key_sha256": null,
+  "position_seq": 1,
+  "decision_sha256": decision_sha256 (якорь выше),
+  "signal_sha256": signal_sha256 (якорь выше),
+  "verdict_sha256": verdict_sha256 (якорь выше),
+  "event_id": "evt-2026-12-04-0007",
+  "event_type": null,
+  "sequence_number": 7,
+  "stream_epoch": 3,
+  "state_version_after": 1,
+  "before_state": null,
+  "after_state": {"status": "OPEN", "remaining_qty": 1.0,
+                  "avg_entry_price": 101.5, "accrued_entry_fee": 0.0,
+                  "fees_paid_total": 0.0, "realized_pnl": 0.0},
+  "qty_delta": 1.0,
+  "price": 101.5,
+  "price_basis": "OWNER_EXPLICIT",
+  "execution_price_sha256": null,
+  "fees_amount": 0.0,
+  "realized_pnl_delta": null,
+  "pnl_unresolved": false,
+  "position_policy_version": "pp_v1_demo",
+  "position_config_sha256": position_config_sha256 (якорь выше),
+  "data_unavailable_reason": null,
+  "rejection_reason": null,
+  "watermark_after": {"applied": [3, 1], "confirmed": [3, 1],
+                      "reset_version_anchor": null},
+  "transition_sha256": <вычислено>,
+  "processing_timestamp": "2026-12-04T10:00:03Z"   # метка УРОВНЯ ПЕРЕХОДА
+}
+transition_sha256 (вычислено по PD-19: canonical_sha256 всех полей
+identity, кроме transition_sha256/processing_timestamp) =
+4cc647472da7c84040644a48f85c9787548878fef58ead8372ac3a5ab4fe9eb9
+```
+
+Запись журнала слоя R (форма [ФАКТ virtual_position/journal.py]):
+
+```
+record_index = 7, kind = "transition", source = "VPM",
+runtime_instance_id = "rti_demo_a",
+event_time = "2026-12-04T10:00:00Z",
+payload = <переход выше>,
+processing_timestamp (уровень ЗАПИСИ журнала слоя) = "2026-12-04T10:00:04Z"
+record_sha256(R) (вычислено по контракту ИСТОЧНИКА §4 п.2 —
+6-полевая композиция БЕЗ верхнеуровневой метки; P-ID НЕ применялся) =
+352a4bf114a1af746e7b42b27b61382de7c0fb76eb9afa52c12f4feda67b5c23
+```
+
+AuditRecord A (audit_index=12; payload = R VERBATIM — §3.1):
+
+```
+identity_payload = 13 полей §2 без audit_sha256
+  (record_index, layer="POSITION", record_kind="transition",
+   record_sha256=record_sha256(R), decision_sha256,
+   runtime_instance_id="rti_demo_a", event_id="evt-2026-12-04-0007",
+   stream_epoch=3, payload=R verbatim, run_identity, event_time,
+   processing_timestamp="2026-12-04T10:00:06Z"  # метка уровня Ledger
+   prev_audit_sha256=якорь записи №11)
+audit_sha256(A) (вычислено: P-ID → canonical_json → SHA-256) =
+33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28
+genesis (вычислено по OD-2: canonical_sha256({genesis:
+"AUDIT_CHAIN_GENESIS", run_identity_sha256, audit_policy_version=
+"ap_v1_demo"})) =
+932dfc912e11adf5ec1a548704ff8306a9e2d820a94d74a91fb7e7972b00119a
+```
+
+### Пример A — разные processing_timestamp уровня Ledger (метки вне источник-identity)
 
 Сценарий: ОДНА И ТА ЖЕ слой-запись R (бит-в-бит, включая её
 record_sha256) доставлена Ledger'у дважды в НЕЗАВИСИМЫХ прогонах
 наблюдения (исходный прогон и replay-прогон N-23); метки уровня
-Ledger (observe processing_timestamp) различны:
+Ledger различны — ОРИГИНАЛЫ обеих меток СОХРАНЯЮТСЯ в доказательных
+payload (evidence §3.1):
 
 | Параметр | Прогон 1 | Прогон 2 (replay) |
 |---|---|---|
 | AuditRecord.processing_timestamp | "2026-12-04T10:00:06Z" | "2026-12-05T09:30:00Z" |
-| layer record R | бит-в-бит та же | бит-в-бит та же |
+| layer record R | бит-в-бит та же (record_sha256 = 352a4bf1…5c23) | бит-в-бит та же |
 
 Преобразования: identity_payload (13 полей без audit_sha256) →
 jsonable_copy → project_identity (P-ID удаляет метку уровня
-AuditRecord; вложенных меток в R при неизменном R не меняется) →
-canonical_json → SHA-256.
+AuditRecord) → canonical_json → SHA-256.
 
-Результат (проверяемо):
+Результат (вычислено, проверяемо):
 
 ```
-audit_sha256 (прогон 1) = b6cf55d4406390b54c16903a698b86a264105b0154e406154a7bb2c40e3a91c9
-audit_sha256 (прогон 2) = b6cf55d4406390b54c16903a698b86a264105b0154e406154a7bb2c40e3a91c9
+audit_sha256 (прогон 1) = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28
+audit_sha256 (прогон 2) = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28  (равны)
 ```
 
 Идентификационный хеш ОДИНАКОВ → обе chain (исходная и replay)
@@ -400,67 +563,89 @@ identity. Повторная доставка той же слой-записи 
 (POSITION, record_sha256(R)) уже занят) — сравнение хешей здесь
 относится к двум независимым построениям chain.
 
-### Пример B — метки на нескольких уровнях вложенности
+### Пример B — вложенные метки; ДВА отдельных случая (корректировка PHASE 1.2 №1)
 
-Берётся запись R' — та же слой-запись R, но с ДРУГИМИ значениями
-меток на двух уровнях, НЕ входящих в слой-контрактный состав
-record_sha256: AuditRecord.processing_timestamp =
+**B1 — метки ВНЕ source identity (уровень Ledger + уровень записи
+журнала слоя).** Берётся R_b1 — та же слой-запись R с ДРУГИМИ
+значениями меток на двух уровнях, НЕ входящих в контрактный состав
+record_sha256 источника: AuditRecord.processing_timestamp =
 "2026-12-06T08:00:00Z" (уровень Ledger) и
 payload["processing_timestamp"] = "2026-12-04T11:59:59Z" (уровень
-записи журнала слоя; в состав record_sha256 слоя не входит [ФАКТ
-journal.py:121-129]). Метка третьего уровня
-payload["payload"]["processing_timestamp"] (уровень перехода)
-оставлена неизменной, поскольку она входит в payload, покрытый
-контрактной композицией record_sha256 СЛОЯ [ФАКТ model.py as_dict]:
-её изменение сделало бы РАЗНОЙ саму слой-запись (иной layer
-record_sha256 → иной AuditRecord.record_sha256 → иная запись chain —
-это механизм примера C, а не утечка метки в проекцию).
-
-Преобразования: project_identity удаляет метки РЕКУРСИВНО — на
-уровне AuditRecord и на уровне payload; в каноническом тексте
-проекции подстрока "processing_timestamp" НЕ ВСТРЕЧАЕТСЯ НИ РАЗУ
-(0 вхождений при 3 вхождениях в доказательной записи).
-
-Результат (проверяемо):
+записи журнала слоя; вне 6-полевой композиции [ФАКТ
+virtual_position/journal.py:106-125]). Метка уровня ПЕРЕХОДА не
+меняется.
 
 ```
-layer record_sha256(R') == record_sha256(R)  : True (метка уровня журнала слоя вне слой-состава)
-identity projection(R') == identity projection(R) : True
-audit_sha256(R') = b6cf55d4406390b54c16903a698b86a264105b0154e406154a7bb2c40e3a91c9 = audit_sha256(R)
+record_sha256(R_b1) = 352a4bf114a1af746e7b42b27b61382de7c0fb76eb9afa52c12f4feda67b5c23  (== R; вычислено)
+audit_sha256(B1)    = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28  (== A; вычислено)
+структура проекции: 0 вхождений подстроки "processing_timestamp"
+в каноническом тексте проекции (при 3 вхождениях в доказательной
+записи: уровень Ledger, уровень записи журнала, уровень перехода)
 ```
 
-Различия меток на уровнях Ledger/журнала слоя НЕ изменяют
-идентичность события: тот же identity-хеш, та же позиция в chain,
-та же hash chain. Граница правила задокументирована честно: метка
-уровня ПЕРЕХОДА (POSITION) покрыта слой-хешем; P-ID не создаёт для
-неё отдельной «второй идентичности» — её защита остаётся за
-контрактом источника (PD-19).
+Метки вне источник-identity identity-нейтральны: тот же
+identity-хеш, та же позиция в chain, та же hash chain (при равенстве
+всех прочих identity-полей).
+
+**B2 — метка ВНУТРИ source identity (уровень перехода, POSITION).**
+Берётся R_b2 — та же слой-запись R с ИЗМЕНЁННОЙ меткой уровня
+перехода: payload["payload"]["processing_timestamp"] =
+"2026-12-04T10:00:03Z" → "2026-12-04T10:59:59Z". Эта метка входит в
+payload, покрытый контрактной композицией record_sha256 ИСТОЧНИКА
+[ФАКТ model.py as_dict; journal.py:114-115] — принятый контракт
+источника НЕ пересматривается (OD-16). Вычислено:
+
+```
+transition_sha256(R_b2) = 4cc647472da7c84040644a48f85c9787548878fef58ead8372ac3a5ab4fe9eb9  (== R: метка вне TRANSITION_IDENTITY_FIELDS — identity СОБЫТИЯ не изменилась, PD-19/V-9=B)
+record_sha256(R_b2)     = d59f1aaa43758a79b89c2688676ab85d21b99d451ece93b1385be3c744d321b7  (≠ R: слой-хеш покрыл изменение)
+audit_sha256(B2)        = 5aa8ba631ed12960d07ecd723bfff07e172b85fdf90f2b284c84070cf640d8f6  (≠ A: поле AuditRecord.record_sha256 verbatim различно)
+```
+
+ВЫВОД (обязательная формулировка): H7.4 НЕ заявляет, что изменение
+вложенной метки, покрытой source identity, оставляет identity/chain
+неизменными. R_b2 — РАЗНАЯ слой-запись (иной record_sha256): она
+наблюдается как НОВАЯ запись chain, а попытка подменить ею R на
+позиции 12 даёт PREV_LINK_MISMATCH на позиции 13 (verify_chain —
+HASH_CHAIN §4). Проекция P-ID при этом по-прежнему удаляет КЛЮЧ
+"processing_timestamp" из ЛОДЖЕРСКОЙ проекции — различие
+audit_sha256 возникает ЧЕРЕЗ верифицированное source identity
+(record_sha256), а не через «утечку» метки в проекцию. Это и есть
+разграничение §3.4: исключение ключа из проекции ≠
+identity-нейтральность содержимого, покрытого контрактом источника.
+Изменение этой семантики — только OD-16 (отдельная стадия; H7.3.1
+не изменяется).
 
 ### Пример C — изменено настоящее идентификационное поле
 
-Сценарий: в слой-записи изменено НАСТОЯЩЕЕ идентификационное поле
-payload: event_id "evt-2026-12-04-0007" → "evt-2026-12-04-9999"
-(метки всех уровней — как в R). Пересчёт по контракту ИСТОЧНИКА
-(§4 п.2, без P-ID):
+Сценарий: источник выдал запись R'' с ДРУГИМ event_id
+"evt-2026-12-04-0007" → "evt-2026-12-04-9999" (метки всех трёх
+уровней — как в R; transition_sha256 пересчитан источником по
+TRANSITION_IDENTITY_FIELDS — самосогласованная запись). Пересчёт по
+контракту ИСТОЧНИКА (§4 п.2, без P-ID):
 
 ```
-record_sha256(R'') = 433ec0645f4c02de30c4e3dd68df876ddd043ca07b20e6ec13f53482f112c662  (≠ R)
+transition_sha256(R'') = 4e0739a56a119fc2b543bf7f25d6b2fee163fe647c511bc84d101a4792c29a41  (≠ R: event_id — identity-поле перехода)
+record_sha256(R'')     = c8319a3d46f3b504a63e9ca64c06b11c7cf45c8cfa3578fdc66f43805013af90  (≠ R)
 ```
 
 Дальше по правилам Ledger: AuditRecord.record_sha256 (verbatim из
 слоя) различен → identity projection различен →
 
 ```
-audit_sha256(R'') = c38c76a3bea3e4a83b77f374c086c5476c5d32fe9033ec5c0e4578f52a5d9b9b  (≠ audit_sha256(R))
+audit_sha256(R'') = a1a78471a534dd7f3003afaf7389c7bdbaaf2b1bbd0e440d0846059d91f7becd  (≠ audit_sha256(A); вычислено)
 ```
 
 hash chain отражает изменение: если подменная запись R'' вставлена
 на позицию записи R (audit_index=12), то следующая запись chain
-(audit_index=13) несёт prev_audit_sha256 = audit_sha256(R) =
-b6cf55d4…91c9, а сцепка с подменой требовала бы c38c76a3…9b9b →
+(audit_index=13) несёт prev_audit_sha256 = audit_sha256(A) =
+33b4518e…dd28, а сцепка с подменой требовала бы a1a78471…becd →
 PREV_LINK_MISMATCH на позиции 13 (verify_chain, HASH_CHAIN §4);
 если подменяющий пересчитал и prev, все последующие audit_sha256
 разойдутся с внешним якорем checkpoint (HASH_CHAIN §8) — изменение
-неизбежно проявляется. Та же логика для ЛЮБОГО настоящего
-идентификационного поля (decision_sha256, qty_delta, event_time и
-прочие непроектируемые поля).
+неизбежно проявляется. (Отдельный случай — payload подменён В ПУТИ
+при неизменном заявленном record_sha256: выявляется на §4 п.2 как
+ledger_integrity_violation/LAYER_RECORD_SHA_MISMATCH, в chain не
+попадает.) Та же логика для ЛЮБОГО настоящего идентификационного
+поля (decision_sha256, qty_delta, event_time — тоже identity-поле:
+входит и в композицию источника, и в identity-представление
+AuditRecord без исключения, §3.3 — и прочие непроектируемые поля).

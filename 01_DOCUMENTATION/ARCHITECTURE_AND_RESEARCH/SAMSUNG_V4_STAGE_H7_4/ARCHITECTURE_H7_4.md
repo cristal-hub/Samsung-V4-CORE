@@ -1,17 +1,22 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # ARCHITECTURE_H7_4 — AUDIT & ACCOUNTING LEDGER: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 реализация кода на этой фазе ЗАПРЕЩЕНА.
-**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
-№1 (семантика времени/identity projection — §6), №2 (сводки v1 —
-§1 п.5: только audit_summary, OD-13=B), №3 (H.6 DecisionJournal —
-внешний digest-only источник — §4), №4 (LEDGER-операции —
-отдельная идемпотентность — §5 AL-9, §8).
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…` — diff базы содержит ТОЛЬКО добавление каталога
-SAMSUNG_V4_STAGE_H7_4/).
+**PHASE 1.2:** документ согласован с корректировками PHASE 1.2 —
+№1 (граница правила P-ID — §6 переписан: три понятия identity,
+уточнённая формулировка гарантии детерминизма) и №2 (event_time:
+точная семантика относительно source identity — §6). Корректировки
+PHASE 1.1 (№1 семантика времени/P-ID — §6; №2 сводки v1 — §1 п.5,
+OD-13=B; №3 H.6 DecisionJournal — §4; №4 LEDGER-операции — §5 AL-9,
+§8) сохранены.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
 **Источники [ФАКТ]:** DC-9 AuditRecord (H.6.2 `DATA_CONTRACTS.md` §11);
 N-10 (H.6.2 README §3 + DOWNSTREAM_ARCHITECTURE §4.6); N-16–N-23;
 PD-13/PD-17/PD-19/PD-20 [RESOLVED H.7.3]; V-9=B/V-12=A [ПРИНЯТО
@@ -108,7 +113,7 @@ H.7.2.5 Risk Gate ── DC-6 ──▶ H.7.3.1 VPM ── DC-7 ──▶ (H.7.5
 | AL-13 | single-writer; чужой run_identity не сцепляется | HASH_CHAIN §2; RESET_AND_RECOVERY §3.4 №4 |
 | AL-14 | закрытые словари; расширение — отдельное решение владельца | N-20; DATA_CONTRACTS §8 |
 
-## 6. Семантика времени и identity projection (V-9=B; корректировка PHASE 1.1 №1)
+## 6. Семантика времени и identity projection (V-9=B; корректировки PHASE 1.1 №1 / PHASE 1.2 №1–№2)
 
 event_time — verbatim из слой-данных (там, где слой-журнал несёт поле
 [ФАКТ]); processing_timestamp — метка владельца на границе observe;
@@ -116,17 +121,40 @@ Ledger не обращается к системным часам; никако�
 времени от самого Ledger не существует — её роль выполняет позиция в
 chain (audit_index + сцепка).
 
+Три различных понятия identity (AUDIT_RECORD_MODEL §3.4):
+(A) source record identity — контрактный record_sha256 источника;
+(B) AuditRecord identity projection — правило P-ID;
+(C) evidence payload — verbatim-сохранение исходных значений.
+
 Identity-хеши Ledger'а (audit_sha256, record_sha256 собственного
 журнала, digest()) вычисляются ТОЛЬКО по identity projection —
 правило P-ID (AUDIT_RECORD_MODEL §3): ключ processing_timestamp
 исключается РЕКУРСИВНО на всех уровнях вложенности; иные поля НЕ
-исключаются автоматически (event_time — содержимое данных события,
-остаётся в identity-представлении; идентичность СОБЫТИЯ — слой-хеши,
-вне пересмотра V-9=B). Исходные значения processing_timestamp
-СОХРАНЯЮТСЯ в доказательном payload (не удаляются и не переписываются).
-Следствие (проверяемые примеры — AUDIT_RECORD_MODEL §10): одинаковое
-событие, обработанное в разное время, даёт ОДИН и тот же audit_sha256
-и побитно одну и ту же hash chain (детерминированный replay N-23).
+исключаются автоматически. При этом (корректировка PHASE 1.2 №1):
+identity-payload ВКЛЮЧАЕТ верифицированное source identity
+(record_sha256 слоя) — поэтому рекурсивное исключение метки из
+проекции НЕ делает метки универсально identity-нейтральными: метка
+уровня перехода (POSITION) покрыта source record_sha256, и её
+изменение меняет слой-хеш и через него audit_sha256 и chain
+(пример B2 — AUDIT_RECORD_MODEL §10). Универсальная гарантия
+детерминизма действует для меток ВНЕ источник-identity
+(AuditRecord-уровень; уровень записи журнала слоя — примеры A/B1
+§10): одинаковое событие, обработанное в разное время, даёт ОДИН и
+тот же audit_sha256 и побитно одну и ту же hash chain
+(детерминированный replay N-23). Исходные значения
+processing_timestamp СОХРАНЯЮТСЯ в доказательном payload (не
+удаляются и не переписываются).
+
+event_time (корректировка PHASE 1.2 №2): на уровне ИСТОЧНИКА
+event_time входит в контрактную композицию record_sha256/digest()
+ReaderJournal и PositionJournal [ФАКТ кода, база 48a3da1] — H7.4
+сохраняет и верифицирует это identity и НЕ заявляет, что изменение
+event_time identity-нейтрально; в identity-представлении AuditRecord
+event_time не исключается и потому identity-ЗНАЧИМО. V-9=B касается
+identity СОБЫТИЯ (родословная decision_sha256 [ФАКТ
+decision_model.py:488-490]), а не контрактных композиций принятых
+журналов. Изменение семантики source identity — только OD-16
+(отдельная стадия; H7.3.1 не изменяется — AL-4).
 
 ## 7. Что H.7.4 сознательно НЕ делает (v1)
 

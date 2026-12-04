@@ -1,13 +1,19 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # RESET_AND_RECOVERY — RESET И ВОССТАНОВЛЕНИЕ AUDIT LEDGER
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**PHASE 1.1:** документ согласован с корректировками №1 (пересчёт
-хешей при recover() — только через P-ID) и №4 (recover()
-восстанавливает РЕЕСТРЫ §1.1/§1.2 — включая сверку ledger_operation_id).
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…`).
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.2:** документ согласован с корректировкой PHASE 1.2 №1
+(§3.4 №2 — точная формулировка: рекурсивное исключение метки из
+проекции P-ID ≠ identity-нейтральность меток, покрытых source
+identity). Корректировки PHASE 1.1 (пересчёт хешей при recover() —
+только через P-ID; восстановление РЕЕСТРОВ §1.1/§1.2 — вкл. сверку
+ledger_operation_id) сохранены.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** реализует DC-9 [ФАКТ: «RESET: audit не очищается»] и
 DC-2 (а)(б)(в) зеркала [ФАКТ IDEMPOTENCY_REPLAY_AND_RESET §5 H.7.3];
 PD-13 (in-memory + append-only + replay; fail-closed до
@@ -103,7 +109,7 @@ RESET-цепочки (периодичность — решение владел
 | # | Сценарий | Поведение |
 |---|---|---|
 | 1 | дыра record_index | UNRECOVERED (fail-closed) |
-| 2 | изменено identity-содержимое исторической записи (любое поле, кроме processing_timestamp) | AUDIT_SHA_MISMATCH → UNRECOVERED. Примечание (V-9=B/P-ID): изменение ТОЛЬКО processing_timestamp audit_sha256 не меняет (метка вне identity — корректировка PHASE 1.1 №1); tamper-evidence меток — внешние процедуры владельца (FAILURE AL-TF-21; остаточный риск §4 п.6) |
+| 2 | изменено identity-содержимое исторической записи (любое identity-поле; при этом ТОЛЬКО метки ВНЕ источник-identity — AuditRecord-уровень processing_timestamp — исключены проекцией) | AUDIT_SHA_MISMATCH → UNRECOVERED. Примечание (V-9=B/P-ID; уточнено корректировкой PHASE 1.2 №1): изменение ТОЛЬКО processing_timestamp УРОВНЯ AuditRecord не меняет audit_sha256 (метка вне identity-проекции); изменение ЛЮБОГО identity-поля — вкл. вложенную метку уровня перехода POSITION (покрыта source record_sha256) и event_time (входит в источник-композицию и в проекцию) — меняет audit_sha256 и выявляется (примеры B2/C — AUDIT_RECORD_MODEL §10); tamper-evidence меток вне источник-identity — внешние процедуры владельца (FAILURE AL-TF-21; остаточный риск §4 п.6) |
 | 3 | разрыв prev-сцепки | PREV_LINK_MISMATCH → UNRECOVERED |
 | 4 | чужой run_identity в журнале | RUN_IDENTITY_MISMATCH → UNRECOVERED (чужой прогон не «продолжается») |
 | 5 | пустой журнал при непустой конфигурации | RECOVERED_EMPTY — легальное начало прогона |

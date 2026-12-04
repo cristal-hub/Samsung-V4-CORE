@@ -1,17 +1,23 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # HASH_CHAIN_AND_INTEGRITY — HASH-CHAIN, ЦЕЛОСТНОСТЬ, СВЕРКА DIGEST
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**PHASE 1.1:** документ исправлен по замечаниям проверки PHASE 1 —
-№1 (audit_sha256 только через проекцию P-ID; точные контрактные
-композиции digest() источников — §6.1), №3 (H6 DecisionJournal —
-внешний digest-only источник и контракт результата сверки — §6.2),
-№4 (LEDGER-операции — идемпотентность по ledger_operation_id,
-§6.1 п.4 — OD-15).
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…` — diff базы содержит ТОЛЬКО добавление каталога
-SAMSUNG_V4_STAGE_H7_4/).
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.2:** документ согласован с корректировками PHASE 1.2 —
+№1 (граница правила P-ID: рекурсивное исключение метки из проекции
+≠ identity-нейтральность меток, покрытых source identity — §1
+уточнён; подробнее AUDIT_RECORD_MODEL §3.4, примеры B1/B2 §10) и
+№2 (event_time: входит в контрактные композиции
+ReaderJournal/PositionJournal [ФАКТ кода] — §6.1 отмечено явно).
+Корректировки PHASE 1.1 (P-ID как единое правило identity-хешей
+Ledger'а; контрактные композиции digest() — §6.1; H6 digest-only —
+§6.2; OD-15) сохранены.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
 **Статус:** реализует DC-9 [ФАКТ: «prev_audit_sha256 — цепочка хешей
 (tamper-evident)»] и N-10 [ФАКТ: «сверяет digest'ы журналов слоёв»];
 PD-19 (глобальная цепочка — собственность ТОЛЬКО Ledger'а; слои
@@ -28,7 +34,7 @@ bit-for-bit replay). Прецеденты [ФАКТ]: canonical_sha256
 |---|---|
 | Tamper-evident | каждая запись несёт prev_audit_sha256 (= audit_sha256 предыдущей) и собственный audit_sha256; изменение ЛЮБОГО исторического поля ломает ВСЮ последующую chain |
 | Append-only | AuditJournal не предоставляет ни одной операции изменения/удаления (mirror [ФАКТ] принятых журналов: приватный список, наружу — только tuple-копии) |
-| Детерминизм | genesis и все хеши — чистые функции содержимого + run_identity; никаких часов/случайности/UUID (V-9=B, PD-19, N-20); identity-хеши Ledger'а вычисляются ТОЛЬКО через проекцию P-ID (AUDIT_RECORD_MODEL §3) — processing_timestamp исключён рекурсивно на всех уровнях, поэтому метки наблюдения не влияют на chain |
+| Детерминизм | genesis и все хеши — чистые функции содержимого + run_identity; никаких часов/случайности/UUID (V-9=B, PD-19, N-20); identity-хеши Ledger'а вычисляются ТОЛЬКО через проекцию P-ID (AUDIT_RECORD_MODEL §3) — ключ "processing_timestamp" исключается рекурсивно. Граница (корректировка PHASE 1.2 №1): гарантия детерминизма охватывает метки ВНЕ источник-identity (AuditRecord-уровень; уровень записи журнала слоя — AUDIT_RECORD_MODEL §10 A/B1); метка уровня ПЕРЕХОДА (POSITION) покрыта source record_sha256 — её изменение меняет слой-хеш и через него chain (пример B2 §10), что и должно выявляться как различие identity |
 | Bit-for-bit replay (N-23) | повторный прогон одного и того же потока слой-записей воспроизводит chain бит-в-бит (включая genesis) |
 | Single-writer | единственный писатель chain — AuditLedger (DC-9 [ФАКТ]); «вторая цепочка» того же прогона = инцидент (FAILURE AL-TF-11) |
 
@@ -142,18 +148,19 @@ count()/count_for(rid)/digest()/digest_for(rid) [ФАКТ — все четыр�
 
 | Источник | Композиция record_identity_payload (элемента последовательности) | Вход в digest? |
 |---|---|---|
-| ReaderJournal (DECISION_STREAM) | ПОЛНАЯ запись минус ключ processing_timestamp: {record_index, kind, source, runtime_instance_id, event_time, payload, record_sha256} — record_sha256 ВХОДИТ [ФАКТ decision_stream/journal.py:74-80,159-166] | да |
+| ReaderJournal (DECISION_STREAM) | ПОЛНАЯ запись минус ключ processing_timestamp: {record_index, kind, source, runtime_instance_id, event_time, payload, record_sha256} — record_sha256 ВХОДИТ, event_time ВХОДИТ (корректировка PHASE 1.2 №2: identity-нейтральность event_time на уровне источника НЕ заявляется) [ФАКТ decision_stream/journal.py:74-80,159-166] | да |
 | SignalJournal | полная запись минус processing_timestamp: {record_index, kind, runtime_instance_id, payload, record_sha256} [ФАКТ signal_interpretation/journal.py] | да |
 | RiskJournal | полная запись минус processing_timestamp: {record_index, kind, runtime_instance_id, payload, record_sha256} [ФАКТ risk_gate/journal.py] | да |
-| PositionJournal | ЯВНАЯ 6-полевая форма: {record_index, kind, source, runtime_instance_id, event_time, payload} — record_sha256 НЕ входит [ФАКТ virtual_position/journal.py:40-53,149-159] | нет |
+| PositionJournal | ЯВНАЯ 6-полевая форма: {record_index, kind, source, runtime_instance_id, event_time, payload} — record_sha256 НЕ входит; event_time ВХОДИТ (корректировка PHASE 1.2 №2), payload VERBATIM — включая вложенную метку уровня перехода (ее изменение меняет digest — AUDIT_RECORD_MODEL §3.4/§10 B2) [ФАКТ virtual_position/journal.py:40-53,149-159] | нет |
 
 digest = canonical_sha256(список identity-форм записей в порядке
 record_index); digest_for(rid) — то же по записям экземпляра.
-Обе композиции не зависят от меток наблюдения (Reader/Signal/Risk —
-по построению композиции; Position — по явному составу), поэтому
-сверка детерминированна. Для POSITION ожидаемый digest зависит от
-verbatim-содержимого payload (включая метку уровня перехода,
-входящую в контрактный состав слоя [ФАКТ model.py as_dict]) — при
+Композиции включают event_time и (для Reader/Signal/Risk)
+record_sha256 записей и НЕ зависят от верхнеуровневых меток
+processing_timestamp [ФАКТ record_identity_payload журналов]; для
+POSITION/Reader digest зависит от VERBATIM-содержимого payload
+(включая метку уровня перехода, входящую в контрактный состав слоя
+[ФАКТ model.py as_dict] — корректировка PHASE 1.2 №1) — при
 наблюдении той же layer-последовательности бит-в-бит digest
 совпадает bit-for-bit; расхождение хранимых данных и источника
 выявляется как MISMATCH_DIGEST.

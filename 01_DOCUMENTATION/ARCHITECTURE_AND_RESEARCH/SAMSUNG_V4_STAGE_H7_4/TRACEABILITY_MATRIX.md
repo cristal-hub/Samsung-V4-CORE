@@ -1,13 +1,16 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # TRACEABILITY_MATRIX — МАТРИЦА ТРАССИРУЕМОСТИ
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**PHASE 1.1:** добавлен раздел §5 — трассировка четырёх корректировок
-PHASE 1.1 (замечание → исправление → документы); обновлены строки
-OD-13/OD-15.
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…`).
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.2:** добавлен раздел §6 — трассировка четырёх корректировок
+PHASE 1.2 (замечание → исправление → документы); в §3 добавлена
+строка OD-16. Раздел §5 (трассировка PHASE 1.1) сохранён.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Назначение:** двусторонняя трассируемость «требование ТЗ H.7.4 →
 документ пакета → решение/контракт → вышестоящий контракт», проверка
 направления зависимостей и запретных зон (прецедент TRACEABILITY_MATRIX
@@ -82,6 +85,7 @@ H.7.3 [ФАКТ документа]).
 | OD-13 (сводки v1 — вариант B) | DOWNSTREAM §3; PUBLIC_API §3 (audit_summary единственная сводка v1) |
 | OD-14 (смена config при непустом журнале) | DATA_CONTRACTS §7 |
 | OD-15 (идемпотентность LEDGER-операций) | AUDIT_RECORD_MODEL §6.1–§6.2; IDEMPOTENCY §1.2/§7; PUBLIC_API §3; OWNER_DECISION_MATRIX §1 |
+| OD-16 (семантика source identity — PHASE 1.2 №1/№2) | AUDIT_RECORD_MODEL §3.3/§3.4/§10; HASH_CHAIN §1/§6.1; ARCHITECTURE §6; FAILURE AL-TF-12/AL-TF-21; OWNER_DECISION_MATRIX §1/§3 №4–№5 |
 
 ## 4. Проверка направления зависимостей и запретных зон
 
@@ -103,3 +107,13 @@ H.7.3 [ФАКТ документа]).
 | №3 H6 DecisionJournal и границы AUDIT_LAYERS | трёхсущностное разграничение; DIGEST_ONLY_SOURCES; контракт результата digest-only (source_id/scope/expected-actual/count/статус/структурное расхождение) | HASH_CHAIN §6.2; DOWNSTREAM §1/§6; AUDIT_RECORD_MODEL §7; DATA_CONTRACTS §5/§8/§9; ARCHITECTURE §4; PUBLIC_API §3/§4; RESET_AND_RECOVERY §2; FAILURE AL-TF-22; OWNER_DECISION_MATRIX §3 №5; TRACEABILITY §3 |
 | №4 собственные LEDGER-записи и idempotency | разделение реестров (§1.1 слой-записи vs §1.2 LEDGER-операции); ledger_operation_id + op_scope; запрет (LEDGER, None) и фиктивного record_sha256; сценарии §7.1–§7.3 | IDEMPOTENCY §1/§2/§3/§4/§7; AUDIT_RECORD_MODEL §2/§6/§9; DATA_CONTRACTS §1/§8; ARCHITECTURE §5 AL-9/§8; PUBLIC_API §3; RESET_AND_RECOVERY §3.3/§3.4 №8; FAILURE AL-TF-03/10/17/20; OWNER_DECISION_MATRIX §1 OD-15; IMPLEMENTATION_ROADMAP §2/§4; TRACEABILITY §3 |
 | Междокументная согласованность | сквозной поиск старых формулировок и синхронизация | все 15 .md; ARCHITECTURE_REVIEW_REPORT §6 (PHASE 1.1 CORRECTION VERIFICATION); README §2/§6; CHANGE_REPORT §2 |
+
+## 6. Корректировки PHASE 1.2 → документы пакета (двусторонняя трассировка)
+
+| Замечание PHASE 1.2 | Исправление | Документ(ы) |
+|---|---|---|
+| №1 processing_timestamp: неопределённость source identity / рекурсивное исключение как универсальный гарант | три понятия identity (source record identity / AuditRecord identity projection / evidence payload — §3.4); граница правила P-ID (исключение ключа из проекции ≠ identity-нейтральность меток, покрытых source identity); пример B разделён на B1/B2; примеры §10 переопределены на ПОЛНОСТЬЮ заданные валидные входы с независимо вычисленными SHA-256; OD-16 (вариант A — рекомендация) | AUDIT_RECORD_MODEL §2/§3.3/§3.4/§10; HASH_CHAIN §1/§6.1; DATA_CONTRACTS §2; ARCHITECTURE §6; FAILURE AL-TF-12/AL-TF-21; RESET_AND_RECOVERY §3.4 №2; IMPLEMENTATION_ROADMAP §2 группа A; OWNER_DECISION_MATRIX OD-16; TRACEABILITY §3 |
+| №2 event_time: противоречие «V-9=B = event_time вне identity» против source identity | точная семантика: V-9=B — identity СОБЫТИЯ (родословная decision_sha256 [ФАКТ decision_model.py:488-490]); source identity Reader/Position ВКЛЮЧАЕТ event_time [ФАКТ кода, база 48a3da1] — H7.4 сохраняет/верифицирует, identity-нейтральность НЕ заявляется; в проекции AuditRecord event_time не исключается (identity-ЗНАЧИМО); изменение source identity — OD-16/вариант B | AUDIT_RECORD_MODEL §2 (строка event_time)/§3.3/§4 п.2; HASH_CHAIN §6.1; DATA_CONTRACTS §2/§9 (time_policy); ARCHITECTURE §6; OWNER_DECISION_MATRIX §2/§3 №4/OD-16; TRACEABILITY §3 |
+| №3 LEDGER Сценарий 2: RECONCILED при различных digest'ах | вариант A владельца: сохранены оба digest, статус MISMATCH_DIGEST, kind ledger_digest_mismatch, op_id пересчитан (52a4fb21…0ad); согласованность статус/kind/op_scope проверена; иллюстративные входы vs вычисленные значения явно разделены; все прочие числовые примеры перепроверены пересчётом | IDEMPOTENCY §7 (Сценарии 1–3); IMPLEMENTATION_ROADMAP §2 группы B/C; CHANGE_REPORT §2 |
+| №4 базлайны: 1af7d383 ошибочно описывался как текущий HEAD | единая двухбазлайнная формулировка во всех 15 документах и манифесте: 48a3da1 — текущий базлайн PHASE 1.2; 1af7d383 — предыдущий базлайн документации PHASE 1; источник-поведение инспектировано по коду базы 48a3da1 (дерево кода идентично 9659dec — проверено git diff 9659dec..48a3da1: только каталог H7_4) | все 15 .md (шапки «База»); AUDIT_RECORD_MODEL §5 (примечание таблицы); README §5; CHANGE_REPORT §1/§3; SHA256_MANIFEST.txt |
+| Междокументная согласованность | сквозной поиск по ключевым шаблонам (processing_timestamp, event_time, record_sha256, audit_sha256, RECONCILED, MISMATCH_DIGEST, 1af7d383, 48a3da1 и др.) и синхронизация РОВНО во всех местах; перенумерация открытых вопросов (№4 переформулирован; №5–№9) с обновлением перекрёстных ссылок | все 15 .md; ARCHITECTURE_REVIEW_REPORT §7 (PHASE 1.2 CORRECTION VERIFICATION); README §1/§2/§6 |

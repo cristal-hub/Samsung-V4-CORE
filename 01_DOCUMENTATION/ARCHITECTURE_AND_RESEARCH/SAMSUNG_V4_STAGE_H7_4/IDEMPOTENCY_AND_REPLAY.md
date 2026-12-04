@@ -1,16 +1,23 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.1: ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
 # IDEMPOTENCY_AND_REPLAY — ИДЕМПОТЕНТНОСТЬ, ДУБЛИКАТЫ, REPLAY
 
-**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**PHASE 1.1:** документ исправлен по замечанию проверки PHASE 1 №4 —
-разделены два независимых механизма: дедупликация ВХОДЯЩИХ слой-
-записей (§1.1) и идемпотентность СОБСТВЕННЫХ LEDGER-операций
-(§1.2 — ledger_operation_id, [ПРЕДЛОЖЕНИЕ OD-15]); None больше
-никогда не является компонентом ключа; добавлены обязательные
-сценарии §7 с конкретными данными.
-**База:** `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (HEAD main;
-= пакет PHASE 1 интегрирован владельцем; дерево КОДА идентично
-`9659dec…`).
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**PHASE 1.2:** документ исправлен по замечанию проверки PHASE 1.1 —
+№3: Сценарий 2 §7 заявлял статус RECONCILED при РАЗЛИЧНЫХ
+expected_digest/actual_digest — противоречие; исправлен по варианту
+A владельца (задание PHASE 1.2 §5): сохранены оба значения digest,
+статус MISMATCH_DIGEST, kind записи ledger_digest_mismatch,
+ledger_operation_id пересчитан (52a4fb21…0ad); все прочие числовые
+значения перепроверены пересчётом PHASE 1.2 (Scenario 1
+b0d314ed…6d6f и checkpoint-op_id bb71209c…980e подтверждены
+пересчётом; иллюстративные входы помечены). Разделение реестров
+(§1.1/§1.2 — OD-15) сохранено.
+**База:** текущий базлайн репозитория PHASE 1.2 —
+`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
+PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
+HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
+содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** конкретизирует N-10/N-18/N-23 [ФАКТ] и правила DC-9;
 зеркалит принятые реестры идемпотентности: decision_sha256 (N-4 [ФАКТ]),
 диагностический dedup PD-17 (IDEMPOTENCY_REPLAY_AND_RESET §1 H.7.3
@@ -162,11 +169,17 @@ identity-путях (N-20, PD-19; AST-гейт реализации). Повто
 бит-в-бит chain и журнал (N-23).
 
 ## 7. Обязательные сценарии разделения дедуп/идемпотентности
-(корректировка PHASE 1.1 №4)
+(корректировка PHASE 1.1 №4; числовые значения перепроверены
+корректировкой PHASE 1.2 №3)
 
-Все значения вычислены по конвенции H.2 canonical_json [ФАКТ
-validators/canonical.py]; константы-маркеры: GENESIS_MARKER
-"AUDIT_CHAIN_GENESIS", LEDGER_OP_MARKER "AUDIT_LEDGER_OPERATION".
+Все значения вычислены РОВНО по конвенции H.2 canonical_json [ФАКТ
+validators/canonical.py] и формулам AUDIT_RECORD_MODEL §4 п.2/§6.1.
+Статус значений: record_sha256 (Сценарий 1) и ledger_operation_id
+(Сценарии 2/3) — ВЫЧИСЛЕНЫ независимым пересчётом PHASE 1.2 от
+заданных входов (воспроизводимы); значения expected_digest /
+actual_digest / audit_digest и прочие константы-входы —
+ИЛЛЮСТРАТИВНЫЕ заданные значения (содержимое гипотетических сверок,
+НЕ измерения реального прогона).
 
 ### Сценарий 1 — повторно поступила одна и та же исходная запись
 
@@ -179,7 +192,7 @@ stream_epoch: 3}). Контрактный пересчёт источника (A
 §4 п.2):
 
 ```
-record_sha256 = b0d314ed637686bb861bef73b34c3b272a1c26bfc6f1c9030d85a9d0cc8dad6f
+record_sha256 = b0d314ed637686bb861bef73b34c3b272a1c26bfc6f1c9030d85a9d0cc8dad6f   (вычислено PHASE 1.2 по контракту ИСТОЧНИКА ReaderJournal — AUDIT_RECORD_MODEL §4 п.2)
 ключ реестра §1.1 = ("DECISION_STREAM",
                      "b0d314ed637686bb861bef73b34c3b272a1c26bfc6f1c9030d85a9d0cc8dad6f")
 ```
@@ -193,46 +206,70 @@ processing_timestamp уровня Ledger) → ключ присутствует 
 в ключе не участвует.
 
 ### Сценарий 2 — поступили две разные LEDGER-owned операции
+(исправлен корректировкой PHASE 1.2 №3 — вариант A владельца:
+статус соответствует значениям digest)
 
-Операция 1 — reconcile(POSITION, scope=rti_demo_a), результат
-RECONCILED, observed_count=source_count=8:
+Операция 1 — reconcile(POSITION, scope=rti_demo_a) со следующим
+результатом: счётчики равны (observed_count = source_count = 8), но
+digest'ы РАЗЛИЧНЫ — статус MISMATCH_DIGEST, аудит-инцидент
+(«расхождение digest — аудит-инцидент, никакого «тихого
+исправления» [ФАКТ DC-9]); LEDGER-запись kind=
+`ledger_digest_mismatch` (AUDIT_RECORD_MODEL §6):
 
 ```
-expected_digest = c6fd03b495d895b73b2ccf9f932be3c1c48399679015679311828ee732e7624a
-actual_digest   = 4e0dfc4c03befd81240b5d14386daecf3aaf3f56bc71c1ca53945bf8fc3a41ba
+expected_digest = c6fd03b495d895b73b2ccf9f932be3c1c48399679015679311828ee732e7624a   (иллюстративный вход)
+actual_digest   = 4e0dfc4c03befd81240b5d14386daecf3aaf3f56bc71c1ca53945bf8fc3a41ba   (иллюстративный вход; ≠ expected — потому статус MISMATCH_DIGEST)
 op_scope_1 = {layer: "POSITION", runtime_instance_id: "rti_demo_a",
-              status: "RECONCILED", expected_digest, actual_digest,
+              status: "MISMATCH_DIGEST", expected_digest, actual_digest,
               observed_count: 8, source_count: 8}
-ledger_operation_id = 0daa806d724b6a83ba26616861afdfdc7814d56cb814324a291113dc11a70af7
+op_kind = "ledger_digest_mismatch"
+ledger_operation_id = 52a4fb21be9dfb26881e5a4b7de623591cf96f4f5a8fa2f0ebfc77fedca640ad   (вычислено по §6.1 от op_kind/op_scope выше)
 ```
+
+Согласованность (проверено PHASE 1.2): статус MISMATCH_DIGEST
+соответствует паре различных digest; kind ledger_digest_mismatch —
+РОВНО тот, который §6 (AUDIT_RECORD_MODEL) назначает reconcile со
+статусом MISMATCH_DIGEST; равенство счётчиков (8 == 8) исключает
+MISMATCH_COUNT/ledger_completeness_violation — инцидент именно
+digest-несоответствия; op_scope содержит пару expected/actual —
+«успешная» повторная сверка получит ДРУГОЙ op_id и не замаскирует
+инцидент (§1.2; FAILURE AL-TF-20).
 
 Операция 2 — checkpoint() при audit_index=12:
 
 ```
-audit_digest = 513e568cde2d05191aa336c010510b3737843d49c200c8011e62f8ec70ce1c27
+audit_digest = 513e568cde2d05191aa336c010510b3737843d49c200c8011e62f8ec70ce1c27   (иллюстративный вход — якорь chain на момент вызова)
 op_scope_2 = {audit_index: 12, audit_digest}
-ledger_operation_id = bb71209c50b2cbffed963812538e7bc10c85360ff9f80db5d92eaaac9f2a980e
+ledger_operation_id = bb71209c50b2cbffed963812538e7bc10c85360ff9f80db5d92eaaac9f2a980e   (вычислено по §6.1 от op_scope_2 выше)
 ```
 
 Шаги: op_id_1 отсутствует в реестре §1.2 → append
-ledger_reconciliation (audit_index=k); op_id_2 ≠ op_id_1 (разные
-op_kind/op_scope) → append ledger_chain_checkpoint (audit_index=k+1).
-Ожидаемое поведение: ОБЕ операции записаны; ни одна не коснулась
-реестра §1.1; ключ (LEDGER, None) НЕ СОЗДАЁТСЯ ни на каком шаге
-(корректировка PHASE 1.1 №4); record_sha256 обеих записей = None
-(OD-3), целостность — audit_sha256 цепочки.
+ledger_digest_mismatch (audit_index=k) — инцидент фиксируется в
+chain навсегда; op_id_2 ≠ op_id_1 (разные op_kind/op_scope) → append
+ledger_chain_checkpoint (audit_index=k+1).
+Ожидаемое поведение: ОБЕ операции записаны (две РАЗНЫЕ LEDGER-owned
+операции); ни одна не коснулась реестра §1.1; ключ (LEDGER, None)
+НЕ СОЗДАЁТСЯ ни на каком шаге (корректировка PHASE 1.1 №4);
+record_sha256 обеих записей = None (OD-3), целостность — audit_sha256
+цепочки. Повтор РОВНО того же результата операции 1 (та же пара
+digest, тот же статус) — no-op по §1.2 (op_id стабилен); повтор с
+иным результатом (например, последующая успешная сверка
+RECONCILED) — НОВАЯ LEDGER-запись (маскировка инцидента
+невозможна — append-only).
 
 ### Сценарий 3 — restart, ранее обработанная LEDGER-owned операция поступила повторно
 
 Шаги: (1) до restart: chain содержит ledger_chain_checkpoint с
-op_id = bb71209c50b2…980e (сценарий 2); (2) restart: recover()
+op_id = bb71209c50b2…980e (Сценарий 2 — вычисленное значение);
+(2) restart: recover()
 восстанавливает реестр §1.2 РОВНО из chain — для каждой LEDGER-записи
 op_id пересчитывается из payload (формы §6.2) и сверяется →
-реестр = {op_id_reconciliation, op_id_checkpoint}; (3) после
+реестр = {op_id_digest_mismatch, op_id_checkpoint} (из Сценария 2); (3) после
 восстановления та же операция поступает повторно (повторный вызов
 checkpoint() при НЕИЗМЕННОЙ chain: audit_index=12 и
-audit_digest=513e568c…1c27 не сменились → op_scope идентичен →
-op_id = bb71209c…980e).
+audit_digest=513e568c…1c27 (иллюстративный вход Сценария 2) не
+сменились → op_scope идентичен → op_id = bb71209c…980e
+(вычислено)).
 
 Результат: op_id найден в реестре → **no-op: новая запись НЕ
 создаётся, возвращается существующая AuditRecord**; дубликат аудита
