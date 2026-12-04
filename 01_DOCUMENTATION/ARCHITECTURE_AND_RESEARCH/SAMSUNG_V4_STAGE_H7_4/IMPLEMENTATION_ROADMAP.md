@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ H.7.4 (BLUEPRINT ДЛЯ ТЗ РЕАЛИЗАЦИИ)
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** план согласован с корректировками PHASE 1.2 —
 №1/№2 (группа A: тест-набор примеров P-ID переопределён — A/B1
 метки вне источник-identity, B2 метка внутри source identity,

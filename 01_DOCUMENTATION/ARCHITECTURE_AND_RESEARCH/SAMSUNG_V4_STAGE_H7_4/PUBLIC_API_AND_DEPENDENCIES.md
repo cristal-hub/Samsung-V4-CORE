@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # PUBLIC_API_AND_DEPENDENCIES — ПУБЛИЧНЫЙ API И ЗАВИСИМОСТИ AUDIT LEDGER
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY / ZERO
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY / ZERO
 CODE CHANGES.
 **PHASE 1.2:** изменений сигнатур НЕТ; документ пересогласован с
 корректировками PHASE 1.2 №1/№2 (граница правила P-ID и семантика

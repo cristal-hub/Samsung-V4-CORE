@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # DATA_CONTRACTS_H7_4 — КОНТРАКТЫ ДАННЫХ AUDIT LEDGER
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 только документы; ноль кода, ноль тестов.
 **PHASE 1.2:** документ согласован с корректировками PHASE 1.2 —
 №1 (граница правила P-ID — §2) и №2 (event_time: точная семантика

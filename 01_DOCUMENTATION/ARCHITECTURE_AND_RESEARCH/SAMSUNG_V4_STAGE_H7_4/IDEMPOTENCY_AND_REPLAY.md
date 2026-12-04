@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # IDEMPOTENCY_AND_REPLAY — ИДЕМПОТЕНТНОСТЬ, ДУБЛИКАТЫ, REPLAY
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** документ исправлен по замечанию проверки PHASE 1.1 —
 №3: Сценарий 2 §7 заявлял статус RECONCILED при РАЗЛИЧНЫХ
 expected_digest/actual_digest — противоречие; исправлен по варианту

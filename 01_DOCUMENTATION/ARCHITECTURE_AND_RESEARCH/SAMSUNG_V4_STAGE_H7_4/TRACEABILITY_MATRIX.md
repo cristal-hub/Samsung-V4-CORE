@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # TRACEABILITY_MATRIX — МАТРИЦА ТРАССИРУЕМОСТИ
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** добавлен раздел §6 — трассировка четырёх корректировок
 PHASE 1.2 (замечание → исправление → документы); в §3 добавлена
 строка OD-16. Раздел §5 (трассировка PHASE 1.1) сохранён.
@@ -130,5 +130,5 @@ H.7.3 [ФАКТ документа]).
 | №1 position_id числового примера — РОВНО по PD-1 | пересчитан из НЕИЗМЕНЁННЫХ identity-полей примера (7-полевая композиция [ФАКТ virtual_position/canonical.py position_id_from]): a1fbf9a5…725f; прежний якорь fe5b52fe…986 формуле не соответствовал (аннулирован); все производные хеши (transition_sha256, record_sha256(R), audit_sha256 A/B1/B2/C, genesis) пересчитаны; формула PD-1 не переопределялась | AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.1/§8.5; README §1/§6.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
 | №2 run_identity — ПОЛНЫЙ объект AL-1 | сокращённая форма (2 поля) заменена ПОЛНЫМ объектом из 13 полей (DATA_CONTRACTS §3), все значения заданы явно, без сокращений в хешируемых payload; run_identity_sha256 пересчитан: f77278cf…5453 (canonical_sha256 12 upstream-полей [ФАКТ run_registry.py identity_payload()/run_spec_sha256()]); genesis (OD-2) fd178e29…2ba и все audit_sha256 пересчитаны | AUDIT_RECORD_MODEL §10; DATA_CONTRACTS §3 (применение, шапка); ARCHITECTURE_REVIEW_REPORT §8.2/§8.5; README §1/§6.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
 | №1-с source записи журнала примера | source="VPM" вне закрытого словаря JOURNAL_SOURCES [ФАКТ virtual_position/dictionaries.py; append() fail-closed] → source="SIGNAL" [ФАКТ virtual_position/manager.py: OPENED-переходы]; выявлено обязательной проверкой числового сценария (задание PHASE 1.3 §6); record_sha256(R) и зависимые хеши пересчитаны | AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
-| №3 даты поставки | даты корректировки PHASE 1.3 = 2026-12-05 (фактическая дата подготовки поставки); исторические даты предыдущих поставок сохранены; даты-события примеров (2026-12-04T10:00:0xZ) — СОДЕРЖИМОЕ ДАННЫХ, не даты документов; дата коммита не подменялась | все 15 .md (шапки «Дата»); SHA256_MANIFEST.txt (дата корректировки добавлена); CHANGE_REPORT §2 |
+| №3 даты поставки | даты корректировки PHASE 1.3 = 2026-12-04 (фактическая дата подготовки поставки); исторические даты предыдущих поставок сохранены; даты-события примеров (2026-12-04T10:00:0xZ) — СОДЕРЖИМОЕ ДАННЫХ, не даты документов; дата коммита не подменялась | все 15 .md (шапки «Дата»); SHA256_MANIFEST.txt (дата корректировки добавлена); CHANGE_REPORT §2 |
 | Междокументная согласованность | проверка задания PHASE 1.3 §7: PD-1/V-9=B/P-ID/LEDGER-ключ/H6/OD-13/базлайны — БЕЗ переопределений; результаты — ARCHITECTURE_REVIEW_REPORT §8.6 | все 15 .md; ARCHITECTURE_REVIEW_REPORT §8; CHANGE_REPORT §3 |

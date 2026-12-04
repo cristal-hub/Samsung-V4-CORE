@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # ARCHITECTURE_H7_4 — AUDIT & ACCOUNTING LEDGER: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 реализация кода на этой фазе ЗАПРЕЩЕНА.
 **PHASE 1.2:** документ согласован с корректировками PHASE 1.2 —
 №1 (граница правила P-ID — §6 переписан: три понятия identity,

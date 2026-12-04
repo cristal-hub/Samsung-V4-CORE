@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА (OD-1…OD-16)
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** матрица дополнена решением OD-16 (семантика source
 identity: вложенные processing_timestamp и event_time — корректировки
 PHASE 1.2 №1/№2); формулировка V-9=B в §2 уточнена до точной

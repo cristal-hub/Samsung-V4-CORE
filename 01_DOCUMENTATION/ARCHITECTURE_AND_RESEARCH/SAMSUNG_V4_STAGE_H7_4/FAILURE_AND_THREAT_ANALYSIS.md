@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # FAILURE_AND_THREAT_ANALYSIS — АНАЛИЗ УГРОЗ И ОТКАЗОВ AUDIT LEDGER
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** AL-TF-12/AL-TF-21 уточнены (граница корректировки
 PHASE 1.2 №1: рекурсивное исключение метки из проекции P-ID ≠
 identity-нейтральность меток, покрытых source identity — метка

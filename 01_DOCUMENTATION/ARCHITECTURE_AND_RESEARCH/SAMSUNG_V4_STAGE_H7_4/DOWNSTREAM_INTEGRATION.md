@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # DOWNSTREAM_INTEGRATION — ИНТЕГРАЦИЯ И ГРАНИЦЫ С H.7.5 / H.7.6
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** изменений контрактных границ НЕТ; документ
 пересогласован с корректировками PHASE 1.2 №1/№2 (граница правила
 P-ID и семантика event_time — AUDIT_RECORD_MODEL §3.4; ссылки на

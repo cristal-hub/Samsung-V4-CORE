@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # AUDIT_RECORD_MODEL — МОДЕЛЬ AUDITRECORD (КОНКРЕТИЗАЦИЯ DC-9)
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** документ дополнен по замечаниям проверки PHASE 1.1 —
 №1 (processing_timestamp: разделение source record identity /
 AuditRecord identity projection / evidence payload; граница правила

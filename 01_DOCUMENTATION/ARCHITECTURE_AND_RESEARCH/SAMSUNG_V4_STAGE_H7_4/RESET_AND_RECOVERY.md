@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # RESET_AND_RECOVERY — RESET И ВОССТАНОВЛЕНИЕ AUDIT LEDGER
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**Дата:** 2026-12-04. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** документ согласован с корректировкой PHASE 1.2 №1
 (§3.4 №2 — точная формулировка: рекурсивное исключение метки из
 проекции P-ID ≠ identity-нейтральность меток, покрытых source

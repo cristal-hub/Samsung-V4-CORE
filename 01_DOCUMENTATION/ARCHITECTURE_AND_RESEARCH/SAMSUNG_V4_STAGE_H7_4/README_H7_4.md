@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # README_H7_4 — AUDIT & ACCOUNTING LEDGER (ARCHITECTURE PACKAGE)
 
-**Дата:** 2026-12-05.
+**Дата:** 2026-12-04.
 **Тип стадии:** ARCHITECTURE ONLY / DOCUMENTATION ONLY / READ ONLY /
 RESEARCH ONLY / VIRTUAL EXECUTION ONLY. Реализация Python-кода
 ЗАПРЕЩЕНА (ноль файлов кода, ноль тестов, ноль исполняемых
@@ -70,7 +70,7 @@ source записи журнала примера исправлен на «SIGN
 — выявлено обязательной проверкой числового сценария §6); ВСЕ
 производные хеши (transition_sha256/record_sha256/audit_sha256
 A/B1/B2/C) пересчитаны и согласованы между документами; №3 — даты
-поставки приведены к дате подготовки PHASE 1.3 (2026-12-05);
+поставки приведены к дате подготовки PHASE 1.3 (2026-12-04);
 исторические даты предыдущих поставок сохранены. Проверка —
 ARCHITECTURE_REVIEW_REPORT §8.
 
@@ -181,5 +181,5 @@ ARCHITECTURE_REVIEW_REPORT §8), документы пакета взаимно 
 | 1 | position_id числового примера не соответствовал формуле PD-1 | пересчитан РОВНО по PD-1 [ФАКТ virtual_position/canonical.py position_id_from] из НЕИЗМЕНЁННЫХ identity-полей примера: a1fbf9a5…725f; полный 7-полевый payload приведён в §10; все производные хеши (transition_sha256/record_sha256/audit_sha256 A/B1/B2/C, genesis) пересчитаны; формула PD-1 не переопределялась — AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.1/§8.5; CHANGE_REPORT §2 |
 | 2 | run_identity в примере — сокращённая форма (2 поля) при участии в расчёте audit_sha256 | заменён ПОЛНЫМ объектом AL-1 из 13 полей (DATA_CONTRACTS §3), значения заданы явно без сокращений; run_identity_sha256 вычислен по контракту (f77278cf…5453); genesis (OD-2) и все audit_sha256 пересчитаны — AUDIT_RECORD_MODEL §10; DATA_CONTRACTS шапка; ARCHITECTURE_REVIEW_REPORT §8.2/§8.5 |
 | 1-с | source записи журнала примера «VPM» вне закрытого словаря JOURNAL_SOURCES | исправлен на «SIGNAL» [ФАКТ dictionaries.py; manager.py: OPENED — source=SIGNAL]; выявлено обязательной проверкой числового сценария (задание §6); record_sha256(R) и зависимые хеши пересчитаны — AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.3 |
-| 3 | даты поставки | даты корректировки PHASE 1.3 = 2026-12-05 (фактическая дата подготовки); исторические даты предыдущих поставок сохранены; даты-события примеров — СОДЕРЖИМОЕ ДАННЫХ; дата коммита не подменялась — все 15 .md (шапки); SHA256_MANIFEST.txt; CHANGE_REPORT §2 |
+| 3 | даты поставки | даты корректировки PHASE 1.3 = 2026-12-04 (фактическая дата подготовки); исторические даты предыдущих поставок сохранены; даты-события примеров — СОДЕРЖИМОЕ ДАННЫХ; дата коммита не подменялась — все 15 .md (шапки); SHA256_MANIFEST.txt; CHANGE_REPORT §2 |
 | С | междокументная согласованность | проверка задания PHASE 1.3 §7 (PD-1/V-9=B/P-ID/LEDGER-ключ/H6/OD-13/базлайны — без переопределений); трассировка — TRACEABILITY §7; ARCHITECTURE_REVIEW_REPORT §8.6 |
