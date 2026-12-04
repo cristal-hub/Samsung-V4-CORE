@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # HASH_CHAIN_AND_INTEGRITY — HASH-CHAIN, ЦЕЛОСТНОСТЬ, СВЕРКА DIGEST
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -11,13 +11,21 @@ ReaderJournal/PositionJournal [ФАКТ кода] — §6.1 отмечено я�
 Корректировки PHASE 1.1 (P-ID как единое правило identity-хешей
 Ledger'а; контрактные композиции digest() — §6.1; H6 digest-only —
 §6.2; OD-15) сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменения правил chain НЕТ (genesis-формула §2,
+сцепка §3, verify_chain §4 — без изменений); значения числового
+примера AUDIT_RECORD_MODEL §10 пересчитаны (position_id по PD-1;
+полный run_identity AL-1; source=SIGNAL) — genesis примера
+вычислен от нового run_identity_sha256. Корректировки PHASE 1.1/1.2
+сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
-[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы a470c5f0 (дерево кода идентично 9659dec/48a3da1 — изменения кода между базлайнами отсутствуют).
 **Статус:** реализует DC-9 [ФАКТ: «prev_audit_sha256 — цепочка хешей
 (tamper-evident)»] и N-10 [ФАКТ: «сверяет digest'ы журналов слоёв»];
 PD-19 (глобальная цепочка — собственность ТОЛЬКО Ledger'а; слои

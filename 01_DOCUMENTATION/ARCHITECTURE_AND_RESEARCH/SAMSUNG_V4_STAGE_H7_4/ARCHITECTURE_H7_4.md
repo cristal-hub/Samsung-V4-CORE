@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # ARCHITECTURE_H7_4 — AUDIT & ACCOUNTING LEDGER: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
@@ -10,13 +10,21 @@
 PHASE 1.1 (№1 семантика времени/P-ID — §6; №2 сводки v1 — §1 п.5,
 OD-13=B; №3 H.6 DecisionJournal — §4; №4 LEDGER-операции — §5 AL-9,
 §8) сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменения контрактов и инвариантов НЕТ; документ
+пересогласован с исправленным числовым примером AUDIT_RECORD_MODEL
+§10 (position_id — РОВНО по формуле PD-1 [ФАКТ
+virtual_position/canonical.py]; run_identity — ПОЛНЫЙ объект AL-1
+из 13 полей; source записи журнала — закрытый словарь
+JOURNAL_SOURCES). Корректировки PHASE 1.1/1.2 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
-[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы a470c5f0 (дерево кода идентично 9659dec/48a3da1 — изменения кода между базлайнами отсутствуют).
 **Источники [ФАКТ]:** DC-9 AuditRecord (H.6.2 `DATA_CONTRACTS.md` §11);
 N-10 (H.6.2 README §3 + DOWNSTREAM_ARCHITECTURE §4.6); N-16–N-23;
 PD-13/PD-17/PD-19/PD-20 [RESOLVED H.7.3]; V-9=B/V-12=A [ПРИНЯТО

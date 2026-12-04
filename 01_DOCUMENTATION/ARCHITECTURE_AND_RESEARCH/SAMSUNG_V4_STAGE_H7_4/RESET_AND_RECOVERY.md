@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # RESET_AND_RECOVERY — RESET И ВОССТАНОВЛЕНИЕ AUDIT LEDGER
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -8,12 +8,18 @@
 identity). Корректировки PHASE 1.1 (пересчёт хешей при recover() —
 только через P-ID; восстановление РЕЕСТРОВ §1.1/§1.2 — вкл. сверку
 ledger_operation_id) сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменения правил recovery НЕТ; документ пересогласован
+с исправленным числовым примером AUDIT_RECORD_MODEL §10 (position_id
+РОВНО по PD-1; run_identity — ПОЛНЫЙ объект AL-1; source=SIGNAL).
+Корректировки PHASE 1.1/1.2 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** реализует DC-9 [ФАКТ: «RESET: audit не очищается»] и
 DC-2 (а)(б)(в) зеркала [ФАКТ IDEMPOTENCY_REPLAY_AND_RESET §5 H.7.3];
 PD-13 (in-memory + append-only + replay; fail-closed до

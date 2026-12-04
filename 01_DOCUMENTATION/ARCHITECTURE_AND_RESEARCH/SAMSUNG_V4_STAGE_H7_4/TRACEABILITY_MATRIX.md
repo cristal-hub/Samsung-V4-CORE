@@ -1,16 +1,21 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # TRACEABILITY_MATRIX — МАТРИЦА ТРАССИРУЕМОСТИ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
 **PHASE 1.2:** добавлен раздел §6 — трассировка четырёх корректировок
 PHASE 1.2 (замечание → исправление → документы); в §3 добавлена
 строка OD-16. Раздел §5 (трассировка PHASE 1.1) сохранён.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** добавлен раздел §7 — трассировка исправлений PHASE 1.3
+(position_id по PD-1; полный run_identity AL-1; source=SIGNAL;
+даты поставки). Разделы §5/§6 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Назначение:** двусторонняя трассируемость «требование ТЗ H.7.4 →
 документ пакета → решение/контракт → вышестоящий контракт», проверка
 направления зависимостей и запретных зон (прецедент TRACEABILITY_MATRIX
@@ -117,3 +122,13 @@ H.7.3 [ФАКТ документа]).
 | №3 LEDGER Сценарий 2: RECONCILED при различных digest'ах | вариант A владельца: сохранены оба digest, статус MISMATCH_DIGEST, kind ledger_digest_mismatch, op_id пересчитан (52a4fb21…0ad); согласованность статус/kind/op_scope проверена; иллюстративные входы vs вычисленные значения явно разделены; все прочие числовые примеры перепроверены пересчётом | IDEMPOTENCY §7 (Сценарии 1–3); IMPLEMENTATION_ROADMAP §2 группы B/C; CHANGE_REPORT §2 |
 | №4 базлайны: 1af7d383 ошибочно описывался как текущий HEAD | единая двухбазлайнная формулировка во всех 15 документах и манифесте: 48a3da1 — текущий базлайн PHASE 1.2; 1af7d383 — предыдущий базлайн документации PHASE 1; источник-поведение инспектировано по коду базы 48a3da1 (дерево кода идентично 9659dec — проверено git diff 9659dec..48a3da1: только каталог H7_4) | все 15 .md (шапки «База»); AUDIT_RECORD_MODEL §5 (примечание таблицы); README §5; CHANGE_REPORT §1/§3; SHA256_MANIFEST.txt |
 | Междокументная согласованность | сквозной поиск по ключевым шаблонам (processing_timestamp, event_time, record_sha256, audit_sha256, RECONCILED, MISMATCH_DIGEST, 1af7d383, 48a3da1 и др.) и синхронизация РОВНО во всех местах; перенумерация открытых вопросов (№4 переформулирован; №5–№9) с обновлением перекрёстных ссылок | все 15 .md; ARCHITECTURE_REVIEW_REPORT §7 (PHASE 1.2 CORRECTION VERIFICATION); README §1/§2/§6 |
+
+## 7. Исправления PHASE 1.3 → документы пакета (двусторонняя трассировка)
+
+| Исправление PHASE 1.3 | Содержание | Документ(ы) |
+|---|---|---|
+| №1 position_id числового примера — РОВНО по PD-1 | пересчитан из НЕИЗМЕНЁННЫХ identity-полей примера (7-полевая композиция [ФАКТ virtual_position/canonical.py position_id_from]): a1fbf9a5…725f; прежний якорь fe5b52fe…986 формуле не соответствовал (аннулирован); все производные хеши (transition_sha256, record_sha256(R), audit_sha256 A/B1/B2/C, genesis) пересчитаны; формула PD-1 не переопределялась | AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.1/§8.5; README §1/§6.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
+| №2 run_identity — ПОЛНЫЙ объект AL-1 | сокращённая форма (2 поля) заменена ПОЛНЫМ объектом из 13 полей (DATA_CONTRACTS §3), все значения заданы явно, без сокращений в хешируемых payload; run_identity_sha256 пересчитан: f77278cf…5453 (canonical_sha256 12 upstream-полей [ФАКТ run_registry.py identity_payload()/run_spec_sha256()]); genesis (OD-2) fd178e29…2ba и все audit_sha256 пересчитаны | AUDIT_RECORD_MODEL §10; DATA_CONTRACTS §3 (применение, шапка); ARCHITECTURE_REVIEW_REPORT §8.2/§8.5; README §1/§6.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
+| №1-с source записи журнала примера | source="VPM" вне закрытого словаря JOURNAL_SOURCES [ФАКТ virtual_position/dictionaries.py; append() fail-closed] → source="SIGNAL" [ФАКТ virtual_position/manager.py: OPENED-переходы]; выявлено обязательной проверкой числового сценария (задание PHASE 1.3 §6); record_sha256(R) и зависимые хеши пересчитаны | AUDIT_RECORD_MODEL §10; ARCHITECTURE_REVIEW_REPORT §8.3; CHANGE_REPORT §2; SHA256_MANIFEST.txt |
+| №3 даты поставки | даты корректировки PHASE 1.3 = 2026-12-05 (фактическая дата подготовки поставки); исторические даты предыдущих поставок сохранены; даты-события примеров (2026-12-04T10:00:0xZ) — СОДЕРЖИМОЕ ДАННЫХ, не даты документов; дата коммита не подменялась | все 15 .md (шапки «Дата»); SHA256_MANIFEST.txt (дата корректировки добавлена); CHANGE_REPORT §2 |
+| Междокументная согласованность | проверка задания PHASE 1.3 §7: PD-1/V-9=B/P-ID/LEDGER-ключ/H6/OD-13/базлайны — БЕЗ переопределений; результаты — ARCHITECTURE_REVIEW_REPORT §8.6 | все 15 .md; ARCHITECTURE_REVIEW_REPORT §8; CHANGE_REPORT §3 |

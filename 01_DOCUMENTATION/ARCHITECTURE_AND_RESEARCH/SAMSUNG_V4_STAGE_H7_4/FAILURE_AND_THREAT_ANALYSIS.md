@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # FAILURE_AND_THREAT_ANALYSIS — АНАЛИЗ УГРОЗ И ОТКАЗОВ AUDIT LEDGER
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -8,12 +8,18 @@ identity-нейтральность меток, покрытых source identity
 уровня перехода POSITION покрыта source record_sha256). Корректировки
 PHASE 1.1 (AL-TF-21/AL-TF-22 добавлены; AL-TF-03/10/17/20 уточнены)
 сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменения реестра угроз НЕТ; AL-TF-12/AL-TF-21
+ссылаются на пересчитанный числовой пример AUDIT_RECORD_MODEL §10
+(значения обновлены, семантика прежняя). Корректировки PHASE 1.1/1.2
+сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Метод:** канон fail-closed (прецедент THREAT_AND_FAILURE_ANALYSIS
 H.7.3 [ФАКТ документа]) — каждая угроза анализируется по схеме «что
 угрожает → механизм защиты → где закреплено → исход при срабатывании».

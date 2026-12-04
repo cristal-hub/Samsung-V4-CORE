@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # DOWNSTREAM_INTEGRATION — ИНТЕГРАЦИЯ И ГРАНИЦЫ С H.7.5 / H.7.6
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -9,12 +9,18 @@ P-ID и семантика event_time — AUDIT_RECORD_MODEL §3.4; ссылки
 (№2 — §3: состав сводок v1 согласован с OD-13=B; №3 — §1: H.6
 DecisionJournal — внешний digest-only источник, НЕ слой AUDIT_LAYERS)
 сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменений контрактных границ НЕТ; документ
+пересогласован с исправленным числовым примером AUDIT_RECORD_MODEL
+§10 (position_id по PD-1; полный run_identity AL-1). Корректировки
+PHASE 1.1/1.2 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** фиксирует границы Ledger'а с glue-оркестрацией владельца,
 принятыми слоями (H.7.0/H.7.1/H.7.2.5/H.7.3.1), будущими H.7.5
 (Virtual Execution Engine, DC-8 [ФАКТ]) и H.7.6 (персистентность/

@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # DATA_CONTRACTS_H7_4 — КОНТРАКТЫ ДАННЫХ AUDIT LEDGER
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
@@ -9,12 +9,20 @@
 PHASE 1.1 (правило P-ID — §2/§4; сводки v1 — только audit_summary,
 OD-13=B; DIGEST_ONLY_SOURCES, AL-3 для digest-only — §5/§8;
 идемпотентность LEDGER-операций — §1/OD-15) сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** изменения контрактов НЕТ; контракт §3 (AL-1
+RunIdentity) ПРИМЕНЁН в числовом примере AUDIT_RECORD_MODEL §10 В
+ПОЛНОЙ форме (13 полей; run_identity_sha256 = canonical_sha256 12
+upstream-полей [ФАКТ run_registry.py identity_payload()/
+run_spec_sha256()]); формула PD-1 не переопределялась. Корректировки
+PHASE 1.1/1.2 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** контракты конкретизируют DC-9 (`DATA_CONTRACTS.md` §11
 H.6.2 [ФАКТ документа]) и N-10 [ФАКТ README_H6_2 §3/§4.6] с учётом
 ратифицированных решений: V-9=B, V-12=A, PD-13, PD-19, N-4, N-11,

@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # IMPLEMENTATION_ROADMAP — ПЛАН РЕАЛИЗАЦИИ H.7.4 (BLUEPRINT ДЛЯ ТЗ РЕАЛИЗАЦИИ)
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -8,12 +8,19 @@
 C изменение identity-поля; убрать некорректную формулировку «все
 уровни вложенности → одинаковый audit_sha256»), prerequisite —
 OD-1…OD-16. Корректировки PHASE 1.1 (№1–№4) сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3:** группа A — тест-набор примеров §10 остаётся
+ОБЯЗАТЕЛЬНЫМ; примеры пересчитаны (position_id — РОВНО по PD-1;
+run_identity — ПОЛНЫЙ объект AL-1; source=SIGNAL); ожидаемые
+значения тест-набора берутся из §10 в редакции PHASE 1.3.
+Корректировки PHASE 1.1/1.2 сохранены.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
 **Статус:** roadmap для БУДУЩЕГО ТЗ реализации H.7.4 (создаётся ТОЛЬКО
 после ратификации владельцем OD-1…OD-16 — задание §9: «Не начинать
 реализацию H.7.4 без отдельного согласования владельца»). Зеркало

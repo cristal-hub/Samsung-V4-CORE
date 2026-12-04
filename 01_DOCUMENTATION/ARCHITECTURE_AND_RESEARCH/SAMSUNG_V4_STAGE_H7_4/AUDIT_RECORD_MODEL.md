@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.2: FINAL ARCHITECTURE CONSISTENCY CORRECTION)
+# SAMSUNG V4 — STAGE H.7.4 (PHASE 1.3: NUMERICAL EXAMPLES & DOCUMENT CONSISTENCY CORRECTION)
 # AUDIT_RECORD_MODEL — МОДЕЛЬ AUDITRECORD (КОНКРЕТИЗАЦИЯ DC-9)
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -10,13 +10,30 @@ P-ID — §3.4; примеры §10 переопределены на ПОЛНО
 (event_time: точная семантика относительно source identity — §2,
 §3.3, §4 п.2). Корректировки PHASE 1.1 (правило P-ID, §7, §6/OD-15)
 сохранены.
-**База:** текущий базлайн репозитория PHASE 1.2 —
-`48a3da1eed4f80b19c947af133b391de6f53b076` (main; = пакет PHASE 1.1
+**PHASE 1.3 (настоящая поставка):** исправления воспроизводимости
+числового примера §10 — №1 (position_id ПЕРЕСЧИТАН РОВНО по формуле
+PD-1 [ФАКТ virtual_position/canonical.py position_id_from] из
+НЕИЗМЕНЁННЫХ identity-полей примера; прежний входной якорь
+fe5b52fe…986 формуле не соответствовал), №2 (run_identity заменён
+ПОЛНЫМ объектом AL-1 из 13 полей [DATA_CONTRACTS §3] вместо
+сокращённой формы из 2 полей; run_identity_sha256 вычислен по
+контракту конструктора [ФАКТ run_registry.py identity_payload()/
+run_spec_sha256()]), №1-с (source записи журнала слоя — «SIGNAL» из
+принятого закрытого словаря JOURNAL_SOURCES [ФАКТ
+virtual_position/dictionaries.py] вместо несуществующего «VPM»;
+выявлено обязательной проверкой числового сценария — задание
+PHASE 1.3 §6). ВСЕ производные хеши §10 пересчитаны. Формулы PD-1/
+PD-19, правило P-ID, интерпретация V-9=B и состав полей §2 — БЕЗ
+изменений; контракты предыдущих стадий не затронуты.
+**База:** текущий базлайн репозитория PHASE 1.3 —
+`a470c5f09a501c7378cb253370fc7b9cc3a9390f` (main; = пакет PHASE 1.2
 интегрирован владельцем). ПРЕДЫДУЩИЙ базлайн документации H7.4
-PHASE 1 — `1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий
-HEAD). Дерево КОДА идентично `9659dec…` — diff 9659dec..48a3da1
-содержит ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
-[ФАКТ] источник-поведение инспектировано по коду базы 48a3da1.
+PHASE 1.2 — `48a3da1eed4f80b19c947af133b391de6f53b076` (НЕ текущий
+HEAD). ПРЕДЫДУЩИЙ базлайн документации H7.4 PHASE 1 —
+`1af7d383c5fd1c0409d4e93ef463a38ee505ef94` (НЕ текущий HEAD).
+Дерево КОДА идентично `9659dec…` — diff 9659dec..a470c5f0 содержит
+ТОЛЬКО каталог SAMSUNG_V4_STAGE_H7_4/ (проверено git diff).
+[ФАКТ] источник-поведение инспектировано по коду базы a470c5f0 (дерево кода идентично 9659dec/48a3da1 — изменения кода между базлайнами отсутствуют).
 **Статус:** DC-9 AuditRecord определён upstream как [ПРЕДЛОЖЕНИЕ]
 (`SAMSUNG_V4_STAGE_H6_2_ARCHITECTURE/DATA_CONTRACTS.md` §11: «поля и
 правила утверждаются в ТЗ соответствующих стадий»); настоящий документ
@@ -286,10 +303,12 @@ as_dict() соответствующих контрактов]; поле отс�
 | LEDGER | ledger_reconciliation / ledger_digest_mismatch / ledger_completeness_violation / ledger_integrity_violation / ledger_chain_checkpoint | None | None | None (subject-instance — в поле runtime_instance_id) |
 
 Таблица ЗАКРЫТА; расширение (новый kind слоя или новая позиция
-извлечения) — отдельное решение владельца (N-20). Все ссылки на поля
-— [ФАКТ] актуальных as_dict()/payload форм базы 48a3da1 (дерево кода
-идентично 9659dec — diff 9659dec..48a3da1 содержит ТОЛЬКО каталог
-SAMSUNG_V4_STAGE_H7_4/).
+извлечения) — отдельное решение владельца (N-20). Все ссылки на
+поля — [ФАКТ] актуальных as_dict()/payload форм базы a470c5f0 (дерево
+кода идентично 9659dec — diff 9659dec..a470c5f0 содержит ТОЛЬКО
+каталог SAMSUNG_V4_STAGE_H7_4/; инспекция PHASE 1.3 добавила факты
+по virtual_position/canonical.py (PD-1), dictionaries.py
+(JOURNAL_SOURCES) и manager.py (source=SIGNAL для OPENED)).
 
 ## 6. LEDGER_RECORD_KINDS (собственные служебные записи Ledger'а)
 
@@ -409,24 +428,52 @@ run_identity. Ledger НЕ пересчитывает и НЕ заменяет la
   (IDEMPOTENCY §1.1/§1.2).
 
 ## 10. Документальные примеры детерминизма (корректировки PHASE 1.1 №1 /
-PHASE 1.2 №1–№2)
+PHASE 1.2 №1–№2 / PHASE 1.3 №1–№2 + №1-с)
 
 **Метод и статус значений.** Все «вычисленные» значения ниже получены
-НЕЗАВИСИМЫМ пересчётом PHASE 1.2 РОВНО по конвенции H.2 canonical_json
+НЕЗАВИСИМЫМ пересчётом PHASE 1.3 РОВНО по конвенции H.2 canonical_json
 (sort_keys=True, separators=(",",":"), ensure_ascii=True,
 allow_nan=False; SHA-256 от UTF-8 текста [ФАКТ
-validators/canonical.py]), правилу P-ID §3.2 и контрактным
-композициям ИСТОЧНИКА §4 п.2; каждый читатель воспроизводит их из
-заданных входов. Входные якоря примера — ИЛЛЮСТРАТИВНЫЕ заданные
-значения (не измерения реального прогона системы); хеши, помеченные
+validators/canonical.py]), формуле PD-1 [ФАКТ
+virtual_position/canonical.py: position_identity_payload/
+position_id_from], правилу P-ID §3.2 и контрактным композициям
+ИСТОЧНИКА §4 п.2; каждый читатель воспроизводит их из заданных входов.
+Входные якоря примера — ИЛЛЮСТРАТИВНЫЕ заданные значения (не измерения
+реального прогона системы); поля run_identity, не определённые другими
+якорями, — SYNTHETIC ILLUSTRATIVE FIXTURE (формат согласован с
+валидацией RunSpec [ФАКТ run_registry.py]); хеши, помеченные
 «вычислено», — детерминированные функции этих входов (не выдуманы).
-Примеры PHASE 1.1 (значения 0c94ef81…, b6cf55d4…, 433ec064…,
-c38c76a3…, f0ba1fef…) НЕ воспроизводились из документированных входов
-(payload примера был задан неполно и не соответствовал ни одному
-валидному transition_kind контракта H.7.3.1: fees_amount=None при
-price=101.5 недопустимо для OPENED/CLOSED/RESET_CLEARING и
-диагностических kinds [ФАКТ model.py __post_init__]) — заменены
-ниже; старые значения аннулированы.
+НИ ОДНО хешируемое значение ниже не сокращено: все payload, участвующие
+в вычислении хешей (PD-1 payload, run_identity, payload перехода,
+6-полевая форма записи журнала, identity payload AuditRecord), заданы
+ПОЛНОСТЬЮ — каждое значение повторено целиком (задание PHASE 1.3 §6:
+«запрещено использовать сокращённые payload»).
+
+**Аннулированные значения предыдущих поставок (с причинами):**
+
+* PHASE 1.1 (значения 0c94ef81…, b6cf55d4…, 433ec064…, c38c76a3…,
+  f0ba1fef…): payload примера был задан неполно и не соответствовал ни
+  одному валидному transition_kind контракта H.7.3.1 (fees_amount=None
+  при price=101.5 недопустимо для OPENED/CLOSED/RESET_CLEARING и
+  диагностических kinds [ФАКТ model.py __post_init__]) — заменены в
+  PHASE 1.2.
+* PHASE 1.2 (position_id fe5b52fe…986; run_identity в сокращённой форме
+  из 2 полей; run_identity_sha256 9a3b155c…9ca; transition_sha256
+  4cc64747…eb9; record_sha256(R) 352a4bf1…c23; audit_sha256
+  33b4518e…d28; genesis 932dfc91…19a; B2 d59f1aaa…1b7/5aa8ba63…8f6; C
+  4e0739a5…a41/c8319a3d…f90/a1a78471…ecd): аннулированы в PHASE 1.3 с
+  причинами: (№1) position_id был задан произвольным входным якорем и
+  НЕ соответствовал формуле PD-1 — из identity-полей примера PD-1 даёт
+  a1fbf9a5…725f (расхождение с fe5b52fe…986); (№2) run_identity
+  участвовал в расчёте audit_sha256 в СОКРАЩЁННОЙ форме (2 поля) вместо
+  полного объекта AL-1 (13 полей — DATA_CONTRACTS §3); (№1-с) запись
+  журнала слоя несла source="VPM" — значение ВНЕ закрытого словаря
+  JOURNAL_SOURCES = {SIGNAL, RESET, EVALUATION, PROTOCOL, RECOVERY}
+  [ФАКТ virtual_position/dictionaries.py; append() fail-closed — такая
+  запись не может существовать в PositionJournal]; OPENED-переходы
+  записываются журналом с source=SIGNAL [ФАКТ
+  virtual_position/manager.py]. Все производные хеши пересчитаны;
+  значения PHASE 1.2 недействительны.
 
 **Входные якоря примера (иллюстративные, заданы):**
 
@@ -434,16 +481,83 @@ price=101.5 недопустимо для OPENED/CLOSED/RESET_CLEARING и
 decision_sha256   = 5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457
 signal_sha256     = fd5a32a8da5153808d725f6185905968cfafe2ff55181f1761b17351c96de7f2
 verdict_sha256    = 6825790d485f05d89d1e7c8ac416986aa832531f0a19834c49a98a5a6a2441f7
-run_identity_sha256 = 9a3b155c98982980fc192fe369043c83c7e9a11a2c27445dd91f5ab200a039ca
 prev_audit_sha256 (контекст chain: audit_sha256 записи №11) =
                   6140aebd0097de85f77995d70b55e9ff0549fb6274021f092dbf7aa855757be3
 definition_sha256 = 3ed82e32237b44fdd78cfbe2bb4d8a4957eec7801eb1c029aa0ba60468a6754c
 profile_hash      = 4777bef92a7915654e30cb0de7ade7027c9b7da83c87ee426d1e3204d502e44e
-position_id       = fe5b52fe3671548621380d0f9c39dde56664abc2f903e1db555490211a449986
 position_config_sha256 = 66a7e6515b7327f351bf55d93e6478423fe2c4393b66e1705b65bf479f09c00b
 audit_policy_version (пример) = "ap_v1_demo"
-run_identity (сокращённая форма; полный состав — DATA_CONTRACTS §3):
-  {"execution_run_id": "run_h74_demo", "run_identity_sha256": run_identity_sha256}
+```
+
+**run_identity — ПОЛНЫЙ объект контракта AL-1 (DATA_CONTRACTS §3), 13
+полей (корректировка PHASE 1.3 №2).** definition_sha256/profile_hash —
+якоря выше (те же значения входят в identity-поля примера);
+strategy_id/strategy_version/profile_id/profile_version/
+assembler_version/data_source_id — SYNTHETIC ILLUSTRATIVE FIXTURE,
+согласованные с валидацией RunSpec.__post_init__ [ФАКТ
+runtime_orchestration/run_registry.py: ID_PATTERN
+^[a-z][a-z0-9_]{2,63}$ для execution_run_id/strategy_id/profile_id;
+SEMVER ^[0-9]+\.[0-9]+\.[0-9]+$ для версий; assembler_version —
+значение по умолчанию ASSEMBLER_VERSION "1.0.0" [ФАКТ
+run_registry.py:58]; data_source_id — непустая строка ≤128]; хеш-поля
+config_hash/passport_sha256/block_catalog_sha256 — SYNTHETIC
+ILLUSTRATIVE FIXTURE, выведенные из задокументированных синтетических
+payload'ов (каждое значение примера воспроизводимо):
+
+```
+config_hash          = 1697ac1ed79eb9afebd3580d77b02a575cfb49ca3cc1d5477358727dba65d666
+                       (вычислено: canonical_sha256({"synthetic_fixture":
+                        "run_h74_demo_config"}))
+passport_sha256      = 852b84f54f192f750fa49b9f6bcb2dbfac1f72e78efa8fcd05105cea11a3594b
+                       (вычислено: canonical_sha256({"synthetic_fixture":
+                        "run_h74_demo_passport"}))
+block_catalog_sha256 = ad60ae59610486df07fd33799e446de39d8e6e0c767e6d4fe5418dd008f955e6
+                       (вычислено: canonical_sha256({"synthetic_fixture":
+                        "run_h74_demo_block_catalog"}))
+
+run_identity (полный объект; РОВНО состав AL-1 — DATA_CONTRACTS §3):
+{
+  "execution_run_id": "run_h74_demo",
+  "strategy_id": "audit_demo_strategy",
+  "strategy_version": "1.0.0",
+  "definition_sha256": "3ed82e32237b44fdd78cfbe2bb4d8a4957eec7801eb1c029aa0ba60468a6754c",
+  "profile_id": "audit_demo_profile",
+  "profile_version": "1.0.0",
+  "profile_hash": "4777bef92a7915654e30cb0de7ade7027c9b7da83c87ee426d1e3204d502e44e",
+  "config_hash": "1697ac1ed79eb9afebd3580d77b02a575cfb49ca3cc1d5477358727dba65d666",
+  "passport_sha256": "852b84f54f192f750fa49b9f6bcb2dbfac1f72e78efa8fcd05105cea11a3594b",
+  "block_catalog_sha256": "ad60ae59610486df07fd33799e446de39d8e6e0c767e6d4fe5418dd008f955e6",
+  "assembler_version": "1.0.0",
+  "data_source_id": "demo_dataset_h74",
+  "run_identity_sha256": "f77278cf7ef8783c0dd16c6e30edcd31803171bbaa733e0356c841e600e45453"
+}
+
+run_identity_sha256 (вычислено по AL-1/DATA_CONTRACTS §3:
+canonical_sha256(payload 12 upstream-полей БЕЗ самого поля) —
+эквивалент RunSpec.identity_payload()/run_spec_sha256() [ФАКТ
+runtime_orchestration/run_registry.py]) =
+f77278cf7ef8783c0dd16c6e30edcd31803171bbaa733e0356c841e600e45453
+```
+
+**position_id — вычислено по PD-1 (корректировка PHASE 1.3 №1).**
+Формула PD-1 НЕ переопределяется (принятый контракт H.7.3
+[ФАКТ virtual_position/canonical.py: position_identity_payload/
+position_id_from; DOMAIN_MODEL §3]); из НЕИЗМЕНЁННЫХ identity-полей
+примера:
+
+```
+position_id = canonical_sha256({
+  "runtime_instance_id": "rti_demo_a",
+  "execution_run_id": "run_h74_demo",
+  "instrument_id": "DEMO_FUT",
+  "definition_sha256": "3ed82e32237b44fdd78cfbe2bb4d8a4957eec7801eb1c029aa0ba60468a6754c",
+  "profile_hash": "4777bef92a7915654e30cb0de7ade7027c9b7da83c87ee426d1e3204d502e44e",
+  "stream_epoch": 3,
+  "position_seq": 1
+}) = a1fbf9a58887f9b8a355e9a2fd0db1c675df78a13f58a6e2b8cfbee6311f725f
+(формат lowercase SHA-256 hex64 — подтверждён проверкой
+^[0-9a-f]{64}$; прежний якорь fe5b52fe…986 аннулирован — формуле
+не соответствовал)
 ```
 
 **Общая для примеров слой-запись R (POSITION).** payload R — ПОЛНАЯ,
@@ -452,7 +566,9 @@ run_identity (сокращённая форма; полный состав — D
 processing_timestamp [ФАКТ model.py:343-364,580-586]; значения полей
 согласованы с проверками __post_init__: before_state=None,
 after_state.accrued_entry_fee == fees_amount == 0.0,
-after_state.fees_paid_total == 0.0, realized_pnl_delta=None):
+after_state.fees_paid_total == 0.0, realized_pnl_delta=None,
+position_id задан / position_key_sha256=None — «ровно одно из
+position_id/position_key_sha256» [ФАКТ model.py]):
 
 ```
 payload (переход; поля в форме as_dict()):
@@ -461,14 +577,14 @@ payload (переход; поля в форме as_dict()):
   "runtime_instance_id": "rti_demo_a",
   "execution_run_id": "run_h74_demo",
   "instrument_id": "DEMO_FUT",
-  "definition_sha256": definition_sha256 (якорь выше),
-  "profile_hash": profile_hash (якорь выше),
-  "position_id": position_id (якорь выше),
+  "definition_sha256": "3ed82e32237b44fdd78cfbe2bb4d8a4957eec7801eb1c029aa0ba60468a6754c",
+  "profile_hash": "4777bef92a7915654e30cb0de7ade7027c9b7da83c87ee426d1e3204d502e44e",
+  "position_id": "a1fbf9a58887f9b8a355e9a2fd0db1c675df78a13f58a6e2b8cfbee6311f725f",
   "position_key_sha256": null,
   "position_seq": 1,
-  "decision_sha256": decision_sha256 (якорь выше),
-  "signal_sha256": signal_sha256 (якорь выше),
-  "verdict_sha256": verdict_sha256 (якорь выше),
+  "decision_sha256": "5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457",
+  "signal_sha256": "fd5a32a8da5153808d725f6185905968cfafe2ff55181f1761b17351c96de7f2",
+  "verdict_sha256": "6825790d485f05d89d1e7c8ac416986aa832531f0a19834c49a98a5a6a2441f7",
   "event_id": "evt-2026-12-04-0007",
   "event_type": null,
   "sequence_number": 7,
@@ -486,48 +602,74 @@ payload (переход; поля в форме as_dict()):
   "realized_pnl_delta": null,
   "pnl_unresolved": false,
   "position_policy_version": "pp_v1_demo",
-  "position_config_sha256": position_config_sha256 (якорь выше),
+  "position_config_sha256": "66a7e6515b7327f351bf55d93e6478423fe2c4393b66e1705b65bf479f09c00b",
   "data_unavailable_reason": null,
   "rejection_reason": null,
   "watermark_after": {"applied": [3, 1], "confirmed": [3, 1],
                       "reset_version_anchor": null},
-  "transition_sha256": <вычислено>,
+  "transition_sha256": "13a3d5928931ad67b6cbc8800cd2658be317bf8bc3ff91ed9d0377d6eaa1afea",
   "processing_timestamp": "2026-12-04T10:00:03Z"   # метка УРОВНЯ ПЕРЕХОДА
 }
 transition_sha256 (вычислено по PD-19: canonical_sha256 всех полей
-identity, кроме transition_sha256/processing_timestamp) =
-4cc647472da7c84040644a48f85c9787548878fef58ead8372ac3a5ab4fe9eb9
+identity, кроме transition_sha256/processing_timestamp [ФАКТ model.py
+TRANSITION_IDENTITY_FIELDS]) =
+13a3d5928931ad67b6cbc8800cd2658be317bf8bc3ff91ed9d0377d6eaa1afea
 ```
 
-Запись журнала слоя R (форма [ФАКТ virtual_position/journal.py]):
+Запись журнала слоя R (форма [ФАКТ virtual_position/journal.py];
+source — РОВНО из закрытого словаря JOURNAL_SOURCES; для
+OPENED-перехода — source="SIGNAL" [ФАКТ virtual_position/manager.py];
+корректировка PHASE 1.3 №1-с — прежнее «VPM» вне словаря):
 
 ```
-record_index = 7, kind = "transition", source = "VPM",
+record_index = 7, kind = "transition", source = "SIGNAL",
 runtime_instance_id = "rti_demo_a",
 event_time = "2026-12-04T10:00:00Z",
 payload = <переход выше>,
 processing_timestamp (уровень ЗАПИСИ журнала слоя) = "2026-12-04T10:00:04Z"
 record_sha256(R) (вычислено по контракту ИСТОЧНИКА §4 п.2 —
-6-полевая композиция БЕЗ верхнеуровневой метки; P-ID НЕ применялся) =
-352a4bf114a1af746e7b42b27b61382de7c0fb76eb9afa52c12f4feda67b5c23
+canonical_sha256({record_index, kind, source, runtime_instance_id,
+event_time, payload}); payload VERBATIM — включая transition_sha256 и
+метку уровня перехода; верхнеуровневые record_sha256 и
+processing_timestamp вне состава; P-ID НЕ применялся) =
+e4aeb3de009de5ea6880f0f19055cc833588cc900932c013bca7379c920ee7b4
 ```
 
 AuditRecord A (audit_index=12; payload = R VERBATIM — §3.1):
 
 ```
-identity_payload = 13 полей §2 без audit_sha256
-  (record_index, layer="POSITION", record_kind="transition",
-   record_sha256=record_sha256(R), decision_sha256,
-   runtime_instance_id="rti_demo_a", event_id="evt-2026-12-04-0007",
-   stream_epoch=3, payload=R verbatim, run_identity, event_time,
-   processing_timestamp="2026-12-04T10:00:06Z"  # метка уровня Ledger
-   prev_audit_sha256=якорь записи №11)
-audit_sha256(A) (вычислено: P-ID → canonical_json → SHA-256) =
-33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28
+identity_payload = 13 полей §2 без audit_sha256, заданы ПОЛНОСТЬЮ:
+{
+  "audit_index": 12,
+  "layer": "POSITION",
+  "record_kind": "transition",
+  "record_sha256": "e4aeb3de009de5ea6880f0f19055cc833588cc900932c013bca7379c920ee7b4",
+  "decision_sha256": "5a51836d2195a6ad164536c364272483badaa7020b983e654703967a354c7457",
+  "runtime_instance_id": "rti_demo_a",
+  "event_id": "evt-2026-12-04-0007",
+  "stream_epoch": 3,
+  "payload": <запись журнала слоя R ВЫШЕ — VERBATIM, бит-в-бит:
+              {record_index: 7, kind: "transition", source: "SIGNAL",
+               runtime_instance_id: "rti_demo_a",
+               event_time: "2026-12-04T10:00:00Z",
+               payload: <переход выше>,
+               record_sha256: e4aeb3de009de5ea6880f0f19055cc833588cc900932c013bca7379c920ee7b4,
+               processing_timestamp: "2026-12-04T10:00:04Z"}>,
+  "run_identity": <ПОЛНЫЙ объект выше — 13 полей AL-1,
+                   включая run_identity_sha256 f77278cf…5453>,
+  "event_time": "2026-12-04T10:00:00Z",
+  "processing_timestamp": "2026-12-04T10:00:06Z",  # метка уровня Ledger
+  "prev_audit_sha256": "6140aebd0097de85f77995d70b55e9ff0549fb6274021f092dbf7aa855757be3"
+}
+audit_sha256(A) (вычислено: P-ID §3.2 → canonical_json H.2 → SHA-256;
+из проекции удалены РОВНО три ключа "processing_timestamp" — уровень
+Ledger, уровень записи журнала, уровень перехода) =
+dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd
 genesis (вычислено по OD-2: canonical_sha256({genesis:
-"AUDIT_CHAIN_GENESIS", run_identity_sha256, audit_policy_version=
-"ap_v1_demo"})) =
-932dfc912e11adf5ec1a548704ff8306a9e2d820a94d74a91fb7e7972b00119a
+"AUDIT_CHAIN_GENESIS",
+run_identity_sha256: f77278cf7ef8783c0dd16c6e30edcd31803171bbaa733e0356c841e600e45453,
+audit_policy_version: "ap_v1_demo"})) =
+fd178e29053b48c2b1306e35afbe67846f9f5d50806ee1bbcd71d74cb68e62ba
 ```
 
 ### Пример A — разные processing_timestamp уровня Ledger (метки вне источник-identity)
@@ -541,7 +683,7 @@ payload (evidence §3.1):
 | Параметр | Прогон 1 | Прогон 2 (replay) |
 |---|---|---|
 | AuditRecord.processing_timestamp | "2026-12-04T10:00:06Z" | "2026-12-05T09:30:00Z" |
-| layer record R | бит-в-бит та же (record_sha256 = 352a4bf1…5c23) | бит-в-бит та же |
+| layer record R | бит-в-бит та же (record_sha256 = e4aeb3de…e7b4) | бит-в-бит та же |
 
 Преобразования: identity_payload (13 полей без audit_sha256) →
 jsonable_copy → project_identity (P-ID удаляет метку уровня
@@ -550,8 +692,8 @@ AuditRecord) → canonical_json → SHA-256.
 Результат (вычислено, проверяемо):
 
 ```
-audit_sha256 (прогон 1) = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28
-audit_sha256 (прогон 2) = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28  (равны)
+audit_sha256 (прогон 1) = dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd
+audit_sha256 (прогон 2) = dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd  (равны)
 ```
 
 Идентификационный хеш ОДИНАКОВ → обе chain (исходная и replay)
@@ -576,9 +718,9 @@ virtual_position/journal.py:106-125]). Метка уровня ПЕРЕХОДА 
 меняется.
 
 ```
-record_sha256(R_b1) = 352a4bf114a1af746e7b42b27b61382de7c0fb76eb9afa52c12f4feda67b5c23  (== R; вычислено)
-audit_sha256(B1)    = 33b4518e25d7ae4a9c339696693fbacb923338cdcc0646e093ed15b1aef2dd28  (== A; вычислено)
-структура проекции: 0 вхождений подстроки "processing_timestamp"
+record_sha256(R_b1) = e4aeb3de009de5ea6880f0f19055cc833588cc900932c013bca7379c920ee7b4  (== R; вычислено)
+audit_sha256(B1)    = dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd  (== A; вычислено)
+структура проекции:  0 вхождений подстроки "processing_timestamp"
 в каноническом тексте проекции (при 3 вхождениях в доказательной
 записи: уровень Ledger, уровень записи журнала, уровень перехода)
 ```
@@ -596,9 +738,9 @@ payload, покрытый контрактной композицией record_s
 источника НЕ пересматривается (OD-16). Вычислено:
 
 ```
-transition_sha256(R_b2) = 4cc647472da7c84040644a48f85c9787548878fef58ead8372ac3a5ab4fe9eb9  (== R: метка вне TRANSITION_IDENTITY_FIELDS — identity СОБЫТИЯ не изменилась, PD-19/V-9=B)
-record_sha256(R_b2)     = d59f1aaa43758a79b89c2688676ab85d21b99d451ece93b1385be3c744d321b7  (≠ R: слой-хеш покрыл изменение)
-audit_sha256(B2)        = 5aa8ba631ed12960d07ecd723bfff07e172b85fdf90f2b284c84070cf640d8f6  (≠ A: поле AuditRecord.record_sha256 verbatim различно)
+transition_sha256(R_b2) = 13a3d5928931ad67b6cbc8800cd2658be317bf8bc3ff91ed9d0377d6eaa1afea  (== R: метка вне TRANSITION_IDENTITY_FIELDS — identity СОБЫТИЯ не изменилась, PD-19/V-9=B)
+record_sha256(R_b2)     = 43df46fea2a4bb8a76d0aa87f3a9db0525bdde438af82ae72e9b93999fe01405  (≠ R: слой-хеш покрыл изменение)
+audit_sha256(B2)        = 482651646e991885952cca45d3b9cddc936f208e04a725696a33b56023286c72  (≠ A: поле AuditRecord.record_sha256 verbatim различно)
 ```
 
 ВЫВОД (обязательная формулировка): H7.4 НЕ заявляет, что изменение
@@ -624,21 +766,21 @@ TRANSITION_IDENTITY_FIELDS — самосогласованная запись).
 контракту ИСТОЧНИКА (§4 п.2, без P-ID):
 
 ```
-transition_sha256(R'') = 4e0739a56a119fc2b543bf7f25d6b2fee163fe647c511bc84d101a4792c29a41  (≠ R: event_id — identity-поле перехода)
-record_sha256(R'')     = c8319a3d46f3b504a63e9ca64c06b11c7cf45c8cfa3578fdc66f43805013af90  (≠ R)
+transition_sha256(R'') = 79bc0f93b4092db8e25be2b459c917ff4d5f953ffe22cee61370869a52b65e65  (≠ R: event_id — identity-поле перехода)
+record_sha256(R'')     = 4836146a4adc6b66add708730725157ab4f2e49cc50a3354ded835e55591aad3  (≠ R)
 ```
 
 Дальше по правилам Ledger: AuditRecord.record_sha256 (verbatim из
 слоя) различен → identity projection различен →
 
 ```
-audit_sha256(R'') = a1a78471a534dd7f3003afaf7389c7bdbaaf2b1bbd0e440d0846059d91f7becd  (≠ audit_sha256(A); вычислено)
+audit_sha256(R'') = 54db1d77cd1fcdeb04b431caa8481554f6420abe0487736f90a80690585fd7ce  (≠ audit_sha256(A); вычислено; event_id AuditRecord — evt-2026-12-04-9999, извлечение §5)
 ```
 
 hash chain отражает изменение: если подменная запись R'' вставлена
 на позицию записи R (audit_index=12), то следующая запись chain
 (audit_index=13) несёт prev_audit_sha256 = audit_sha256(A) =
-33b4518e…dd28, а сцепка с подменой требовала бы a1a78471…becd →
+dcaf0c03…67fd, а сцепка с подменой требовала бы 54db1d77…d7ce →
 PREV_LINK_MISMATCH на позиции 13 (verify_chain, HASH_CHAIN §4);
 если подменяющий пересчитал и prev, все последующие audit_sha256
 разойдутся с внешним якорем checkpoint (HASH_CHAIN §8) — изменение
@@ -649,3 +791,22 @@ ledger_integrity_violation/LAYER_RECORD_SHA_MISMATCH, в chain не
 поля (decision_sha256, qty_delta, event_time — тоже identity-поле:
 входит и в композицию источника, и в identity-представление
 AuditRecord без исключения, §3.3 — и прочие непроектируемые поля).
+
+**Сводка значений примера (PHASE 1.3; все — вычислено из заданных
+входов):**
+
+```
+position_id (PD-1)          = a1fbf9a58887f9b8a355e9a2fd0db1c675df78a13f58a6e2b8cfbee6311f725f
+run_identity_sha256 (AL-1)  = f77278cf7ef8783c0dd16c6e30edcd31803171bbaa733e0356c841e600e45453
+transition_sha256(R) (PD-19)= 13a3d5928931ad67b6cbc8800cd2658be317bf8bc3ff91ed9d0377d6eaa1afea
+record_sha256(R) (источник) = e4aeb3de009de5ea6880f0f19055cc833588cc900932c013bca7379c920ee7b4
+audit_sha256(A) = audit_sha256(B1)   = dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd
+record_sha256(R_b2)                  = 43df46fea2a4bb8a76d0aa87f3a9db0525bdde438af82ae72e9b93999fe01405
+audit_sha256(B2)                     = 482651646e991885952cca45d3b9cddc936f208e04a725696a33b56023286c72
+transition_sha256(R'')               = 79bc0f93b4092db8e25be2b459c917ff4d5f953ffe22cee61370869a52b65e65
+record_sha256(R'')                   = 4836146a4adc6b66add708730725157ab4f2e49cc50a3354ded835e55591aad3
+audit_sha256(R'')                    = 54db1d77cd1fcdeb04b431caa8481554f6420abe0487736f90a80690585fd7ce
+genesis (OD-2)              = fd178e29053b48c2b1306e35afbe67846f9f5d50806ee1bbcd71d74cb68e62ba
+prev_audit_sha256 записи №12 = 6140aebd0097de85f77995d70b55e9ff0549fb6274021f092dbf7aa855757be3 (входной якорь — audit_sha256 записи №11)
+prev_audit_sha256 записи №13 = audit_sha256(A) = dcaf0c0319f4861017d4233545cffb85b53c5ea36498ae41ee73e79d787967fd
+```
