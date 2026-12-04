@@ -1,8 +1,9 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # IMPLEMENTATION_TEST_REPORT — ОТЧЁТ О ТЕСТИРОВАНИИ
 
-**Дата:** 2026-12-03. **База:** main
-`272c2202fa29e80c63c9c8998bfaeaff37167bfe`.
+**Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch; §4).
+**База:** main `c9970b8f0064f7b503f3c571c43c2a942c60e412`
+(исходная реализация — от `272c2202fa29e80c63c9c8998bfaeaff37167bfe`).
 
 ---
 
@@ -25,10 +26,10 @@
 добросовестно; различие версии Python не влияет на контракты
 (код — stdlib-only).
 
-## 2. Результаты групп A–G (новые тесты VPM)
+## 2. Результаты групп A–G + H (тесты VPM)
 
 Команда: `python3 -m pytest virtual_position/tests -q`
-Результат: **179 passed, 0 failed, 0 skipped** (≈2.2 s).
+Результат (ред. H7.3.1): **207 passed, 0 failed, 0 skipped** (≈2.5 s).
 
 | Группа | Файл | passed |
 |---|---|---:|
@@ -42,7 +43,10 @@
 | F (reset/recovery) | test_group_f3_reset_recovery.py | 23 |
 | G (AST/boundaries) | test_group_g_boundaries_ast.py | 35 |
 | G (аудит/детерминизм) | test_group_g2_audit_determinism.py | 14 |
-| **Итого** | | **179** |
+| H1 (corrective: advance confirmation) | test_group_h1_advance_confirmation.py | 16 |
+| H2 (corrective: public API) | test_group_h2_public_api_contract.py | 6 |
+| H3 (corrective: recovery identity) | test_group_h3_recovery_identity.py | 6 |
+| **Итого** | | **207** |
 
 Контрастный пример («фиктивных тестов нет»): гейты G12 негативно
 самопроверяются (инъекция нарушений детектируется); numeric examples
@@ -57,7 +61,9 @@ canonical payload (D2/D10).
 заявляется: конфликт имён тестовых модулей между стадиями и
 `candidate/conftest.py` делает общий запуск неприменимым — та же схема
 раздельных запусков, что зафиксирована в
-H7_2_5_LOCAL_VERIFICATION_RECORD).
+H7_2_5_LOCAL_VERIFICATION_RECORD). Числа §3 — прогон ред. H7.3.1
+(2026-12-04, Python 3.12.16 / pytest 9.0.2; идентичны прогону
+2026-12-03 реализации групп A–G).
 
 | Стадия | Команда (пакет) | Результат | Исторический базис | Вывод |
 |---|---|---:|---|---|
@@ -100,3 +106,33 @@ DET1: два независимых прогона одинаковых вход
 3. Полный интеграционный прогон с живым H.3 RuntimeInstance (restore
    реального конверта) — docking-стадия владельца; VPM-сторона гейта
    покрыта на публичных API (F16/RESTORE-trace).
+
+## 7. Corrective patch H7.3.1 — протокол проверки (2026-12-04)
+
+Окружение: Linux (sandbox исполнителя); Python 3.12.16; pytest 9.0.2.
+Все запуски выполнены фактически; ни один результат не заявлен без
+прогона.
+
+| # | Команда (точная) | Результат |
+|---|---|---|
+| 1 | `python3 -m pytest virtual_position/tests -q` (из корня репозитория) | **207 passed, 0 failed, 0 skipped** |
+| 2 | `python3 -m pytest virtual_position/tests/test_group_h1_advance_confirmation.py virtual_position/tests/test_group_h2_public_api_contract.py virtual_position/tests/test_group_h3_recovery_identity.py -q` | **28 passed** (corrective-набор целиком) |
+| 3 | `python3 -m pytest virtual_position/tests/test_group_g_boundaries_ast.py -q` | **35 passed** (AST safety checks) |
+| 4 | `python3 -m pytest risk_gate/tests -q` | **93 passed** |
+| 5 | `python3 -m pytest signal_interpretation/tests -q` | **53 passed** |
+| 6 | `python3 -m pytest decision_stream/tests -q` | **62 passed** |
+| 7 | `python3 -m pytest decision_engine/tests -q` | **180 passed** |
+| 8 | `python3 -m pytest runtime_orchestration/tests -q` | **85 passed** |
+| 9 | `python3 -m pytest Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests -q` | **150 passed** |
+| 10 | `python3 -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q` | **159 passed, 1 skipped** |
+
+Примечания:
+1. Запуск `python3 -m pytest virtual_position/tests -q` выполняется ИЗ
+   КОРНЯ репозитория (тест A4 читает исходники ядра по
+   repository-relative пути — то же требование, что в реализации
+   групп A–G).
+2. Раздельная схема стадий сохранена (§6.1); общий запуск из корня
+   репозитория не выполнялся и не заявляется.
+3. Регрессии H7.2.5/H7.1/H7.0/H6/H5/H3/H2 — идентичны историческим
+   базам (93/53/62/180/85/150/159+1); нуль правок защищённых
+   компонентов.

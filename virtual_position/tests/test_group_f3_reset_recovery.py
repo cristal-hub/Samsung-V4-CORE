@@ -33,7 +33,7 @@ def entry_signal(vpm_env, event_id, sequence_number, state_version_after):
 
 
 def make_manager(rid="rti_r"):
-    return vp.VirtualPositionManager(policy=h.make_policy(),
+    return h.make_manager(policy=h.make_policy(),
                                      slots={rid: h.make_slot_identity()}), rid
 
 
@@ -193,7 +193,7 @@ def test_S7_multi_epoch_replay_bit_exact(vpm_env):
     before = {key: value for key, value in
               manager.state_snapshot()["instances"][rid].items()}
     journal = manager.journal
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: h.make_slot_identity()})
     manager2.recover()
@@ -226,7 +226,7 @@ def test_S8_replay_with_hole_fails(vpm_env):
         if index == 0:
             continue
         damaged._records.append(_fz(_jc(dict(record))))
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=damaged,
                                          slots={rid: h.make_slot_identity()})
     with pytest.raises(vp.PositionStateError):
@@ -251,7 +251,7 @@ def test_S10_replay_with_tampered_hash_fails(vpm_env):
                    tampered_record["runtime_instance_id"],
                    payload,
                    event_time=tampered_record["event_time"])
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=damaged,
                                          slots={rid: h.make_slot_identity()})
     with pytest.raises(vp.PositionStateError):
@@ -320,7 +320,7 @@ def test_RESTORE_trace_14_steps(journal, slot_identity):
     раздельное восстановление watermark'ов → гейт C-1…C-10 → K+1."""
     rid = "rti_restore"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     # Шаги 1–2: RESET → якорь A; confirmed="OPEN"; applied=None
@@ -356,7 +356,7 @@ def test_RESTORE_trace_14_steps(journal, slot_identity):
     # Шаги 6–8: restore → verbatim K; статус INITIALIZED (glue-сторона)
     # Шаги 9–10: ЯВНЫЙ start() → ACTIVE подтверждён (glue-сторона)
     # Шаг 11: VPM recover() из СВОЕГО журнала
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     assert manager2.recovery_status == "UNRECOVERED"
@@ -394,7 +394,7 @@ def test_R4_snapshot_without_journal_blocks(journal, slot_identity):
     """R4: snapshot есть, VPM journal отсутствует → BLOCK (VPM не
     восстанавливается из H3 snapshot; внешний RESET)."""
     rid = "rti_r4"
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=vp.PositionJournal(),
                                          slots={rid: slot_identity})
     assert manager2.recovery_status == "RECOVERED_EMPTY"
@@ -409,7 +409,7 @@ def test_R5_journal_behind_snapshot_blocks(journal, slot_identity):
     J+1..K утрачены; fail-closed; внешний RESET)."""
     rid = "rti_r5"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
@@ -426,7 +426,7 @@ def test_R5_journal_behind_snapshot_blocks(journal, slot_identity):
     # журналируемое подтверждение (диагностика цены несёт watermark_after)
     diag = manager.apply(step.signal, make_verdict(step.signal), None)
     assert diag.transition_kind == "EXECUTION_PRICE_REJECTED"
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -446,7 +446,7 @@ def test_R6_journal_ahead_of_snapshot_blocks(journal, slot_identity):
     запрещена до согласованного восстановления."""
     rid = "rti_r6"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
@@ -462,7 +462,7 @@ def test_R6_journal_ahead_of_snapshot_blocks(journal, slot_identity):
         manager.advance(rid, 2, v)
         manager.apply(step.signal, make_verdict(step.signal),
                       make_exec_price(step.signal, price=100.0))
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -480,12 +480,12 @@ def test_R7_epoch_mismatch_blocks(journal, slot_identity):
     restore); события чужой эпохи отклоняются."""
     rid = "rti_r7"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
     manager.on_reset(notice)
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -500,7 +500,7 @@ def test_R9_duplicate_after_recovery_idempotent(journal, slot_identity):
     apply → state-registry → StateError."""
     rid = "rti_r9"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
@@ -515,7 +515,7 @@ def test_R9_duplicate_after_recovery_idempotent(journal, slot_identity):
     manager.advance(rid, 2, ANCHOR + 2)
     t = manager.apply(step.signal, make_verdict(step.signal),
                       make_exec_price(step.signal, price=100.0))
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -530,12 +530,12 @@ def test_R10_gap_after_recovery_blocks(journal, slot_identity):
     """R10: K+2 вместо K+1 → GAP_DETECTED; слой приостановлен до RESET."""
     rid = "rti_r10"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
     manager.on_reset(notice)
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -550,7 +550,7 @@ def test_R11_applied_below_confirmed_restored_independently(
     НЕЗАВИСИМО; приравнивание ЗАПРЕЩЕНО."""
     rid = "rti_r11"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = notice_for(entry_env, epoch_after=2, anchor=ANCHOR)
@@ -574,7 +574,7 @@ def test_R11_applied_below_confirmed_restored_independently(
     assert diag.transition_kind == "ENTRY_IGNORED_POSITION_OPEN"
     assert manager.applied_watermark(rid) == (2, ANCHOR + 2)
     assert manager.confirmed_watermark(rid) == (2, ANCHOR + 3)
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -590,7 +590,7 @@ def test_R12_recover_not_done_blocks(journal, slot_identity):
     # R12-часть 1: журнал с не-переходной seed-записью → recover
     # фиксирует дефект (payload неполон) → StateError; UNRECOVERED
     journal.append("transition", "SIGNAL", rid, {"seed": True})
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     assert manager.recovery_status == "UNRECOVERED"
@@ -605,11 +605,11 @@ def test_R12_recover_not_done_blocks(journal, slot_identity):
     import h6_test_fixtures as _h6f
     import h71_test_fixtures as _h71f
     notice = notice_for(entry_env, epoch_after=1, anchor=5)
-    healthy_manager = vp.VirtualPositionManager(
+    healthy_manager = h.make_manager(
         policy=h.make_policy(), journal=healthy,
         slots={rid: slot_identity})
     healthy_manager.on_reset(notice)
-    recovered = vp.VirtualPositionManager(policy=h.make_policy(),
+    recovered = h.make_manager(policy=h.make_policy(),
                                           journal=healthy,
                                           slots={rid: slot_identity})
     recovered.recover()
@@ -628,7 +628,7 @@ def test_R17_R18_start_not_performed_glue_side(journal, slot_identity):
     пройден (UNPROVEN); VPM сам lifecycle H.3 не управляет
     (разделение ответственности протокола §6)."""
     rid = "rti_r17"
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()

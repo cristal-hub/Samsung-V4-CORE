@@ -199,8 +199,19 @@ PORTFOLIO_VIEW_COMPLETENESS_REASONS: tuple = (
 )
 
 # --- журнал (VP-3; DATA_CONTRACTS §8; EVENT_PROCESSING §8) -----------------
+# H7.3.1 (corrective; решение владельца ТЗ §2.2): JOURNAL_KIND_ADVANCE_
+# CONFIRMATION — protocol/watermark-запись принятого подтверждённого
+# продвижения confirmed watermark. НЕ position transition, НЕ accounting
+# event: не открывает/не закрывает позицию, не меняет количество/
+# направление, не создаёт PnL/комиссию, не является ENTRY/EXIT, не
+# подменяет DecisionEvent/подтверждение H3, не создаёт bootstrap anchor.
+# Назначение — восстановление confirmed watermark после перезапуска
+# (EVENT_ORDERING §1.3.6: «подтверждения обычных событий — journaled
+# advance-записи»; I-5). Расширение закрытого словаря — решение
+# владельца H7.3.1.
 
 JOURNAL_KIND_TRANSITION = "transition"
+JOURNAL_KIND_ADVANCE_CONFIRMATION = "advance_confirmation"
 JOURNAL_KIND_POSITION_DATA_VIOLATION = "position_data_violation"
 JOURNAL_KIND_POSITION_EVALUATION_ERROR = "position_evaluation_error"
 JOURNAL_KIND_POSITION_RESET_OBSERVATION = "position_reset_observation"
@@ -209,6 +220,7 @@ JOURNAL_KIND_POSITION_RECOVERY_COMPLETED = "position_recovery_completed"
 
 POSITION_JOURNAL_KINDS: tuple = (
     JOURNAL_KIND_TRANSITION,
+    JOURNAL_KIND_ADVANCE_CONFIRMATION,
     JOURNAL_KIND_POSITION_DATA_VIOLATION,
     JOURNAL_KIND_POSITION_EVALUATION_ERROR,
     JOURNAL_KIND_POSITION_RESET_OBSERVATION,

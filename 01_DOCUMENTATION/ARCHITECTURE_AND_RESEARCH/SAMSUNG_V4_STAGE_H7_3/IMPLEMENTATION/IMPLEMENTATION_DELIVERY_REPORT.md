@@ -205,3 +205,27 @@ python3 -m pytest runtime_orchestration/tests -q     # 85
 python3 -m pytest Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests -q  # 150
 python3 -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q   # 159+1 skip
 ```
+
+---
+
+## 17. CORRECTIVE PATCH H7.3.1 (2026-12-04) — RESOLUTION SECTION
+
+Corrective patch «GLM TASK — SAMSUNG V4 H7.3.1 — Corrective Integrity &
+Recovery Patch» (база `c9970b8f0064f7b503f3c571c43c2a942c60e412`)
+исполняет решения владельца и ЗАКРЫВАЕТ пункты §12/§13 настоящего
+отчёта; полная фиксация — H7_3_1_CORRECTIVE_ADDENDUM.md:
+
+| Пункт настоящего отчёта | Решение H7.3.1 |
+|---|---|
+| §12 ADDED-1 (set_policy) | УДАЛЁН (не ратифицирован; публичный API — 1:1 по PUBLIC_API §3) |
+| §12 ADDED-2 (slots) | УДАЛЁН (сигнатура 1:1; слоты — внутренний механизм `_register_slot_identity`) |
+| §12 ADDED-3 / §13.1 ADVANCE-JOURNAL-RECORD | Вариант (б) владельца: journal-kind `advance_confirmation` добавлен в закрытый словарь (ТЗ §2.2); journaled advance-подтверждения; append-before-state; recovery учитывает; NO_SIGNAL/ERROR_SIGNAL без изменений |
+| §12 LIMIT-1 | УСТРАНЁН (окна подтверждений без записей не существуют; C-5 K==J достижим) |
+| §12 ADDED-4 / §13.2 | ЗАКРЫТО: пустой журнал → RECOVERED_EMPTY БЕЗ completion-записи; None-идентичность не используется |
+| §13.3 мульти-слотовый view | БЕЗ ИЗМЕНЕНИЙ (вне scope corrective patch) |
+
+Обновлённые показатели: **207 тестов VPM (207 passed)**; регрессии
+H2–H7.2.5 — повторно, раздельными запусками (см.
+IMPLEMENTATION_TEST_REPORT §3–§4); AST safety checks — ЧИСТО;
+защищённые компоненты не изменялись. Обновлён
+IMPLEMENTATION/SHA256_MANIFEST.txt (ред. H7.3.1).

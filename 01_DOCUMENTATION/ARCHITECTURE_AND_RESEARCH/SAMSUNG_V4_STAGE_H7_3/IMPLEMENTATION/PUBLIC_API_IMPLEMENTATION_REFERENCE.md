@@ -1,9 +1,12 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # PUBLIC_API_IMPLEMENTATION_REFERENCE — ФАКТИЧЕСКИ РЕАЛИЗОВАННЫЙ ПУБЛИЧНЫЙ API
 
-**Дата:** 2026-12-03. Эталон: PUBLIC_API_AND_DEPENDENCIES §3 (H.7.3.4.2) +
-PUBLIC_API_PROPOSAL §2–§6. Отклонения — ADDED-1/ADDED-2
-(IMPLEMENTATION_CONFORMANCE_MATRIX §3); остальные сигнатуры — 1:1.
+**Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch). Эталон:
+PUBLIC_API_AND_DEPENDENCIES §3 (H.7.3.4.2) + PUBLIC_API_PROPOSAL §2–§6.
+**Публичная поверхность — 1:1 по эталону:** отклонения ADDED-1
+(set_policy) и ADDED-2 (slots) УДАЛЕНЫ решением владельца (ТЗ H7.3.1
+§3; см. H7_3_1_CORRECTIVE_ADDENDUM §2); иных отклонений публичного API
+НЕТ.
 
 ---
 
@@ -12,12 +15,16 @@ PUBLIC_API_PROPOSAL §2–§6. Отклонения — ADDED-1/ADDED-2
 ```python
 class VirtualPositionManager:
     def __init__(self, *, policy: PositionOperationPolicy,
-                 journal: PositionJournal | None = None,
-                 slots: Mapping[str, SlotIdentity] | None = None) -> None
-    # ADDED-2: slots — явная регистрация slot-identity владельца
-    # (rid → SlotIdentity{definition_sha256, profile_hash}); PD-1 требует
-    # definition/profile в payload position_id; DC-5 их не несёт [ФАКТ];
-    # незарегистрированный rid → PositionInputError (fail-closed).
+                 journal: PositionJournal | None = None) -> None
+    # РОВНО по PUBLIC_API §3 (H7.3.1: публичный параметр slots НЕ
+    # утверждён и удалён). Slot-identity (rid → SlotIdentity
+    # {definition_sha256, profile_hash}; PD-1 требует definition/profile
+    # в payload position_id; DC-5 их не несёт [ФАКТ]) регистрируется
+    # ВНУТРЕННИМ механизмом manager._register_slot_identity(rid,
+    # identity) — внутренней деталью реализации: идентичная повторная
+    # регистрация — no-op; отличающаяся → PositionConfigError;
+    # незарегистрированный rid при операциях → PositionInputError
+    # (fail-closed).
     # Пустой журнал → RECOVERED_EMPTY; непустой → UNRECOVERED (PD-13).
 
     # --- протокол порядка (PD-20; advance-only; CORRECTION-1/2) -----
@@ -29,6 +36,11 @@ class VirtualPositionManager:
     # v > confirmed+1 / v ≠ A+2 → PositionStateError(GAP_DETECTED)
     # + protocol_violation; чужая эпоха → EPOCH_MISMATCH;
     # BASELINE_UNRESOLVED → PositionStateError.
+    # H7.3.1 (ТЗ §2): КАЖДЫЙ принятый advance, продвигающий confirmed
+    # watermark, append-only журналируется записью advance_confirmation
+    # (protocol/watermark-запись; НЕ transition/accounting); АТОМАРНОСТЬ:
+    # СНАЧАЛА append, ТОЛЬКО ПОТОМ фиксация watermark (отказ append →
+    # watermark не продвинут).
 
     # --- основная операция (guards 0–9) -------------------------------
     def apply(self, signal: SignalRecord, verdict: RiskVerdict,
@@ -59,17 +71,25 @@ class VirtualPositionManager:
     def recover(self) -> None
     # replay СВОЕГО журнала; перепроверка record_sha256/непрерывности
     # индексов/инвариантов переходов; ОБА watermark'а и якорь КАЖДОЙ
-    # эпохи — НЕЗАВИСИМО; подтверждённые переходы повторно НЕ
-    # применяются; успех → RECOVERED + position_recovery_completed
-    # (digest-якорь); дефект → PositionStateError, UNRECOVERED.
+    # эпохи — НЕЗАВИСИМО — из ВСЕХ нормативно допустимых источников,
+    # ВКЛ. advance_confirmation (H7.3.1: восстановление confirmed
+    # watermark после смеси transitions + NO_SIGNAL; повторное
+    # проигрывание от bootstrap anchor НЕ требуется); подтверждённые
+    # переходы повторно НЕ применяются; успех → RECOVERED +
+    # position_recovery_completed (digest-якорь); ПУСТОЙ журнал →
+    # RECOVERED_EMPTY БЕЗ completion-записи (H7.3.1 ТЗ §4.1: никакой
+    # записи с runtime_instance_id=None; None — резерв дефектов);
+    # completion-записи — только с достоверными rid; дефект →
+    # PositionStateError, UNRECOVERED.
     # RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED (гейт — glue, §7).
 
-    # --- смена политики (ADDED-1; PD-17/NQ-8; ТЗ Group B п.7) --------
-    def set_policy(self, policy: PositionOperationPolicy) -> bool
-    # тот же position_config_sha256 → no-op (False); другой sha при
-    # непустом state-реестре → PositionConfigError; другой sha при
-    # пустом реестре (окно после подтверждённого RESET) → установка
-    # (True); UNRECOVERED → StateError.
+    # --- привязка политики (PD-17; NQ-8; H7.3.1 §3.1) ---------------
+    # ПУБЛИЧНОГО МЕТОДА СМЕНЫ ПОЛИТИКИ НЕТ (set_policy удалён по
+    # решению владельца; альтернативный публичный канал не вводится).
+    # policy привязывается при конструировании (frozen),
+    # position_config_sha256 постоянен и переносится каждым переходом;
+    # PD-17/NQ-8 окно исполняется владельцем — конструирование нового
+    # manager'а с новой политикой после RESET (recover из журнала).
 
     # --- чтение состояния (read-only) --------------------------------
     def is_applied(self, rid: str, decision_sha256: str) -> bool
@@ -101,7 +121,7 @@ class VirtualPositionManager:
 | `ReferencePrice` | pricing.py | reference_price_sha256 | mark; НИКОГДА не цена перехода |
 | `MarketDataView` | pricing.py | — (диагностика) | БЕЗ ценовых полей (структурный запрет MARK→EXECUTION) |
 | `PositionOperationPolicy` | policy.py | position_config_sha256 (11 блоков) | PD-8 обязательные fees; NQ-5 provider_versions (lex-порядок) |
-| `SlotIdentity` | model.py | — | definition_sha256 + profile_hash (hex64) |
+| `SlotIdentity` | model.py | — | definition_sha256 + profile_hash (hex64); данные владельца для ВНУТРЕННЕЙ регистрации слотов (не метод API) |
 | `VirtualPosition` | model.py | position_id (PD-1) | инварианты OPEN/CLOSED/CLEARED (§3 DATA_CONTRACTS) |
 | `PositionTransition` | model.py | transition_sha256 (PD-19) | position_id XOR position_key_sha256; правила kinds §4.2 |
 | `PositionView` / `PortfolioView` | model.py + views.py | — (перегенерируются) | GROSS-экспозиция; None+причина; period_pnl/consecutive_losses всегда определены |
@@ -115,7 +135,8 @@ OCCURRENCE_STATUS_VALUES (3); POSITION_DIRECTION_VALUES (2);
 PRICE_BASIS_VALUES (1); PRICE_SOURCE_POLICY_VALUES (2);
 TIME_POLICY_VALUES (2); POSITION_DATA_UNAVAILABLE_REASONS (10);
 UNSUPPORTED_OPERATION_REASONS (4); PROTOCOL_VIOLATION_REASONS (8);
-PORTFOLIO_VIEW_COMPLETENESS_REASONS (6); POSITION_JOURNAL_KINDS (6);
+PORTFOLIO_VIEW_COMPLETENESS_REASONS (6); POSITION_JOURNAL_KINDS (7,
+ред. H7.3.1: +advance_confirmation — решение владельца ТЗ §2.2);
 JOURNAL_SOURCES (5); FORBIDDEN_PRICE_FALLBACKS (6);
 FORBIDDEN_QUANTITY_SOURCES (8); STREAK_OUTCOME_VALUES (4);
 RECOVERY_STATUS_VALUES (3); + режимы блоков политики.

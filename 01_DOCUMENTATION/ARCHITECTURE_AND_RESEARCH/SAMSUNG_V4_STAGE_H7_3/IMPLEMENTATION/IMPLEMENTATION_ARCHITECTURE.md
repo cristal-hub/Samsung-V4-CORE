@@ -1,8 +1,9 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # IMPLEMENTATION_ARCHITECTURE — АРХИТЕКТУРА РЕАЛИЗАЦИИ virtual_position/
 
-**Дата:** 2026-12-03. **База:** main
-`272c2202fa29e80c63c9c8998bfaeaff37167bfe`.
+**Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch; §7).
+**База:** main `c9970b8f0064f7b503f3c571c43c2a942c60e412` (реализация
+групп A–G — от `272c2202fa29e80c63c9c8998bfaeaff37167bfe`).
 
 ---
 
@@ -159,3 +160,43 @@ risk_gate/ и все принятые пакеты ──✗ virtual_position (G
   (гарантия H.5 dispatch [ФАКТ]) — >1 открытых слотов → явный
   PositionInputError в view-методах (документировано в conformance
   matrix).
+
+## 7. Corrective patch H7.3.1 — архитектурные изменения (2026-12-04)
+
+Решения владельца (ТЗ H7.3.1; полная фиксация —
+H7_3_1_CORRECTIVE_ADDENDUM):
+
+1. **Journaled advance confirmation** (`dictionaries.py` +
+   `manager.py`): закрытый словарь POSITION_JOURNAL_KINDS расширен
+   kind'ом `advance_confirmation` (protocol/watermark-запись; источник
+   PROTOCOL; НЕ transition/accounting). `manager.advance()` при каждом
+   принятом продвижении confirmed watermark (bootstrap/A+2/
+   confirmed+1) выполняет append-before-state: СНАЧАЛА
+   `_journal_advance_confirmation()` (payload {stream_epoch,
+   state_version, watermark_after{applied, confirmed,
+   reset_version_anchor}} — после продвижения), ТОЛЬКО ПОТОМ мутация
+   состояния; отказ append → watermark не продвинут. Повтор/отставание
+   (v ≤ confirmed) — no-op без записи; GAP-класс — отклонение ДО записи
+   (protocol_violation, как прежде). Семантика NO_SIGNAL/ERROR_SIGNAL
+   не изменена.
+2. **recover()** — confirmed watermark восстанавливается из ВСЕХ
+   нормативно допустимых источников, включая `advance_confirmation`
+   (replay `_replay_advance_confirmation`: строгая схема payload;
+   самосогласованность confirmed↔(epoch, version); непрерывность
+   эпохи/версии — зеркало live-правил; applied/anchor сверяются с
+   replay-состоянием; конфликт/дубль ключа → fail-closed UNRECOVERED).
+   Пустой журнал → RECOVERED_EMPTY БЕЗ completion-записи (никакой
+   записи с runtime_instance_id=None; None — резерв дефектов;
+   completion-записи — только с достоверными rid).
+3. **Публичная поверхность** — РОВНО по PUBLIC_API_AND_DEPENDENCIES
+   §3: параметр конструктора `slots` и метод `set_policy()` удалены
+   (решения владельца ТЗ §3); slot-identity — внутренний механизм
+   `_register_slot_identity` (идемпотентный no-op при идентичной
+   повторной регистрации; отличающаяся identity → PositionConfigError;
+   fail-closed на незарегистрированный rid сохранён); policy привязана
+   при конструировании, публичного канала мутации НЕТ (PD-17/NQ-8 —
+   на уровне владельца: новый manager в окне RESET).
+
+Тесты corrective patch: test_group_h1_advance_confirmation.py (16),
+test_group_h2_public_api_contract.py (6),
+test_group_h3_recovery_identity.py (6).

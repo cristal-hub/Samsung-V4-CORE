@@ -161,9 +161,13 @@ def journal():
 
 @pytest.fixture()
 def manager(policy, journal, slot_identity):
+    """H7.3.1: публичная сигнатура конструктора РОВНО по PUBLIC_API §3
+    (без параметра slots); slot-identity — ВНУТРЕННИЙ механизм
+    manager._register_slot_identity (внутренняя деталь реализации)."""
     import virtual_position as vp
-    return vp.VirtualPositionManager(policy=policy, journal=journal,
-                                     slots={RIDI: slot_identity})
+    manager = vp.VirtualPositionManager(policy=policy, journal=journal)
+    manager._register_slot_identity(RIDI, slot_identity)
+    return manager
 
 
 @pytest.fixture()

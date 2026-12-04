@@ -257,55 +257,52 @@ def test_B9_provider_registration_nq5():
     assert not policy.provider_registered("rogue_provider")
 
 
-# --- смена конфигурации: реестр/окно RESET (PD-17; NQ-8; ТЗ §5.7–§5.9) -----
+# --- привязка политики (PD-17; NQ-8; H7.3.1 ТЗ §3.1) -----------------------
+# H7.3.1 (решение владельца): публичный метод set_policy() НЕ входит в
+# утверждённый публичный API и удалён; альтернативный публичный канал
+# смены политики не вводится. Тесты проверяют УТВЕРЖДЁННЫЙ контракт:
+# политика привязана при конструировании, frozen, position_config_sha256
+# постоянен и переносится каждым переходом; окно NQ-8 исполняется на
+# уровне владельца (конструирование нового manager'а после RESET).
 
 
-def _bootstrap_manager(manager):
+def test_B10_no_public_policy_mutation_config_sha_stable(vpm_env):
+    """B-10 (PD-17; H7.3.1 §3.1): публичного канала смены политики НЕТ —
+    set_policy отсутствует; position_config_sha256 постоянен для времени
+    жизни manager'а и не меняется операциями (в т.ч. при непустом
+    state-registry); каждый переход несёт position_config_sha256."""
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f
-    entry_env = manager._slots  # noqa: F841 (проверка registration)
-    return h71f
-
-
-def test_B10_config_change_with_nonempty_registry_forbidden(
-        vpm_env, slot_identity):
-    """B-10 (PD-17): смена position_config_sha256 при непустом
-    state-registry → PositionConfigError; состояние не меняется."""
-    import h6_test_fixtures as h6f
-    import h71_test_fixtures as h71f
-    from vpm_test_helpers import make_exec_price, make_verdict
     manager = vpm_env.manager
     rid = vpm_env.rid
+    # публичного метода set_policy не существует (H7.3.1 §3.1)
+    assert not hasattr(manager, "set_policy")
+    config_before = manager.config_sha256
     step = h71f.interpret(vpm_env.entry_env, h6f.make_bar_event(
         "evt_b10", sequence_number=1), state_version_after=2)
     signal = step.signal
     manager.advance(rid, signal.stream_epoch, signal.state_version_after)
-    manager.apply(signal, h.make_verdict(signal),
-                  h.make_exec_price(signal, price=100.0))
+    transition = manager.apply(signal, h.make_verdict(signal),
+                               h.make_exec_price(signal, price=100.0))
     assert manager.is_applied(rid, signal.decision_sha256)
     new_policy = h.make_policy(qty=77.0)
-    assert new_policy.position_config_sha256 != \
-        manager.config_sha256
-    with pytest.raises(vp.PositionConfigError):
-        manager.set_policy(new_policy)
-    assert manager.config_sha256 != new_policy.position_config_sha256
+    assert new_policy.position_config_sha256 != config_before
+    # ни одна операция не мутирует активную policy (привязка при
+    # конструировании; смена при непустом реестре недостижима)
+    assert manager.config_sha256 == config_before
+    assert transition.position_config_sha256 == config_before
 
 
-def test_B11_config_change_window_after_reset_and_same_hash_noop(
-        vpm_env, slot_identity):
-    """B-11 (NQ-8; ТЗ §5.8/§5.9): допустимое окно изменения после
-    подтверждённого RESET при ПУСТОМ registry (RESET при FLAT — без
-    RESET_CLEARING: синтетический ключ PD-17 занимает реестр только
-    при очистке открытой позиции); повторная установка того же hash —
-    идемпотентный no-op."""
+def test_B11_policy_binding_and_owner_window_after_reset(vpm_env):
+    """B-11 (NQ-8; H7.3.1 §3.1): правила RESET и policy binding
+    сохранены; окно смены конфигурации исполняется владельцем —
+    конструирование НОВОГО manager'а с новой политикой после
+    подтверждённого RESET (журнал общий; recovery обязателен);
+    position_config_sha256 нового manager'а — от его политики."""
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f
-    from vpm_test_helpers import make_exec_price, make_verdict
     manager = vpm_env.manager
     rid = vpm_env.rid
-    # тот же hash — no-op до любых операций
-    same_policy = h.make_policy()
-    assert manager.set_policy(same_policy) is False
     step = h71f.interpret(vpm_env.entry_env, h6f.make_bar_event(
         "evt_b11", sequence_number=1), state_version_after=2)
     signal = step.signal
@@ -322,23 +319,37 @@ def test_B11_config_change_window_after_reset_and_same_hash_noop(
                                     stream_epoch_after=2,
                                     state_version_after=4)
     assert manager.on_reset(notice) is None
+    # окно NQ-8: владелец привязывает новую политику ТОЛЬКО через новый
+    # manager (публичного канала смены у активного manager'а нет)
     new_policy = h.make_policy(qty=50.0)
-    assert manager.set_policy(new_policy) is True
-    assert manager.config_sha256 == new_policy.position_config_sha256
-    # повтор той же политики — no-op
-    assert manager.set_policy(new_policy) is False
+    manager2 = h.make_manager(policy=new_policy,
+                              journal=manager.journal)
+    assert manager2.config_sha256 == new_policy.position_config_sha256
+    assert manager2.config_sha256 != manager.config_sha256
+    manager2.recover()
+    assert manager2.recovery_status == "RECOVERED"
+    # исходный manager сохраняет СВОЮ политику (никакого перекрытия)
+    assert manager.config_sha256 != new_policy.position_config_sha256
 
 
-def test_B12_policy_change_blocked_while_unrecovered(journal,
-                                                     slot_identity):
-    """B-12 (PD-13): при UNRECOVERED смена политики запрещена
-    (fail-closed)."""
+def test_B12_policy_frozen_no_mutation_path(journal, slot_identity):
+    """B-12 (PD-13/PD-17; H7.3.1 §3.1): у manager'а нет публичного пути
+    мутации политики (set_policy отсутствует); при UNRECOVERED операции
+    по-прежнему fail-closed."""
     import virtual_position as _vp
     # непустой журнал → UNRECOVERED
     nonempty = _vp.PositionJournal()
     nonempty.append("protocol_violation", "PROTOCOL", RIDI, {"x": 1})
-    manager = _vp.VirtualPositionManager(policy=h.make_policy(),
-                                         journal=nonempty,
-                                         slots={RIDI: slot_identity})
+    manager = h.make_manager(policy=h.make_policy(),
+                             journal=nonempty,
+                             slots={RIDI: slot_identity})
+    assert manager.recovery_status == "UNRECOVERED"
+    assert not hasattr(manager, "set_policy")
+    # операции fail-closed до recover() (PD-13)
     with pytest.raises(_vp.PositionStateError):
-        manager.set_policy(h.make_policy(qty=99.0))
+        manager.advance(RIDI, 1, 2)
+    # recover() — легальный выход из UNRECOVERED (replay детерминирован);
+    # политика при этом НЕ меняется (никакого пути мутации)
+    config_before = manager.config_sha256
+    manager.recover()
+    assert manager.config_sha256 == config_before

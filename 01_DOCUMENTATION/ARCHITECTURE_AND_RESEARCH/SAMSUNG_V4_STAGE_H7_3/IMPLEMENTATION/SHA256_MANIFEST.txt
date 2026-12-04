@@ -1,62 +1,81 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # SHA256_MANIFEST — МАНИФЕСТ ХЕШЕЙ ФАЙЛОВ ПОСТАВКИ
-# ГРУППЫ A–G (virtual_position/ + IMPLEMENTATION/)
+# ГРУППЫ A–G + CORRECTIVE PATCH H7.3.1 (virtual_position/ + IMPLEMENTATION/)
 
-**Дата:** 2026-12-03.
-**База:** main `272c2202fa29e80c63c9c8998bfaeaff37167bfe` (Samsung-V4-CORE).
+**Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch «Corrective
+Integrity & Recovery Patch»).
+**База:** main `c9970b8f0064f7b503f3c571c43c2a942c60e412`
+(Samsung-V4-CORE; = H7.3.5 correction 272c2202… + H7.3 implementation
+delivery; исходная поставка групп A–G — от
+`272c2202fa29e80c63c9c8998bfaeaff37167bfe`).
 **Метод:** SHA-256 raw bytes файлов; кодировка UTF-8; переводы
-строк — LF; пересчёт выполнен ПОСЛЕ окончательного редактирования
-всех файлов (детерминированно; воспроизводим независимо).
-**Состав:** РОВНО 34 файла = 11 модулей ядра virtual_position/
-+ 12 файлов тестов virtual_position/tests/ + 11 документов
-IMPLEMENTATION/ (этот манифест сам себя НЕ содержит).
+строк — LF (нормализация едина и явна: содержимое файла как есть,
+без преобразования EOL); пересчёт выполнен ПОСЛЕ окончательного
+редактирования всех файлов (детерминированно; воспроизводим
+независимо).
+**Состав:** РОВНО 38 файлов = 11 модулей ядра virtual_position/
++ 15 файлов тестов virtual_position/tests/ (10 базовых + 3 corrective
+H1/H2/H3 + conftest + helpers) + 12 документов IMPLEMENTATION/
+(включая H7_3_1_CORRECTIVE_ADDENDUM.md; этот манифест сам себя НЕ
+содержит).
+**Изменения против ред. 2026-12-03:** изменены manager.py,
+dictionaries.py, conftest.py, vpm_test_helpers.py, test_group_a…,
+test_group_b…, test_group_c…, test_group_d…, test_group_e…,
+test_group_f_manager_protocols.py, test_group_f2…, test_group_f3…,
+test_group_g2_audit_determinism.py, все 11 документов
+IMPLEMENTATION (кроме манифеста); добавлены 3 тестовых файла H1/H2/H3
+и H7_3_1_CORRECTIVE_ADDENDUM.md; ни один файл не удалён; файлы вне
+virtual_position/ и IMPLEMENTATION/ отсутствуют.
 **Граница:** манифест покрывает ТОЛЬКО файлы поставки H.7.3
 IMPLEMENTATION; исходные манифесты каталога H7.3
-(SHA256_MANIFEST.txt; SHA256_MANIFEST_H7_3_SUPPLEMENT_20261203.txt;
-SHA256_MANIFEST_H7_3_5_PD10_ACCEPTANCE.txt) НЕ изменялись и НЕ
-перезаписывались. Файлы вне двух целевых каталогов отсутствуют.
-Независимая перепроверка владельцем/аудитором — обязательна
-(sha256sum; значения воспроизводимы бит-в-бит).
-
+(SHA256_MANIFEST.txt каталога; SHA256_MANIFEST_H7_3_SUPPLEMENT_
+20261203.txt; SHA256_MANIFEST_H7_3_5_PD10_ACCEPTANCE.txt) НЕ изменялись
+и НЕ перезаписывались (ратифицированные SHA-256 сверены до и после
+работы — побитово). Независимая перепроверка владельцем/аудитором —
+обязательна (sha256sum; значения воспроизводимы бит-в-бит).
 === ADD: virtual_position/ — ядро (11 файлов) ===
 
 3c34fb31cb6ed791b454527a384e8e168cfc298a8c1dd7b8fdb8ffc867fae176  virtual_position/__init__.py
 d1d429068cb54dbf4b4e03510c08d9830c9d75a4fbba7ac61aee10f35ca2f55f  virtual_position/canonical.py
-ba9bb5ecd771164e507f6acfd7b71ecd933f419070bfd22121b8fa60ca51ead1  virtual_position/dictionaries.py
+1c0346e66a459379ad01ef62ea867d4441f7d01d0f851cb418a706f6b7cf2023  virtual_position/dictionaries.py
 ae14aeb3275c23f986b057f6a09af0e8b77d912fd61e99d36366717843263558  virtual_position/errors.py
 e9b74dcaf46d33ab79e9aecde0e28bf3b375bcacc8ddc96deebf490e60baf9fe  virtual_position/journal.py
-cf1f75520ef9f840f0ddbe387fd0dcb36e63df8c852256536182f9591ccaa258  virtual_position/manager.py
+2008fc1233a7bcf259eaee90f917042b200d3b0fa75500278bfea332da62cb37  virtual_position/manager.py
 4e5daec7be233ed7e2aa5ce15a02c59c4be104cb6370bb097dde6c31a63f7729  virtual_position/model.py
 c91fc02496182e6e0fdb128be126478e13cba7dfef9524ac014631e06b201ad0  virtual_position/policy.py
 8edebf8ad4b61b8cce5f305f60da873b48ac109fff0aedd8345e773f4a621b69  virtual_position/pricing.py
 9cfd52c1ca08e5604bb49279e325670769afd662b56bc7d3aa7292feb4208bd1  virtual_position/state_machine.py
 e75bd1d922d88cba8c5f05843b1772ac6af860783b2a6cc877a7fa0533868fcc  virtual_position/views.py
 
-=== ADD: virtual_position/tests/ — тесты (12 файлов) ===
+=== ADD: virtual_position/tests/ — тесты (15 файлов) ===
 
-e69ef910492822d38438576a00a9e4583ece80d32047e24e64c7f054a5831ffd  virtual_position/tests/conftest.py
-d8097e5d145ebd6bd7ead4915a3c07df5db64a86a9841201e8d763706bb780dd  virtual_position/tests/test_group_a_dictionaries_errors.py
-fac10965de19c0fbf582a25103de8be4dee5b35afe313eab4fb23141c186f02d  virtual_position/tests/test_group_b_policy.py
-e25ddcc61aa795595a9b5c0a3a917598d679f54726d9eea043d183fd531e63f4  virtual_position/tests/test_group_c_pricing.py
-b4071de9df3b695fb7baee22a62290420440a0754c5fd4497f27ca01b583ddd4  virtual_position/tests/test_group_d_model_journal.py
-631ebe6a4518d2942b74ac08704c1f76e124f906980a8d68ce5086e92ffe7f2d  virtual_position/tests/test_group_e_state_machine.py
-a2c3db6e1264ca72a0b79ace08d99983b794c98f8b17163c73986c238fb275e8  virtual_position/tests/test_group_f2_accounting_pd10.py
-0fe45807a2a5653e1870754fcac29130f081b6e85d625e6a81ce7bef7b00d9c1  virtual_position/tests/test_group_f3_reset_recovery.py
-a22eadab3dda728c95ba1b3569dc618505efb37c579879a4dd765d23270583ae  virtual_position/tests/test_group_f_manager_protocols.py
-894ea66340c08864d78415873c7449074a9c3d8f65703f7a395fecefd35a2f0f  virtual_position/tests/test_group_g2_audit_determinism.py
+4b4c831bb6bde0f2e88f2328f275197e0ea72f327678723825bb70d451630734  virtual_position/tests/conftest.py
+6505009bb92151e5133fbbd0982a1db1a550099f90ed3b2eb3f19989b8905fbb  virtual_position/tests/test_group_a_dictionaries_errors.py
+0ca0c8bd101cd0da1d49105a35e6d10ac75a4eddac67f14b79cdca2cd0c2447f  virtual_position/tests/test_group_b_policy.py
+9fedb770aaef05a5e5e9fc651b2fa54a0ecb706c8b905f4d9515dcb02321f13f  virtual_position/tests/test_group_c_pricing.py
+63fdf9aa5892baaa5a249fa0c6f0a111420efcff2ebb1e046906ddbbae4d9b91  virtual_position/tests/test_group_d_model_journal.py
+168474a9c8ffdadda58a085e33fb909d51640562a22bef583605922631685167  virtual_position/tests/test_group_e_state_machine.py
+7ce3a8807e012c6907b5d658013c4d763be2d432e27c87b2b59b0761d66d219d  virtual_position/tests/test_group_f2_accounting_pd10.py
+781cd8df7bf13fedae933af95eadc512d0e3e66b1b99d9bde2be53f517c8d69e  virtual_position/tests/test_group_f3_reset_recovery.py
+d0bcada7b52b4b97b66e7981d5916cf7e656808630636eecf91dc8f8efa21344  virtual_position/tests/test_group_f_manager_protocols.py
+a518a666e99c86c789eda9e3d545d65c71fe3169ffc3212de45e04f70edbeb55  virtual_position/tests/test_group_g2_audit_determinism.py
 2d55941e27c68e7dfe9392dc2f9282e32f55a31d0ec86f636f3d2e3dabab5c12  virtual_position/tests/test_group_g_boundaries_ast.py
-1d9732688ec2594f790ea9f3f82784fba983e301a9e4213ce21ed191547a32d8  virtual_position/tests/vpm_test_helpers.py
+82c8629900261b493fd14b7e25ed7525832aefb489295e06429c6fba6c44ffbd  virtual_position/tests/test_group_h1_advance_confirmation.py
+44063c2ea8fb39d42b8a1572bfa8025daa114729414b5753be3178ab5982cbc7  virtual_position/tests/test_group_h2_public_api_contract.py
+0382988c86baff870c6b909d92d000bc9954b199b6f9dc3c8cdc9adc71c07b32  virtual_position/tests/test_group_h3_recovery_identity.py
+c4a699fc5a1d2fdba819548939866fea6cc0783917863a8bc31b7b843577c111  virtual_position/tests/vpm_test_helpers.py
 
-=== ADD: IMPLEMENTATION/ — документация (11 файлов) ===
+=== ADD: IMPLEMENTATION/ — документы (12 файлов) ===
 
 5c7adee0dacb74f4799b412040ef078d0412785013abb991d099b83cbfdf715c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/ACCOUNTING_IMPLEMENTATION_REPORT.md
-59d594bd37c3d1df3637fcc96f1ee3de788d2baa0930cdcb7c7c0d62ee6676b6  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_ARCHITECTURE.md
-efa1d86bd651349c67cc2d904d431d6104f90b457f523d044563db129107ef1e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_CONFORMANCE_MATRIX.md
-df48905191d4f16147582ae31016772e4f6f3ed5e47c80b211d3f51080e405fc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_DELIVERY_REPORT.md
-04173f3126542224be2d5469d69d15b96332faa106f7b0df595d781490de757e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_TEST_REPORT.md
+7def3ef5e5a858e0215b1dd8f3b467b5903096e4dd8821c43fda4bec9a59f2fe  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/H7_3_1_CORRECTIVE_ADDENDUM.md
+4254de45c899e1bd10676657b0adf65b87afd578bca724bbf189d4ff5f2ab2c3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_ARCHITECTURE.md
+2f2cab7c1fe6ad52815f4b7563352f0db010fe8f17b7125f045e6da4d6f6eed1  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_CONFORMANCE_MATRIX.md
+631d4b973e6b0f5346b3a7a3b1b09d2b9632dbac6cd880e5ffa571628639c512  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_DELIVERY_REPORT.md
+2e5487a7edc4f38f790de8c855255b0c8e156384fa80cd3040ced5c28d798d98  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/IMPLEMENTATION_TEST_REPORT.md
 80b9a9861659b16ad4e71e46fcffe1e544b23b1294aabaf1d88220bcc65f45cf  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/INTEGRATION_DOCKING_CONTRACT.md
-a9ad8c068d943f6fa3f4fff5a4ac464b0ca0ae2e262a1cf8be60217f7c96c3dc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/PD_TRACEABILITY_MATRIX.md
-b0c514ea0a3c85cdd36b3a266f07dba36f43b13901a8d5be8812a1f5556e5208  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/PUBLIC_API_IMPLEMENTATION_REFERENCE.md
-986b1a6ddcb8b3dcf1c6b3dcf701c0ecde4cdd14fb46e8b27eb075159c3aeede  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/RESET_RECOVERY_IMPLEMENTATION_REPORT.md
-6edcbae624fe8d2b47edf08a474ba4d157d10a63593ce089859cc89540b69913  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/SAFETY_AND_BOUNDARY_AUDIT.md
-33def8ff6867ae6cecdc0a53f514073480045d8857bf4926dc3e8bb504740b67  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/TEST_COVERAGE_MATRIX.md
+4636125f6aa08c98c543b733c43bb203b3cec56fdba2a011c933ab9e6d02d1d0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/PD_TRACEABILITY_MATRIX.md
+a8263250c06eb4512f2c99005907c234a433a90186c634ab4d0d9f49464c1db3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/PUBLIC_API_IMPLEMENTATION_REFERENCE.md
+8f4c2056358593d574568fb8707f6560c8b58961c9735f9c5225907b36738346  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/RESET_RECOVERY_IMPLEMENTATION_REPORT.md
+82b9a3145997d666cd290074729740bc2f46ef36d99ec73e750c1c171250c1f4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/SAFETY_AND_BOUNDARY_AUDIT.md
+040c03b93c4cc90df90330f2b40c786be2a3173698bc618f3bcb7865f0b656c7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_3/IMPLEMENTATION/TEST_COVERAGE_MATRIX.md

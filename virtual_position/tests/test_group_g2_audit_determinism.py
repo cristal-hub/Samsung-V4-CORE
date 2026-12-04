@@ -195,7 +195,7 @@ def test_AUD10_journal_defect_unrecovered(vpm_env):
     UNRECOVERED; повтор после ремонта журнала/RESET."""
     damaged = vp.PositionJournal()
     damaged.append("transition", "SIGNAL", "rti_x", {"seed": True})
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=damaged,
                                         slots={"rti_x":
                                                h.make_slot_identity()})
@@ -215,7 +215,7 @@ def test_DET1_bit_exact_replay_of_identical_inputs(journal, slot_identity):
     def run_sequence():
         local_journal = vp.PositionJournal()
         rid = "rti_det"
-        manager = vp.VirtualPositionManager(policy=h.make_policy(),
+        manager = h.make_manager(policy=h.make_policy(),
                                             journal=local_journal,
                                             slots={rid: slot_identity})
         entry_env = _fresh_entry_env(rid)
@@ -256,7 +256,7 @@ def test_DET2_recover_replay_bit_exact(journal, slot_identity):
     (вкл. accrued/fees/агрегаты/реестры/watermark'и)."""
     rid = "rti_det2"
     entry_env = _fresh_entry_env(rid)
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     import h6_test_fixtures as h6f
@@ -291,7 +291,7 @@ def test_DET3_processing_timestamp_not_in_identity(journal, slot_identity):
     transitions = []
     for ts in ("2026-12-03T10:00:00Z", "2026-12-03T11:00:00Z"):
         local_journal = vp.PositionJournal()
-        manager = vp.VirtualPositionManager(policy=h.make_policy(),
+        manager = h.make_manager(policy=h.make_policy(),
                                             journal=local_journal,
                                             slots={rid: slot_identity})
         manager.advance(rid, 1, 2)

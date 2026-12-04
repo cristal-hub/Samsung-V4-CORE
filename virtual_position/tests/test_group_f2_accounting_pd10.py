@@ -93,7 +93,7 @@ def test_ACC3_scenario_c_short_profit(vpm_env):
     """C: SHORT; entry=100; exit=90; fees 2/3 → gross (90−100)×10×(−1)
     = +100; realized +95; streak WIN → 0. Направление участвует в PnL
     (DIRECTION_SIGN); экспозиция — GROSS без знака."""
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(direction_map={vpm_env.instrument: "SHORT"}),
         slots={vpm_env.rid: h.make_slot_identity()})
     rid = vpm_env.rid
@@ -118,7 +118,7 @@ def test_ACC3_scenario_c_short_profit(vpm_env):
 def test_ACC4_scenario_d_zero_fees(vpm_env):
     """D: нулевые комиссии легальны (явный 0): fees_paid_total 0→0;
     realized = gross = +100."""
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(entry_fee=0.0, exit_fee=0.0),
         slots={vpm_env.rid: h.make_slot_identity()})
     rid = vpm_env.rid
@@ -164,7 +164,7 @@ def test_ACC5_scenario_e_reset_open_position(vpm_env):
     assert manager.portfolio_view(rid).period_pnl == 0.0
     # recover(): бит-в-бит
     journal = manager.journal
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: h.make_slot_identity()})
     manager2.recover()
@@ -181,7 +181,7 @@ def test_ACC6_breakeven_and_fees_never_double_charged(vpm_env):
     """BREAKEVEN (delta == 0) — легальный исход (streak без изменений);
     комиссии не списываются повторно: CLOSED применим РОВНО ОДИН РАЗ
     (state-registry + терминальность)."""
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(entry_fee=2.0, exit_fee=3.0),
         slots={vpm_env.rid: h.make_slot_identity()})
     rid = vpm_env.rid
@@ -213,7 +213,7 @@ def test_PD10_1_owner_numeric_examples(vpm_env):
              ("LONG", 5.0, 200.0, 1000.0), ("SHORT", 5.0, 200.0, 1000.0)]
     for index, (direction, qty, mark_price, expected) in enumerate(cases):
         rid = f"rti_pd10_{index}"
-        manager = vp.VirtualPositionManager(
+        manager = h.make_manager(
             policy=h.make_policy(direction_map={vpm_env.instrument:
                                                 direction},
                                  qty=qty),
@@ -245,7 +245,7 @@ def test_PD10_2_no_netting_long_plus_short(vpm_env):
     import hashlib
     rid = "rti_pd10_two"
     identity = h.make_slot_identity()
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(direction_map={"sber": "LONG",
                                             "gazp": "SHORT"}),
         slots={rid: identity})
@@ -357,7 +357,7 @@ def test_PD10_5_missing_mark_fail_closed(vpm_env):
 def test_PD10_6_direction_in_pnl_not_in_exposure(vpm_env):
     """PD-10 §11: направление СОХРАНЕНО в PnL-модели (SHORT profit при
     падении цены); экспозиция GROSS в обе стороны."""
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(direction_map={vpm_env.instrument: "SHORT"}),
         slots={vpm_env.rid: h.make_slot_identity()})
     rid = vpm_env.rid
@@ -410,7 +410,7 @@ def test_PD10_8_scope_single_instance(journal, slot_identity):
     у API НЕТ кросс-rid метода; portfolio_view всегда per-rid."""
     import hashlib
     rid_a, rid_b = "rti_pd10_a", "rti_pd10_b"
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(),
         slots={rid_a: slot_identity, rid_b: slot_identity})
     view_a = manager.portfolio_view(rid_a)

@@ -1,7 +1,10 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # RESET_RECOVERY_IMPLEMENTATION_REPORT — ОТЧЁТ РЕАЛИЗАЦИИ RESET И RECOVERY
 
-**Дата:** 2026-12-03. Норматив: RESET_AND_RECOVERY §1–§10;
+**Дата:** 2026-12-04 (ред. H7.3.1 — corrective patch; источники
+recovery дополнены advance_confirmation; пустой журнал — без
+None-completion; см. H7_3_1_CORRECTIVE_ADDENDUM §1.5/§3). Норматив:
+RESET_AND_RECOVERY §1–§10;
 EVENT_ORDERING §1.3/§5/§6; IDEMPOTENCY §5; H7_3_4_CROSS_RECOVERY_
 CONSISTENCY_PROTOCOL §1–§8; H7_3_4_RECOVERY_SCENARIO_MATRIX (R1…R18);
 H7_3_4_RESET_SNAPSHOT_RESTORE_TRACE §3 (14 шагов); PD-11/PD-13/PD-20;
@@ -44,11 +47,28 @@ NQ-4/NQ-7/NQ-8.
 4. kind=position_reset_observation → переключение эпохи (epoch/anchor/
    confirmed="OPEN"/applied=None/реестры/счётчики); repeat-записи —
    audit-only.
-5. protocol_violation / position_evaluation_error /
+5. kind=advance_confirmation (H7.3.1 ТЗ §2.5) → восстановление
+   confirmed watermark из принятых advance'ов БЕЗ позиционного перехода
+   (EVENT_ORDERING §1.3.6; I-5): fail-closed проверки — rid обязателен
+   (None → дефект журнала); строгая схема payload (ровно
+   {stream_epoch, state_version, watermark_after}); самосогласованность
+   watermark_after.confirmed == [stream_epoch, state_version];зеркало
+   live-правил advance() (A+2 / bootstrap v≥2 / confirmed+1); дубль/
+   конфликт ключа (epoch, version) → fail-closed (ТЗ §2.4); applied/
+   anchor записи обязаны совпадать с replay-состоянием (advance их НЕ
+   двигает; порча/перестановка не «додумывается»). Оба watermark'а —
+   НЕЗАВИСИМО (R11).
+6. protocol_violation / position_evaluation_error /
    position_recovery_completed — audit-only (state не меняют).
-6. Успех → RECOVERED (или RECOVERED_EMPTY для пустого журнала) +
-   position_recovery_completed с digest-якорем (per-rid; пустой журнал —
-   rid=None, ADDED-4).
+7. Успех → RECOVERED (или RECOVERED_EMPTY для пустого журнала) +
+   position_recovery_completed с digest-якорем (per-rid, только
+   достоверные rid). H7.3.1 (ТЗ §4.1, закрытие ADDED-4): ПУСТОЙ журнал
+   → RECOVERED_EMPTY БЕЗ completion-записи — никакой записи с
+   runtime_instance_id=None (None — резерв дефектов, не идентичность
+   пустого реестра); runtime identity не придумывается и не
+   генерируется; фиктивная запись ради «завершения» recovery не
+   создаётся. Повреждённый/некорректный журнал → fail-closed
+   (UNRECOVERED; H3_5).
 
 Обязательные свойства подтверждены тестами: journal append-only и не
 очищается (D7); «подмена отсутствия журнала пустым состоянием»

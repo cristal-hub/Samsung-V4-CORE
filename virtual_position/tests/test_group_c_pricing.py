@@ -279,7 +279,7 @@ def test_C18_price_precision_decimals(vpm_env):
     signal = _entry_signal(vpm_env)
     policy = h.make_policy(price_precision=1)
     identity = h.make_slot_identity()
-    manager = vp.VirtualPositionManager(policy=policy,
+    manager = h.make_manager(policy=policy,
                                         slots={vpm_env.rid: identity})
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f
@@ -343,7 +343,7 @@ def _prepared(vpm_env, **policy_kwargs):
     if policy_kwargs:
         policy = h.make_policy(**policy_kwargs)
         identity = h.make_slot_identity()
-        manager = vp.VirtualPositionManager(policy=policy,
+        manager = h.make_manager(policy=policy,
                                             slots={rid: identity})
     else:
         manager = vpm_env.manager

@@ -227,7 +227,7 @@ def test_E10_data_unavailable_direction(vpm_env):
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f
     rid = vpm_env.rid
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(direction_map={"other": "LONG"}),
         slots={rid: h.make_slot_identity()})
     step = h71f.interpret(vpm_env.entry_env, h6f.make_bar_event(
@@ -250,7 +250,7 @@ def test_E11_quantity_unavailable(vpm_env):
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f
     rid = vpm_env.rid
-    manager = vp.VirtualPositionManager(
+    manager = h.make_manager(
         policy=h.make_policy(direction_map={vpm_env.instrument: "LONG"},
                              quantity_mode="OWNER_MAPPING",
                              quantity_map={"other": 5.0}),
@@ -273,7 +273,7 @@ def test_E12_guard0_unrecovered_blocks_apply(journal, slot_identity):
     до восстановления запрещены)."""
     nonempty = vp.PositionJournal()
     nonempty.append("protocol_violation", "PROTOCOL", "rti_x", {"x": 1})
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=nonempty,
                                         slots={"rti_x": slot_identity})
     import h6_test_fixtures as h6f

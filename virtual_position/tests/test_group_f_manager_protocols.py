@@ -45,7 +45,7 @@ def test_F1_bootstrap_epoch1_lower_bound_v2(vpm_env):
     assert manager.confirmed_watermark(rid) == (1, 2)
     assert manager.epoch_floor(rid) == 1
     # v == 1 → GAP_DETECTED (ниже границы)
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          slots={rid: h.make_slot_identity()})
     with pytest.raises(vp.PositionStateError) as exc:
         manager2.advance(rid, 1, 1)
@@ -304,7 +304,7 @@ def test_F15_scenario_b_next_event_is_K_plus_1(journal, slot_identity):
     no-op; K+2 → GAP."""
     manager, rid, k = _build_to_snapshot_point(journal, slot_identity)
     # restore-эквивалент: новый manager + recover из того же журнала
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -323,7 +323,7 @@ def test_F16_recovery_consistency_gate_glue_side(journal, slot_identity):
     ПУБЛИЧНЫХ API (state_snapshot(); протокол §2). Тест docking-зоны:
     K == J строго; identity/epoch согласованы; RECOVERED ≠ PASSED."""
     manager, rid, k = _build_to_snapshot_point(journal, slot_identity)
-    manager2 = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager2 = h.make_manager(policy=h.make_policy(),
                                          journal=journal,
                                          slots={rid: slot_identity})
     manager2.recover()
@@ -388,7 +388,7 @@ def _bootstrap_and_reset(vpm_env, *, anchor=10, fresh=False):
         import h7_test_fixtures as h7f
         fresh_env = h71f.attach_interpreter(h7f.make_env(
             runtime_instance_id=vpm_env.rid))
-        manager = vp.VirtualPositionManager(
+        manager = h.make_manager(
             policy=h.make_policy(),
             slots={vpm_env.rid: h.make_slot_identity()})
     else:
@@ -422,7 +422,7 @@ def _build_to_snapshot_point(journal, slot_identity):
     rid = "rti_f15"
     entry_env = h71f.attach_interpreter(
         h7f_make_env(rid))
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         journal=journal,
                                         slots={rid: slot_identity})
     notice = h71f.make_reset_notice(entry_env, stream_epoch_after=1,

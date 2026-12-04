@@ -95,9 +95,10 @@ def test_A4_forbidden_dictionaries_present_but_unreachable():
 
 def test_A5_journal_dictionaries():
     """A-5: закрытые словари журнала (VP-3; DATA_CONTRACTS §8) — ровно
-    6 kinds и 5 источников; recovery-статусы PD-13."""
+    7 kinds (H7.3.1: +advance_confirmation — решение владельца ТЗ §2.2,
+    protocol/watermark-запись) и 5 источников; recovery-статусы PD-13."""
     assert D.POSITION_JOURNAL_KINDS == (
-        "transition", "position_data_violation",
+        "transition", "advance_confirmation", "position_data_violation",
         "position_evaluation_error", "position_reset_observation",
         "protocol_violation", "position_recovery_completed")
     assert D.JOURNAL_SOURCES == ("SIGNAL", "RESET", "EVALUATION",

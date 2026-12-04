@@ -190,6 +190,20 @@ def make_slot_identity(tag: str = "vpm-implementation"):
             f"{tag}-profile".encode()).hexdigest())
 
 
+def make_manager(policy, *, journal=None, slots=None):
+    """Тестовая фабрика VPM (H7.3.1): конструирование с публичной
+    сигнатурой РОВНО по PUBLIC_API_AND_DEPENDENCIES §3 (параметр `slots`
+    НЕ утверждён и отсутствует); slot-identity регистрируются ВНУТРЕННИМ
+    механизмом `manager._register_slot_identity` — настройка слотов
+    остаётся внутренней деталью реализации (ТЗ H7.3.1 §3.2), тесты
+    проверяют именно утверждённый публичный контракт."""
+    manager = vp.VirtualPositionManager(policy=policy, journal=journal)
+    if slots:
+        for rid, identity in slots.items():
+            manager._register_slot_identity(rid, identity)
+    return manager
+
+
 def reader_reset(entry_env, *, event_id: str, sequence_number: int,
                  anchor_version: int):
     """Reader-side RESET (plumbing тестов): floor эпохи Reader'а

@@ -359,7 +359,7 @@ def test_D11_incorrect_transition_kinds_and_invariant_violations():
 def test_D12_lineage_chain_complete():
     """D-12: родословная N-15 полна: transition → verdict → signal →
     decision (+ event-блок + цена + config sha)."""
-    manager = vp.VirtualPositionManager(policy=h.make_policy(),
+    manager = h.make_manager(policy=h.make_policy(),
                                         slots={"rti_d": make_slot_identity()})
     import h6_test_fixtures as h6f
     import h71_test_fixtures as h71f

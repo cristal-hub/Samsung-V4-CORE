@@ -1,11 +1,11 @@
 # SAMSUNG V4 — STAGE H.7.3 IMPLEMENTATION
 # TEST_COVERAGE_MATRIX — МАТРИЦА ТЕСТОВОГО ПОКРЫТИЯ
 
-**Дата:** 2026-12-03. **Среда запуска:** Python 3.12.16 / pytest 9.0.2
-(локальная среда исполнения; версия интерпретатора задокументирована —
-ТЗ §12 не фиксирует версию). **Команда:** `python3 -m pytest
-virtual_position/tests -q` → **179 passed** (≈2.2 c; без сети/брокера/
-секретов — только stdlib + принятые пакеты).
+**Дата:** 2026-12-04 (ред. H7.3.1). **Среда запуска:** Python 3.12.16 /
+pytest 9.0.2 (локальная среда исполнения; версия интерпретатора
+задокументирована — ТЗ §12 не фиксирует версию). **Команда:**
+`python3 -m pytest virtual_position/tests -q` → **207 passed** (без
+сети/брокера/секретов — только stdlib + принятые пакеты).
 
 ---
 
@@ -23,15 +23,20 @@ virtual_position/tests -q` → **179 passed** (≈2.2 c; без сети/бро�
 | F3 | test_group_f3_reset_recovery.py | 23 | S-1…S-5, S-6/S-9, S-7 (multi-epoch replay бит-в-бит), S-8 (дыра), S-10 (подмена hash), S-11 (api-RESET без якоря + лечение смежным RESET), S-13/S-14 (CONFLICTING_RESET/смежность); 14-шаговый restore trace РОВНО (A+2..K → snapshot → restore → start → recover → раздельные watermark'и → гейт → K+1; дубль K no-op; K+2 GAP); R4/R5/R6/R7/R9/R10/R11/R12/R13/R17/R18 через публичные API |
 | G | test_group_g_boundaries_ast.py | 35 | AST-гейты запрещённых импортов (22 модуля-запрета по всем 11 модулям ядра); decision_engine только bare-bootstrap; без RiskContext-конструирования; без реализации Risk Gate внутри VPM; без записи DC-9; без FORCE_TRADE/брокеров/LIVE; без времени/случайности (модули запрещены целиком); без сетевых/файловых вызовов; направление зависимостей (принятые пакеты НЕ импортируют VPM); только разрешённые импорты; ацикличность графа (DFS); негативная валидация гейтов (инъекция нарушений детектируется; чистый модуль не детектируется — гейты НЕ «всегда зелёные»); изоляция защищённых компонентов; без потоков/async; stdlib-only |
 | G2 | test_group_g2_audit_determinism.py | 14 | матрица аудита ERROR_MODEL §6 — все 10 строк таблицы как проверяемые исходы; детерминизм N-23: два независимых прогона одинаковых входов → идентичные журналы/digest/записи бит-в-бит; recover() воспроизводит состояние бит-в-бит; processing_timestamp вне identity (V-9=B); отсутствие wall-clock в выходах |
+| H1 | test_group_h1_advance_confirmation.py | 16 | corrective H7.3.1 ТЗ §2/§6: append advance_confirmation для принятого advance без перехода (bootstrap), NO_SIGNAL (принятая фабрика session-события), ERROR_SIGNAL (glue-сценарий); содержимое записи (kind/source/rid/epoch/state_version/watermark_after: applied/confirmed/anchor; record_sha256 воспроизводим; processing None); запись после перехода несёт applied НЕЗАВИСИМО; атомарность: отказ append → watermark не продвинут, состояние не мутирует, повтор легален; идемпотентный повтор без записи; конфликтующее подтверждение (та же запись с иным watermark_after) → replay fail-closed; дубль ключа → fail-closed; восстановление watermark после смешанной последовательности (transitions + NO_SIGNAL; перезапуск + recover → тот же watermark; applied/confirmed НЕЗАВИСИМО); продолжение K+1 после recovery без повторного проигрывания; повтор уже подтверждённого sequence — no-op; отсутствие повторного позиционного перехода (повтор apply → StateError; бит-в-бит position_id); взаимодействие с RESET (обе эпохи; якорь); stream epoch и state version в записях; EPOCH_MISMATCH без записи; отклонение продвижения за пределы upstream watermark (GAP → НЕТ записи; protocol_violation); запись НЕ accounting event (PnL/fees/exposure/streak — 0; НИ ОДНОЙ transition-записи) |
+| H2 | test_group_h2_public_api_contract.py | 6 | corrective H7.3.1 ТЗ §3/§6: отсутствие set_policy в публичном API (hasattr/dir/__all__/аналоги по имени); отсутствие slots в сигнатуре конструктора (inspect: ровно {policy, journal}; keyword-only; journal=None; slots → TypeError); сохранение всех обязательных методов/свойств (PUBLIC_API §3) с нормативными сигнатурами advance/recover/конструктора; внутренний механизм регистрации слотов (идемпотентность; отличающаяся identity → ConfigError; пустой rid/не-SlotIdentity → ConfigError; не в __all__); runtime instance isolation (незарегистрированный rid → InputError; per-rid watermark); стабильность экспортов пакета (в т.ч. advance_confirmation в закрытом словаре) |
+| H3 | test_group_h3_recovery_identity.py | 6 | corrective H7.3.1 ТЗ §4/§6: recovery пустого журнала → RECOVERED_EMPTY (журнал остаётся пустым); отсутствие фиктивной completion-записи (ни одной записи с runtime_instance_id=None); отсутствие выдуманного runtime identity (instances == {}; view отсутствующего rid — None); корректное bootstrap-поведение после пустого recovery (v ≥ 2; v < 2 → GAP; подтверждение журналировано; отклонённый advance — только protocol_violation); повреждённый журнал → fail-closed (подмена payload; advance_confirmation без rid); completion-записи непустого журнала несут достоверный rid + digest-якорь от replay-журнала |
 
-**ИТОГО: 179 тестов, 179 passed, 0 failed, 0 skipped.**
+**ИТОГО: 207 тестов, 207 passed, 0 failed, 0 skipped** (179 базовых
+групп A–G, ред. 2026-12-03, с обновлённым словарём A5 и утверждённым
+контрактом B10–B12 + 28 corrective H1/H2/H3, ред. H7.3.1).
 
 ## 2. Покрытие обязательных свойств тестирования (ТЗ §12)
 
 | Требование ТЗ | Покрытие |
 |---|---|
-| 1. Каждая группа A–G — отдельный набор | §1 (10 файлов; группа F в трёх файлах по предмету) |
-| 2. Каждый инвариант — тест или обоснование невозможности | AI-1…AI-17 покрыты (см. PD_TRACEABILITY §2); обоснования: ситуации 3/4 (E9/E22 — нет канала частичных операций в v1); LIMIT-1 (окно подтверждений без записей журнала — fail-closed через гейт C-5) |
+| 1. Каждая группа A–G — отдельный набор | §1 (13 файлов; группа F в трёх файлах по предмету; corrective — группы H1/H2/H3) |
+| 2. Каждый инвариант — тест или обоснование невозможности | AI-1…AI-17 покрыты (см. PD_TRACEABILITY §2); обоснования: ситуации 3/4 (E9/E22 — нет канала частичных операций в v1); окна подтверждений без записей журнала НЕ СУЩЕСТВУЮТ с H7.3.1 (LIMIT-1 устранён — H1_10–H1_12) |
 | 3. PD-1…PD-20 трассируемы | PD_TRACEABILITY_MATRIX (таблица PD→модуль→тест) |
 | 4. Все ошибки имеют тесты | Группа A (иерархия) + AUD1–AUD5 + E12–E19 (каждый класс с эффектами) |
 | 5. Все fail-closed сценарии имеют тесты | GAP/EPOCH/BASELINE/PREFIX/CONFLICTING_RESET/UNRECOVERED/дефекты журнала/цена/протокол — F, F3, AUD, E |

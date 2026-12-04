@@ -4,6 +4,21 @@
 # PUBLIC_API_PROPOSAL §2; PD-13/PD-17/PD-20; CORRECTION-1/2/3; H.7.3.4
 # сценарий B + гейт C-1…C-10 — glue-исполнение на публичных API).
 #
+# CORRECTIVE PATCH H7.3.1 (решения владельца, ТЗ «H7.3.1 Corrective
+# Integrity & Recovery Patch»):
+#   1. JOURNALED ADVANCE CONFIRMATION (ТЗ §2): каждый принятый advance,
+#      продвигающий confirmed watermark, журналируется append-only
+#      записью `advance_confirmation` (protocol/watermark-запись; НЕ
+#      transition/accounting); append СТРОГО ДО мутации состояния;
+#      recover() восстанавливает confirmed watermark из ВСЕХ источников,
+#      вкл. advance_confirmation (устраняет дефект восстановления C-5).
+#   2. ПУБЛИЧНЫЙ API РОВНО по PUBLIC_API §3 (ТЗ §3): set_policy() и
+#      публичный параметр конструктора slots НЕ утверждены и удалены;
+#      слоты — внутренний механизм _register_slot_identity.
+#   3. ПУСТОЙ РЕЕСТР (ТЗ §4): recover() пустого журнала НЕ создаёт
+#      completion-запись с runtime_instance_id=None (None — резерв
+#      дефектов, не идентичность пустого реестра).
+#
 # ONLY_FOR_DECISION_INFRASTRUCTURE_PROOF / NOT_TRADING_LOGIC /
 # NOT_A_PROFITABLE_STRATEGY / READ_ONLY / RESEARCH_ONLY /
 # VIRTUAL_EXECUTION_ONLY.
@@ -178,19 +193,19 @@ class VirtualPositionManager:
     """Публичный фасад VPM (PUBLIC_API §3). Один manager обслуживает
     несколько зарегистрированных слотов (DOMAIN_MODEL §7); watermark'и/
     якоря/агрегаты/реестры — per-rid; конфигурация — ОДНА политика
-    (position_config_sha256; смена — PD-17/NQ-8 окно)."""
+    (position_config_sha256; политика привязывается при конструировании,
+    frozen; публичного канала смены НЕТ — H7.3.1)."""
 
     def __init__(self, *, policy: PositionOperationPolicy,
-                 journal: Optional[PositionJournal] = None,
-                 slots: Optional[Mapping[str, SlotIdentity]] = None) -> None:
+                 journal: Optional[PositionJournal] = None) -> None:
         """fail-closed: неполная/некорректная политика →
         PositionConfigError (вкл. отсутствие обязательных fees-сумм —
         PD-8); policy frozen; position_config_sha256 верифицируется.
-        slots — ЯВНАЯ регистрация slot-identity владельца (rid →
-        SlotIdentity{definition_sha256, profile_hash}): DC-5 не несёт
-        definition/profile identity [ФАКТ], а PD-1 требует их в payload
-        position_id; отсутствие регистрации rid → PositionInputError
-        (fail-closed; никакого вывода identity из данных).
+        Публичная сигнатура — РОВНО по PUBLIC_API_AND_DEPENDENCIES §3
+        (H7.3.1: дополнительный публичный параметр `slots` НЕ утверждён
+        владельцем и удалён; конфигурация слотов — внутренняя деталь
+        реализации, регистрация — только внутренний механизм
+        `_register_slot_identity`, fail-closed).
         При непустом журнале стартует в статусе UNRECOVERED (PD-13): до
         recover() операции недоступны. Пустой журнал — RECOVERED_EMPTY."""
         if not isinstance(policy, PositionOperationPolicy):
@@ -200,28 +215,49 @@ class VirtualPositionManager:
         if journal is not None and not isinstance(journal, PositionJournal):
             raise PositionConfigError(
                 "journal: ожидается PositionJournal (VP-3) или None")
-        if slots is not None:
-            if not isinstance(slots, Mapping):
-                raise PositionConfigError(
-                    "slots: ожидается Mapping[str, SlotIdentity] или None")
-            for rid, identity in slots.items():
-                if not isinstance(rid, str) or not rid:
-                    raise PositionConfigError(
-                        f"slots: ключ rid обязан быть непустой строкой; "
-                        f"получено {rid!r}")
-                if not isinstance(identity, SlotIdentity):
-                    raise PositionConfigError(
-                        f"slots[{rid!r}]: ожидается SlotIdentity; получено "
-                        f"{type(identity).__name__}")
         self._policy = policy
         self._journal = journal if journal is not None else PositionJournal()
-        self._slots: dict = dict(slots) if slots else {}
+        self._slots: dict = {}
         self._instances: dict = {}
         if self._journal.count() == 0:
             self._recovery_status: str = D.RECOVERY_STATUS_RECOVERED_EMPTY
         else:
             # Непустой журнал: «притворное» состояние невозможно (PD-13)
             self._recovery_status = D.RECOVERY_STATUS_UNRECOVERED
+
+    def _register_slot_identity(self, runtime_instance_id: str,
+                                identity: SlotIdentity) -> None:
+        """ВНУТРЕННЯЯ регистрация slot-identity владельца (rid →
+        SlotIdentity{definition_sha256, profile_hash}).
+
+        НЕ публичный API (H7.3.1: публичный параметр `slots` и публичные
+        методы регистрации слотов не утверждены PUBLIC_API §3; настройка
+        слотов — внутренняя деталь реализации). DC-5 не несёт definition/
+        profile identity [ФАКТ], а PD-1 требует их в payload position_id;
+        отсутствие регистрации rid → PositionInputError при операциях
+        (fail-closed; никакого вывода identity из данных).
+        Повторная регистрация ТОГО ЖЕ rid: идентичная identity — no-op;
+        отличающаяся identity → PositionConfigError (никакой тихой
+        подмены; runtime instance isolation и position ownership
+        сохранены)."""
+        if not isinstance(runtime_instance_id, str) or not runtime_instance_id:
+            raise PositionConfigError(
+                "_register_slot_identity: rid обязан быть непустой "
+                f"строкой; получено {runtime_instance_id!r}")
+        if not isinstance(identity, SlotIdentity):
+            raise PositionConfigError(
+                f"_register_slot_identity[{runtime_instance_id!r}]: "
+                f"ожидается SlotIdentity; получено "
+                f"{type(identity).__name__}")
+        registered = self._slots.get(runtime_instance_id)
+        if registered is not None:
+            if registered.as_dict() == identity.as_dict():
+                return  # идемпотентный no-op
+            raise PositionConfigError(
+                f"_register_slot_identity[{runtime_instance_id!r}]: "
+                "повторная регистрация с отличающейся identity запрещена "
+                "(никакой тихой подмены slot-identity)")
+        self._slots[runtime_instance_id] = identity
 
     # ------------------------------------------------------------------
     # внутренние хелперы
@@ -354,6 +390,41 @@ class VirtualPositionManager:
             event_time=None,
             processing_timestamp=processing_timestamp)
 
+    def _journal_advance_confirmation(self, instance: _InstanceState,
+                                      runtime_instance_id: str,
+                                      stream_epoch: int,
+                                      state_version: int) -> None:
+        """H7.3.1 — append-only запись `advance_confirmation` (ТЗ §2.2):
+        protocol/watermark-запись принятого подтверждённого продвижения
+        VPM по последовательности событий. НЕ position transition и НЕ
+        accounting event. Вызывается ДО мутации оперативного состояния
+        (append-before-state): отказ append оставляет watermark без
+        подтверждения (ТЗ §2.4). Payload содержит поля однозначного
+        восстановления (существующая watermark-модель VPM, DATA_
+        CONTRACTS §4.2): stream_epoch; подтверждённый sequence
+        (state_version); canonical watermark_after {applied, confirmed,
+        reset_version_anchor} ПОСЛЕ продвижения (bootstrap anchor /
+        identity — reset_version_anchor; None для bootstrap-эпохи без
+        сброса). runtime_instance identity — штатное поле записи журнала.
+        Никаких новых альтернативных источников истины; никакой
+        processing-метки (advance не принимает её по PUBLIC_API §3;
+        V-9=B)."""
+        payload = {
+            "stream_epoch": int(stream_epoch),
+            "state_version": int(state_version),
+            "watermark_after": watermark_after_payload(
+                applied=instance.applied,
+                confirmed=(int(stream_epoch), int(state_version)),
+                reset_version_anchor=instance.reset_version_anchor),
+        }
+        self._journal.append(
+            D.JOURNAL_KIND_ADVANCE_CONFIRMATION,
+            D.JOURNAL_SOURCE_PROTOCOL,
+            runtime_instance_id,
+            payload,
+            event_time=None,
+            processing_timestamp=None)
+
     # ------------------------------------------------------------------
     # протокол порядка (PD-20; advance-only)
     # ------------------------------------------------------------------
@@ -379,12 +450,23 @@ class VirtualPositionManager:
             RESET (P-24);
           * чужая эпоха → PositionStateError (EPOCH_MISMATCH);
           * BASELINE_UNRESOLVED → PositionStateError.
-        Подтверждения обычных событий НЕ журналируются отдельным kind
-        (закрытый словарь POSITION_JOURNAL_KINDS не содержит advance-kind;
-        confirmed восстанавливается replay'ем из watermark_after
-        журналированных записей; окна подтверждений без журнальных
-        записей fail-closed закрываются гейтом RECOVERY_CONSISTENCY
-        C-5 K==J — см. conformance matrix, отклонение ADDED-3)."""
+        JOURNALED ADVANCE CONFIRMATION (H7.3.1, решение владельца ТЗ §2):
+        КАЖДЫЙ принятый advance, продвигающий confirmed watermark,
+        append-only журналируется записью `advance_confirmation` —
+        protocol/watermark-запись (НЕ position transition, НЕ accounting
+        event: не открывает/не закрывает позицию, не меняет количество/
+        направление, не создаёт PnL/комиссию, не является ENTRY/EXIT, не
+        подменяет DecisionEvent/подтверждение H3, не создаёт bootstrap
+        anchor). АТОМАРНОСТЬ: СНАЧАЛА успешная append-запись в журнал,
+        ТОЛЬКО ПОТОМ фиксация нового confirmed watermark в оперативном
+        состоянии (append-before-state; отказ append → watermark НЕ
+        считается подтверждённо продвинутым). Повтор/отставание (v ≤
+        confirmed) — идемпотентный no-op без записи; семантика
+        NO_SIGNAL/ERROR_SIGNAL не меняется: отсутствие позиционного
+        перехода остаётся отсутствием перехода (SIGNAL_INTEGRATION §4/§5).
+        Продвижение за пределы подтверждённого upstream watermark
+        невозможно: GAP-класс отклоняется ДО записи (запись получает
+        только валидное подтверждение; EVENT_ORDERING F-1/F-2)."""
         self._require_operational()
         self._require_registered(runtime_instance_id)
         if isinstance(stream_epoch, bool) or not isinstance(stream_epoch,
@@ -449,6 +531,10 @@ class VirtualPositionManager:
                         f"observation требует v ≥ 2; получено "
                         f"{state_version}",
                         reason=D.GAP_DETECTED)
+            # H7.3.1: СНАЧАЛА append advance_confirmation, ПОТОМ мутация
+            # (append-before-state; отказ append → watermark не двигается)
+            self._journal_advance_confirmation(
+                instance, runtime_instance_id, stream_epoch, state_version)
             instance.stream_epoch = stream_epoch
             instance.confirmed = (stream_epoch, state_version)
             return
@@ -458,6 +544,9 @@ class VirtualPositionManager:
             # F-2: идемпотентный no-op (повтор/отставание той же эпохи)
             return
         if state_version == confirmed_version + 1:
+            # H7.3.1: СНАЧАЛА append advance_confirmation, ПОТОМ мутация
+            self._journal_advance_confirmation(
+                instance, runtime_instance_id, stream_epoch, state_version)
             instance.confirmed = (stream_epoch, state_version)
             return
         self._journal_protocol_violation(
@@ -1228,11 +1317,21 @@ class VirtualPositionManager:
         переходы (перепроверка хешей/инвариантов; подтверждённые
         OPENED/CLOSED/RESET_CLEARING повторно НЕ применяются —
         state-registry), диагностические записи, ОБА watermark'а И
-        reset_version_anchor каждой эпохи (из on_reset-записей); оба
-        watermark'а восстанавливаются НЕЗАВИСИМО. Успех → RECOVERED +
-        position_recovery_completed (digest-якорь). Восстановление
-        ТОЛЬКО из СОБСТВЕННОГО PositionJournal (H3 snapshot не
-        источник/доказательство; I-6). RECOVERED ≠
+        reset_version_anchor каждой эпохи (из on_reset-записей и
+        advance_confirmation-записей — H7.3.1: подтверждённый watermark
+        восстанавливается из ВСЕХ нормативно допустимых источников,
+        вкл. принятыми advance'ами без позиционного перехода —
+        EVENT_ORDERING §1.3.6, I-5; повторное проигрывание всех ранее
+        подтверждённых событий от bootstrap anchor ради watermark'а
+        НЕ требуется); оба watermark'а восстанавливаются НЕЗАВИСИМО.
+        Успех → RECOVERED + position_recovery_completed (digest-якорь).
+        Пустой журнал → RECOVERED_EMPTY БЕЗ completion-записи (H7.3.1
+        ТЗ §4.1: None — резерв дефектов/отсутствующей идентичности,
+        НЕ идентичность пустого реестра; никакой фиктивной записи и
+        никакого придуманного runtime identity); completion-записи
+        создаются ТОЛЬКО для достоверных runtime_instance_id записей
+        журнала. Восстановление ТОЛЬКО из СОБСТВЕННОГО PositionJournal
+        (H3 snapshot не источник/доказательство; I-6). RECOVERED ≠
         RECOVERY_CONSISTENCY_PASSED. Дефект журнала → PositionStateError
         (UNRECOVERED; никакого частичного восстановления/«догадок»)."""
         records = self._journal.all_records()
@@ -1254,8 +1353,10 @@ class VirtualPositionManager:
         rids = sorted({record.get("runtime_instance_id")
                        for record in records
                        if record.get("runtime_instance_id") is not None})
-        if not rids:
-            rids = [None]
+        # H7.3.1 ТЗ §4.1: НИКАКОЙ completion-записи с
+        # runtime_instance_id=None (резерв дефектов, не идентичность
+        # пустого реестра); никакой фиктивной записи ради «завершения»
+        # recovery; никакой генерации runtime identity.
         for rid in rids:
             self._journal.append(
                 D.JOURNAL_KIND_POSITION_RECOVERY_COMPLETED,
@@ -1280,10 +1381,135 @@ class VirtualPositionManager:
         if kind == D.JOURNAL_KIND_POSITION_RESET_OBSERVATION:
             self._replay_reset_observation(payload, rid=rid)
             return
+        if kind == D.JOURNAL_KIND_ADVANCE_CONFIRMATION:
+            # H7.3.1: восстановление confirmed watermark из принятых
+            # advance'ов без позиционного перехода (ТЗ §2.5)
+            self._replay_advance_confirmation(payload, rid=rid)
+            return
         # protocol_violation / position_evaluation_error /
         # position_data_violation / position_recovery_completed —
         # audit-only записи; state НЕ меняют.
         return
+
+    def _replay_advance_confirmation(self, payload: Mapping,
+                                     *, rid: Optional[str]) -> None:
+        """Replay advance_confirmation (H7.3.1 ТЗ §2.5): confirmed
+        watermark восстанавливается из записи; applied/anchor
+        переносятся из payload (НЕЗАВИСИМО; приравнивание запрещено —
+        R11). Fail-closed проверки целостности журнала: неизвестная
+        структура, рассинхрон confirmed ↔ (epoch, version), конфликт
+        (тот же ключ с несовместимым содержимым), чужая/пропущенная
+        эпоха, несоответствие applied/anchor текущему replay-состоянию
+        (порча/перестановка записей не «додумывается» — PD-13/I-7)."""
+        if not rid:
+            raise PositionStateError(
+                "recover: advance_confirmation без runtime_instance_id — "
+                "дефект журнала (fail-closed)")
+        stream_epoch = payload.get("stream_epoch")
+        state_version = payload.get("state_version")
+        wm = payload.get("watermark_after")
+        # строгая схема payload (зеркало TypeError-поведения replay
+        # переходов: неполный/избыточный payload — дефект журнала;
+        # подмена содержимого не проходит молча — TF-10/S-10)
+        if set(payload.keys()) != {"stream_epoch", "state_version",
+                                   "watermark_after"}:
+            raise PositionStateError(
+                "recover: advance_confirmation payload — ожидаются ровно "
+                "ключи {stream_epoch, state_version, watermark_after}; "
+                f"получено {sorted(payload.keys())} — дефект журнала "
+                "(fail-closed)")
+        for name, value in (("stream_epoch", stream_epoch),
+                            ("state_version", state_version)):
+            if isinstance(value, bool) or not isinstance(value, int) or \
+                    value < 1:
+                raise PositionStateError(
+                    "recover: advance_confirmation." + name +
+                    " — ожидается int ≥ 1; получено "
+                    f"{value!r} — дефект журнала (fail-closed)")
+        if not isinstance(wm, Mapping) or "confirmed" not in wm or \
+                "applied" not in wm or "reset_version_anchor" not in wm:
+            raise PositionStateError(
+                "recover: advance_confirmation.watermark_after — ожидается "
+                f"Mapping {{applied, confirmed, reset_version_anchor}}; "
+                f"получено {wm!r} — дефект журнала (fail-closed)")
+        confirmed_value = wm.get("confirmed")
+        confirmed_form_ok = (
+            isinstance(confirmed_value, (list, tuple)) and
+            len(confirmed_value) == 2 and
+            all(not isinstance(part, bool) and isinstance(part, int) and
+                part >= 1 for part in confirmed_value))
+        if not confirmed_form_ok:
+            raise PositionStateError(
+                "recover: advance_confirmation.watermark_after.confirmed "
+                f"— некорректная форма {confirmed_value!r} — дефект "
+                "журнала (fail-closed)")
+        if (int(confirmed_value[0]) != stream_epoch or
+                int(confirmed_value[1]) != state_version):
+            raise PositionStateError(
+                "recover: advance_confirmation — рассинхрон confirmed "
+                f"{confirmed_value!r} с (stream_epoch={stream_epoch}, "
+                f"state_version={state_version}) — конфликтующее "
+                "подтверждение; дефект журнала (fail-closed; ТЗ §2.4)")
+        instance = self._instance_for_rid(rid)
+        # непрерывность эпохи (перестановка/чужая эпоха не «додумываются»)
+        if instance.stream_epoch is None:
+            instance.stream_epoch = stream_epoch
+        elif instance.stream_epoch != stream_epoch:
+            raise PositionStateError(
+                "recover: advance_confirmation эпохи "
+                f"{stream_epoch} при восстановленной "
+                f"{instance.stream_epoch} — дефект журнала (fail-closed)")
+        # непрерывность версии — зеркало live-правил advance() (F-1/F-2)
+        current = instance.confirmed
+        if current == _CONFIRMINED_OPEN:
+            if instance.reset_seen:
+                anchor = instance.reset_version_anchor
+                if anchor is None or state_version != anchor + 2:
+                    raise PositionStateError(
+                        "recover: advance_confirmation первого события "
+                        f"эпохи {stream_epoch}: v={state_version} != "
+                        f"A+2={None if anchor is None else anchor + 2} "
+                        "— дефект журнала (fail-closed)")
+            elif state_version < 2:
+                raise PositionStateError(
+                    "recover: advance_confirmation bootstrap: "
+                    f"v={state_version} < нижней границы 2 — дефект "
+                    "журнала (fail-closed)")
+        else:
+            confirmed_epoch, confirmed_version = current
+            if confirmed_epoch != stream_epoch:
+                raise PositionStateError(
+                    "recover: advance_confirmation эпохи "
+                    f"{stream_epoch} при confirmed эпохи "
+                    f"{confirmed_epoch} — дефект журнала (fail-closed)")
+            if state_version != confirmed_version + 1:
+                raise PositionStateError(
+                    "recover: advance_confirmation — конфликтующее/дубльное "
+                    f"подтверждение (E, {state_version}) при confirmed "
+                    f"(E, {confirmed_version}) — дефект журнала "
+                    "(fail-closed; ТЗ §2.4)")
+        # advance НЕ двигает applied/anchor — сверка с replay-состоянием
+        applied_value = wm.get("applied")
+        expected_applied = (
+            None if instance.applied is None
+            else [int(instance.applied[0]), int(instance.applied[1])])
+        if applied_value != expected_applied:
+            raise PositionStateError(
+                "recover: advance_confirmation.applied "
+                f"{applied_value!r} != восстановленного "
+                f"{expected_applied!r} — дефект журнала (fail-closed)")
+        anchor_value = wm.get("reset_version_anchor")
+        if anchor_value != instance.reset_version_anchor:
+            raise PositionStateError(
+                "recover: advance_confirmation.reset_version_anchor "
+                f"{anchor_value!r} != восстановленного "
+                f"{instance.reset_version_anchor!r} — дефект журнала "
+                "(fail-closed)")
+        # фиксация (только после всех проверок)
+        instance.confirmed = (stream_epoch, state_version)
+        if anchor_value is not None:
+            instance.reset_version_anchor = int(anchor_value)
+            instance.reset_seen = True
 
     def _instance_for_rid(self, runtime_instance_id: str) \
             -> _InstanceState:
@@ -1637,39 +1863,27 @@ class VirtualPositionManager:
         }
 
     # ------------------------------------------------------------------
-    # смена политики (PD-17; NQ-8; ТЗ Group B п.7/п.10)
+    # привязка политики (PD-17; NQ-8; H7.3.1 ТЗ §3.1)
     # ------------------------------------------------------------------
-
-    def set_policy(self, policy: PositionOperationPolicy) -> bool:
-        """Установка политики владельца в окне NQ-8 (пустой state-реестр
-        после подтверждённого RESET; ТЗ Group B п.7):
-          * тот же position_config_sha256 → идемпотентный no-op
-            (возврат False);
-          * другой sha при непустом state-реестре → PositionConfigError
-            (PD-17);
-          * другой sha при пустом реестре → установка (возврат True).
-        Динамическая смена посреди обработки событий исключена: любой
-        state-changing переход занимает реестр до RESET. Дополнение к
-        PUBLIC_API §3 — ТЗ Group B п.7 (отклонение ADDED-1 conformance
-        matrix; PD-17/NQ-8 требуют механизм смены в окне)."""
-        if not isinstance(policy, PositionOperationPolicy):
-            raise PositionConfigError(
-                "set_policy.policy: ожидается PositionOperationPolicy")
-        self._require_operational()
-        if policy.position_config_sha256 == \
-                self._policy.position_config_sha256:
-            return False
-        for rid in sorted(self._instances):
-            if self._instances[rid].state_registry:
-                raise PositionConfigError(
-                    f"set_policy: смена position_config_sha256 запрещена "
-                    f"при непустом state-реестре (PD-17); экземпляр "
-                    f"{rid!r} содержит "
-                    f"{len(self._instances[rid].state_registry)} ключей; "
-                    "окно смены — пустой реестр после подтверждённого "
-                    "RESET (NQ-8)")
-        self._policy = policy
-        return True
+    # H7.3.1 (решение владельца): публичный метод set_policy() НЕ входит
+    # в утверждённый публичный API H7.3.1 (PUBLIC_API_AND_DEPENDENCIES §3
+    # его не перечисляет) и УДАЛЁН; альтернативный публичный метод с
+    # аналогичной функциональностью не вводится. Привязка политики:
+    #   * policy фиксируется при конструировании (frozen dataclass;
+    #     приватное хранение self._policy — публичного канала мутации
+    #     НЕТ; неявное изменение активной policy в обход утверждённого
+    #     жизненного цикла невозможно);
+    #   * position_config_sha256 постоянен для времени жизни manager'а и
+    #     переносится КАЖДЫМ переходом (PD-17; N-22);
+    #   * правила PD-17 «смена position_config_sha256 при непустом
+    #     state-реестре запрещена» и NQ-8 (окно после подтверждённого
+    #     RESET и пустого реестра) исполняются на уровне владельца:
+    #     смена конфигурации — КОНСТРУИРОВАНИЕ нового manager'а с новой
+    #     политикой (в окне пустого реестра; восстановление — recover()
+    #     из собственного журнала; направление/количество для
+    #     восстанавливаемых вхождений обязаны резолвиться, иначе
+    #     fail-closed). Внутренний механизм смены конфигурации VPM не
+    #     требуется: ни одна внутренняя операция не мутирует policy.
 
 
 # локальный импорт для аннотации (без цикла в рантайме)
