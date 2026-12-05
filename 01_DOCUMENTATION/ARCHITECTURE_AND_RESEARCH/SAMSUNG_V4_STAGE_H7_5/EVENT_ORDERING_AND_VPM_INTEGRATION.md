@@ -1,22 +1,40 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
 # EVENT_ORDERING_AND_VPM_INTEGRATION — ПОРЯДОК СОБЫТИЙ S/T, WATERMARK VPM, ГИПОТЕЗА H5
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
-`b111f384…` — базлайн PHASE 1).
+**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
+`9045939…` — коммит интеграции владельцем PHASE 1.1; дед `9045939…` →
+`44c1bf7…` = только 9 файлов настоящего пакета H7.5, ни один принятый
+файл не изменён — все [ФАКТ] базлайна PHASE 1 действительны без
+переинспекции).
 **Статус:** протокол PD-20 (advance-only; CORRECTION-2) и все
 watermark-контракты VPM — [ФАКТ] и НЕ ослабляются. FILL-режим
 [ПРЕДЛОЖЕНИЕ/PROPOSED ED-15] — надстройка glue-протокола. Гипотеза H5
 singleton-run (§5) — ЯВНО ГИПОТЕЗА, НЕ принятый факт; ЖЁСТКИЙ ГЕЙТ:
 реализация НЕ стартует без выполнения доказательных обязательств
-§5.7 (TOBL-H5-1…8), провал ЛЮБОГО из них — **[БЛОКИРОВАНО]**
+§5.7 (TOBL-H5-1…9), провал ЛЮБОГО из них — **[БЛОКИРОВАНО]**
 эскалация владельцу; предложение изменить принятое поведение H5
 КАК «автоматическое решение» ЗАПРЕЩЕНО (§9 задания PHASE 1.1).
 **PHASE 1.1:** шаг 2/2b — bar_evidence (ED-23; P §1.4) и позиционный
 handoff через PositionStateSource (ED-21; ARCH §4.7); §5.7 дополнен
 TOBL-H5-7/8 (частичная доставка батча; детерминированный replay);
-§9 дополнен сценариями E-T17…E-T22. Все [ФАКТ] — по базлайну
-`9045939…`.
+§9 дополнен сценариями E-T17…E-T22.
+**PHASE 1.2 (CORRECTION A — событийный порядок и watermark VPM):**
+устранено противоречие PHASE 1.1 между «первым ДОПУСТИМЫМ баром строго
+после S» и обязательством PD-20 подтверждать КАЖДОЕ processed
+accepted-событие advance(): промежуточное accepted-событие U сдвигает
+confirmed watermark ЗАЯКОРЬ S, после чего apply(S) структурно невозможен
+(guard 3 PREFIX_NOT_CONFIRMED [ФАКТ manager.py:645-679]). Введена
+политика ОКНА ИСПОЛНЕНИЯ — [ПРЕДЛОЖЕНИЕ ED-27] (§1.3): событие
+исполнения T обязано быть РОВНО следующим accepted-событием после S;
+не-квалифицирующее следующее accepted-событие отменяет ордер ДО его
+advance (новая причина EXECUTION_WINDOW_EXPIRED); ОЖИДАНИЕ
+ПРОИЗВОЛЬНО ПОЗДНЕГО BAR_CLOSED — **[БЛОКИРОВАНО]** для H7.5 v1.
+Канонический конвейер дополнен гейтом окна (шаг 2.0) и полной
+watermark-трассировкой (§3.1.1); TOBL-гейт расширен до TOBL-H5-1…9
+(§5.7-§5.8 — переоценка против политики окна); §9 дополнен E-T23.
+Все [ФАКТ] — по базлайну `44c1bf7…` (дерево принятых файлов идентично
+`b111f384…`/`9045939…`).
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -29,11 +47,17 @@ TOBL-H5-7/8 (частичная доставка батча; детермини�
   DecisionEvent D_S → SignalRecord S_rec → RiskVerdict V_S →
   VirtualOrder O. Якоря S: (stream_epoch, state_version_after,
   event_id, sequence_number) [ФАКТ DC-5].
-* **T (событие исполнения)** — первый допустимый бар (BAR_CLOSED,
-  accepted) строго после S той же эпохи (`EXECUTION_PRICE_POLICY.md`
-  §2.2); поставщик цены филла.
+* **T (событие исполнения)** — РОВНО СЛЕДУЮЩЕЕ accepted-событие после
+  S в T-1-порядке потока rid, ПРИ УСЛОВИИ что оно квалифицирует как
+  допустимый бар ордера (BAR_CLOSED, та же эпоха, seq строго после S,
+  инструмент/прогон ордера — P §2.2); поставщик цены филла.
+  **PHASE 1.2 (ED-27):** если следующее accepted-событие после S НЕ
+  квалифицирует — ордер отменяется ДО advance этого события
+  (EXECUTION_WINDOW_EXPIRED); ожидание более позднего qualifying-бара
+  невозможно: промежуточные accepted-события сдвигают watermark
+  (§1.3); отложенное исполнение — [БЛОКИРОВАНО] v1.
 
-### 1.2. Инвариант fill-before-advance (INV-4)
+### 1.2. Инвариант fill-before-advance (INV-4) и инварианты окна (INV-17)
 
 [ФАКТ precondition] `vpm.apply()` требует
 `confirmed == (signal.stream_epoch, signal.state_version_after)` РОВНО
@@ -44,6 +68,99 @@ protocol_violation [ФАКТ manager.py:645-679]).
 сигналу S_rec/V_S должно произойти ДО advance(T); после успешного
 apply(S) glue подтверждает T (advance(T)); только затем обрабатывается
 текущий сигнал события T. Точная последовательность — §3.
+
+**[PHASE 1.2 — INV-17, окно исполнения (ED-27)]** — два дополняющих
+инварианта, делающих fill-before-advance РЕАЛИЗУЕМЫМ при произвольном
+потоке событий:
+
+* **INV-17a (окно = одно accepted-событие):** ордер, созданный из
+  сигнала S, разрешается (fill или cancel) ДО advance первого
+  accepted-события, следующего за S; ни одно accepted-событие не
+  подтверждается advance() при открытом окне PENDING-ордера того же
+  экземпляра. Enforcement: гейт окна шага 2.0 конвейера (§3.1) —
+  публичная проверка `confirmed_watermark(rid) ==
+  (S.stream_epoch, S.state_version_after)` ДО fill_created/cancel;
+  структурный бэкстоп — guard 3 [ФАКТ].
+* **INV-17b (пост-advance корректность):** после advance(E) НЕ
+  существует PENDING-ордера, чей signal-якорь != confirmed watermark
+  экземпляра. Нарушение (детекция на любом шаге) = дефект glue →
+  execution_blocked (fail-closed; E §8); штатно невозможно по
+  построению (гейт 2.0).
+
+Не-accepted исходы доставки (H3_REJECTED / NO_INSTANCE_FOR_KEY /
+NO_ACTIVE_TARGET / AMBIGUOUS_TARGET), DeliveryFailureNotice и
+не-событийные уведомления НЕ двигают watermark (нет
+state_version_after — подтверждать нечего [ФАКТ PD-20]) и окно НЕ
+закрывают: окно потребляется ТОЛЬКО accepted-событиями.
+
+[ФАКТ] повтор `advance(v ≤ confirmed)` — идемпотентный no-op;
+`advance(v > confirmed+1)` → GAP_DETECTED; чужая эпоха →
+EPOCH_MISMATCH [ФАКТ manager.py advance docstring]. Эти правила —
+структурный бэкстоп порядка.
+
+### 1.3. PHASE 1.2 CORRECTION A: анализ последовательности с промежуточными событиями (обязательный анализ §3.2-§3.3 задания)
+
+**Анализируемая последовательность (пример задания):**
+
+```
+S → VPM.advance(S) → create order → U1 → VPM.advance(U1)
+  → U2 → VPM.advance(U2) → T → Fill(S,T) → VPM.apply(S, …)
+```
+
+где S — сигнальное событие; U1, U2 — промежуточные accepted-события
+(например MARKET_DATA_UPDATE); T — первый элигибильный BAR_CLOSED.
+
+**Вердикт: ПОСЛЕДОВАТЕЛЬНОСТЬ НЕВАЛИДНА.** Побитовая трассировка
+watermark'а [ФАКТ]:
+
+| Момент | confirmed watermark (rid) | Обоснование |
+|---|---|---|
+| после advance(S) | (S.epoch, S.state_version_after) | PD-20 [ФАКТ] |
+| после advance(U1) | (U1.epoch, U1.state_version_after) | PD-20: КАЖДОЕ processed событие подтверждается [ФАКТ EVENT_ORDERING_AND_FRESHNESS_PROTOCOL §3 таблица: «подтверждает КАЖДОЕ обработанное обычное событие через advance()»] |
+| после advance(U2) | (U2.epoch, U2.state_version_after) | то же |
+| в момент VPM.apply(S,…) | (U2.epoch, U2.state_version_after) ≠ (S.epoch, S.state_version_after) | guard 3: точное равенство обязательно → PositionStateError PREFIX_NOT_CONFIRMED + protocol_violation в PJ [ФАКТ manager.py:645-679] |
+
+Иными словами: ЛЮБОЕ промежуточное accepted-событие между S и T,
+обработанное по обязательному протоколу PD-20, необратимо сдвигает
+confirmed watermark ЗАКЯКОРЬ S; позднейший apply(S) не проходит guard 3.
+Формулировка PHASE 1.1 «первый допустимый бар строго после S»
+(неявно допускавшая промежуточные не-баровые события, ср. прежний
+E-T6) — НЕСОВМЕСТИМА с принятым watermark-контрактом и снимается
+настоящей корректировкой.
+
+**Обязательная оценка политик (§3.3 задания):**
+
+| Вариант | Содержание | Совместимость с [ФАКТ] VPM | Вердикт |
+|---|---|---|---|
+| A | Первое accepted-событие после S обязано быть событием исполнения; если нет — отмена/истечение ордера ДО advance этого события | ДА: окно разрешается до сдвига watermark; apply либо выполняется в окне (guard 3 пройден), либо никогда не требуется; никакой очереди/буфера | ВАЛИДНА — принята за основу [ПРЕДЛОЖЕНИЕ ED-27] |
+| B | Событие исполнения — только конкретное немедленно-следующее событие, со строгими проверками kind/causality | ДА: это binding-форма того же окна (BAR_CLOSED + инструмент + эпоха + seq > after_seq + accepted + якорная причинность P §3); без правила отмены A — неполна (что происходит при не-квалификации?) | ВАЛИДНА — сливается с A в единую политику [ПРЕДЛОЖЕНИЕ ED-27] |
+| C-1 | Не advance'ить промежуточные события до филла (заморозка подтверждений) | НЕТ: нарушает PD-20 (advance — обязательное подтверждение КАЖДОГО processed события [ФАКТ]); следующий advance → GAP_DETECTED [ФАКТ] | ОТВЕРГНУТА |
+| C-2 | Буферизация исходов в glue с задержкой advance до прихода T | НЕТ: это и есть «очередь, молча ждущая через сдвиги watermark» — прямо запрещена заданием; нарушает PD-20 и R-1-зеркало (ноль буферизации событий glue — §5.6 п.5) | ОТВЕРГНУТА |
+| C-3 | Пере-анкорировка филла на «текущий» сигнал/решение по позиции watermark'а | НЕТ: меняет decision identity перехода (lineage ордера↔решения; PD-17 state-registry по decision) | ОТВЕРГНУТА |
+| C-4 | Ретроактивное применение через реконструкцию watermark-состояния VPM | НЕТ: приватные структуры VPM; переписывание применённой истории; S-12/N-10-запреты [ФАКТ] | ОТВЕРГНУТА |
+
+**Обязательное объявление (§3.3 задания):** политика «ожидать
+произвольно поздний BAR_CLOSED» (отложенное исполнение через
+промежуточные accepted-события) — **[БЛОКИРОВАНО / BLOCKED] для H7.5
+v1**: ни один вариант, не изобретающий deferred-fill-возможность в
+VPM (запрещено: VPM не изменяется), не совместим с guard 3 + PD-20.
+Единственная валидная детерминированная политика — ОКНО ИСПОЛНЕНИЯ
+(A+B, [ПРЕДЛОЖЕНИЕ ED-27]):
+
+1. Окно ордера O(S) = ровно одно accepted-событие — первое после S.
+2. В этом слоте ордер разрешается: fill+apply (если событие
+   квалифицирует и цена/pre-flight прошли) ЛИБО cancel ДО advance
+   (EXECUTION_WINDOW_EXPIRED / PRICE_EVIDENCE_*).
+3. Не-accepted исходы окно не потребляют (§1.2); RESET-событие
+   разрешает ордер по RESET-протоколу (R §5 — отмена PENDING до
+   vpm.on_reset).
+4. Следствие (честно): в потоке со тиками (MARKET_DATA_UPDATE между
+   бар) ордер, созданный на закрытии бара, будет отменён на первом
+   же промежуточном тике; филлы возможны только когда следующее
+   accepted-событие экземпляра — квалифицирующий BAR_CLOSED того же
+   инструмента/эпохи (например, бар-ориентированный поток экземпляра
+   — операционный выбор владельца, не изменение контрактов).
+   Ратификация ED-27 обязательна (U-17).
 
 [ФАКТ] повтор `advance(v ≤ confirmed)` — идемпотентный no-op;
 `advance(v > confirmed+1)` → GAP_DETECTED; чужая эпоха →
@@ -72,26 +189,39 @@ watermark'ы через публичные `confirmed_watermark(rid)`/
 ### 3.1. Последовательность на одно событие (accepted, kind="event")
 
 Пер-событийный цикл glue в FILL-режиме (однопоточный; события в
-T-1-порядке — §5):
+T-1-порядке — §5). **PHASE 1.2:** добавлен гейт окна (шаг 2.0,
+[ПРЕДЛОЖЕНИЕ ED-27]) и watermark-трассировка (§3.1.1):
 
 ```
  Шаг 0  [H5] event_loop.run([E]) → DispatchOutcome (§5; singleton-вызов)
+        [H3] state update E выполняется ВНУТРИ dispatch (payload→
+        state_version_after; событие принято или отклонено)
  Шаг 1  [H6] adapter.build_input(E, outcome) → decide(inp) → result_E | None
-        (при None — сброс/каденция: шаги 3-7 пропускаются, см. §4)
+        (reset-исход → RESET-протокол R §5; fill-фаза/шаги 5-7 на
+        reset-событии не выполняются)
 
- --- FILL-ФАЗА (до advance!) ---
+ --- FILL-ФАЗА (до advance!; окно INV-17a) ---
  Шаг 2  engine.fill_outstanding_orders(rid, bar_evidence(E), provider,
         state_source):
-        для КАЖДОГО outstanding-ордера O экземпляра rid, чей
-        eligible_bar_binding квалифицирует E (BAR_CLOSED, accepted,
-        та же эпоха, seq строго после binding) — в порядке создания
-        (record_index журнала; детерминизм):
+  2.0   ГЕЙТ ОКНА (ED-27): для КАЖДОГО PENDING-ордера O экземпляра rid
+        (в порядке создания — record_index):
+        окно открыто ⟺ confirmed_watermark(rid) ==
+        (S_O.epoch, S_O.state_version_after) РОВНО [публичная проверка;
+        advance(E) ещё НЕ выполнен];
+        - E квалифицирует O (BAR_CLOSED; инструмент/прогон ордера;
+          та же эпоха; seq > after_seq; accepted) → путь филла 2a-2c;
+        - E НЕ квалифицирует (не-бар / чужой инструмент / чужая эпоха /
+          seq ≤ after_seq) ИЛИ окно закрыто (дефект — §8) →
+          append order_cancelled (reason=EXECUTION_WINDOW_EXPIRED;
+          PENDING→CANCELLED) ДО advance(E); fill-путь не выполняется;
+        - квалифицирует, но provider/pre-flight отказал →
+          order_cancelled (PRICE_EVIDENCE_*) ДО advance(E) (ED-8).
    2a   provider.price_for(O, bar_evidence(E)) → ExecutionPrice | отказ
         [PHASE 1.1 ED-23: evidence несёт payload {bar: OHLCV}; P §1.4]
    2b   pre-flight (LIFECYCLE §6: структура; pair-binding; is_applied()
         == False [через PositionStateSource — ED-21; ARCH §4.7];
-        элигибильность; СВЕЖИЙ снимок позиции (PositionSnapshot);
-        quantity-сверка; причинность цены публичной
+        элигибильность + ОКНО (§1.2 INV-17a); СВЕЖИЙ снимок позиции
+        (PositionSnapshot); quantity-сверка; причинность цены публичной
         validate_execution_price_causality)
    2c   append fill_created (ордер PENDING→FILLED; append-before-state)
         → возврат fill-обязательства glue
@@ -110,7 +240,7 @@ T-1-порядке — §5):
  Шаг 6  если DecisionEvent D_E: interpreter.interpret(D_E) → S_rec_E
  Шаг 7  glue: vpm.advance(rid, E.stream_epoch, E.state_version_after)
         — ЕДИНСТВЕННОЕ подтверждение события E (PD-20 шаг 3;
-        после fill-фазы → fill-before-advance выполнен)
+        после fill-фазы → fill-before-advance И окно INV-17a выполнены)
  Шаг 8  glue: проверка confirmed == (E.epoch, E.state_version_after)
         РОВНО (PD-20 шаг 4)
  Шаг 9  adapter: build RiskContext (F-1 СТРОГО; контекст видит
@@ -126,9 +256,37 @@ T-1-порядке — §5):
           (закрытые причины; LIFECYCLE §6/§7)
         - иначе → append order_created (ордер PENDING;
           eligible_bar_binding = {BAR_CLOSED, epoch, after_seq =
-          S_rec_E.sequence_number})
+          S_rec_E.sequence_number}; окно исполнения INV-17a открыто —
+          разрешается на СЛЕДУЮЩЕМ accepted-событии, ED-27)
  Шаг 12 наблюдения аудита (glue; будущее — §11 ARCHITECTURE)
 ```
+
+#### 3.1.1. Полная watermark-трассировка канонического конвейера (§3.4 задания PHASE 1.2)
+
+Точная относительная позиция КАЖДОЙ операции к watermark'у VPM
+(канонический случай: событие E = T — квалифицирующий бар ордера O(S);
+confirmed до шага 0 == (S.epoch, S.state_version_after)):
+
+| Шаг | Операция | confirmed до | confirmed после | applied после | Комментарий |
+|---|---|---|---|---|---|
+| 0 | доставка события E в run([E]); H3 state update; H5 dispatch | (S.epoch, S.ver) | (S.epoch, S.ver) | без изменений | watermark НЕ двигается диспетчеризацией; двигает ТОЛЬКО advance [ФАКТ PD-20] |
+| 1 | decision construction: build_input(E,outcome) → decide(E) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | чтения позиционно-якорены [ФАКТ decision_input.py:260-290] |
+| 2.0 | гейт окна: confirmed == (S.epoch, S.ver)? для всех PENDING-ордеров rid | (S.epoch, S.ver) | (S.epoch, S.ver) | — | публичное чтение confirmed_watermark(rid) [ФАКТ manager.py:1709-1713]; cancel-ветка НЕ двигает watermark |
+| 2a | price evidence acquisition: provider.price_for(O, BarEvidence(E)) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | якоря цены == якоря E; без VPM-взаимодействия |
+| 2b/2c | pre-flight; append fill_created (PENDING→FILLED) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | append-before-state EJ; watermark не трогается филлом |
+| 3 | VPM apply(S_rec, V, price) | (S.epoch, S.ver) — РОВНО ⇒ guard 3 пройден | (S.epoch, S.ver) | (S.epoch, S.ver) — РОВНО | ЕДИНСТВЕННАЯ точка сдвига applied; переход appended в PJ до мутации [ФАКТ apply docstring] |
+| 4 | confirm_fill_applied → append fill_applied (FILLED→APPLIED) | (S.epoch, S.ver) | (S.epoch, S.ver) | (S.epoch, S.ver) | верификация якорей §3.3; watermark не двигается |
+| 5-6 | Reader consume; SignalRecord создания события E | (S.epoch, S.ver) | (S.epoch, S.ver) | — | fill-фаза не создаёт элементов потока [ФАКТ consume docstring] |
+| 7 | VPM advance(rid, E.epoch, E.ver) | (S.epoch, S.ver) | (E.epoch, E.ver) | (S.epoch, S.ver) | ЕДИНСТВЕННОЕ подтверждение E; выполняется ПОСЛЕ разрешения окна |
+| 8 | проверка confirmed == (E.epoch, E.ver) РОВНО | (E.epoch, E.ver) | (E.epoch, E.ver) | — | PD-20 шаг 4 [ФАКТ] |
+| 9 | RiskContext build + risk_gate.check(S_rec_E, …) | (E.epoch, E.ver) | (E.epoch, E.ver) | — | F-1 СТРОГО: контекст == якоря E; видит post-fill позицию |
+| 10-11 | process_allowed_decision(S_rec_E, V_E) → order_created (новый ордер PENDING; окно открыто) | (E.epoch, E.ver) | (E.epoch, E.ver) | — | новый ордер разрешается на следующем accepted-событии (INV-17a) |
+| 12 | аудит-наблюдения; следующий сигнал события E обрабатывается; следующий цикл начинается с шага 0 уже для события E+1 | (E.epoch, E.ver) | — | — | последующая обработка сигнала — шаги 5-11 того же цикла |
+
+Инвариант трассировки: между шагами 0 и 7 confirmed НЕИЗМЕНЕН
+(== якоря S); сдвиг confirmed — ровно один, в шаге 7; сдвиг applied —
+ровно один, в шаге 3; cancel-ветка шага 2.0 не двигает ни один
+watermark.
 
 RESET-события (outcome.kind == "reset" / ResetNotice) обрабатываются
 по RESET-протоколу (`RECOVERY_AND_RESET_PROTOCOL.md` §5) — fill-фаза
@@ -138,6 +296,7 @@ RESET-события (outcome.kind == "reset" / ResetNotice) обрабатыв�
 
 | Правило PD-20 [ФАКТ] | Сохранение в FILL-конвейере |
 |---|---|
+| подтверждение КАЖДОГО processed обычного события через advance | шаг 7 выполняется для КАЖДОГО accepted-события; fill-фаза/окно разрешаются ДО advance (шаг 2) — ни одно событие не остаётся неподтверждённым |
 | advance ДО Risk Gate evaluation (шаг 3 → шаг 5) | шаг 7 перед шагом 9 — выполнено |
 | confirmed == S-якоря РОВНО перед apply (шаг 4) | шаг 3 выполняется до шага 7 — инвариант INV-4 |
 | ровно одно подтверждение на событие; повтор — no-op | шаг 7 один; fill-фаза не подтверждает события (применяет СТАРЫЙ сигнал) |
@@ -147,9 +306,10 @@ RESET-события (outcome.kind == "reset" / ResetNotice) обрабатыв�
 | порядок элементов потока Reader = порядок журнала H.6 = порядок доставки H.5 (T-1) | §4 — consume не перемещается |
 
 Канонический 10-шаговый DIRECT-конвейер PD-20 не модифицируется:
-FILL-конвейер — надстройка glue (шаги 2-4 вставлены до шага 3 PD-20
-для события T; шаг 7 PD-20 для сигнала S заменён отложенным
-шагом 3). Документ PD-20 не изменяется.
+FILL-конвейер — надстройка glue (гейт окна и шаги 2-4 вставлены до
+шага 3 PD-20 для события T; шаг 7 PD-20 для сигнала S выполняется
+в шаге 3 конвейера как apply исходного сигнала). Документ PD-20 не
+изменяется.
 
 ### 3.3. Верификация якорей confirm_fill_applied (полный список; §6.8 задания)
 
@@ -293,24 +453,74 @@ H5 `SequentialEventLoop.run(events)` обрабатывает ПОЛНЫЙ ба�
 | TOBL-H5-6 | RESET внутри/на границе батча | контракт §5.5 выполнен |
 | TOBL-H5-7 (PHASE 1.1) | Частичная доставка батча: останов/отказ ПОСЛЕ доставки подмножества батча в interleaved-режиме; продолжение/восстановление | состояние и последующие исходы идентичны run(batch)-базлайну с тем же подмножеством; никаких скрытых догоняющих доставок |
 | TOBL-H5-8 (PHASE 1.1) | Детерминированный replay: повтор singleton-последовательности воспроизводит конечное состояние run(batch) | побитовая идентичность журналов всех слоёв (кроме не-identity меток) |
+| TOBL-H5-9 (PHASE 1.2) | Эквивалентность политики ОКНА ИСПОЛНЕНИЯ (ED-27): fill-before-advance + cancel-before-advance ведут себя ИДЕНТИЧНО в run(batch)-post-pass (последовательный проход по парам align() в merge-порядке: разрешение окна каждого события ДО его advance) и в interleaved run([e]) | журналы EJ/PJ и watermark-трассировки §3.1.1 побитово равны на корпусах: (i) S→T соседние; (ii) S→тик→T (cancel-ветка); (iii) S→несколько accepted→T; (iv) RESET следующим событием; (v) multi-instance интерливинг |
 
 Каждое обязательство включает проверку сохранения ВСЕХ исходных
 гарантий H5 (T-1 порядок, exactly-one-outcome-per-event P-7, R-1
 без-памяти-между-вызовами, T-2 отказ-ветки, P-8 batch-атомарность
 измеримо на корпусах) — ответ на §9 задания PHASE 1.1.
 
-**Вердикт (PHASE 1.1):** гипотеза совместима со всеми [ФАКТ]-
+**Вердикт (PHASE 1.2):** гипотеза совместима со всеми [ФАКТ]-
 контрактами H5/H6 и предварительно не противоречит ни одному принятому
-правилу; НО она остаётся гипотезой до выполнения TOBL-H5-1…8.
+правилу; НО она остаётся гипотезой до выполнения TOBL-H5-1…9.
 Провал ЛЮБОГО обязательства — **БЛОКИРУЮЩАЯ архитектурная проблема**
 ([БЛОКИРОВАНО]): singleton-run отвергается, интеграция возвращается на
-run(batch)-базлайн (fill-фаза тогда выполняется на post-batch проходе
-glue по парам align(), что сохраняет fill-before-advance ОТНОСИТЕЛЬНО
-watermark-протокола, но меняет мгновенность реакции — отдельная
-ревизия), проблема эскалируется владельцу. Не скрывать (§6.6 задания
-PHASE 1). **[ЗАПРЕЩЕНО]** предлагать изменение принятого поведения H5
-как «автоматическое решение» проблемы — H5 не модифицируется
-(§9 задания PHASE 1.1).
+run(batch)-базлайн (fill-фаза/окно выполняются на post-batch проходе
+glue по парам align() В merge-порядке: разрешение окна (fill или
+cancel) ДО advance каждого события — TOBL-H5-9 фиксирует эквивалентность
+этой формы interleaved-режиму; меняется мгновенность реакции —
+отдельная ревизия), проблема эскалируется владельцу. Не скрывать
+(§6.6 задания PHASE 1). **[ЗАПРЕЩЕНО]** предлагать изменение принятого
+поведения H5 как «автоматическое решение» проблемы — H5 не
+модифицируется (§9 задания PHASE 1.1).
+
+### 5.8. PHASE 1.2 переоценка TOBL-H5-1…9 против политики окна (§3.5 задания)
+
+Обязательное разделение уровней знания:
+
+**[ФАКТ] — proven upstream facts (не пересматриваются):**
+run(batch) обрабатывает полный батч без callback/interleaving-хука
+[ФАКТ event_loop.py:198-293]; deterministic_stream_merge — публичная
+чистая функция, тот же алгоритм, что внутри run() [ФАКТ
+event_loop.py:124-178/230-232]; exactly-one-outcome-per-event P-7;
+отказ-ветки T-2/T-2.1; R-1 без-памяти-между-вызовами; H6
+align/build_input позиционно-якорены [ФАКТ decision_input.py:142-181/260-290].
+
+**Логические аргументы (следуют из [ФАКТ], но не тождественны
+эмпирической проверке):** порядок dispatch при merge-вычисленном
+singleton-порядке == порядку run(batch) (та же чистая функция);
+эволюция H3 пер-событие, без батч-зависимого состояния между
+событиями; агрегация EventLoopResult восстанавливает контрактные поля
+(§5.3); политика окна ED-27 выражается в обеих модах (разрешение окна
+до advance каждого события в merge-порядке).
+
+**Гипотезы (НЕ доказаны):** полная эквивалентность singleton-run
+vs run(batch) по ВСЕМ наблюдаемым исходам (TOBL-H5-1…9);
+отсутствие скрытых семантических различий сверх честного списка D1-D5.
+
+**Тесты всё ещё требуются:** весь перечень TOBL-H5-1…9 (группа
+E-T11/E-T22/E-T23). Ни один не выполнен на базлайне — это
+архитектурный план доказательства, НЕ доказательство.
+
+Покрытие обязательных случаев задания (§3.5):
+
+| Случай | Покрытие | Статус |
+|---|---|---|
+| batch failure (отказ внутри/после батча) | D2 → обязательство §5.6 п.3 (fail-closed останов) + TOBL-H5-1/5/7 | тест требуется |
+| RESET-границы (event-triggered внутри батча/на границе) | TOBL-H5-6; R §5 | тест требуется |
+| API-RESET | D3 → §5.6 п.4 (только границы батчей; mid-batch — fail-closed) + TOBL-H5-6 | тест требуется |
+| несколько runtime-инстансов | TOBL-H5-1 (корпуса 1-3 экземпляров); E-T8; §6 | тест требуется |
+| отказы доставки (T-2/T-2.1 ветки) | TOBL-H5-5 | тест требуется |
+| точная агрегация исходов (EventLoopResult) | D4 → §5.3 аргумент агрегации + TOBL-H5-1 | тест требуется |
+| политика окна ED-27 в обеих модах | TOBL-H5-9 (новый, PHASE 1.2) | тест требуется |
+
+Отличие singleton-merge (сохранение порядка) НЕ считается
+доказательством эквивалентности: merge покрывает ТОЛЬКО порядок
+dispatch, тогда как TOBL-H5-1…9 требуют побитового равенства исходов
+всех слоёв, отказ-веток, RESET-семантики и агрегатов. Доказательство
+не выполнено ⇒ интеграционный путь singleton-run остаётся
+**[БЛОКИРОВАНО]** до прохождения гейта (U-2/U-16/B-2; TOBL-H5-1…9);
+изменение H5 запрещено (§9 задания PHASE 1.1).
 
 ## 6. Мульти-инстансное упорядочение (ARCH §12.3 доп. сценарии; E-T8)
 
@@ -364,8 +574,9 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 
 | Нарушение | Детекция | Исход |
 |---|---|---|
-| advance(T) до fill-фазы (glue-дефект) | VPM guard 3: confirmed != S-якоря → PositionStateError PREFIX_NOT_CONFIRMED + protocol_violation [ФАКТ manager.py:645-679] | переход НЕ применён; H.7.5: fill_created был → ордер заморожен FILLED + execution_blocked; владелец |
-| apply(S) ПОСЛЕ advance(T) (то же, в другом порядке) | тот же guard 3 | то же |
+| advance(T) до fill-фазы (glue-дефект) | VPM guard 3: confirmed != S-якоря → PositionStateError PREFIX_NOT_CONFIRMED + protocol_violation [ФАКТ manager.py:645-679]; PHASE 1.2: гейт окна 2.0 предотвращает ДО fill_created (проверка confirmed == S-якорей публично) | переход НЕ применён; H.7.5: fill_created был → ордер заморожен FILLED + execution_blocked; владелец |
+| apply(S) ПОСЛЕ advance(T) (то же, в другом порядке; PHASE 1.2: невозможно для PENDING-ордера штатно — окно разрешается до advance, INV-17a/17b; возникает только как дефект glue или аномалия recovery) | тот же guard 3; гейт окна 2.0 закрывает ордер ДО fill_created при сдвинутом watermark | то же |
+| PENDING-ордер, переживший advance (нарушение INV-17b) | пост-проверка шага 8/гейт окна следующего события | execution_blocked (дефект glue; никакой тихой отмены задним числом); владелец |
 | Повторный apply(S) (blind reapply) | state-registry guard 4b → PositionStateError [ФАКТ manager.py:691-707] | громкий отказ; НЕ считается идемпотентным успехом; fill_applied НЕ создаётся |
 | Confirm без перехода | is_applied == False | ExecutionStateError + execution_blocked |
 | Переход без fill_created (чужой apply в FILL-режиме) | confirm-протокол: order_for() не находит ордер; кросс-журнальный гейт (R §4) | execution_blocked; инцидент владельцу |
@@ -382,12 +593,12 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 | E-T3 | EXIT полный remaining_qty | ED-9; PD-5 |
 | E-T4 | fill-before-advance: сдвиг advance(T) на шаг раньше → PREFIX_NOT_CONFIRMED | §8; ARCH §12.3 доп. |
 | E-T5 | Два ордера (разные инструменты) на одном баре T | §6.2 порядок создания |
-| E-T6 | Non-bar события между S и T (SESSION_*) | элигибильность: ожидание BAR_CLOSED |
+| E-T6 | **(переписан PHASE 1.2)** Промежуточные события между S и T: (i) не-accepted исход между S и следующим accepted-событием — окно НЕ закрывается (нет advance); (ii) следующий accepted-событие — не-бар (SESSION_*/MARKET_DATA_UPDATE) → order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance; (iii) следующий accepted-событие — BAR_CLOSED чужого инструмента → cancel ДО advance; (iv) sequence S→U1→U2→T (пример задания §3.2) НЕВАЛИДЕН по построению — apply(S) не выполняется ни в какой точке | гейт окна ED-27: cancel-before-advance; INV-17a/17b |
 | E-T7 | Негатив: advance-до-филла; apply-после-advance | §8 |
 | E-T8 | Мульти-инстанс: 2 rid, чередование M(h) | §6 |
 | E-T9 | RESET при outstanding-ордере / при FILLED-не-apply | R §5-§7; сценарии 14-19 |
 | E-T10 | Крэш-точки K0-K3 + восстановление | R §2 |
-| E-T11 | H5 singleton-run TOBL-H5-1…8 (жёсткий гейт) | §5.7 |
+| E-T11 | H5 singleton-run TOBL-H5-1…9 (жёсткий гейт; PHASE 1.2: +TOBL-H5-9 окно) | §5.7-§5.8 |
 | E-T12 | Не-accepted бар → skip-политика (и альтернатива cancel) | ED-6 |
 | E-T13 | Ценовые отказы → ORDER_CANCELLED, без fallback | ED-8; P §4 |
 | E-T14 | Дубликат сигнала / конфликт | LIFECYCLE §3 |
@@ -399,3 +610,4 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 | E-T20 (PHASE 1.1) | BarEvidence: полный payload / голый anchor / чужой payload / пропущенный open / чужая эпоха | ED-23; P §1.4; сценарии 22-24 |
 | E-T21 (PHASE 1.1) | Рестарт с непустым EJ: recover + EXG + RESET-сверка §7.3 | R §7.3; сценарий 18 |
 | E-T22 (PHASE 1.1) | Частичная доставка батча и детерминированный replay (интерфейс TOBL-H5-7/8) | E §5.7 |
+| E-T23 (PHASE 1.2) | Окно исполнения ED-27 сквозно: (a) S→T-соседние: fill+apply до advance(T); (b) S→тик→T: cancel(EXECUTION_WINDOW_EXPIRED) до advance(тика); (c) S→U1→U2→T: ордер отменён на U1, T ничего не заполняет; (d) watermark-трассировка §3.1.1 побитово в run(batch)-post-pass и interleaved (TOBL-H5-9); (e) негатив: PENDING-ордер, переживший advance → execution_blocked | §1.2-§1.3; §3.1.1; E §5.8; ARCH §12.4 сценарии 1-3/8 |

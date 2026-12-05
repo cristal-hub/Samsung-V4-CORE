@@ -1,9 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
-`b111f384…` — базлайн PHASE 1).
+**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
+`9045939…` — коммит интеграции PHASE 1.1; все [ФАКТ] действительны
+без переинспекции).
 **Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
 реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
@@ -13,7 +14,15 @@
 fill_applied НЕ основание для VOIDED (INV-15); (б) pre-flight §6
 пополнен контрактом позиционного снимка (ED-21; ARCH §4.7) и
 recovery_inputs (ED-22; R §8).
-Все ссылки [ФАКТ] — по базлайну `9045939…`.
+**PHASE 1.2 (CORRECTIONS A/C):** (а) PENDING пере-описан состоянием
+окна исполнения ([ПРЕДЛОЖЕНИЕ ED-27]; EVENT_ORDERING §1.2-§1.3):
+ордер разрешается РОВНО на следующем accepted-событии после
+сигнала — fill ИЛИ cancel ДО advance этого события; ожидание более
+позднего qualifying-бара [БЛОКИРОВАНО]; новая причина отмены
+EXECUTION_WINDOW_EXPIRED (§4); (б) §1.3 согласован с пере-формулированным
+R §5.3: VOIDED — только Outcome 2; (в) pre-flight §6 пополнен
+проверкой окна (п.4).
+Все ссылки [ФАКТ] — по базлайну `44c1bf7…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -24,7 +33,7 @@ recovery_inputs (ED-22; R §8).
 
 | Состояние | Смысл | Терминальное? |
 |---|---|---|
-| PENDING | ордер создан, ожидает допустимого бара (eligible bar) и цены | нет |
+| PENDING | ордер создан; ОКНО ИСПОЛНЕНИЯ открыто (ED-27): ожидает РОВНО следующее accepted-событие потока rid — оно заполняет (если квалифицирует) или отменяет ордер ДО своего advance; PENDING не переживает ни одного подтверждённого accepted-события | нет |
 | FILLED | полный филл создан (fill_created в журнале); ожидает применения к VPM | нет (единственный исход — APPLIED) |
 | APPLIED | филл применён к VPM; transition-якоря зафиксированы (fill_applied) | ДА |
 | CANCELLED | ордер отменён до создания филла; причина — из CANCELLATION_REASONS | ДА |
@@ -33,10 +42,10 @@ recovery_inputs (ED-22; R §8).
 
 | Из | В | Условие | Журнальная запись | Статус |
 |---|---|---|---|---|
-| PENDING | FILLED | допустимый бар T наступил; provider дал валидные доказательства цены; pre-flight пройден (ED-20) | `fill_created` | разрешён |
-| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED) | `order_cancelled` | разрешён |
+| PENDING | FILLED | наступило ОКНО исполнения (ED-27: следующее accepted-событие после S): событие квалифицирует; provider дал валидные доказательства цены; pre-flight пройден (ED-20) | `fill_created` | разрешён |
+| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / EXECUTION_WINDOW_EXPIRED [ПРЕДЛОЖЕНИЕ ED-27] / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED); все cancel-ветки выполняются ДО advance window-события | `order_cancelled` | разрешён |
 | FILLED | APPLIED | vpm.apply() успешен (state-changing transition); якоря верифицированы | `fill_applied` | разрешён |
-| FILLED | * | любой иной переход | — | ЗАПРЕЩЁН (см. §2.3 — особый случай fill_voided) |
+| FILLED | * | любой иной переход | — | ЗАПРЕЩЁН (см. §1.3 — особый случай fill_voided) |
 | APPLIED | * | любой переход | — | ЗАПРЕЩЁН |
 | CANCELLED | * | любой переход | — | ЗАПРЕЩЁН |
 | PENDING | PENDING | повторное создание с РОВНО тем же контентом (тот же order_sha256) | НЕТ новой записи (идемпотентный no-op; ED-4) | идемпотентный повтор |
@@ -118,6 +127,7 @@ replay'ем (PD-13-зеркало).
 | Reason | Триггер | Кто инициирует | Записи | Ссылка |
 |---|---|---|---|---|
 | RESET | ResetNotice экземпляра (шаг 2 RESET-протокола — до vpm.on_reset) | движок (по notice) | order_cancelled + reset_cancelled (сводная) | R §5; [ФАКТ DC-8 RESET-правило] |
+| EXECUTION_WINDOW_EXPIRED | **[ПРЕДЛОЖЕНИЕ ED-27, PHASE 1.2]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a) | движок | order_cancelled | E §1.3; P §2.2/§4 |
 | PRICE_EVIDENCE_UNAVAILABLE | provider не дал доказательств цены на допустимом баре (отказ/отсутствие) | движок | order_cancelled | P §5; §6.5 задания |
 | PRICE_EVIDENCE_INVALID | доказательства не прошли pre-flight (структура/provenance/причинность/элигибильность) | движок | order_cancelled | P §4-§5 |
 | ELIGIBLE_BAR_NOT_PROCESSED | допустимый бар не дал accepted-якоря (не-accepted исход), и владелец ратифицировал политику отмены (см. ниже) | движок | order_cancelled | P §4; ED-6 |
@@ -128,12 +138,13 @@ replay'ем (PD-13-зеркало).
 Политика «skip vs cancel» для не-accepted событий допустимого бара:
 [ПРЕДЛОЖЕНИЕ ED-6] — не-accepted событие (H3_REJECTED /
 NO_INSTANCE_FOR_KEY / NO_ACTIVE_TARGET / AMBIGUOUS_TARGET) НЕ
-является допустимым баром (нет якоря состояния — цена невозможна) и
-НЕ триггерит отмену; ожидается СЛЕДУЮЩИЙ BAR_CLOSED с accepted-исходом
-(непрерывность потока экземпляра: не-accepted событие не входило в
-состояние H.3 [ФАКТ R-6]). Вариант «отмена при первом же
-не-accepted баре» — альтернатива для владельца (ED-6); v1-рекомендация
-— skip (см. P §3.3).
+является допустимым баром (нет якоря состояния — цена невозможна),
+НЕ двигает watermark VPM (нечего подтверждать — PD-20 [ФАКТ]) и
+ПОЭТОМУ НЕ потребляет окно исполнения и НЕ триггерит отмену:
+следующее accepted-событие разрешает ордер (fill при квалификации,
+EXECUTION_WINDOW_EXPIRED-отмена при не-квалификации — ED-27).
+Вариант «отмена при первом же не-accepted баре» — альтернатива для
+владельца (ED-6); v1-рекомендация — skip (см. P §3.3).
 
 ## 5. Кардинальность v1 и её обоснование (ED-5)
 
@@ -212,7 +223,11 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
    ордера).
 4. Элигибильность события T: T — BAR_CLOSED [ФАКТ events.py:75-92],
    accepted-исход, та же эпоха, sequence_number строго после
-   after_sequence_number binding'а; ордер PENDING.
+   after_sequence_number binding'а; ордер PENDING; **ОКНО ИСПОЛНЕНИЯ
+   открыто (PHASE 1.2, ED-27): confirmed_watermark(rid) ==
+   (S.stream_epoch, S.state_version_after) РОВНО (публичный геттер
+   через PositionStateSource; EVENT_ORDERING §3.1 шаг 2.0); закрытое
+   окно → cancel ДО advance, не fill**.
 5. Состояние слота — ТОЛЬКО через иммутабельный снимок из
    доверенного PositionStateSource (ED-21; ARCH §4.7 — механизм,
    связка, staleness-правило, закрытые причины

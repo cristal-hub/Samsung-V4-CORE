@@ -1,9 +1,9 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
-# OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА H.7.5 (НАСЛЕДОВАННЫЕ + ED-1…ED-26)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
+# OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА H.7.5 (НАСЛЕДОВАННЫЕ + ED-1…ED-27)
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
-`b111f384…` — базлайн PHASE 1).
+**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
+`9045939…` — интеграция PHASE 1.1; дед — только файлы пакета H7.5).
 **Правила:** §1 — ТОЛЬКО унаследованные РАТИФИЦИРОВАННЫЕ/принятые
 решения с точными источниками (не переоткрываются). §2 — НОВЫЕ
 предложения H.7.5 (ED-x), КАЖДОЕ со статусом PROPOSED: НИ ОДНО не
@@ -12,10 +12,17 @@ unresolved/blocked. **PHASE 1.1:** добавлены ED-21…ED-26 по
 корректировкам A-D владельца (позиционный handoff; реконструкция
 входов recovery; RESET/K2 — три исхода; bar-evidence; price-time;
 TOBL-H5-7/8); U-3 заменён на U-14 (расширенная постановка price-time).
-Никакое предложение не описывается как owner-approved; ни один
+**PHASE 1.2:** (а) ED-7 СКОУПЛЕН: из предложения исключено
+price_time-решение («price_time=event_time / EVENT_TIME_PROVIDED»
+более НЕ является частью ED-7 — противоречие с ED-24/U-14 устранено;
+price_time/time_policy — исключительно ED-24/U-14); (б) добавлен
+ED-27 — политика ОКНА ИСПОЛНЕНИЯ (CORRECTION A PHASE 1.2: событие
+исполнения = РОВНО следующее accepted-событие; отложенное исполнение
+[БЛОКИРОВАНО] v1); (в) U-17 добавлен; U-1/ED-перечень расширен до
+ED-27. Никакое предложение не описывается как owner-approved; ни один
 открытый upstream-вопрос не закрывается молча (§9 задания PHASE 1;
-§10 задания PHASE 1.1: метки [UPSTREAM FACT]/[PROPOSED]/[OWNER
-DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
+§10 задания PHASE 1.1; §10 задания PHASE 1.2: метки [UPSTREAM FACT]/
+[PROPOSED]/[OWNER DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -69,7 +76,7 @@ DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
 | Требование к журналу H.7.5 | per-record record_sha256 + digest()/digest_for() как условие приёмки источника | [ФАКТ — зафиксировано в H7.4] | `DOWNSTREAM_INTEGRATION.md` §4 п.2 |
 | Открытый вопрос №8 (H7.4 §3) | требования per-record identity к журналу EXECUTION | ОТКРЫТ (для будущей фазы H7.4) | там же §3 |
 
-## 2. Предложения H.7.5 (ED-1…ED-20 — PROPOSED)
+## 2. Предложения H.7.5 (ED-1…ED-27 — PROPOSED)
 
 | ID | Вопрос | Рекомендация | Последствия при принятии | Риск при отклонении | Зависимости |
 |---|---|---|---|---|---|
@@ -79,7 +86,7 @@ DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
 | ED-4 | Идемпотентность: content-dedup (тот же order_sha256 → no-op) + конфликт ключа (ExecutionStateError) | принять | зеркала OD-4/PD-17 [ФАКТ] | шум журнала при B-варианте | PD-17 |
 | ED-5 | Кардинальность v1 + ≤1 outstanding-ордер на (rid, instrument_id); решение при outstanding → order_not_created(OUTSTANDING_ORDER_EXISTS) | принять | сериализация филлов; предотвращение двойного apply; расхождение с DIRECT при отменённом филле — честно задокументировано (ARCHITECTURE §12) | второй outstanding-ордер ведёт к fail-closed блокировкам на fill-фазе | PD-2/PD-5/PD-17 |
 | ED-6 | Элигибильность цены v1: ELIGIBLE_PRICE_EVENT_KINDS={BAR_CLOSED}; определение допустимого бара (P §2.2 п.1-5); не-accepted события — skip (не cancel) | принять | опора на [ФАКТ] словарь H.3; тики — вне v1 | альтернатива cancel-on-unaccepted — владелец | H.3 events; PD-6 |
-| ED-7 | NEXT_BAR_OPEN: price=bar.open; price_source_policy=LATER_EVENT; price_time=event_time события T (EVENT_TIME_PROVIDED) | принять (альтернатива price_time=None+ABSENT_DECLARED) | согласовано с LATER_EVENT [ФАКТ контракт §3.4]; конфликтов с принятыми контрактами НЕ обнаружено | выбор price_time влияет на provenance-форму (identity различается) | PD-6/PD-7 |
+| ED-7 | NEXT_BAR_OPEN — ТОЛЬКО происхождение ЗНАЧЕНИЯ цены: price == bar["open"] payload события T (окно ED-27); price_source_policy=LATER_EVENT. **PHASE 1.2:** price_time/time_policy ИСКЛЮЧЕНЫ из ED-7 (были ошибочно включены в PHASE 1 — конфликт с ED-24); поле price_time — ИСКЛЮЧИТЕЛЬНО ED-24/U-14 | принять происхождение цены (price_time — не здесь; см. ED-24) | согласовано с LATER_EVENT [ФАКТ контракт §3.4]; конфликтов с принятыми контрактами НЕ обнаружено | отклонение оставляет происхождение цены неоконченным (DC-8 поле цена по политике владельца [V-3]) | PD-6/PD-7; ED-24; ED-27 |
 | ED-8 | Отказ цены допустимого бара → ORDER_CANCELLED (без fallback, без skip к следующему бару; in-bar retry — политика владельца) | принять | строго PD-15-направление; различие с DIRECT-retry задокументировано (P §4) | ретрай-семантика потребовала бы нового состояния ордера | PD-6/PD-15; §6.5 задания |
 | ED-9 | Количество: ENTRY=policy.quantity_for(); EXIT=position_view().remaining_qty; quantity_basis={POLICY_FIXED_VALUE, POLICY_MAPPING, EXIT_REMAINING_POSITION}; запись-доказательство | принять | конкретизация DC-8 quantity_basis; VPM остаётся авторитетом (INV-9) | DC-8-поле остаётся неоконченным без ратификации | PD-4/PD-5 |
 | ED-10 | Протокол двух журналов glue-исполняемый (fill_created → vpm.apply → fill_applied); append-before-state; верификация якорей | принять | glue-прецеденты PD-20/C-1…C-10 [ФАКТ]; VPM не меняется | H.7.5-драйвер apply связал бы слои сильнее (отклонено в архитектуре) | PD-20; N-12 |
@@ -98,14 +105,15 @@ DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
 | ED-23 (PHASE 1.1, CORRECTION D) | **BarEvidence handoff**: иммутабельный frozen Mapping (event_id/event_type/instrument_id/execution_run_id/stream_epoch/sequence_number/event_time/source/state_version_after/bar {open,high,low,close,volume}), строится glue из исходного RuntimeEvent + DispatchOutcome; provider-верификация структуры/элигибильности; цена РОВНО bar[\"open\"]; signature price_for(*, order, bar_evidence) заменяет bar_anchor | принять (см. P §1.4) | NEXT_BAR_OPEN получает фактический OHLC; H7.5-ядро не импортирует H3; голый anchor → отказ | bar_anchor не содержит OHLC — NEXT_BAR_OPEN нереализуем без фабрикации (запрещено) | P §1.4; events.py:75-92/102-131; dispatcher.py:64-75 [ФАКТ] |
 | ED-24 (PHASE 1.1) | **Price-time semantics**: содержательный смысл price_time (момент доступности данных vs intra-bar open vs иное) НЕ устанавливается пакетом; обе альтернативы (EVENT_TIME_PROVIDED с price_time=T.event_time; EVENT_TIME_ABSENT_DECLARED с None) структурно поддержаны принятым контрактом, но НЕ ратифицированы; six-notions таблица — P §7.1; смена варианта = другая price_policy_version | выбрать вариант + зафиксировать семантику метки в price_policy_version ДО ТЗ (заменяет U-3) | provenance-форма цены фиксируется; identity детерминирована в обоих вариантах | молчаливая ратификация приписала бы event_time смысл, отсутствующий в принятых контрактах | P §7; контракт §2.1 п.4/§2.2 п.4 [ФАКТ]; events.py:92/110-113 [ФАКТ] |
 | ED-25 (PHASE 1.1, CORRECTION C) | **RESET и окно K2 — РОВНО три исхода**: решение о филле CREATED-без-ack ТОЛЬКО после VPM-инспекции (is_applied/transition_for; после VPM-reset — PJ-инспекция glue, т.к. reset_ephemeral чистит реестры [ФАКТ manager.py:166-176]); Outcome 1 — verify+append fill_applied; Outcome 2 — верифицированная неприменённость → VOIDED с доказательствами; Outcome 3 — EXECUTION_BLOCKED (без авто-VOID/reapply/починки); late-ack ветки §7.1/§7.2; рестарт-алгоритм §7.3 | принять (INV-15) | fill не может быть помечен VOIDED из-за отсутствия ack; RESET-порядок DC-8/PD-11 сохранён без изменений | PHASE 1-правило «created-без-ack → void» содержало риск ложного вуалирования применённого филла | R §6-§7; manager.py:166-176, 1129-1148, 1675-1695 [ФАКТ] |
-| ED-26 (PHASE 1.1) | **H5 singleton-run — жёсткий гейт**: статус гипотезы сохранён; TOBL расширен (TOBL-H5-7 частичная доставка батча; TOBL-H5-8 детерминированный replay); провал любого TOBL-H5-1…8 → [БЛОКИРОВАНО]; изменение принятого поведения H5 как «автоматическое решение» запрещено | принять как условие реализации | доказательная база полного перечня гарантий H5 | недоказанная семантика singleton-run | E §5.7; event_loop.py [ФАКТ]; §9 задания PHASE 1.1 |
+| ED-26 (PHASE 1.1) | **H5 singleton-run — жёсткий гейт**: статус гипотезы сохранён; TOBL расширен (TOBL-H5-7 частичная доставка батча; TOBL-H5-8 детерминированный replay; PHASE 1.2: TOBL-H5-9 — эквивалентность политики окна ED-27 в run(batch)-post-pass и interleaved); провал любого TOBL-H5-1…9 → [БЛОКИРОВАНО]; изменение принятого поведения H5 как «автоматическое решение» запрещено | принять как условие реализации | доказательная база полного перечня гарантий H5 | недоказанная семантика singleton-run | E §5.7-§5.8; event_loop.py [ФАКТ]; §9 задания PHASE 1.1; §3.5 задания PHASE 1.2 |
+| ED-27 (PHASE 1.2, CORRECTION A) | **Окно исполнения (event ordering)**: событие исполнения T — РОВНО следующее accepted-событие после S (окно = один accepted-слот); не-квалифицирующее следующее accepted-событие (не-бар / чужой инструмент / чужая эпоха) отменяет ордер ДО advance (новая причина EXECUTION_WINDOW_EXPIRED в CANCELLATION_REASONS); fill-before-advance/cancel-before-advance; инварианты INV-17a/17b; не-accepted исходы и DeliveryFailureNotice окно не потребляют; ОЖИДАНИЕ произвольно позднего BAR_CLOSED (отложенное исполнение через промежуточные accepted-события) — [БЛОКИРОВАНО] для H7.5 v1 (несовместимо с guard 3 [ФАКТ manager.py:645-679] + PD-20 [ФАКТ]; варианты C-1…C-4 отвергнуты — E §1.3) | принять (единственная политика, совместимая с immutable VPM API без deferred-fill в VPM) | детерминированный порядок без очередей/буферов; PENDING не переживает ни одного подтверждённого accepted-события; честное следствие: в тик+бар потоке ордер отменяется на первом промежуточном тике (бар-ориентированный поток экземпляра — операционный выбор владельца) | без окна fill-конвейер PHASE 1.1 структурно несостоятелен: промежуточные accepted-события сдвигают watermark и apply(S) отвергается guard 3 (PREFIX_NOT_CONFIRMED; protocol_violation) | E §1.2-§1.3/§3.1/§3.1.1; P §2.2; L §1.1/§4; ARCH §7/§12.4; manager.py:645-679; EVENT_ORDERING_AND_FRESHNESS_PROTOCOL §3 [ФАКТ] |
 
 ## 3. Неразрешённые и блокирующие позиции (UNRESOLVED / BLOCKED)
 
 | # | Позиция | Статус | Кто решает / когда |
 |---|---|---|---|
-| U-1 | Ратификация ED-1…ED-26 (РОВНО этот список — prerequisite ТЗ реализации H.7.5) | UNRESOLVED | владелец, до ТЗ реализации |
-| U-2 | TOBL-H5-1…8 (эквивалентность singleton-run; PHASE 1.1: +частичная доставка +детерминированный replay) — гипотеза НЕ доказана | UNRESOLVED → при провале любого обязательства БЛОКИРУЕТ реализацию ([BLOCKED]) | доказывается интеграционными тестами группы E-T11/E-T22 до старта остальных групп |
+| U-1 | Ратификация ED-1…ED-27 (РОВНО этот список — prerequisite ТЗ реализации H.7.5) | UNRESOLVED | владелец, до ТЗ реализации |
+| U-2 | TOBL-H5-1…9 (эквивалентность singleton-run, вкл. PHASE 1.1 частичная доставка/replay и PHASE 1.2 окно ED-27) — гипотеза НЕ доказана | UNRESOLVED → при провале любого обязательства БЛОКИРУЕТ реализацию ([BLOCKED]) | доказывается интеграционными тестами группы E-T11/E-T22/E-T23 до старта остальных групп |
 | U-3 | price_time-вариант (ED-7) | ЗАМЕНЁН U-14 (PHASE 1.1: расширенная постановка — семантика метки + вариант; ED-24) | см. U-14 |
 | U-4 | skip-vs-cancel для не-accepted допустимого бара (ED-6 альтернатива) | UNRESOLVED | владелец |
 | U-5 | in-bar provider retry (ED-8) | UNRESOLVED (операционная политика) | владелец |
@@ -117,16 +125,17 @@ DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
 | U-11 (PHASE 1.1) | Ратификация ED-21 (PositionView handoff + freshness + новые причины POSITION_VIEW_* в закрытом словаре) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E (pre-flight) BLOCKED до ратификации | владелец, до ТЗ |
 | U-12 (PHASE 1.1) | Ратификация ED-22 (recovery input-resolution: Option A основной + Option B верификация) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы F (recovery) BLOCKED до ратификации | владелец, до ТЗ |
 | U-13 (PHASE 1.1) | Ратификация ED-23 (BarEvidence handoff; смена signature price_for) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E BLOCKED до ратификации | владелец, до ТЗ |
-| U-14 (PHASE 1.1) | Price-time semantics (ED-24): выбор EVENT_TIME_PROVIDED vs EVENT_TIME_ABSENT_DECLARED И содержательная семантика метки (момент доступности / intra-bar open / иное) — [OWNER DECISION REQUIRED]; ни один вариант не активируется до решения | UNRESOLVED (заменяет U-3) | владелец, до ТЗ группы E |
-| U-15 (PHASE 1.1) | Ратификация ED-25 (RESET/K2 три исхода + late-ack ветки + INV-15) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы G (RESET) BLOCKED до ратификации | владелец, до ТЗ |
-| U-16 (PHASE 1.1) | Ратификация ED-26 (TOBL-H5-7/8 расширение жёсткого гейта) | UNRESOLVED (входит в U-2-периметр) | владелец, до группы H |
+| U-14 (PHASE 1.1) | Price-time semantics (ED-24): выбор EVENT_TIME_PROVIDED vs EVENT_TIME_ABSENT_DECLARED И содержательная семантика метки (момент доступности / intra-bar open / иное) — [OWNER DECISION REQUIRED]; ни один вариант не активируется до решения; **PHASE 1.2:** ED-7 скоуплен, price_time более не дублируется в ED-7; явное последствие нератификации — P §7.3 (fill-фаза нереализуема) | UNRESOLVED (заменяет U-3) | владелец, до ТЗ группы E |
+| U-15 (PHASE 1.1) | Ратификация ED-25 (RESET/K2 три исхода + late-ack ветки + INV-15) — [OWNER DECISION REQUIRED]; PHASE 1.2: R §5.3 пере-формулирован в согласии с ED-25 (безусловное «FILLED old-epoch → VOIDED» снято; раздельные состояния; INV-18) | UNRESOLVED; реализация группы G (RESET) BLOCKED до ратификации | владелец, до ТЗ |
+| U-16 (PHASE 1.1) | Ратификация ED-26 (TOBL-расширение жёсткого гейта; PHASE 1.2: TOBL-H5-9) | UNRESOLVED (входит в U-2-периметр) | владелец, до группы H |
+| U-17 (PHASE 1.2) | Ратификация ED-27 (окно исполнения; новая причина EXECUTION_WINDOW_EXPIRED в закрытом словаре CANCELLATION_REASONS — N-20-расширение; инварианты INV-17a/17b; объявление [БЛОКИРОВАНО] отложенного исполнения) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E (fill-фаза) BLOCKED до ратификации | владелец, до ТЗ |
 | B-1 | Изменение принятых пакетов/контрактов под нужды H.7.5 | BLOCKED постоянно (§4 задания PHASE 1) | не запрашивается; все потребности закрыты glue/composition |
-| B-2 (PHASE 1.1) | Провал любого TOBL-H5-1…8 (singleton-run не эквивалентен run(batch)) | [BLOCKED] — эскалация владельцу; интеграция возвращается на run(batch)-базлайн; изменение H5 как «автоматическое решение» запрещено | владелец, при провале гейта |
+| B-2 (PHASE 1.1) | Провал любого TOBL-H5-1…9 (singleton-run не эквивалентен run(batch); PHASE 1.2: +TOBL-H5-9 окно) | [BLOCKED] — эскалация владельцу; интеграция возвращается на run(batch)-базлайн; изменение H5 как «автоматическое решение» запрещено | владелец, при провале гейта |
 
 **Явное отсутствие выдуманных ратификаций:** ни один ED не помечен
 approved/accepted; ссылки на [ФАКТ] — только на фактически принятые
-документы базлайна `9045939…` (дерево принятых файлов идентично
-`b111f384…`).
+документы базлайна `44c1bf7…` (дерево принятых файлов идентично
+`b111f384…`/`9045939…`).
 
 ### 3.1. Сводка обязательных вопросов владельца (§10 задания PHASE 1.1)
 
@@ -138,3 +147,12 @@ approved/accepted; ссылки на [ФАКТ] — только на факти
 | 4 | Bar payload/provider handoff | ED-23 | U-13 | группа E BLOCKED |
 | 5 | Price-time semantics | ED-24 | U-14 | группа E BLOCKED |
 | 6 | H5 singleton-run proof | ED-26 | U-2/U-16/B-2 | группа H BLOCKED до прохождения гейта |
+
+### 3.2. Сводка позиций PHASE 1.2 (§10 задания PHASE 1.2 — решения/блокеры)
+
+| Позиция PHASE 1.2 | Вопрос владельца | ED | U/блокер | Статус реализации до решения |
+|---|---|---|---|---|
+| CORRECTION A — event ordering/watermark | Ратифицировать ли политику ОКНА ИСПОЛНЕНИЯ (T = ровно следующее accepted-событие; cancel-before-advance; EXECUTION_WINDOW_EXPIRED в закрытом словаре; INV-17a/17b) и подтвердить объявление [БЛОКИРОВАНО] отложенного исполнения v1? Альтернативы A/B слиты в ED-27; варианты C-1…C-4 отвергнуты (E §1.3); без ED-27 fill-конвейер несовместим с guard 3+PD-20 | ED-27 | U-17 (группа E BLOCKED) | [ПРЕДЛОЖЕНИЕ; до ратификации fill-фаза не стартует] |
+| CORRECTION B — price-time consistency | Подтвердить скоуп ED-7 (только происхождение цены) и решить ED-24/U-14 (вариант + семантика метки price_time); до решения поле не активируется (P §7.3: fill-фаза нереализуема) | ED-24 (скоуп ED-7 исправлен) | U-14 (группа E BLOCKED) | [OWNER DECISION REQUIRED] |
+| CORRECTION C — RESET/K2 consistency | Подтвердить пере-формулировку R §5.3 (раздельные состояния; безусловного VOIDED нет; INV-18) в рамках ратификации ED-25 | ED-25 | U-15 (группа G BLOCKED) | [ПРЕДЛОЖЕНИЕ] |
+| CORRECTION A — H5 gate | Подтвердить TOBL-H5-9 (эквивалентность политики окна в двух модах) в периметре U-2 | ED-26 (расширен) | U-2/U-16/B-2 (группа H BLOCKED до гейта) | [ГИПОТЕЗА; гейт не пройден] |

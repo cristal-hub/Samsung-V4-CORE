@@ -1,12 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
-`b111f384…` — базлайн PHASE 1). Все [ФАКТ] инспектированы по дереву
-этого коммита (дерево принятых файлов идентично `b111f384…` —
-различие только в файлах пакета H7.5). Принятые пакеты и контракты
-не изменяются.
+**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
+`9045939…` — интеграция PHASE 1.1). Все [ФАКТ] инспектированы по
+dереву этого коммита (дерево принятых файлов идентично
+`b111f384…`/`9045939…` — различие только в файлах пакета H7.5).
+Принятые пакеты и контракты не изменяются.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
 границы владения состоянием, защищённые upstream-контракты и
@@ -14,7 +14,9 @@
 PROPOSED] (ED-x; `OWNER_DECISION_MATRIX.md`). **PHASE 1.1:**
 §1.2/§2.1 — импорт-белый список и API-таблица дополнены типами
 PositionView/PortfolioView (ED-21); §3 — API-проект обновлён
-(bar_evidence ED-23; PositionStateSource ED-21).
+(bar_evidence ED-23; PositionStateSource ED-21). **PHASE 1.2:**
+§3 — fill_outstanding_orders дополнен гейтом окна исполнения
+(ED-27; E §3.1 шаг 2.0); §7 — ссылка на TOBL-H5-1…9.
 
 ---
 
@@ -199,7 +201,10 @@ class VirtualExecutionEngine:
                                 price_provider: PriceEvidenceProvider, *,
                                 processing_timestamp: str | None = None
                                 ) -> tuple[FillOutcome, ...]
-    # fill-фаза события T: bar-доказательства (P §1.4) → pre-flight →
+    # fill-фаза события T: ГЕЙТ ОКНА (ED-27; PHASE 1.2 — E §3.1 шаг 2.0:
+    # для каждого PENDING-ордера confirmed == S-якоря РОВНО; не-
+    # квалифицирующее событие → order_cancelled(EXECUTION_WINDOW_EXPIRED)
+    # ДО advance) → bar-доказательства (P §1.4) → pre-flight →
     # fill_created (payload несёт recovery_inputs — ED-22); возврат
     # обязательств apply для glue (ED-10)
 
@@ -299,7 +304,7 @@ H.3/H.5/H.6 [ФАКТ]; обмен — только через контракт�
 |---|---|---|
 | H.2 | canonical/deep-freeze | использование по публичному API; без изменений |
 | H.3 | якоря событий в DC-5/DC-6 | H.7.5 не знает H.3 напрямую; без изменений |
-| H.5 | T-1 порядок; run()/merge | glue-уровень; гипотеза singleton-run — E §5; H.5 не меняется |
+| H.5 | T-1 порядок; run()/merge | glue-уровень; гипотеза singleton-run — E §5 (жёсткий гейт TOBL-H5-1…9, вкл. TOBL-H5-9 окно ED-27); H.5 не меняется |
 | H.6 | решения через Reader | без изменений; приостановки соблюдаются (E §7) |
 | H.7.0 | DC-1…DC-4 | потребление только glue; без изменений |
 | H.7.1 | DC-5 | потребление типов; без изменений |

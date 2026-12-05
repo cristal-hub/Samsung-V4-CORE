@@ -1,31 +1,42 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
 # ARCHITECTURE_H7_5 — VIRTUAL EXECUTION ENGINE: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 реализация кода на этой фазе ЗАПРЕЩЕНА (ноль Python, ноль тестов).
 **База:** репозиторий `cristal-hub/Samsung-V4-CORE`, ветка `main`,
-базлайн-коммит `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (= коммит
-интеграции владельцем PHASE 1 спецификации H.7.5; родительский коммит
-`b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` — базлайн PHASE 1).
-Различие деревьев `b111f384…` → `9045939…` — ТОЛЬКО добавление 9 файлов
+базлайн-коммит `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (= коммит
+интеграции владельцем PHASE 1.1; родительский коммит `9045939…` —
+интеграция PHASE 1; дед `9045939…` → `44c1bf7…` = ТОЛЬКО 9 файлов
 настоящего пакета; НИ ОДИН принятый файл кода/документов не изменён
 (проверено diff-сверкой), поэтому ВСЕ ссылки [ФАКТ] базлайна PHASE 1
-действительны на базлайне `9045939…` без переинспекции. Архитектурные
-документы принятых стадий не изменяются.
-**Статус (PHASE 1.1):** настоящий пакет — целевые архитектурные
-корректировки PHASE 1 по четырём обязательным направлениям владельца:
-(A) контракт handoff снимка позиции (§4.7; ED-21), (B) восстановление
-исходных входных объектов apply() (RECOVERY §8; ED-22), (C) RESET и
-кросс-журнальное окно сбоя K2 (RECOVERY §5-§6; ED-25), (D) handoff
-bar-доказательств provider'у цены (PRICE §1.4; ED-23). Весь полезный
-контент и все валидные выводы PHASE 1 сохранены; несвязанные разделы
-стилистически не переписываются.
-Контракты этой стадии — **[ПРЕДЛОЖЕНИЕ / PROPOSED]** (ED-1…ED-26;
+действительны без переинспекции). Архитектурные документы принятых
+стадий не изменяются.
+**Статус (PHASE 1.2):** настоящий пакет — исправление согласованности
+по трём критическим несоответствиям PHASE 1.1, выявленным аудитом
+владельца: (A) конфликт прогрессии watermark VPM с ожиданием позднего
+события исполнения — устранён политикой ОКНА ИСПОЛНЕНИЯ
+([ПРЕДЛОЖЕНИЕ ED-27]; EVENT_ORDERING §1.2-§1.3, §3.1.1); ожидание
+произвольно позднего BAR_CLOSED — [БЛОКИРОВАНО] v1; (B) конфликт
+ED-7/ED-24 по price_time — устранён: ED-7 скоуплена до цены/политики
+источника, price_time/time_policy — исключительно ED-24/U-14
+(PRICE §2.3/§7.3); (C) RESET §5.3 согласован с протоколом трёх исходов
+§6 (безусловное «FILLED old-epoch → VOIDED» снято; RESET не
+перезаписывает историю применений VPM — INV-18; R §5.3, §2.1, §6.6).
+Полезный контент и валидные выводы PHASE 1/1.1 сохранены; несвязанные
+разделы стилистически не переписываются.
+**Статус (PHASE 1.1):** целевые архитектурные корректировки PHASE 1 по
+четырём обязательным направлениям владельца: (A) контракт handoff
+снимка позиции (§4.7; ED-21), (B) восстановление исходных входных
+объектов apply() (RECOVERY §8; ED-22), (C) RESET и кросс-журнальное
+окно сбоя K2 (RECOVERY §5-§6; ED-25), (D) handoff bar-доказательств
+provider'у цены (PRICE §1.4; ED-23).
+Контракты этой стадии — **[ПРЕДЛОЖЕНИЕ / PROPOSED]** (ED-1…ED-27;
 `OWNER_DECISION_MATRIX.md`) и не считаются утверждёнными до
 ратификации владельцем в ТЗ реализации H.7.5.
 **Легенда меток (обязательна для всех документов пакета):**
 [ФАКТ] ≡ [UPSTREAM FACT] — подтверждено кодом/документами принятых
-стадий на базлайне `9045939…`; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED] — предложение
+стадий на базлайне `44c1bf7…` (дерево принятых файлов идентично
+`9045939…`/`b111f384…`); [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED] — предложение
 H.7.5, не ратифицировано; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION
 REQUIRED] — требуется явное решение владельца; [БЛОКИРОВАНО] ≡
 [BLOCKED] — реализация невозможна до решения/изменения; [ОТЛОЖЕНО] ≡
@@ -215,7 +226,7 @@ decision_sha256); `side` (закрытый набор); `quantity_basis` (дан
 | `order_policy_version` | str | метка владельца (DC-8 [ФАКТ]) |
 | `execution_config_sha256` | hex64 | identity конфигурации слоя (N-22; ED-18) |
 | `created_event_binding` | frozen Mapping {event_id, stream_epoch, state_version_after} | DC-8 [ФАКТ] |
-| `eligible_bar_binding` | frozen Mapping {event_kind: "BAR_CLOSED", stream_epoch, after_sequence_number} | привязка допустимого бара (ED-6; `EXECUTION_PRICE_POLICY.md` §3) |
+| `eligible_bar_binding` | frozen Mapping {event_kind: "BAR_CLOSED", stream_epoch, after_sequence_number} | привязка допустимого бара (ED-6; `EXECUTION_PRICE_POLICY.md` §3); **PHASE 1.2:** окно исполнения — ПРОТОКОЛЬНЫЙ инвариант (INV-17a; ED-27): ордер разрешается РОВНО на следующем accepted-событии после S, не поле binding'а (shape identity неизменен) |
 | `state` | str, словарь `ORDER_STATE_VALUES` | текущее состояние (§5) |
 
 `VirtualFill` (frozen dataclass):
@@ -536,25 +547,42 @@ H.7.3 (`EXECUTION_PRICE_PROVENANCE_CONTRACT.md`, PD-6/PD-7/PD-8
 [ФАКТ]). H.7.5: получает доказательства цены от ЯВНО доверенного
 provider (source зарегистрирован в `policy.price_policy.provider_versions`
 — проверка публичным методом `provider_registered()` [ФАКТ
-policy.py:611-613]); v1-модель — NEXT_BAR_OPEN: цена = OPEN первого
-допустимого бара (BAR_CLOSED, [ФАКТ events.py:75-92]) СТРОГО после
-сигнального события; `price_source_policy=LATER_EVENT` (валидация
-VPM по якорям сигнала [ФАКТ контракт §3.4]); отсутствующая/невалидная
-цена допустимого бара → ЯВНАЯ отмена ордера, НИКОГДА fallback
-(FORBIDDEN_PRICE_FALLBACKS [ФАКТ]; §6.5 задания). Детали —
-`EXECUTION_PRICE_POLICY.md`.
+policy.py:611-613]); v1-модель — NEXT_BAR_OPEN: цена = OPEN события T,
+где T — РОВНО следующее accepted-событие после сигнального S ПРИ
+УСЛОВИИ квалификации как допустимого бара (BAR_CLOSED, [ФАКТ
+events.py:75-92]) — **окно исполнения, [ПРЕДЛОЖЕНИЕ ED-27], PHASE 1.2**:
+не-квалифицирующее следующее accepted-событие отменяет ордер ДО
+своего advance (EXECUTION_WINDOW_EXPIRED); ожидание произвольно
+позднего бара [БЛОКИРОВАНО] — watermark уходит за якорь S (PD-20),
+apply(S) отвергается guard 3 [ФАКТ manager.py:645-679];
+`price_source_policy=LATER_EVENT` (валидация VPM по якорям сигнала
+[ФАКТ контракт §3.4]); отсутствующая/невалидная цена окна → ЯВНАЯ
+отмена ордера, НИКОГДА fallback (FORBIDDEN_PRICE_FALLBACKS [ФАКТ];
+§6.5 задания). Детали — `EXECUTION_PRICE_POLICY.md`.
 
 ## 7. Порядок событий — сводка
 
-Ключевой инвариант FILL-режима — **fill-before-advance**: применение
-филла сигнала S (по событию T) выполняется ДО advance(T), пока
-confirmed watermark VPM == (S.stream_epoch, S.state_version_after)
-РОВНО (предусловие apply() [ФАКТ manager.py guard 3,
-PREFIX_NOT_CONFIRMED]); после применения S glue подтверждает T через
-advance(T) и только затем обрабатывает текущий сигнал события T
-(PD-20-протокол сохраняется без изменений). Полная каноническая
-последовательность, интеграция Reader, гипотеза H5 singleton-run и
-доказательные обязательства — `EVENT_ORDERING_AND_VPM_INTEGRATION.md`.
+Ключевые инварианты FILL-режима:
+
+* **fill-before-advance (INV-4):** применение филла сигнала S (по
+  событию T) выполняется ДО advance(T), пока confirmed watermark VPM
+  == (S.stream_epoch, S.state_version_after) РОВНО (предусловие
+  apply() [ФАКТ manager.py guard 3, PREFIX_NOT_CONFIRMED]); после
+  применения S glue подтверждает T через advance(T) и только затем
+  обрабатывает текущий сигнал события T (PD-20-протокол сохраняется
+  без изменений).
+* **окно исполнения (INV-17, [ПРЕДЛОЖЕНИЕ ED-27]; PHASE 1.2):** T
+  обязан быть РОВНО следующим accepted-событием после S; не-
+  квалифицирующее следующее accepted-событие отменяет ордер ДО
+  advance (EXECUTION_WINDOW_EXPIRED); после advance не существует
+  PENDING-ордера с якорем != confirmed (INV-17b). Промежуточная
+  последовательность S→U1→advance(U1)→…→T→apply(S) НЕВАЛИДНА (guard 3);
+  отложенное исполнение [БЛОКИРОВАНО] v1.
+
+Полная каноническая последовательность с watermark-трассировкой,
+интеграция Reader, гипотеза H5 singleton-run (TOBL-H5-1…9) и
+доказательные обязательства —
+`EVENT_ORDERING_AND_VPM_INTEGRATION.md` (§1.2-§1.3, §3, §5).
 
 ## 8. ExecutionJournal
 
@@ -578,7 +606,8 @@ FILL_STATE_VALUES          = {CREATED, APPLIED, VOIDED}
 ORDER_SIDE_VALUES          = {BUY, SELL}
 ORDER_QUANTITY_BASIS_VALUES= {POLICY_FIXED_VALUE, POLICY_MAPPING,
                               EXIT_REMAINING_POSITION}
-CANCELLATION_REASONS       = {RESET, PRICE_EVIDENCE_UNAVAILABLE,
+CANCELLATION_REASONS       = {RESET, EXECUTION_WINDOW_EXPIRED,
+                              PRICE_EVIDENCE_UNAVAILABLE,
                               PRICE_EVIDENCE_INVALID, ELIGIBLE_BAR_NOT_PROCESSED}
 EXECUTION_RECORD_KINDS     = {order_created, fill_created, fill_applied,
                               order_cancelled, reset_cancelled, recovery_ack,
@@ -633,7 +662,8 @@ append-before-state: журнальная запись успешна ДО му�
 ```
 
 Recovery обрабатывает сбой между ЛЮБОЙ парой шагов (матрица точек
-сбоя K0-K4 — `RECOVERY_AND_RESET_PROTOCOL.md` §2); идемпотентные
+сбоя K0-K3/KA/KB и полная матрица шести именованных мутаций §2.1 —
+`RECOVERY_AND_RESET_PROTOCOL.md` §2); идемпотентные
 pre-checks делают каждый шаг повторобезопасным; при непоказуемой
 согласованности — fail-closed EXECUTION_BLOCKED (никогда не «тихое
 продолжение», никогда слепой повторный apply: повторный `apply()` VPM
@@ -664,10 +694,14 @@ VPM-инспекции по РОВНО трём исходам Outcome 1/2/3 (R 
 СУЩЕСТВУЮЩЕГО RESET-контракта VPM — `vpm.on_reset(notice)`
 (RESET_CLEARING по PD-11 [ФАКТ]; семантика VPM НЕ меняется); (5)
 верификация согласованности обеих сторон (публичные якоря); (6)
-блокировка исполнения при любом рассогласовании. Филл старой эпохи
-не может быть применён после RESET (эпохальные проверки + структурный
-бэкстоп guard 4 EPOCH_MISMATCH VPM [ФАКТ]); журнальная история
-НИКОГДА не удаляется и не сбрасывается (DC-2(б) [ФАКТ]).
+блокировка исполнения при любом рассогласовании. **[PHASE 1.2]**
+Раздельные состояния RESET — R §5.3 (пере-формулирован): FILLED
+old-epoch ордера разрешаются ИСКЛЮЧИТЕЛЬНО тройкой исходов §6
+(безусловное «FILLED → VOIDED» снято); RESET не перезаписывает
+историю применений VPM (INV-18). Филл старой эпохи не может быть
+применён после RESET (эпохальные проверки + структурный бэкстоп
+guard 4 EPOCH_MISMATCH VPM [ФАКТ]); журнальная история НИКОГДА не
+удаляется и не сбрасывается (DC-2(б) [ФАКТ]).
 
 ## 11. Граница с H.7.4 Audit Ledger
 
@@ -738,7 +772,7 @@ E = `EVENT_ORDERING_AND_VPM_INTEGRATION.md`, R =
 | 11 | Missing RiskVerdict при recovery | аналогично 10 | — | apply НЕ вызывается | fail-closed: EXECUTION_BLOCKED | ED-22; R §8 |
 | 12 | Missing ExecutionPrice при recovery (fill_created без price-payload — дефект сборки) | K1-завершение невозможно | — | apply НЕ вызывается | fail-closed: EXECUTION_BLOCKED (реконструкция цены из другого источника ЗАПРЕЩЕНА — fallback-запрет) | ED-22; P §5 |
 | 13 | Реконструированный объект с НЕСОВПАДАЮЩИМ хешем (lineage-сверка провалилась: signal_sha256/verdict_sha256/execution_price_sha256 != order-lineage) | реконструированный объект ОТВЕРГНУТ ДО apply | execution_blocked | apply НЕ вызывается | fail-closed: EXECUTION_BLOCKED; НИКАКОЙ тихой подмены; владелец | ED-22; конструкторы fail-closed [ФАКТ model.py:169-172; pricing.py §2.2 п.9] |
-| 14 | fill_created существует; VPM-переход ОТСУТСТВУЕТ (is_applied==False; transition_for==None; RESET не наступал) | K1: ордер FILLED; обязательство живо | fill_created (был) | перехода нет | завершение шагов 2-3 протокола на следующем доставленном событии; пропущенный бар без RESET → fail-closed по умолчанию | R §3.2; K1 |
+| 14 | fill_created существует; VPM-переход ОТСУТСТВУЕТ (is_applied==False; transition_for==None; RESET не наступал) | K1: ордер FILLED; обязательство живо | fill_created (был) | перехода нет | завершение шагов 2-3 протокола при продолжении обработки window-события при ОТКРЫТОМ окне (цена — из recovery_inputs, ED-22; ED-27); закрытое окно без RESET → fail-closed по умолчанию (правило закрытого окна R §3.2) | R §3.2; K1 |
 | 15 | fill_created существует; VPM-переход ЕСТЬ; fill_applied ОТСУТСТВУЕТ (окно K2) | K2: ордер FILLED; переход в PJ/реестрах | fill_created (был); fill_applied (recovery) | переход ЕСТЬ [ФАКТ is_applied/transition_for] | верификация ВСЕХ якорей → append fill_applied (recovery; FILLED→APPLIED); расхождение якорей → Outcome 3 | R §6 Outcome 1; ED-25 |
 | 16 | Окно K2, ЗА которым следует RESET (§6 задания) | до RESET: Outcome 1/2/3 решается по §6 R-документа; fill не может быть помечен VOIDED из-за отсутствия ack | fill_applied (Outcome 1) или fill_voided+reset_cancelled (Outcome 2) или execution_blocked (Outcome 3) | Outcome 1: переход уже есть; Outcome 2: сброс штатный | точно три исхода (R §6): 1 — verify+append fill_applied, затем RESET; 2 — verify-не-применён+VOIDED+RESET; 3 — EXECUTION_BLOCKED, владелец | ED-25; R §6 |
 | 17 | VPM reset СУЩЕСТВУЕТ; EJ reset-ack ОТСУТСТВУЕТ (сбой RK1-обратный: vpm.on_reset выполнен, EJ-шаги 2-3 не записаны — api-reset или дефект порядка) | ордера old-epoch всё ещё PENDING/FILLED в EJ; VPM уже в новой эпохе | order_cancelled(RESET; late-ack); fill_voided (Outcome 2) или fill_applied (Outcome 1 для K2); reset_cancelled(late) | reset уже применён (repeat notice → no-op+observation [ФАКТ manager.py:1129-1148]) | поздняя ретро-фиксация шагов 2-3 + верификация; расхождение → blocked | ED-25; R §6.4-§6.5 |
@@ -754,25 +788,78 @@ E = `EVENT_ORDERING_AND_VPM_INTEGRATION.md`, R =
 | 22 | Price provider получает ЯКОРЬ БЕЗ bar-payload (с evidence без OHLC) | цена НЕ собирается; провайдер отказ | отказ → order_cancelled(PRICE_EVIDENCE_UNAVAILABLE/INVALID) | НЕТ | никакой выдумки OHLC [ФАКТ-запрет]; ордер отменён явно | ED-23; P §1.4 |
 | 23 | Bar-payload и event-якорь НЕ совпадают (payload чужого события/эпохи; seq ≤ after_seq; state_version_after None) | evidence отвергнут | order_cancelled(PRICE_EVIDENCE_INVALID) | НЕТ | pre-flight п.5 (якоря) + causality [ФАКТ pricing.py:360] | ED-23; P §3 |
 | 24 | Пропущенный bar OPEN (ключ open отсутствует/невалиден) | evidence отвергнут provider'ом | order_cancelled(PRICE_EVIDENCE_INVALID/UNAVAILABLE) | НЕТ | H3 сам режет невалидные payload'ы [ФАКТ events.py:102-131]; defensive-проверка provider'а | ED-23; P §1.4 |
-| 25 | Неверная интерпретация price_time (bar-open метка приписана event_time / EVENT_TIME_PROVIDED без owner-семантики) | НЕ возникает в корректной реализации: оба варианта price_time остаются [ВОПРОС ВЛАДЕЛЬЦУ]; identity цены детерминирована в обоих | — | — | ратификация ED-7/ED-24 владельцем ДО ТЗ; до ратификации ни один вариант не активируется | ED-7/ED-24 [ВОПРОС ВЛАДЕЛЬЦУ] |
+| 25 | Неверная интерпретация price_time (bar-open метка приписана event_time / EVENT_TIME_PROVIDED без owner-семантики) | НЕ возникает в корректной реализации: оба варианта price_time остаются [ВОПРОС ВЛАДЕЛЬЦУ]; identity цены детерминирована в обоих | — | — | ратификация владельцем ДО ТЗ: ED-7 (происхождение цены) и ED-24/U-14 (price_time — исключительно там, PHASE 1.2); до ратификации ни один вариант не активируется | ED-7/ED-24 [ВОПРОС ВЛАДЕЛЬЦУ] |
 | 26 | Дубликат сигнала / конфликтующий ордер (тот же ключ (rid, epoch, decision), другой контент) | no-op (идентичный) / ExecutionStateError (конфликт) | НЕТ / execution_protocol_violation | НЕТ | L §3 | ED-4 |
 
 Дополнительные интеграционные сценарии (перенесены без изменений из
-PHASE 1, сохраняют статус): H5 singleton-run изменение поведения
-(E §5.7; TOBL-H5-1…8; E-T11 — при провале любого обязательства
-**[БЛОКИРОВАНО]**); несколько runtime_instance_id с интерливингом
-(E §6; E-T8); VPM watermark продвинулся до отложенного филла (E §8:
-guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
-старо-эпохальный филл после RESET (R §5.2: неприменим — эпохальные
-проверки + guard 4 EPOCH_MISMATCH [ФАКТ]); RESET при outstanding-
-ордере (R §5); не-accepted допустимый бар (P §4: skip-политика ED-6);
-тиковое исполнение (P §2.4 — вне v1); приостановка H.6 (E §7; ED-17).
+PHASE 1/1.1, сохраняют статус; PHASE 1.2-уточнения в скобках): H5
+singleton-run изменение поведения (E §5.7-§5.8; TOBL-H5-1…9; E-T11 —
+при провале любого обязательства **[БЛОКИРОВАНО]**); несколько
+runtime_instance_id с интерливингом (E §6; E-T8); VPM watermark
+продвинулся до отложенного филла (PHASE 1.2: для PENDING-ордера
+невозможно штатно — окно разрешается до advance (ED-27; INV-17a/17b);
+если наблюдается — дефект glue → гейт окна/fail-closed execution_blocked;
+E §8); старо-эпохальный филл после RESET (R §5.2: неприменим —
+эпохальные проверки + guard 4 EPOCH_MISMATCH [ФАКТ]; решение о
+FILLED-без-ack — ТОЛЬКО три исхода R §6, R §5.3); RESET при
+outstanding-ордере (R §5); не-accepted допустимый бар (P §4:
+skip-политика ED-6; окно не потребляется); тиковое исполнение
+(P §2.4 — вне v1; PHASE 1.2: промежуточный тик отменяет ордер по
+окну — ED-27); приостановка H.6 (E §7; ED-17).
+
+### 12.4. Матрица сценариев PHASE 1.2 (26 случаев; §7 задания PHASE 1.2)
+
+Формат: вход/предусловия; ожидаемый результат; статус
+[ПОДДЕРЖАНО / SUPPORTED] — следует из принятых контрактов и/или уже
+предложенного контракта пакета; [ПРЕДЛОЖЕНИЕ / PROPOSED] — поведение
+ратифицируется ED-x; [ВОПРОС ВЛАДЕЛЬЦУ / OWNER DECISION REQUIRED];
+[БЛОКИРОВАНО / BLOCKED]. Ссылки: E = EVENT_ORDERING; P =
+EXECUTION_PRICE_POLICY; R = RECOVERY_AND_RESET_PROTOCOL;
+L = VIRTUAL_ORDER_LIFECYCLE.
+
+| # | Сценарий | Ожидаемый результат | Статус | Ссылка |
+|---|---|---|---|---|
+| 1 | Сигнал S, немедленно за ним элигибильный BAR_CLOSED T | канонический fill: fill_created → apply(S) до advance(T) → fill_applied → advance(T); watermark-трассировка E §3.1.1 | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-15/ED-27] | E §3; ARCH §12.1 сц.1 |
+| 2 | S, затем ОДНО accepted MARKET_DATA_UPDATE, затем T | order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance(тика); T ничего не заполняет; apply(S) не выполняется | [ПРЕДЛОЖЕНИЕ ED-27] (следствие [ФАКТ] guard 3+PD-20) | E §1.3; L §4 |
+| 3 | S, затем НЕСКОЛЬКО accepted-событий до T | отмена на ПЕРВОМ промежуточном accepted-событии (окно = один слот); последовательность S→U1→U2→T→apply(S) НЕВАЛИДНА по построению | [ПРЕДЛОЖЕНИЕ ED-27]; отложенное исполнение [БЛОКИРОВАНО] | E §1.3; P §2.2 |
+| 4 | T из другого runtime-инстанса | изоляция S-5 [ФАКТ]: fill-фаза события касается только ордеров своего rid; окно/ордера других экземпляров не затронуты (пер-экземплярные потоки) | SUPPORTED [ФАКТ изоляция] | E §6 |
+| 5 | T из другой эпохи | qualification-отказ: stream_epoch != order.stream_epoch → cancel (EXECUTION_WINDOW_EXPIRED) ДО advance, либо INVALID_ANCHORS от provider; никаких cross-epoch заполнений; после RESET — guard 4 EPOCH_MISMATCH [ФАКТ] | SUPPORTED [ФАКТ + ED-27] | P §1.4.2 п.7; R §5.2 |
+| 6 | T с невалидным/отсутствующим OHLC | H3 режет на входе [ФАКТ events.py from_mapping]; defensive: PriceEvidenceUnavailable(INVALID_STRUCTURE) → order_cancelled(PRICE_EVIDENCE_*) ДО advance; никакой фабрикации OHLC | SUPPORTED [ФАКТ + ED-23] | P §1.4.2 п.1/п.5 |
+| 7 | T с невалидной связкой event/time (payload чужого события; seq ≤ after_seq; state_version_after None) | INVALID_ANCHORS → cancel ДО advance; причинность validate_execution_price_causality отвергает цену чужого события | SUPPORTED [ФАКТ pricing.py:360 + ED-23] | P §1.4.2 п.2/п.7; P §3 |
+| 8 | T с валидной ценой, но watermark VPM уже продвинулся | штатно невозможно для PENDING (окно разрешено до advance — INV-17a); если наблюдается: гейт окна 2.0 закрывает ордер ДО fill_created (не fill!); при дефекте glue / K1-аномалии — execution_blocked/§4; никакого тихого fill | SUPPORTED fail-closed [ФАКТ guard 3] + [ПРЕДЛОЖЕНИЕ ED-27] | E §8; ARCH §12.3 |
+| 9 | price_time отсутствует (семантика не ратифицирована) | ни один вариант ED-24 не активируется → контрактно-полный ExecutionPrice несобираем → fill-фаза нереализуема; группа E BLOCKED (U-14) — явное последствие PRICE §7.3 | OWNER DECISION REQUIRED (ED-24/U-14); реализация [БЛОКИРОВАНО] до решения | P §7.3 |
+| 10 | price_time присутствует, но семантика не ратифицирована | EVENT_TIME_PROVIDED структурно поддержан [ФАКТ pricing.py:139-144], но активация до ратификации ЗАПРЕЩЕНА; молчаливое заполнение event_time запрещено | OWNER DECISION REQUIRED (ED-24/U-14) | P §7.2; P §7.3 |
+| 11 | RESET при PENDING-ордере | PENDING→CANCELLED(RESET) ДО vpm.on_reset (INV-10; R §5.1 шаг 2) | SUPPORTED [ФАКТ DC-8 + ED-12] | R §5.1 |
+| 12 | RESET после FILL_CREATED до VPM apply (K1+RESET) | Outcome-инспекция §6 ДО vpm.on_reset: Outcome 2 (перехода нет, верифицировано) → fill_voided с доказательствами; ордер заморожен FILLED | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25] | R §6.4; L §1.3 |
+| 13 | Крэш после VPM apply до FILL_APPLIED (K2) | recovery: Outcome 1 — verify якорей transition_for() → append fill_applied; НЕ повторный apply | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25] | R §6.3; §2.1 M3b |
+| 14 | RESET после VPM apply до H7.5-ack (критический случай K2+RESET) | РОВНО три исхода §6: Outcome 1 → late fill_applied, затем RESET; Outcome 2 → верифицированный VOIDED; Outcome 3 → EXECUTION_BLOCKED; безусловного VOIDED НЕТ (INV-15/INV-18); после VPM-reset доказательство — PJ (§6.2 п.3) | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25; PHASE 1.2 R §5.3] | R §5.3; §6 |
+| 15 | RESET после FILL_APPLIED | APPLIED не затрагивается (переход в PJ — история); только сводный reset_cancelled | SUPPORTED | R §5.3 |
+| 16 | VPM transition mismatch (якоря не совпали) | Outcome 3: EXECUTION_BLOCKED; без авто-VOID, без reapply, без молчаливой починки; владелец | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25] | R §6.5 |
+| 17 | VPM журнал недоступен (PJ нечитаем/verify падает) | PJ-инспекция невозможна → согласованность непоказуема → Outcome 3: EXECUTION_BLOCKED | SUPPORTED fail-closed | R §6.5 |
+| 18 | H7.5 журнал недоступен (EJ дефектен/не реинжектируется) | recover() не проходит → UNRECOVERED fail-closed; все протокольные операции → ExecutionStateError; владелец (реинжекция — glue/владелец; durable — H7.6) | SUPPORTED [ФАКТ PD-13-зеркало] | R §3.1; §10 |
+| 19 | Отказ downstream при H5 singleton-run | немедленный fail-closed останов цикла (никаких дальнейших run()-вызовов); честная точка восстановления; TOBL-H5-1/5/7 | ГЕЙТ: [ПРЕДЛОЖЕНИЕ ED-16/ED-26]; недоказанная семантика [БЛОКИРОВАНО] до TOBL-H5-1…9 | E §5.6/§5.7 |
+| 20 | API-RESET обнаружен в середине батча | fail-closed останов; api-RESET легален ТОЛЬКО на границах батчей (§5.6 п.4; D3); несимметричные окна — R §7.1 | [ПРЕДЛОЖЕНИЕ ED-16] + TOBL-H5-6 | E §5.5-§5.6; R §7.1 |
+| 21 | Несколько runtime-инстансов интерливинг | единый merge-порядок M(h) сохранён для dispatch и downstream; fill-фаза изолирована per-rid; RESET пер-экземплярный | SUPPORTED [ФАКТ изоляция] + TOBL-H5-1 | E §6; E-T8 |
+| 22 | Дубликат доставки | в H5 не существует (exactly-one-outcome-per-event P-7/T-2 [ФАКТ]); повторный запрос с тем же контентом → идемпотентный no-op EJ (ED-4) | SUPPORTED [ФАКТ + ED-4] | L §3 |
+| 23 | Конфликтующий дубликат (тот же ключ, другой контент) | ExecutionStateError (громко); второй ордер не создаётся; execution_protocol_violation | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-4] | L §3 |
+| 24 | DeliveryFailureNotice | audit-only; fill-фаза/ордера не затрагиваются; watermark не двигает → окно не потребляет | SUPPORTED [ФАКТ DC-4] | E §4; ARCH §12.3 |
+| 25 | Отсутствующий/устаревший PositionSnapshot | POSITION_VIEW_UNAVAILABLE / POSITION_VIEW_STALE → order_not_created / отказ pre-flight ДО fill_created; никаких решений по устаревшим данным | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-21] | ARCH §4.7.5/§4.7.7 |
+| 26 | Несовпадение policy/config hash (policy.position_config_sha256 != vpm.config_sha256) | EXECUTION_BLOCKED (дефект композиции; владелец); до устранения протокольные операции заблокированы | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-21 §4.7.6] | ARCH §4.7.6 |
+
+Сводка статусов (26 случаев): SUPPORTED по [ФАКТ]/принятым контрактам
+— 4, 5, 6, 7, 11, 15, 17, 18, 21, 22, 24; SUPPORTED-протокол с
+ратифицируемой компонентой [ПРЕДЛОЖЕНИЕ] — 1, 8, 12, 13, 14, 16, 20,
+23, 25, 26; [ПРЕДЛОЖЕНИЕ ED-27] (окно) — 2-3 (в 3 отложенное
+исполнение — [БЛОКИРОВАНО]); OWNER DECISION REQUIRED — 9-10 (ED-24);
+ГЕЙТ/[БЛОКИРОВАНО] — 19 (TOBL-H5-1…9 недоказаны; U-2/U-16/B-2);
+реализация fill-фазы в целом [БЛОКИРОВАНО] до ратификаций
+U-11/U-13/U-14/U-17 и гейта TOBL.
 
 Полная сквозная детализация каждого случая — профильные разделы:
 позиционный handoff — ARCH §4.7; реконструкция — R §8; K2/RESET-исходы
 — R §6; bar-evidence — P §1.4; singleton-run — E §5.
 
-## 13. Архитектурные инварианты (INV-1…INV-16)
+## 13. Архитектурные инварианты (INV-1…INV-18)
 
 1. **INV-1 (permission)**: ордер/филл создаётся ТОЛЬКО при
    (allowed verdict) И (execution_enabled=True); умолчание —
@@ -786,6 +873,18 @@ guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
 4. **INV-4 (fill-before-advance)**: применение филла S (по событию T)
    — до advance(T); confirmed на момент apply == (S.epoch,
    S.state_version_after) РОВНО [ФАКТ guard 3].
+4a. **INV-17a (окно исполнения; PHASE 1.2 — ED-27)**: ордер,
+    созданный из сигнала S, разрешается (fill ИЛИ cancel) ДО advance
+    первого accepted-события после S; ни одно accepted-событие не
+    подтверждается advance() при открытом окне PENDING-ордера того
+    же экземпляра. Не-accepted исходы/DeliveryFailureNotice окно не
+    потребляют. Отложенное исполнение (ожидание произвольно позднего
+    BAR_CLOSED через промежуточные accepted-события) — [БЛОКИРОВАНО]
+    v1 (EVENT_ORDERING §1.3).
+4b. **INV-17b (пост-advance корректность; PHASE 1.2)**: после advance
+    не существует PENDING-ордера, чей signal-якорь != confirmed
+    watermark экземпляра; нарушение = дефект glue →
+    execution_blocked (fail-closed).
 5. **INV-5 (exactly-once)**: филл применяется к VPM РОВНО ОДИН раз;
    повторный apply — громкая ошибка состояния, не идемпотентный
    replay (PD-17 state-registry [ФАКТ]; §6.8 задания).
@@ -821,6 +920,14 @@ guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
     иммутабельным PositionSnapshot; приватные структуры VPM не
     читаются; снимок валиден только в пределах своего шага (§4.7;
     ED-21).
+17. **INV-18 (RESET не перезаписывает историю применений VPM;
+    PHASE 1.2)**: отсутствие fill_applied — не доказательство
+    неприменения (INV-15); решение о FILLED-без-ack ордере — только
+    по фактическому состоянию VPM/PJ через протокол трёх исходов
+    (R §5.3/§6); никакой журнал не урезается/не переписывается;
+    VOIDED записывается ТОЛЬКО при Outcome 2 (верифицированная
+    неприменённость); факт применения фиксируется late-recovery
+    fill_applied и сохраняется (ED-25; R §6.6).
 
 ## 14. Явные не-цели (исключения)
 
@@ -828,6 +935,12 @@ guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
   OCO/bracket-логики, замены ордеров, тайм-экспирации ордеров
   (нет wall-clock домена — PD-14-зеркало), очередей ордеров глубже
   одного outstanding на слот.
+* Нет отложенного исполнения (deferred fill): ожидание произвольно
+  позднего BAR_CLOSED через промежуточные accepted-события —
+  [БЛОКИРОВАНО] v1 (несовместимо с guard 3 + PD-20;
+  EVENT_ORDERING §1.3; ED-27 — окно одного accepted-события).
+* Нет очередей/буферов событий glue, молча ждущих через сдвиги
+  watermark (запрещено заданием PHASE 1.2 §3.3; §5.6 п.5 E-документа).
 * Нет портфельного/кросс-инстансного агрегирования (V-10 отложено
   [ФАКТ]).
 * Нет персистентности на диске, durable restart, snapshot restore
@@ -844,7 +957,9 @@ guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
 | Термин | Значение | Первоисточник |
 |---|---|---|
 | Сигнальное событие S | событие, породившее DecisionEvent/SignalRecord, из которого создан ордер; якоря (stream_epoch, state_version_after, event_id, sequence_number) | DC-5 [ФАКТ] |
-| Событие исполнения T | первый допустимый бар (BAR_CLOSED) строго после S той же эпохи с accepted-исходом; поставщик цены филла | ED-6; P §3 |
+| Событие исполнения T | РОВНО следующее accepted-событие после S, при условии квалификации как допустимого бара ордера (BAR_CLOSED, та же эпоха, seq строго после S, инструмент/прогон); поставщик цены филла; PHASE 1.2 (ED-27) | ED-6/ED-27; P §2.2; E §1.1 |
+| Окно исполнения (execution window) | протокольный слот РОВНО ОДНОГО accepted-события после S: ордер разрешается (fill или cancel) до advance этого события; инварианты INV-17a/17b; отложенное исполнение [БЛОКИРОВАНО] v1 | ED-27; E §1.2-§1.3 [ПРЕДЛОЖЕНИЕ] |
+| EXECUTION_WINDOW_EXPIRED | причина отмены: следующее accepted-событие не квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха); отмена ДО advance | ED-27; L §4 [ПРЕДЛОЖЕНИЕ] |
 | fill-before-advance | инвариант INV-4 | E §1 |
 | FILL-режим | режим glue: переходы VPM применяются только по филлам H.7.5 | [ФАКТ DOWNSTREAM_INTEGRATION §4 H.7.3.4] |
 | DIRECT-режим | текущий принятый режим немедленного apply | [ФАКТ PD-6] |
@@ -853,12 +968,12 @@ guard 3 PREFIX_NOT_CONFIRMED [ФАКТ] → execution_blocked);
 | ExecutionJournal (EJ) | append-only журнал слоя исполнения (§8) | ED-13 |
 | EXECUTION_BLOCKED | fail-closed блокировка исполнения экземпляра при непоказуемой согласованности | R §4 |
 | fill_voided | служебная отмена филла без применения (окно сбоя/RESET) | ED-11/ED-12 |
-| Допустимый бар (eligible bar) | BAR_CLOSED-событие с accepted-исходом, строго после S, той же эпохи | ED-6 |
+| Допустимый бар (eligible bar) | BAR_CLOSED-событие с accepted-исходом, строго после S, той же эпохи, ИНСТРУМЕНТА/ПРОГОНА ордера, квалифицирующее ОТКРЫТОЕ окно исполнения (ED-27) | ED-6/ED-27 |
 | Доверенный provider | glue-контур владельца, поставляющий ExecutionPrice с source из policy.price_policy.provider_versions | PD-6 [ФАКТ] |
 | PositionStateSource | доверенный read-only glue-источник позиционных данных поверх публичных API VPM; единственный канал позиционных данных движка | ED-21; §4.7.1 [ПРЕДЛОЖЕНИЕ] |
 | PositionSnapshot | иммутабельный снимок позиции (PositionView.as_dict() + freshness-привязка + composition-binding), фиксируемый движком как доказательство | ED-21; §4.7.2 [ПРЕДЛОЖЕНИЕ] |
 | BarEvidence | иммутабельный handoff bar-доказательств glue→provider (identity-якоря события + payload {bar: OHLCV}); замена «голого» bar_anchor | ED-23; P §1.4 [ПРЕДЛОЖЕНИЕ] |
-| Outcome 1/2/3 | ровно три исхода RESET-решения о филле CREATED-без-ack: (1) переход существует → recovery fill_applied; (2) переход отсутствует (верифицировано) → VOIDED; (3) непоказуемо → EXECUTION_BLOCKED | ED-25; R §6 [ПРЕДЛОЖЕНИЕ] |
+| Outcome 1/2/3 | ровно три исхода RESET-решения о филле CREATED-без-ack: (1) переход существует → recovery fill_applied; (2) переход отсутствует (верифицировано) → VOIDED; (3) непоказуемо → EXECUTION_BLOCKED; единственный путь разрешения FILLED-без-ack old-epoch (R §5.3; INV-18) | ED-25; R §6 [ПРЕДЛОЖЕНИЕ] |
 | Reconstruction-данные | минимальные канонические payload'ы (SignalRecord/RiskVerdict/ExecutionPrice as_dict), хранимые EJ для восстановления входов apply() | ED-22; R §8 [ПРЕДЛОЖЕНИЕ] |
 | execution_config_sha256 | identity конфигурации слоя (N-22-зеркало) | ED-18 |
 
