@@ -1,11 +1,15 @@
 # SAMSUNG V4 — STAGE H.7.4 PHASE 2 IMPLEMENTATION
 # FAILURE_AND_RECOVERY_REPORT — ОТКАЗЫ И ВОССТАНОВЛЕНИЕ (ФАКТ)
 
-**Дата:** 2026-12-05. Документ описывает ФАКТИЧЕСКИ реализованные
+**Дата:** 2026-12-04. Документ описывает ФАКТИЧЕСКИ реализованные
 механизмы отказоустойчивости Audit Ledger и результаты их проверки
 (матрица повреждений RESET_AND_RECOVERY §3.4; AL-TF-реестр
 FAILURE_AND_THREAT_ANALYSIS_H7_4). Никакой «тихой» обработки не
 существует; любая неоднозначность целостности — fail-closed.
+Корректировки PHASE 2.1 (2026-12-04): отказ all_records() у РЕАЛЬНОГО
+журнала теперь инцидентится SOURCE_UNAVAILABLE после атрибуции слоя
+(отказ НЕ подменяется пустым журналом — AL-TF-15, §1); None-результат
+all_records() — fail-closed AuditInputError; см. §4.
 
 ---
 
@@ -27,7 +31,7 @@ FAILURE_AND_THREAT_ANALYSIS_H7_4). Никакой «тихой» обработ�
 | AL-TF-12 часы/случайность в identity | P-ID; genesis без часов; AST-гейт | ядро без datetime/time/random/uuid; audit_sha256/genesis — чистые функции содержимого | G3, H1, H4 |
 | AL-TF-13 очистка дедуп-реестра при RESET | реестр НЕ очищается | API очистки отсутствует; повтор дорестет-записи после RESET → no-op | D2, F14 |
 | AL-TF-14 отравление дефектной записью | пересчёт ДО append; инцидент без дефектного payload | инцидентный payload = {reason_code, subject_layer, заявленный хеш, пересчитанный хеш, rid, detected_at_audit_index, op_id} | C4 |
-| AL-TF-15 fallback при недоступности | SOURCE_UNAVAILABLE — статус + инцидент | _source_*: отказ вызова → SOURCE_UNAVAILABLE-отчёт + ledger_reconciliation со статусом-инцидентом; до атрибуции — громкий AuditInputError | B35, B39 |
+| AL-TF-15 fallback при недоступности | SOURCE_UNAVAILABLE — статус + инцидент | _source_*: отказ вызова → SOURCE_UNAVAILABLE-отчёт + ledger_reconciliation со статусом-инцидентом; до атрибуции — громкий AuditInputError. Корректировка PHASE 2.1 №2: отказ all_records() у РЕАЛЬНОГО журнала (слой атрибутируем по закрытому реестру имён) → SOURCE_UNAVAILABLE ПОСЛЕ атрибуции — отказ НЕ подменяется пустым набором записей; None-результат → AuditInputError | B35, B39, B1–B3 |
 | AL-TF-16 приватные поля пакетов | только публичные JournalDigestSource-методы | шпион-тест: calls ⊆ {all_records, count, count_for, digest, digest_for} | G14, B41 |
 | AL-TF-17 сбой между append и ответом | атомарный append; повторы идемпотентны | все проверки до мутации; повтор observe → дедуп no-op; повтор LEDGER-операции → реестр op_id | I7, C9 |
 | AL-TF-18 расхождение сводки с chain | сводки только из chain | audit_summary читает _chain (одна последовательность) | H3 |
@@ -69,7 +73,7 @@ FAILURE_AND_THREAT_ANALYSIS_H7_4). Никакой «тихой» обработ�
 | caller-error (структура входа) | AuditInputError без эффектов; повтор после исправления | C5, I7 |
 | дефект слой-записи (хеш/форма) | ledger_integrity_violation; запись не в chain; ключ не занят; повтор после исправления источника легален | C4 |
 | расхождение digest/полноты | ledger_digest_mismatch / ledger_completeness_violation + отчёт; НИКАКОЙ авто-коррекции | B33/B34, C8 |
-| источник недоступен | SOURCE_UNAVAILABLE + инцидент-запись ledger_reconciliation | B35/B39 |
+| источник недоступен | SOURCE_UNAVAILABLE + инцидент-запись ledger_reconciliation; отказ all_records() у РЕАЛЬНОГО журнала — SOURCE_UNAVAILABLE после атрибуции слоя (корректировка PHASE 2.1 №2 — отказ НЕ подменяется пустым журналом; никакого фиктивного доингеста/RECONCILED/MISMATCH_COUNT); None-результат all_records() — AuditInputError (fail-closed) | B35/B39/B1/B2; неатрибутируемый источник с отказом all_records() — AuditInputError без эффектов (B3) |
 | конфигурация | AuditConfigError при конструировании (OD-14) | I5, A8 |
 | сбой процесса | UNRECOVERED → recover() из собственного журнала | F1–F13 |
 | повреждение chain | BROKEN-отчёт + LEDGER-инцидент (verify_chain) / AuditStateError без инцидента (recover — журнал дефектен) | A25, F6–F9 |

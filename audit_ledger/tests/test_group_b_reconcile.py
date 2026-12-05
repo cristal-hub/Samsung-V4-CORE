@@ -13,6 +13,13 @@
 # умолчанию»); digest-only H.6 DecisionJournal (ВНЕШНИЙ источник,
 # layer=None/source_id, source_count из count(), observed_count=None,
 # без выдуманных значений); Ledger вызывает ТОЛЬКО публичные методы.
+# Корректировка PHASE 2.1 №2: тесты B1–B3 — отказ all_records() у
+# РЕАЛЬНОГО журнала (слой атрибутируем по закрытому реестру имён) →
+# SOURCE_UNAVAILABLE после атрибуции (отказ НЕ подменяется пустым
+# журналом; никакого фиктивного доингеста/RECONCILED/MISMATCH_COUNT);
+# None-результат all_records() — fail-closed AuditInputError;
+# неатрибутируемый источник с отказом all_records() → AuditInputError
+# с нулём побочных эффектов.
 
 from __future__ import annotations
 
@@ -383,3 +390,129 @@ def test_B41_ledger_calls_only_public_source_methods(ledger,
     assert set(spy.calls_seen) <= allowed
     assert position_journal.digest() == digest_before
     assert position_journal.count() == count_before
+
+
+# --- корректировка PHASE 2.1 №2 (Defect B): отказ all_records() -----------
+
+def test_B1_all_records_failure_source_unavailable(ledger,
+                                                   position_journal):
+    """Корректировка PHASE 2.1 №2 (Defect B): отказ all_records() у
+    РЕАЛЬНОГО журнала (PositionJournal — слой атрибутируем однозначно
+    по закрытому реестру имён REAL_JOURNAL_CLASS_NAMES) → статус
+    SOURCE_UNAVAILABLE ПОСЛЕ атрибуции (граница №1 §8). Отказ НЕ
+    подменяется пустым набором записей: никакого фиктивного доингеста
+    (observe_many не вызывается), никакого ложного RECONCILED или
+    MISMATCH_COUNT, никаких fabricated zero/empty значений;
+    expected/actual/source_count = None (AL-3; None ≠ 0);
+    observed_count — РЕАЛЬНОЕ число записей слоя, уже отражённых в
+    chain; результат зафиксирован инцидент-записью ledger_
+    reconciliation согласно контракту LEDGER reconciliation (§6.1);
+    повтор отказа при неизменной chain → no-op (OD-15)."""
+    record = make_position_record()
+    ledger.observe("POSITION", record)
+    # источник содержит хвост, который Ledger прочитать не может
+    position_journal.append(
+        kind="transition", source="SIGNAL", runtime_instance_id=RID,
+        payload=make_transition_payload(event_id="evt-2026-12-04-0008",
+                                        transition_sha256=TRANSITION_SHA_C_10),
+        event_time="2026-12-04T10:01:00Z", processing_timestamp="ts")
+    calls = []
+    real_count = position_journal.count
+    real_digest = position_journal.digest
+
+    def failing_all_records():
+        calls.append("all_records")
+        raise RuntimeError("controlled source failure: all_records")
+
+    def spy_count():
+        calls.append("count")
+        return real_count()
+
+    def spy_digest():
+        calls.append("digest")
+        return real_digest()
+
+    # контролируемый отказ ТОЛЬКО all_records() на реальном экземпляре
+    # (count()/digest() доступны — отказ изолирован; подмена не
+    # затрагивает проверяемую логику Ledger'а)
+    position_journal.all_records = failing_all_records
+    position_journal.count = spy_count
+    position_journal.digest = spy_digest
+    count_before = ledger.audit_count()
+    report = ledger.reconcile(position_journal)
+    assert report.layer == "POSITION"          # атрибуция по реестру имён
+    assert report.source_id is None
+    assert report.status == "SOURCE_UNAVAILABLE"
+    assert report.expected_digest is None
+    assert report.actual_digest is None
+    assert report.source_count is None
+    assert report.observed_count == 1          # реальное число в chain
+    assert report.checked_at_audit_index == 0
+    # никакого фиктивного доингеста и никакого ложного успеха
+    assert ledger.observed_count("POSITION") == 1
+    assert calls == ["all_records"]            # count()/digest() не звались
+    # результат зафиксирован РОВНО одной инцидент-записью сверки
+    recon = [record for record in ledger.audit_records()
+             if record.record_kind == "ledger_reconciliation"]
+    assert len(recon) == 1
+    payload = dict(recon[0].payload)
+    assert payload["layer"] == "POSITION"
+    assert payload["status"] == "SOURCE_UNAVAILABLE"
+    assert payload["expected_digest"] is None
+    assert payload["actual_digest"] is None
+    assert payload["source_count"] is None
+    assert payload["observed_count"] == 1
+    assert [record for record in ledger.audit_records()
+            if record.record_kind in ("ledger_digest_mismatch",
+                                      "ledger_completeness_violation")] == []
+    assert ledger.audit_count() == count_before + 1
+    # повтор отказа при неизменной chain → РОВНО тот же op_scope → no-op
+    report2 = ledger.reconcile(position_journal)
+    assert report2.status == "SOURCE_UNAVAILABLE"
+    assert ledger.audit_count() == count_before + 1
+    assert len([record for record in ledger.audit_records()
+                if record.record_kind == "ledger_reconciliation"]) == 1
+
+
+def test_B2_all_records_none_fail_closed(ledger, position_journal):
+    """Корректировка PHASE 2.1 №2 (Defect B): all_records() вернул None
+    вместо Sequence — нарушение контрактной формы входа (PUBLIC_API
+    §4): fail-closed AuditInputError; None НЕ трактуется как пустой
+    журнал; ноль побочных эффектов (никакой инцидент-записи сверки,
+    никакого доингеста). То же для контролируемого источника вне
+    реестра имён реальных журналов."""
+    count_before = ledger.audit_count()
+    position_journal.all_records = lambda: None
+    with pytest.raises(al.AuditInputError):
+        ledger.reconcile(position_journal)
+    assert ledger.audit_count() == count_before
+    assert ledger.observed_count("POSITION") == 0
+    assert [record for record in ledger.audit_records()
+            if record.record_kind == "ledger_reconciliation"] == []
+    stub = JournalDigestSourceStub((), layer="POSITION")
+    stub.all_records = lambda: None
+    with pytest.raises(al.AuditInputError):
+        ledger.reconcile(stub)
+    assert ledger.audit_count() == count_before
+    assert [record for record in ledger.audit_records()
+            if record.record_kind == "ledger_reconciliation"] == []
+
+
+def test_B3_unknown_source_all_records_failure_zero_effects(ledger):
+    """Корректировка PHASE 2.1 №2 (Defect B): неатрибутируемый источник
+    (имя класса вне закрытого реестра REAL_JOURNAL_CLASS_NAMES) с
+    отказом all_records() → retryable AuditInputError (слой определить
+    нельзя — инцидент по закрытой форме §6.2 честно не заполняется),
+    НОЛЬ побочных эффектов."""
+    ledger.observe("POSITION", make_position_record())
+    count_before = ledger.audit_count()
+    source = JournalDigestSourceStub((make_position_record(),),
+                                     layer="POSITION",
+                                     fail_methods=("all_records",))
+    with pytest.raises(al.AuditInputError):
+        ledger.reconcile(source)
+    assert source.calls == ["all_records"]
+    assert ledger.audit_count() == count_before
+    assert ledger.observed_count("POSITION") == 1
+    assert [record for record in ledger.audit_records()
+            if record.record_kind == "ledger_reconciliation"] == []

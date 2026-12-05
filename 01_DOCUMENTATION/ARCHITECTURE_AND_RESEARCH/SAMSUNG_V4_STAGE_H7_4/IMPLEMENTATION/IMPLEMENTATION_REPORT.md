@@ -1,22 +1,31 @@
 # SAMSUNG V4 — STAGE H.7.4 PHASE 2 IMPLEMENTATION
 # IMPLEMENTATION_REPORT — ОТЧЁТ РЕАЛИЗАЦИИ AUDIT LEDGER
 
-**Дата:** 2026-12-05.
+**Дата:** 2026-12-04.
 **Тип поставки:** РЕАЛИЗАЦИЯ H.7.4 по ТЗ владельца (PHASE 2: AUDIT LEDGER
 IMPLEMENTATION) — новый изолированный пакет `audit_ledger/` + документация
-реализации. Архитектурные документы PHASE 1.3 не переписывались
-(контракты — исходная спецификация; реализация им соответствует).
-**База:** репозиторий `cristal-hub/Samsung-V4-CORE`, ветка `main`,
-HEAD = `8a3934446c8efd012f38d3dad651f54c6209c574` — ПРОВЕРЕН перед
-началом работ (совпадает с принятым базлайном PHASE 2). Дерево кода
-принятых стадий не изменено: `git status --porcelain` после реализации —
-единственная новая запись `?? audit_ledger/` (плюс `?? …/IMPLEMENTATION/`
-— настоящая документация), 0 modified.
+реализации; точечные корректировки PHASE 2.1 (§8 — два дефекта реализации,
+обнаруженных при ревью; архитектура PHASE 1.3, решения владельца OD-1…OD-16
+и публичные контракты не менялись). Архитектурные документы PHASE 1.3
+не переписывались (контракты — исходная спецификация; реализация им
+соответствует).
+**База PHASE 2:** репозиторий `cristal-hub/Samsung-V4-CORE`, ветка `main`,
+HEAD = `8a3934446c8efd012f38d3dad651f54c6209c574` — ПРОВЕРЕН перед началом
+работ PHASE 2 (совпадает с принятым базлайном PHASE 2). Дерево кода
+принятых стадий не изменено: `git status --porcelain` после реализации
+PHASE 2 — единственная новая запись `?? audit_ledger/` (плюс
+`?? …/IMPLEMENTATION/` — настоящая документация), 0 modified.
+**База PHASE 2.1:** HEAD = `5d0ac37281d70c7401ee251a3ca88d0d139f32a7` —
+ПРОВЕРЕН перед началом работ PHASE 2.1 (совпадает с базлайном задания
+PHASE 2.1). Изменения ограничены разрешённым scope: `audit_ledger/ledger.py`,
+`audit_ledger/tests/test_group_b_reconcile.py`,
+`audit_ledger/tests/test_group_c_idempotency.py` и пятью документами
+IMPLEMENTATION/; 0 modified вне scope.
 **Режим:** READ ONLY / RESEARCH ONLY / VIRTUAL EXECUTION ONLY. Никаких
 брокерских подключений, реальных денег, ордеров, сетевых запросов,
 изменений стратегии/торговых параметров. Не создавалось commit/push/PR;
 файлы в GitHub не загружались.
-**Статус:** READY FOR OWNER REVIEW — H7.4 PHASE 2 IMPLEMENTATION
+**Статус:** READY FOR OWNER REVIEW — H7.4 PHASE 2.1 CORRECTIONS
 (до проверки владельцем и независимого регрессионного прогона
 реализация не считается принятой).
 
@@ -31,11 +40,11 @@ HEAD = `8a3934446c8efd012f38d3dad651f54c6209c574` — ПРОВЕРЕН пере�
 | Модели, P-ID, валидация | `audit_ledger/model.py` | 898 | project_identity (P-ID), RunIdentity (AL-1, 13 полей, вычисление/верификация run_identity_sha256), AuditOperationPolicy (AL-5, v1 РОВНО), AuditRecord (DC-9, 14 полей, вычисление/верификация audit_sha256), ReconciliationReport (AL-3), ChainVerificationReport (AL-4), структурная валидация слой-записей (класс A), пересчёт source record_sha256 РОВНО по композициям ИСТОЧНИКОВ (без P-ID), извлечение якорей |
 | AuditJournal | `audit_ledger/journal.py` | 239 | append-only журнал Ledger'а (AL-2): record_sha256 = canonical_sha256({6 полей, project_identity(payload)}), digest()/digest_for(), verify_record/verify_digest/verify_continuity, last_audit_sha256/chain_anchor |
 | Сверка digest | `audit_ledger/reconcile.py` | 185 | record_identity_for_digest (две контрактные композиции §6.1), expected_layer_digest, закрытая атрибуция источника слою |
-| AuditLedger | `audit_ledger/ledger.py` | 1038 | genesis (OD-2), observe/observe_many, дедуп §1.1, реестр LEDGER-операций §1.2 (OD-15), reconcile/reconcile_digest_only, verify_chain (§4, check-major), checkpoint (OD-11), recover (§3.3), audit_summary (OD-13=B), UNRECOVERED-гейты, чтение chain |
+| AuditLedger | `audit_ledger/ledger.py` | 1112 | genesis (OD-2), observe/observe_many, дедуп §1.1, реестр LEDGER-операций §1.2 (OD-15), reconcile/reconcile_digest_only (в т.ч. SOURCE_UNAVAILABLE при отказе all_records() РЕАЛЬНОГО журнала — корректировка PHASE 2.1 №2), verify_chain (§4, check-major), checkpoint (OD-11; фактический audit_index — корректировка PHASE 2.1 №1), recover (§3.3), audit_summary (OD-13=B), UNRECOVERED-гейты, чтение chain |
 | Иерархия ошибок | `audit_ledger/errors.py` | 86 | AuditError → AuditConfigError/AuditInputError/AuditStateError/AuditEvaluationError (PUBLIC_API §7) |
-| Тесты A–I | `audit_ledger/tests/` | 10 файлов | 109 тестов; см. TEST_REPORT.md |
+| Тесты A–I | `audit_ledger/tests/` | 10 файлов | 116 тестов (109 PHASE 2 + 7 новых PHASE 2.1: A1–A4, B1–B3); см. TEST_REPORT.md |
 
-Итого ядро: 3161 строк; тесты — 10 файлов + conftest + фабрики.
+Итого ядро: 3235 строк; тесты — 10 файлов + conftest + фабрики.
 
 ## 2. Соответствие обязательным функциональным группам задания
 
@@ -67,28 +76,42 @@ API_REFERENCE.md и НЕ переопределяет принятые конт�
    закрытая структурная классификация каждой записи (six-field/
    four-field профили [ФАКТ форм append журналов]; kind-наборы слоёв).
    Смешанные/неатрибутируемые наборы → AuditInputError (retryable, ноль
-   эффектов). Обоснование границы: при отказе all_records() до
-   атрибуции LEDGER-инцидент по закрытой форме §6.2 заполнить честно
-   невозможно (layer неизвестен, а «layer|source_id» обязано быть
-   задано) — «успех по умолчанию» отсутствует, отказ громкий и
-   повторяемый (AL-TF-15 соблюдён: недоступность ПОСЛЕ атрибуции
-   фиксируется инцидентом SOURCE_UNAVAILABLE). Для пустого журнала
-   РЕАЛЬНОГО класса сверка легальна: 0==0, digest пустых наборов
-   совпадает → RECONCILED.
+   эффектов). Обоснование границы: при отказе all_records() у
+   НЕАТРИБУТИРУЕМОГО источника LEDGER-инцидент по закрытой форме §6.2
+   заполнить честно невозможно (layer неизвестен, а «layer|source_id»
+   обязано быть задано) — «успех по умолчанию» отсутствует, отказ
+   громкий и повторяемый (AL-TF-15). Корректировка PHASE 2.1 №2:
+   отказ all_records() у РЕАЛЬНОГО журнала (имя класса в закрытом
+   реестре — слой атрибутируем однозначно ДО чтения записей)
+   инцидентится SOURCE_UNAVAILABLE ПОСЛЕ атрибуции (граница №1 §8
+   API_REFERENCE); отказ НЕ подменяется пустым набором записей
+   (никакого фиктивного доингеста, никакого ложного
+   RECONCILED/MISMATCH_COUNT); недоступность ПОСЛЕ атрибуции
+   фиксируется инцидентом SOURCE_UNAVAILABLE. Некорректный результат
+   all_records() (None вместо Sequence) — нарушение контрактной формы
+   входа → AuditInputError; None НЕ трактуется как пустой журнал.
+   Для пустого журнала РЕАЛЬНОГО класса (легальная пустая Sequence)
+   сверка легальна: 0==0, digest пустых наборов совпадает →
+   RECONCILED (поведение сохранено).
 2. **checked_at_audit_index** — audit_index последней записи chain НА
    МОМЕНТ сверки (до append LEDGER-факта сверки); −1 — маркер пустой
    chain (OD-5: индексы с нуля; позиция «до первой записи» не является
    фиктивным значением данных).
 3. **Снимок checkpoint()** покрывает ФАКТОВУЮ chain — записи, не
-   являющиеся ledger_chain_checkpoint ({audit_index последней фактовой
-   записи, audit_digest = canonical digest фактовой
-   последовательности}). Обоснование: Сценарий 3 IDEMPOTENCY §7.3
-   требует РОВНО идентичный повтор checkpoint после restart/recover
-   («audit_index=12 и audit_digest не сменились») при chain, УЖЕ
-   содержащей прежний checkpoint; включение checkpoint-записей в снимок
-   сделало бы такой no-op структурно невозможным. Верификация снимка
-   владельцем (HASH_CHAIN §8): genesis → chain до audit_index
-   (checkpoint-записи пропускаются) → сравнение audit_digest.
+   являющиеся ledger_chain_checkpoint ({audit_index = ФАКТИЧЕСКИЙ
+   audit_index последней фактовой AuditRecord в ОБЩЕЙ chain,
+   audit_digest = canonical digest фактовой
+   последовательности}). Корректировка PHASE 2.1 №1: количество
+   фактовых записей НЕ равно индексу последней фактовой записи —
+   между ними могут находиться предыдущие LEDGER checkpoint-записи;
+   −1 — ТОЛЬКО при пустой фактовой chain. Обоснование: Сценарий 3
+   IDEMPOTENCY §7.3 требует РОВНО идентичный повтор checkpoint после
+   restart/recover («audit_index=12 и audit_digest не сменились») при
+   chain, УЖЕ содержащей прежний checkpoint; включение
+   checkpoint-записей в снимок сделало бы такой no-op структурно
+   невозможным. Верификация снимка владельцем (HASH_CHAIN §8):
+   genesis → chain до audit_index (checkpoint-записи пропускаются) →
+   сравнение audit_digest.
 4. **MISMATCH_COUNT** — отчёт несёт оба digest (expected — пересчёт из
    наблюдённой последовательности; actual — публичный digest источника):
    оба значения честно вычислимы, статус однозначен.
@@ -179,7 +202,7 @@ API_REFERENCE.md и НЕ переопределяет принятые конт�
 
 ```
 cd <корень репозитория>
-python3 -m pytest audit_ledger/tests -q                 # 109 passed
+python3 -m pytest audit_ledger/tests -q                 # 116 passed
 python3 -m pytest virtual_position/tests -q             # 207 passed
 python3 -m pytest risk_gate/tests -q                    # 93 passed
 python3 -m pytest signal_interpretation/tests -q        # 53 passed
@@ -188,6 +211,77 @@ python3 -m pytest decision_engine/tests -q              # 180 passed
 python3 -m pytest runtime_orchestration/tests -q        # 85 passed
 python3 -m pytest Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests -q   # 150 passed
 python3 -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q    # 159 passed, 1 skipped
-git status --porcelain   # только новые: audit_ledger/, …/IMPLEMENTATION/
+git status --porcelain   # после применения поставки: M audit_ledger/ledger.py,
+                         # M audit_ledger/tests/{test_group_b_reconcile,test_group_c_idempotency}.py,
+                         # M …/IMPLEMENTATION/*.md, M …/IMPLEMENTATION/SHA256_MANIFEST.txt
 sha256sum -c 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4/IMPLEMENTATION/SHA256_MANIFEST.txt
 ```
+
+## 8. Корректировки PHASE 2.1 (2026-12-04) — факт
+
+Точечное исправление двух дефектов реализации PHASE 2, обнаруженных при
+ревью владельцем. Архитектура PHASE 1.3, решения владельца OD-1…OD-16 и
+публичные контракты НЕ менялись; изменения — только `audit_ledger/ledger.py`,
+два тестовых файла (см. §8.3) и настоящая документация поставки.
+
+### 8.1. Дефект A — audit_index снимка checkpoint()
+
+Было: `audit_index = len(fact_records) - 1` — количество фактовых записей
+НЕ равно индексу последней фактовой записи в общей audit-chain, поскольку
+между ними могут находиться предыдущие LEDGER checkpoint-записи
+(например, при chain «факт(0) → checkpoint(1) → факт(2)» второй снимок
+получал audit_index=1 вместо 2).
+
+Стало (корректировка PHASE 2.1 №1): `checkpoint()` исключает предыдущие
+`ledger_chain_checkpoint` из фактового digest (как и прежде), вычисляет
+`audit_digest` по всем фактовым записям в исходном порядке (как и прежде)
+и берёт `audit_index` из ФАКТИЧЕСКОГО audit_index последней фактовой
+AuditRecord в общей chain; −1 — ТОЛЬКО при пустой фактовой цепочке.
+Идемпотентность сохранена: повтор checkpoint при неизменной фактовой
+последовательности возвращает прежнюю запись/прежний op_id (в т.ч. после
+recover()); после появления нового факта создаётся новый checkpoint с
+корректным фактическим индексом. Ошибочное ожидание теста C10 исправлено
+(индекс = реальному индексу последней фактовой записи в общей chain).
+
+### 8.2. Дефект B — отказ all_records() при reconciliation
+
+Было: `_source_all_records()` при исключении `all_records()` у известного
+класса реального журнала возвращала пустой tuple — последующая
+reconciliation продолжала работу так, словно источник предоставил пустой
+журнал (ложный RECONCILED 0==0).
+
+Стало (корректировка PHASE 2.1 №2):
+- отказ `all_records()` у РЕАЛЬНОГО журнала, слой которого однозначно
+  определяется по закрытому реестру имён (reconcile.py), →
+  SOURCE_UNAVAILABLE ПОСЛЕ атрибуции (граница №1 §8 API_REFERENCE):
+  инцидент-запись ledger_reconciliation с expected/actual/source_count =
+  None (AL-3) и observed_count = РЕАЛЬНОЕ число записей слоя, уже
+  отражённых в chain; Ledger НЕ вызывает observe_many() с фиктивным
+  пустым набором и не получает ложного RECONCILED/MISMATCH_COUNT;
+- источник неатрибутируем (слой определить нельзя) → сохранён
+  retryable AuditInputError с нулём побочных эффектов;
+- некорректный результат all_records() (None вместо Sequence) —
+  нарушение контрактной формы входа (PUBLIC_API §4) → AuditInputError;
+  None НЕ трактуется как пустой журнал (fail-closed);
+- существующее поведение SOURCE_UNAVAILABLE при отказах count()/
+  digest() сохранено; легальная пустая Sequence реального журнала —
+  RECONCILED (0==0), как и прежде.
+
+### 8.3. Изменённые/новые тесты
+
+* `test_group_c_idempotency.py`: НОВЫЕ A1 (один checkpoint между
+  фактовыми записями — второй снимок несёт audit_index=2, а не 1),
+  A2 (несколько checkpoint — 0 → 2 → 4), A3 (recover() после такой
+  последовательности; повторный checkpoint без нового факта — прежняя
+  запись и прежний op_id), A4 (пустая фактовая цепочка —
+  audit_index=-1; после первого факта — фактический индекс 1);
+  ИСПРАВЛЕНО ошибочное ожидание C10 (см. §8.1).
+* `test_group_b_reconcile.py`: НОВЫЕ B1 (all_records() raises у
+  реального PositionJournal → SOURCE_UNAVAILABLE; отсутствие ложного
+  RECONCILED, фиктивной доингестии и fabricated значений; no-op
+  повтора), B2 (all_records() возвращает None → fail-closed
+  AuditInputError; ноль эффектов), B3 (неатрибутируемый источник с
+  отказом all_records() → AuditInputError; ноль эффектов);
+  регрессия B4: существующие B30–B41 зелёные (в т.ч. B35, B36, B39).
+* Итог пакета: 116 passed (109 PHASE 2 + 7 новых); фактические
+  команды/результаты — TEST_REPORT.md (PHASE 2.1).

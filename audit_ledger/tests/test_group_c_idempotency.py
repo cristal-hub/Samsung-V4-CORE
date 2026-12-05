@@ -12,12 +12,19 @@
 # две записи (§7 Сценарий 2); РОВНО идентичный повтор (вкл. после
 # recover) → no-op (§7 Сценарий 3); запрет (LEDGER, None); observe
 # возвращает РОВНО ранее записанную AuditRecord.
+# Корректировка PHASE 2.1 №1: тесты A1–A4 — audit_index снимка
+# checkpoint() равен ФАКТИЧЕСКОМУ audit_index последней фактовой
+# AuditRecord в общей chain (предыдущие checkpoint-записи между
+# фактами не смещают и не искажают индекс); исправлено ошибочное
+# ожидание C10 (индекс = реальному индексу последней фактовой записи,
+# а не количеству фактовых записей).
 
 from __future__ import annotations
 
 import pytest
 
 import audit_ledger as al
+from audit_ledger.journal import journal_record_identity_payload
 from validators.canonical import canonical_sha256
 
 from al_test_helpers import (
@@ -269,17 +276,24 @@ def test_C9_checkpoint_repeat_idempotent_on_unchanged_chain(ledger):
 def test_C10_checkpoint_new_fact_state_new_record(ledger):
     """IDEMPOTENCY §7.3 контраст: НОВЫЕ фактовые записи → новый
     op_scope → новая запись checkpoint (корректный новый факт).
-    Повтор на неизменной фактовой chain → no-op."""
+    Повтор на неизменной фактовой chain → no-op.
+    Корректировка PHASE 2.1 №1: audit_index снимка — ФАКТИЧЕСКИЙ
+    audit_index последней фактовой записи в ОБЩЕЙ chain (между
+    фактами находится checkpoint-запись audit_index=1, поэтому новый
+    факт несёт audit_index=2), а НЕ количество фактовых записей."""
     ledger.observe("POSITION", make_position_record())
     first = ledger.checkpoint()
     # checkpoint-запись сама себя не меняет (снимок фактовой chain)
     repeat = ledger.checkpoint()
     assert repeat is first
     # новая фактовая запись → новый снимок → новый факт
-    ledger.observe("POSITION", _second_position_record())
+    second_fact = ledger.observe("POSITION", _second_position_record())
+    assert second_fact.audit_index == 2  # после checkpoint-записи 1
     second = ledger.checkpoint()
     assert second is not first
-    assert second.payload["audit_index"] == \
+    # индекс последней фактовой записи в общей chain (2), НЕ 1
+    assert second.payload["audit_index"] == second_fact.audit_index == 2
+    assert second.payload["audit_index"] != \
         first.payload["audit_index"] + 1
     assert second.payload["audit_digest"] != first.payload["audit_digest"]
 
@@ -341,3 +355,127 @@ def test_C12_ledger_operation_id_mismatch_in_journal_fail_closed(
     assert "JOURNAL_DEFECT" in str(exc.value) or \
         "ledger_operation_id" in str(exc.value)
     assert victim.recovery_status == "UNRECOVERED"
+
+
+# --- корректировка PHASE 2.1 №1 (Defect A): audit_index снимка ------------
+
+def _third_position_record():
+    return make_position_record(
+        record_index=9,
+        payload=make_transition_payload(
+            event_id="evt-2026-12-04-0009",
+            transition_sha256=canonical_sha256(
+                {"transition": "evt-2026-12-04-0009"})))
+
+
+def _fact_digest(journal):
+    """Независимый пересчёт digest фактовой chain (записи, НЕ являющиеся
+    ledger_chain_checkpoint, в порядке chain) — верификация снимка
+    владельцем (HASH_CHAIN §8)."""
+    return canonical_sha256([
+        journal_record_identity_payload(record)
+        for record in journal.all_records()
+        if record["kind"] != "ledger_chain_checkpoint"])
+
+
+def test_A1_checkpoint_index_after_prior_checkpoint(ledger):
+    """Корректировка PHASE 2.1 №1 (Defect A): факт(0) → checkpoint →
+    факт(2) → checkpoint. Второй checkpoint несёт audit_index=2 —
+    ФАКТИЧЕСКИЙ audit_index последней фактовой записи в общей chain,
+    а НЕ 1 (количество фактовых записей минус один)."""
+    ledger.observe("POSITION", make_position_record())       # audit_index=0
+    first = ledger.checkpoint()                              # audit_index=1
+    assert first.payload["audit_index"] == 0
+    second_fact = ledger.observe("POSITION",
+                                 _second_position_record())  # audit_index=2
+    assert second_fact.audit_index == 2
+    second = ledger.checkpoint()                             # audit_index=3
+    assert second is not first
+    assert second.payload["audit_index"] == 2
+    assert second.payload["audit_index"] != 1
+    # снимок: checkpoint-записи ИСКЛЮЧЕНЫ из фактовой digest (§8)
+    assert second.payload["audit_digest"] == _fact_digest(ledger.journal)
+    # новый факт отражён в digest нового снимка
+    assert second.payload["audit_digest"] != first.payload["audit_digest"]
+
+
+def test_A2_checkpoint_index_after_multiple_checkpoints(ledger):
+    """Корректировка PHASE 2.1 №1 (Defect A): корректность индекса
+    после ДВУХ и более checkpoint-записей между фактовыми записями:
+    каждый следующий снимок несёт ФАКТИЧЕСКИЙ audit_index последней
+    фактовой записи (0 → 2 → 4), а не счётчик фактов минус один."""
+    ledger.observe("POSITION", make_position_record())       # 0
+    cp1 = ledger.checkpoint()                                # 1
+    ledger.observe("POSITION", _second_position_record())    # 2
+    cp2 = ledger.checkpoint()                                # 3
+    ledger.observe("POSITION", _third_position_record())     # 4
+    cp3 = ledger.checkpoint()                                # 5
+    assert cp1.payload["audit_index"] == 0
+    assert cp2.payload["audit_index"] == 2   # НЕ 1
+    assert cp3.payload["audit_index"] == 4   # НЕ 2
+    kinds = [record.record_kind for record in ledger.audit_records()]
+    assert kinds == ["transition", "ledger_chain_checkpoint",
+                     "transition", "ledger_chain_checkpoint",
+                     "transition", "ledger_chain_checkpoint"]
+    assert cp3.payload["audit_digest"] == _fact_digest(ledger.journal)
+    # каждый следующий снимок — новый факт (новый op_scope/op_id)
+    assert len({cp1.payload["ledger_operation_id"],
+                cp2.payload["ledger_operation_id"],
+                cp3.payload["ledger_operation_id"]}) == 3
+
+
+def test_A3_checkpoint_index_recovery_repeat_no_op(ledger, run_identity,
+                                                   policy):
+    """Корректировка PHASE 2.1 №1 (Defect A): recover() после
+    последовательности «факт → checkpoint → факт → checkpoint»
+    восстанавливает chain и реестр операций §1.2; повторный checkpoint
+    БЕЗ нового факта — no-op: РОВНО прежняя запись (audit_sha256) и
+    прежний op_id (Сценарий 3 IDEMPOTENCY §7.3 при наличии предыдущих
+    checkpoint-записей между фактами); новый факт после восстановления
+    → новый checkpoint с корректным фактическим индексом."""
+    ledger.observe("POSITION", make_position_record())       # 0
+    ledger.checkpoint()                                      # 1
+    ledger.observe("POSITION", _second_position_record())    # 2
+    cp2 = ledger.checkpoint()                                # 3
+    assert cp2.payload["audit_index"] == 2
+    restored = al.AuditLedger(run_identity=run_identity,
+                              policy=policy, journal=ledger.journal)
+    assert restored.recovery_status == "UNRECOVERED"
+    restored.recover()
+    assert restored.recovery_status == "RECOVERED"
+    # повторный checkpoint без нового факта → no-op (прежняя запись)
+    repeat = restored.checkpoint()
+    assert repeat.payload["audit_index"] == 2
+    assert repeat.payload["audit_digest"] == cp2.payload["audit_digest"]
+    assert repeat.payload["ledger_operation_id"] == \
+        cp2.payload["ledger_operation_id"]
+    assert repeat.audit_sha256 == cp2.audit_sha256
+    assert restored.audit_count() == 4  # новая запись НЕ создана
+    # новый факт после восстановления → корректный фактический индекс
+    third_fact = restored.observe("POSITION", _third_position_record())
+    assert third_fact.audit_index == 4
+    cp3 = restored.checkpoint()                              # 5
+    assert cp3.payload["audit_index"] == 4
+    assert cp3.payload["ledger_operation_id"] != \
+        cp2.payload["ledger_operation_id"]
+    assert restored.audit_count() == 6
+
+
+def test_A4_checkpoint_empty_fact_chain_index_minus_one(ledger):
+    """Корректировка PHASE 2.1 №1 (Defect A): checkpoint на ПУСТОЙ
+    фактовой chain сохраняет audit_index=-1 (EMPTY_CHAIN_POSITION,
+    OD-5); повтор — no-op; после появления первого факта — новый
+    снимок с ФАКТИЧЕСКИМ индексом факта в общей chain (1: перед фактом
+    находится checkpoint-запись 0), а НЕ 0."""
+    empty = ledger.checkpoint()
+    assert empty.payload["audit_index"] == -1
+    assert empty.payload["audit_digest"] == canonical_sha256([])
+    # повтор на неизменной (пустой) фактовой chain → no-op
+    assert ledger.checkpoint() is empty
+    # первый факт в общей chain несёт audit_index=1 (после checkpoint'а 0)
+    fact = ledger.observe("POSITION", make_position_record())
+    assert fact.audit_index == 1
+    nxt = ledger.checkpoint()
+    assert nxt is not empty
+    assert nxt.payload["audit_index"] == fact.audit_index == 1
+    assert nxt.payload["audit_digest"] == _fact_digest(ledger.journal)

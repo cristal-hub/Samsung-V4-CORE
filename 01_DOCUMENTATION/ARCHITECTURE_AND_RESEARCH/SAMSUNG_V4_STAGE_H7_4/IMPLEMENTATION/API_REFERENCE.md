@@ -1,7 +1,7 @@
 # SAMSUNG V4 — STAGE H.7.4 PHASE 2 IMPLEMENTATION
 # API_REFERENCE — ПУБЛИЧНЫЙ API AUDIT LEDGER (ФАКТИЧЕСКАЯ РЕАЛИЗАЦИЯ)
 
-**Дата:** 2026-12-05. Документ описывает ФАКТИЧЕСКИ реализованный
+**Дата:** 2026-12-04. Документ описывает ФАКТИЧЕСКИ реализованный
 публичный API пакета `audit_ledger/` (не обещанные возможности).
 Сигнатуры РОВНО соответствуют PUBLIC_API_AND_DEPENDENCIES_H7_4 §3
 (проверено inspect-гейтом теста I1).
@@ -124,10 +124,23 @@ ledger_operation_id (возвращается существующая запи�
    four-field → SIGNAL/RISK по уникальным kind'ам); смешанные наборы
    и four-field reset/reset_repeat-наборы (структурно совпадают у
    SIGNAL и RISK [ФАКТ журналов]) → AuditInputError (retryable).
-Отказ all_records() у неатрибутируемого источника → AuditInputError
-(инцидент по закрытой форме честно не заполняется; «успех по
-умолчанию» отсутствует). Пустой журнал РЕАЛЬНОГО класса → RECONCILED
-(0==0).
+Отказ all_records() (корректировка PHASE 2.1 №2 — отказ НЕ подменяется
+пустым журналом):
+- у РЕАЛЬНОГО журнала (имя класса в закрытом реестре, слой
+  атрибутируем однозначно) → инцидент-запись ledger_reconciliation со
+  статусом SOURCE_UNAVAILABLE ПОСЛЕ атрибуции (граница №1 §8):
+  expected/actual/source_count = None, observed_count — РЕАЛЬНОЕ число
+  записей слоя, уже отражённых в chain; никакого фиктивного доингеста,
+  никакого ложного RECONCILED/MISMATCH_COUNT; count()/digest()
+  источника не вызываются (процедура прервана на шаге доингеста);
+- у неатрибутируемого источника → AuditInputError с нулём побочных
+  эффектов (инцидент по закрытой форме честно не заполняется — layer
+  неизвестен; «успех по умолчанию» отсутствует).
+Некорректный результат all_records() (None вместо Sequence) →
+AuditInputError — нарушение контрактной формы входа; None НЕ трактуется
+как пустой журнал (fail-closed). Пустой журнал РЕАЛЬНОГО класса
+(легальная пустая Sequence) → RECONCILED (0==0) — поведение
+сохранено.
 
 ### 3.3. reconcile_digest_only (H.6 DecisionJournal; OD-10; §6.2)
 
@@ -147,13 +160,16 @@ ledger_operation_id (возвращается существующая запи�
 LEDGER-запись ledger_chain_checkpoint {audit_index, audit_digest} —
 снимок ФАКТОВОЙ chain (записи ledger_chain_checkpoint исключены из
 снимка — иначе повтор операции после restart/recover не мог бы быть
-no-op'ом по Сценарию 3 IDEMPOTENCY §7.3). audit_index — audit_index
-последней фактовой записи (−1 при пустой фактовой chain);
+no-op'ом по Сценарию 3 IDEMPOTENCY §7.3). audit_index — ФАКТИЧЕСКИЙ
+audit_index последней фактовой AuditRecord в ОБЩЕЙ chain, а НЕ
+количество фактовых записей (между фактами могут находиться
+предыдущие checkpoint-записи — корректировка PHASE 2.1 №1); −1 ТОЛЬКО
+при пустой фактовой chain;
 audit_digest — canonical digest фактовой последовательности identity-форм
 журнала. Верификация снимка владельцем: genesis → chain до audit_index
 (checkpoint-записи пропускаются) → сравнение audit_digest. Повтор при
 неизменной фактовой chain → no-op; новые фактовые записи → новый
-корректный факт.
+корректный факт с корректным фактическим индексом.
 
 ### 3.5. audit_summary (OD-13=B)
 
@@ -243,7 +259,9 @@ LEDGER-ключей не содержит; ключ (LEDGER, None) структ�
    отчёта не заполняется честно) → громкий AuditInputError;
    SOURCE_UNAVAILABLE инцидентится после атрибуции.
 2. checked_at_audit_index = −1 — маркер пустой chain.
-3. Снимок checkpoint — фактовой chain (без checkpoint-записей).
+3. Снимок checkpoint — фактовой chain (без checkpoint-записей);
+   audit_index снимка — ФАКТИЧЕСКИЙ audit_index последней фактовой
+   записи в общей chain (корректировка PHASE 2.1 №1).
 4. MISMATCH_COUNT несёт оба digest.
 5. Digest-only SOURCE_UNAVAILABLE → expected/actual/source_count = None.
 6. LEDGER-записи: processing_timestamp/event_time/event_id/stream_epoch

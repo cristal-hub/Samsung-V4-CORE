@@ -57,6 +57,21 @@ from .model import (
 EMPTY_CHAIN_POSITION = -1
 
 
+class _SourceUnavailableError(Exception):
+    """ВНУТРЕННИЙ сигнал контроля потока (НЕ публичный API; никогда не
+    покидает reconcile()): отказ all_records() у источника, слой
+    которого однозначно атрибутируем по закрытому реестру имён
+    РЕАЛЬНЫХ журналов (reconcile.py). Отказ источника НЕ подменяется
+    пустым набором записей и НЕ трактуется как пустой журнал; несёт
+    слой атрибуции — reconcile() фиксирует SOURCE_UNAVAILABLE ПОСЛЕ
+    атрибуции (граница №1 §8 API_REFERENCE: reconcile-инцидент
+    невозможен ДО атрибуции слоя)."""
+
+    def __init__(self, layer: str, detail: str) -> None:
+        super().__init__(detail)
+        self.layer = layer
+
+
 class AuditLedger:
     """H.7.4 Audit & Accounting Ledger — единственный владелец и
     писатель глобальной audit-chain (DC-9; AL-1). Пассивный наблюдатель:
@@ -554,12 +569,40 @@ class AuditLedger:
         LEDGER-записи (факт сверки — ledger_reconciliation; инциденты —
         ledger_digest_mismatch/ledger_completeness_violation; статус
         SOURCE_UNAVAILABLE — инцидент-запись ledger_reconciliation с
-        соответствующим статусом; идемпотентность §1.2, OD-15).
-        НИКАКОЙ авто-коррекции."""
+        соответствующим статусом, В Т.Ч. отказ all_records() у
+        РЕАЛЬНОГО журнала после атрибуции слоя (корректировка PHASE
+        2.1 №2: отказ НЕ подменяется пустым журналом); идемпотентность
+        §1.2, OD-15). НИКАКОЙ авто-коррекции."""
         self._require_ready()
         self._validate_rid(runtime_instance_id)
         # Атрибуция источника слою (закрытая процедура — reconcile.py).
-        records = self._source_all_records(source)
+        try:
+            records = self._source_all_records(source)
+        except _SourceUnavailableError as unavailable:
+            # Отказ all_records() у РЕАЛЬНОГО журнала: слой
+            # атрибутируем однозначно по закрытому реестру имён, но
+            # записи недоступны → SOURCE_UNAVAILABLE ПОСЛЕ атрибуции
+            # (корректировка PHASE 2.1 №2; граница №1 §8). Отказ НЕ
+            # подменяется пустым набором: никакого доингеста
+            # фиктивного журнала, никакого ложного
+            # RECONCILED/MISMATCH_COUNT; expected/actual/source_count
+            # = None (AL-3; None ≠ 0); observed_count — РЕАЛЬНОЕ число
+            # записей слоя, уже отражённых в chain (не фиктивный 0).
+            layer = unavailable.layer
+            observed_count = sum(
+                1 for record in self._chain
+                if record.layer == layer and
+                (runtime_instance_id is None or
+                 record.runtime_instance_id == runtime_instance_id))
+            checked_at = (self._chain[-1].audit_index if self._chain
+                          else EMPTY_CHAIN_POSITION)
+            return self._finish_reconciliation(
+                layer=layer, source_id=None,
+                runtime_instance_id=runtime_instance_id,
+                status=D.STATUS_SOURCE_UNAVAILABLE,
+                expected_digest=None, actual_digest=None,
+                observed_count=observed_count, source_count=None,
+                checked_at=checked_at, incident_kind=None)
         layer = self._resolve_source_layer(source, records)
         # Доингест хвоста (HASH_CHAIN §6.1 шаг 1): записи источника,
         # ещё не отражённые в chain, наблюдаются через observe_many —
@@ -687,22 +730,43 @@ class AuditLedger:
 
     @staticmethod
     def _source_all_records(source) -> Tuple[Mapping, ...]:
-        """all_records() источника; отказ вызова при неатрибутируемом
-        источнике → AuditInputError (retryable; инцидент по закрытой
-        форме §6.2 не заполняем честно — layer неизвестен; «успеха по
-        умолчанию» нет — AL-TF-15)."""
+        """all_records() источника — fail-closed БЕЗ подмены отказа
+        пустым набором (корректировка PHASE 2.1 №2):
+          - отказ вызова у РЕАЛЬНОГО журнала (имя класса в закрытом
+            реестре reconcile.py) → _SourceUnavailableError со слоем
+            атрибуции: источник недоступен, но слой известен —
+            reconcile() зафиксирует SOURCE_UNAVAILABLE ПОСЛЕ атрибуции;
+          - отказ вызова у неатрибутируемого источника → AuditInputError
+            (retryable; инцидент по закрытой форме §6.2 не заполняем
+            честно — layer неизвестен; «успеха по умолчанию» нет —
+            AL-TF-15);
+          - None/не-Sequence результат — нарушение контрактной формы
+            входа (PUBLIC_API §4) → AuditInputError; None НЕ трактуется
+            как пустой журнал (fail-closed, ноль эффектов).
+        Пустая Sequence — легальный пустой журнал (RECONCILED 0==0)."""
         try:
             records = source.all_records()
         except Exception as exc:
-            if type(source).__name__ not in R.REAL_JOURNAL_CLASS_NAMES:
+            class_layer = R.REAL_JOURNAL_CLASS_NAMES.get(
+                type(source).__name__)
+            if class_layer is None:
                 raise AuditInputError(
                     "источник сверки не отвечает публичным API "
                     f"all_records() ({type(exc).__name__}: {exc}) и "
                     "неатрибутируем по имени класса — дефект вызова; "
                     "повтор после восстановления источника") from exc
-            records = None
+            raise _SourceUnavailableError(
+                class_layer,
+                f"источник {type(source).__name__} (слой {class_layer}) "
+                f"отказал в all_records() ({type(exc).__name__}: {exc}) "
+                "— отказ источника НЕ трактуется как пустой журнал; "
+                "SOURCE_UNAVAILABLE после атрибуции слоя") from exc
         if records is None:
-            return ()
+            raise AuditInputError(
+                "all_records(): ожидается последовательность записей "
+                "(tuple); получено None — нарушение контрактной формы "
+                "входа (None НЕ трактуется как пустой журнал; "
+                "fail-closed)")
         if isinstance(records, (str, bytes, Mapping)) or \
                 not isinstance(records, Sequence):
             raise AuditInputError(
@@ -992,8 +1056,11 @@ class AuditLedger:
         recover не мог бы быть no-op'ом: Сценарий 3 IDEMPOTENCY §7.3
         требует op_scope «audit_index=12 и audit_digest не сменились»
         при chain, уже содержащей прежний checkpoint):
-          audit_index — audit_index последней фактовой записи (−1 при
-            пустой фактовой chain);
+          audit_index — ФАКТИЧЕСКИЙ audit_index последней фактовой
+            AuditRecord в ОБЩЕЙ chain, а НЕ количество фактовых записей:
+            между фактами могут находиться предыдущие LEDGER
+            checkpoint-записи (корректировка PHASE 2.1 №1); −1 ТОЛЬКО
+            при пустой фактовой chain;
           audit_digest — canonical digest последовательности identity-форм
             фактических записей журнала в порядке chain.
         Верификация снимка владельцем (HASH_CHAIN §8): genesis → chain
@@ -1005,7 +1072,14 @@ class AuditLedger:
         fact_records = [jrec for jrec in self._journal.all_records()
                         if jrec.get("kind") !=
                         D.LEDGER_KIND_CHAIN_CHECKPOINT]
-        audit_index = (len(fact_records) - 1 if fact_records
+        fact_chain = [record for record in self._chain
+                      if record.record_kind !=
+                      D.LEDGER_KIND_CHAIN_CHECKPOINT]
+        # audit_index — фактический audit_index последней фактовой
+        # AuditRecord в общей chain (НЕ len(fact_records) - 1: предыдущие
+        # checkpoint-записи между фактами смещают нумерацию chain;
+        # корректировка PHASE 2.1 №1).
+        audit_index = (fact_chain[-1].audit_index if fact_chain
                        else EMPTY_CHAIN_POSITION)
         fact_digest = canonical_sha256([
             journal_record_identity_payload(jrec)
