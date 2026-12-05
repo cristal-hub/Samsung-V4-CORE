@@ -1,18 +1,58 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.4: VPM RECOVERY RECONSTRUCTION AND ACKNOWLEDGEMENT ORDER)
 # ARCHITECTURE_H7_5 — VIRTUAL EXECUTION ENGINE: НАЗНАЧЕНИЕ, ГРАНИЦЫ, ИНВАРИАНТЫ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 реализация кода на этой фазе ЗАПРЕЩЕНА (ноль Python, ноль тестов).
 **База:** репозиторий `cristal-hub/Samsung-V4-CORE`, ветка `main`,
-базлайн-коммит `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (= коммит
-интеграции владельцем PHASE 1.3; родительский коммит `44c1bf72…` —
-интеграция PHASE 1.2; дед `44c1bf7…` → `d4c3f05…` = ТОЛЬКО 9 файлов
-пакета PHASE 1.2; НИ ОДИН принятый файл кода/документов не изменён
-(проверено diff-сверкой; SHA256-манифест PHASE 1.2 совпадает), поэтому
+базлайн-коммит `31b9932abf5e1eac323bdcef4d5aef84d8179340` (= коммит
+интеграции владельцем PHASE 1.3; родительский коммит `d4c3f057…` —
+интеграция PHASE 1.2; дед `d4c3f05…` → `31b9932…` = ТОЛЬКО 9 файлов
+пакета PHASE 1.3; НИ ОДИН принятый файл кода/документов не изменён
+(проверено diff-сверкой; SHA256-манифест PHASE 1.3 совпадает), поэтому
 ВСЕ ссылки [ФАКТ] действительны без переинспекции; ключевые [ФАКТ]
 (manager.py/journal.py/events.py/dispatcher.py/bar_source.py/
-event_loop.py) пере-верифицированы на `d4c3f05…`). Архитектурные
+event_loop.py) пере-верифицированы на `31b9932…`). Архитектурные
 документы принятых стадий не изменяются.
+**Статус (PHASE 1.4):** настоящий пакет — коррекция порядка
+восстановления/подтверждения (VPM recovery reconstruction and
+acknowledgement order), выявленная аудитом владельца PHASE 1.3:
+(A) **Correction A — K2a обязан реконструировать операционное
+состояние VPM ДО ack:** matching PositionTransition в PJ доказывает
+только журналирование, но не завершение операционных мутаций VPM
+[ФАКТ manager.py:995-1008/1058-1068]; введена РОВНО семи-шаговая
+последовательность K2a (детекция E2 → верификация PJ/identity →
+публичный `vpm.recover()` → verify recovery_status == RECOVERED →
+verify is_applied/transition_for → verify якорей/watermark'ов →
+ТОЛЬКО ТОГДА fill_applied; отказ → Outcome 3) [ПРЕДЛОЖЕНИЕ ED-30;
+R §6.7]; новый инвариант INV-21; [ФАКТ]: публичный recover() VPM
+(PD-13) детерминированно реконструирует операционное состояние из
+собственного журнала (state_registry/transition_map/slots/watermarks;
+дефект журнала → UNRECOVERED fail-closed) [ФАКТ manager.py:1315-1373/
+1540-1669] — безопасный поддерживаемый путь существует (K2a НЕ
+[БЛОКИРОВАНО]); (B) **Correction B — скоуп/кардинальность
+восстановления:** два РАЗНЫХ метода — `ExecutionEngine.recover()`
+(replay собственного EJ) и `VirtualPositionManager.recover()` (replay
+собственного PJ; glue-шаг) — квалифицируются в КАЖДОМ нормативном
+шаге (не-квалифицированное «recover()» запрещено; R §3.1 п.5/§3.3);
+VPM-проход — ГЛОБАЛЬНЫЙ (все rid/все переходы; без аргументов [ФАКТ
+manager.py:1315-1373]), РОВНО ОДИН на recovery-сессию, НЕ per-order;
+успех → RECOVERED + position_recovery_completed per rid [ФАКТ];
+повторы state-идемпотентны, append-НЕидемпотентны — recovery-цикл
+запрещён; прерывание: PositionStateError → manager-wide UNRECOVERED
+[ФАКТ]; иное прерывание → публичные свидетельства могут быть
+противоречивы → E6 → Outcome 3 (R §3.3); (C) **Correction C — M6a/RESET:**
+безопасный умолчательный исход Outcome 3 СОХРАНЁН; [ФАКТ]-анализ:
+`vpm.recover()` детерминированно реконструирует RESET-состояние из
+position_reset_observation ± RESET_CLEARING БЕЗ новых reset-записей
+(re-delivery-возражение к реконструкции НЕ применимо) [ФАКТ
+manager.py:1522-1538/1590-1591/1285-1309] — оформлено КАК
+ПРЕДЛОЖЕННАЯ альтернатива (ED-29 дополнен; TOBL-R1(b); ВОПРОС
+ВЛАДЕЛЬЦУ; R §7.5), НЕ как замена умолчанию; (D) **Correction D —
+шести-состояная таблица R §6.2 дополнена обязательными колонками**
+(что доказывают свидетельства; требуется ли/разрешена ли VPM-
+реконструкция; какие публичные API перепроверяются после; разрешены
+ли fill_applied/fill_voided); новая сценарная матрица — §12.5
+(28 случаев в требуемом формате).
 **Статус (PHASE 1.3):** настоящий пакет — исправление кросс-документных
 и recovery-несогласованностей, выявленных аудитом владельца PHASE 1.2:
 (A) мульти-инструментальное противоречие — watermark VPM НЕ имеет
@@ -43,8 +83,8 @@ VPM RESET-путь имеет аналогичное окно (R §2.1 M6a; §7.
 движка с реинжекцией — в скоупе [ПРЕДЛОЖЕНИЕ]; L3 рестарт ОС-процесса —
 in-memory журналы потеряны, восстановление [ОТЛОЖЕНО/DEFERRED] H7.6)
 (R §7.3/§10.2; E-T21 переименован; misleading-формулировки
-«крэш/рестарт процесса» заменены); новая сценарная матрица — §12.5
-(17 случаев в требуемом формате).
+«крэш/рестарт процесса» заменены); сценарная матрица PHASE 1.3 —
+§12.5 (17 случаев; расширена до 28 в PHASE 1.4).
 **Статус (PHASE 1.2):** настоящий пакет — исправление согласованности
 по трём критическим несоответствиям PHASE 1.1, выявленным аудитом
 владельца: (A) конфликт прогрессии watermark VPM с ожиданием позднего
@@ -64,13 +104,13 @@ ED-7/ED-24 по price_time — устранён: ED-7 скоуплена до ц
 объектов apply() (RECOVERY §8; ED-22), (C) RESET и кросс-журнальное
 окно сбоя K2 (RECOVERY §5-§6; ED-25), (D) handoff bar-доказательств
 provider'у цены (PRICE §1.4; ED-23).
-Контракты этой стадии — **[ПРЕДЛОЖЕНИЕ / PROPOSED]** (ED-1…ED-29;
+Контракты этой стадии — **[ПРЕДЛОЖЕНИЕ / PROPOSED]** (ED-1…ED-30;
 `OWNER_DECISION_MATRIX.md`) и не считаются утверждёнными до
 ратификации владельцем в ТЗ реализации H.7.5.
 **Легенда меток (обязательна для всех документов пакета):**
 [ФАКТ] ≡ [UPSTREAM FACT] — подтверждено кодом/документами принятых
-стадий на базлайне `d4c3f05…` (дерево принятых файлов идентично
-`9045939…`/`b111f384…`/`44c1bf7…`); [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED] — предложение
+стадий на базлайне `31b9932…` (дерево принятых файлов идентично
+`9045939…`/`b111f384…`/`44c1bf7…`/`d4c3f05…`); [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED] — предложение
 H.7.5, не ратифицировано; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION
 REQUIRED] — требуется явное решение владельца; [БЛОКИРОВАНО] ≡
 [BLOCKED] — реализация невозможна до решения/изменения; [ОТЛОЖЕНО] ≡
@@ -735,7 +775,22 @@ PHASE 1.3-точек M3a2/M6a — `RECOVERY_AND_RESET_PROTOCOL.md §2);
 is_applied()==False/transition_for()==None при наличии перехода в PJ
 (точка M3a2/K2a) — пустые реестры НИКОГДА не доказывают
 неприменение; шести-состояное доказательство — R §6.2; INV-15
-пере-формулирован. Ограничение честности: v1 H.7.5 — in-memory;
+пере-формулирован. **[PHASE 1.4] Ack требует РЕКОНСТРУКЦИИ операционного
+состояния VPM (INV-21; ED-30):** в состоянии E2 (переход в PJ, реестры
+пусты) append fill_applied РАЗРЕШЁН ТОЛЬКО после РОВНО семи-шаговой
+последовательности R §6.7 (детекция E2 → verify PJ/identity → публичный
+`vpm.recover()` — РОВНО ОДИН проход на recovery-сессию, glue-шаг →
+verify recovery_status == RECOVERED → verify is_applied/transition_for →
+verify якорей/watermark'ов → fill_applied); отказ любого шага → Outcome 3.
+Matching PJ-переход — НЕОБХОДИМОЕ, но НЕ достаточное условие ack.
+[ФАКТ] гарантия реконструкции: публичный recover() VPM детерминированно
+воспроизводит операционное состояние из собственного журнала
+(state_registry/transition_map/slots; оба watermark'а + якорь
+НЕЗАВИСИМО; дефект журнала → UNRECOVERED fail-closed) [ФАКТ
+manager.py:1315-1373/1540-1669]. Номенклатура (R §3.1 п.5/§3.3):
+`ExecutionEngine.recover()` (свой EJ) vs `VirtualPositionManager.recover()`
+(свой PJ; glue); не-квалифицированное «recover()» в нормативных шагах
+запрещено. Ограничение честности: v1 H.7.5 — in-memory;
 восстановление — ТОЛЬКО из доступного/реинжектированного журнала с
 валидными записями; durable restart/snapshot restoration — H.7.6
 (PD-13-зеркало [ФАКТ]; §6.8 задания). In-memory журнал НЕ переживает
@@ -775,9 +830,13 @@ VPM RESET-путь имеет окно append-before-state: append reset-наб�
 и RESET_CLEARING [ФАКТ manager.py:1263-1284] ПРЕДШЕСТВУЕТ мутациям
 _apply_reset_state [ФАКТ :1286-1309] — состояние «reset-записи в PJ,
 reset-состояние не завершено» (R §2.1 M6a; §7.4; состояние E4 §6.2)
-по умолчанию → Outcome 3 EXECUTION_BLOCKED (re-delivery-путь — ED-29
-[ВОПРОС ВЛАДЕЛЬЦУ] + TOBL-R1; никакой гарантии завершаемости VPM не
-изобретается). Решение о VOIDED — по шести-состояному совместному
+по умолчанию → Outcome 3 EXECUTION_BLOCKED (две опциональные
+альтернативы — ТОЛЬКО по решению владельца: (i) re-delivery — ED-29 +
+TOBL-R1(a); (ii) reconstruction публичным `vpm.recover()` — PHASE 1.4
+[ФАКТ-анализ: `_replay_reset_observation` + replay RESET_CLEARING
+детерминированно воспроизводят `_apply_reset_state` БЕЗ новых
+reset-записей; ED-29 дополнен; TOBL-R1(b); R §7.5]; никакой гарантии
+завершаемости VPM сверх публичного vpm.recover() не изобретается). Решение о VOIDED — по шести-состояному совместному
 доказательству (реестры И PJ — R §6.2).
 
 ## 11. Граница с H.7.4 Audit Ledger
@@ -850,7 +909,7 @@ E = `EVENT_ORDERING_AND_VPM_INTEGRATION.md`, R =
 | 12 | Missing ExecutionPrice при recovery (fill_created без price-payload — дефект сборки) | K1-завершение невозможно | — | apply НЕ вызывается | fail-closed: EXECUTION_BLOCKED (реконструкция цены из другого источника ЗАПРЕЩЕНА — fallback-запрет) | ED-22; P §5 |
 | 13 | Реконструированный объект с НЕСОВПАДАЮЩИМ хешем (lineage-сверка провалилась: signal_sha256/verdict_sha256/execution_price_sha256 != order-lineage) | реконструированный объект ОТВЕРГНУТ ДО apply | execution_blocked | apply НЕ вызывается | fail-closed: EXECUTION_BLOCKED; НИКАКОЙ тихой подмены; владелец | ED-22; конструкторы fail-closed [ФАКТ model.py:169-172; pricing.py §2.2 п.9] |
 | 14 | fill_created существует; VPM-переход ОТСУТСТВУЕТ — доказательство СОВМЕСТНОЕ (is_applied==False; transition_for==None; PJ-инспекция glue перехода НЕ находит — состояние E1 §6.2 R-документа; PHASE 1.3: реестры в одиночку НЕ авторитетны — окно M3a2) | K1: ордер FILLED; обязательство живо | fill_created (был) | перехода нет (ни в реестрах, ни в PJ) | завершение шагов 2-3 протокола при продолжении обработки window-события при ОТКРЫТОМ окне (цена — из recovery_inputs, ED-22; ED-27); закрытое окно без RESET → fail-closed по умолчанию (правило закрытого окна R §3.2) | R §3.2; K1; §6.2 E1 |
-| 14a | **(PHASE 1.3) fill_created существует; переход ЕСТЬ ТОЛЬКО В PJ (is_applied==False; transition_for==None — окно append-before-state VPM M3a2/K2a) | K2a: ордер FILLED; применение состоялось, ephemeral-мутации не завершились | fill_created (был); fill_applied (recovery) | переход в PJ [ФАКТ manager.py:995-1008/1058-1068]; реестры пусты [ФАКТ] | Outcome 1: verify ВСЕХ якорей PJ-перехода (EVENT_ORDERING §3.3) → append fill_applied; НЕ повторный apply; НЕ VOIDED; НЕ «дочистка» реестров glue | R §6.2 E2; K2a/M3a2; §12.5 сц.8/10 |
+| 14a | **(PHASE 1.3; последовательность дополнена PHASE 1.4/ED-30) fill_created существует; переход ЕСТЬ ТОЛЬКО В PJ (is_applied==False; transition_for==None — окно append-before-state VPM M3a2/K2a) | K2a: ордер FILLED; применение состоялось, ephemeral-мутации не завершились | fill_created (был); fill_applied (recovery) | переход в PJ [ФАКТ manager.py:995-1008/1058-1068]; реестры пусты [ФАКТ] | РОВНО последовательность §6.7 (ED-30; R-документа): verify PJ/identity → glue выполняет публичный vpm.recover() (ОДИН проход на сессию) → verify recovery_status == RECOVERED → verify is_applied/transition_for экспонируют переход → verify всех якорей/watermark'ов → append fill_applied; отказ любого шага → Outcome 3; НЕ повторный apply; НЕ VOIDED; НЕ «дочистка» реестров glue | R §6.2 E2/§6.7; K2a/M3a2; §12.5 сц.8/10/18-21 |
 | 15 | fill_created существует; VPM-переход ЕСТЬ; fill_applied ОТСУТСТВУЕТ (окно K2) | K2: ордер FILLED; переход в PJ/реестрах | fill_created (был); fill_applied (recovery) | переход ЕСТЬ [ФАКТ is_applied/transition_for] | верификация ВСЕХ якорей → append fill_applied (recovery; FILLED→APPLIED); расхождение якорей → Outcome 3 | R §6 Outcome 1; ED-25 |
 | 16 | Окно K2, ЗА которым следует RESET (§6 задания) | до RESET: Outcome 1/2/3 решается по §6 R-документа; fill не может быть помечен VOIDED из-за отсутствия ack | fill_applied (Outcome 1) или fill_voided+reset_cancelled (Outcome 2) или execution_blocked (Outcome 3) | Outcome 1: переход уже есть; Outcome 2: сброс штатный | точно три исхода (R §6): 1 — verify+append fill_applied, затем RESET; 2 — verify-не-применён+VOIDED+RESET; 3 — EXECUTION_BLOCKED, владелец | ED-25; R §6 |
 | 17 | VPM reset СУЩЕСТВУЕТ; EJ reset-ack ОТСУТСТВУЕТ (сбой RK1-обратный: vpm.on_reset выполнен, EJ-шаги 2-3 не записаны — api-reset или дефект порядка) | ордера old-epoch всё ещё PENDING/FILLED в EJ; VPM уже в новой эпохе | order_cancelled(RESET; late-ack); fill_voided (Outcome 2) или fill_applied (Outcome 1 для K2); reset_cancelled(late) | reset уже применён (repeat notice → no-op+observation [ФАКТ manager.py:1129-1148]) | поздняя ретро-фиксация шагов 2-3 + верификация; расхождение → blocked | ED-25; R §6.4-§6.5 |
@@ -914,7 +973,7 @@ L = VIRTUAL_ORDER_LIFECYCLE.
 | 15 | RESET после FILL_APPLIED | APPLIED не затрагивается (переход в PJ — история); только сводный reset_cancelled | SUPPORTED | R §5.3 |
 | 16 | VPM transition mismatch (якоря не совпали) | Outcome 3: EXECUTION_BLOCKED; без авто-VOID, без reapply, без молчаливой починки; владелец | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25] | R §6.5 |
 | 17 | VPM журнал недоступен (PJ нечитаем/verify падает) | PJ-инспекция невозможна → согласованность непоказуема → Outcome 3: EXECUTION_BLOCKED | SUPPORTED fail-closed | R §6.5 |
-| 18 | H7.5 журнал недоступен (EJ дефектен/не реинжектируется) | recover() не проходит → UNRECOVERED fail-closed; все протокольные операции → ExecutionStateError; владелец (реинжекция — glue/владелец; durable — H7.6) | SUPPORTED [ФАКТ PD-13-зеркало] | R §3.1; §10 |
+| 18 | H7.5 журнал недоступен (EJ дефектен/не реинжектируется) | ExecutionEngine.recover() не проходит → UNRECOVERED fail-closed; все протокольные операции → ExecutionStateError; владелец (реинжекция — glue/владелец; durable — H7.6) | SUPPORTED [ФАКТ PD-13-зеркало] | R §3.1; §10 |
 | 19 | Отказ downstream при H5 singleton-run | немедленный fail-closed останов цикла (никаких дальнейших run()-вызовов); честная точка восстановления; TOBL-H5-1/5/7 | ГЕЙТ: [ПРЕДЛОЖЕНИЕ ED-16/ED-26]; недоказанная семантика [БЛОКИРОВАНО] до TOBL-H5-1…9 | E §5.6/§5.7 |
 | 20 | API-RESET обнаружен в середине батча | fail-closed останов; api-RESET легален ТОЛЬКО на границах батчей (§5.6 п.4; D3); несимметричные окна — R §7.1 | [ПРЕДЛОЖЕНИЕ ED-16] + TOBL-H5-6 | E §5.5-§5.6; R §7.1 |
 | 21 | Несколько runtime-инстансов интерливинг | единый merge-порядок M(h) сохранён для dispatch и downstream; fill-фаза изолирована per-rid; RESET пер-экземплярный | SUPPORTED [ФАКТ изоляция] + TOBL-H5-1 | E §6; E-T8 |
@@ -940,7 +999,7 @@ A-D) — §12.5 (17 случаев в требуемом формате
 позиционный handoff — ARCH §4.7; реконструкция — R §8; K2/RESET-исходы
 — R §6; bar-evidence — P §1.4; singleton-run — E §5.
 
-### 12.5. Матрица сценариев PHASE 1.3 (17 случаев; §8 задания PHASE 1.3 — Corrections A-D)
+### 12.5. Матрица сценариев PHASE 1.3/1.4 (28 случаев; §8 задания PHASE 1.3 — Corrections A-D; §9 задания PHASE 1.4 — VPM recovery corrections)
 
 Формат КАЖДОГО случая (обязательный): предусловия; наблюдаемые
 доказательства (публичные); разрешённое действие; ЗАПРЕЩЁННОЕ
@@ -961,23 +1020,35 @@ RECOVERY; L = VIRTUAL_ORDER_LIFECYCLE; P = EXECUTION_PRICE_POLICY;
 | 5 | Один BAR_CLOSED (РОВНО один instrument_id) против гипотетических ордеров двух инструментов одновременно | evidence.instrument_id — единственное поле [ФАКТ events.py:197-199; P §1.4.1]; ≤1 outstanding на rid (сц.4) | fill РОВНО одного ордера (своего инструмента) при открытом окне | утверждение «несколько разных-инструментных ордеров квалифицируют один бар» (прежний §6.2 — СНЯТО); fill чужого инструмента (INVALID_ANCHORS) | максимум ОДИН заполняемый ордер на BAR_CLOSED | SUPPORTED [ФАКТ] + [ПРЕДЛОЖЕНИЕ ED-27]; E §1.4/§6.2 (пере-формулирован); §12.4 сц.1 |
 | 6 | Watermark ВСЁ ЕЩЁ == S-якорю при приходе НЕ-квалифицирующего accepted-события (окно открыто) | confirmed_watermark(rid) == (S_O.epoch, S_O.state_version_after) РОВНО; событие не-бар / чужой инструмент / чужая эпоха / seq ≤ after_seq | order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance этого события; затем штатный advance (E §3.1 шаг 2.0-а) | fill; задержка advance; отмена ПОСЛЕ advance; приписывание закрытому окну причины EXECUTION_WINDOW_EXPIRED | ордер CANCELLED (штатное истечение); watermark двигается только advance'ом события | SUPPORTED [ПРЕДЛОЖЕНИЕ ED-27]; E §1.3/§3.1 шаг 2.0-а; L §4; INV-17a; §12.4 сц.2 |
 | 7 | Watermark УЖЕ продвинулся до разрешения PENDING-ордера (УЖЕ ЗАКРЫТОЕ окно; confirmed != S-якоря) | confirmed_watermark(rid) != (S_O.epoch, S_O.state_version_after) в момент разрешения; PENDING-ордер пережил advance (INV-17b-нарушение) | append execution_blocked + execution_protocol_violation (payload: order_sha256, якоря S_O, текущий confirmed); сохранение доказательств; эскалация владельцу | НИКАКОГО fill (guard 3 всё равно отвергнет [ФАКТ manager.py:661-679]); НИКАКОЙ ретроспективной отмены EXECUTION_WINDOW_EXPIRED («отмена до advance» — ложь); никакой ретро-починки; никакой повторной отправки fill | ордер ЗАМОРОЖЕН в PENDING; экземпляр EXECUTION_BLOCKED до разрешения владельца | SUPPORTED fail-closed [ФАКТ guard 3] + [ПРЕДЛОЖЕНИЕ ED-27; PHASE 1.3 INV-20]; E §3.1 шаг 2.0-б/§8; L §1.2/§4/§6; §12.4 сц.8; §9 R-документа п.13 |
-| 8 | PositionTransition append-нут в PJ, ephemeral-реестры НЕ обновлены (окно append-before-state VPM M3a2/K2a; прерывание внутри apply) | PJ: переход ЕСТЬ (публичное vpm.journal.all_records()/journal_for(rid) [ФАКТ manager.py:266-268; journal.py:125-134]); при этом is_applied()==False; transition_for()==None; watermark'ы без изменений [ФАКТ manager.py:995-1008/1058-1068] | классификация §6.2 → состояние E2 → Outcome 1: verify ВСЕХ якорей PJ-перехода (EVENT_ORDERING §3.3) → append fill_applied (recovery); VPM не модифицируется glue | трактовка пустых реестров как неприменения (прежде правило §6.2 п.2 — СНЯТО); fill_voided поверх перехода; повторный apply; «дочистка» реестров glue | ордер FILLED→APPLIED (recovery); согласованность восстановлена без записи в VPM | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25; PHASE 1.3 §6.2]; R §2 K2a/§2.1 M3a2/§6.2 E2; §12.2 сц.14a; §12.5 сц.10 |
+| 8 | PositionTransition append-нут в PJ, ephemeral-реестры НЕ обновлены (окно append-before-state VPM M3a2/K2a; прерывание внутри apply) | PJ: переход ЕСТЬ (публичное vpm.journal.all_records()/journal_for(rid) [ФАКТ manager.py:266-268; journal.py:125-134]); при этом is_applied()==False; transition_for()==None; watermark'ы без изменений [ФАКТ manager.py:995-1008/1058-1068] | классификация §6.2 → состояние E2 → РОВНО последовательность §6.7 (ED-30; PHASE 1.4): verify PJ/identity → glue выполняет публичный vpm.recover() (ОДИН проход на сессию) → verify recovery_status == RECOVERED → verify is_applied/transition_for экспонируют переход → verify якорей/watermark'ов → fill_applied; VPM не модифицируется glue иначе как публичным recover() | трактовка пустых реестров как неприменения (прежде правило §6.2 п.2 — СНЯТО); **ack по PJ-записи без реконструкции (INV-21 — СНЯТО правило PHASE 1.3 «Outcome 1 по PJ-переходу» в одиночку)**; fill_voided поверх перехода; повторный apply; «дочистка» реестров glue | ордер FILLED→APPLIED (recovery ПОСЛЕ реконструкции) либо EXECUTION_BLOCKED при отказе реконструкции | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25/ED-30; PHASE 1.4 §6.2/§6.7]; R §2 K2a/§2.1 M3a2/§6.2 E2/§6.7; §12.2 сц.14a; §12.5 сц.10/18-21 |
 | 9 | PositionTransition полностью применён (реестры И PJ); fill_applied отсутствует (K2; прерывание до ack) | is_applied()==True; transition_for() возвращает переход [ФАКТ manager.py:1675-1695]; PJ-переход совпадает | Outcome 1 (§6.3): verify якорей → append fill_applied; НЕ повторный apply | отсутствие ack как доказательство неприменения (INV-15); авто-VOID | ордер FILLED→APPLIED | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25]; R §6.3; §12.4 сц.13; §12.5 сц.14 (L1) |
-| 10 | PJ содержит переход, а is_applied/transition_for его НЕ показывают (то же окно M3a2 — вид с другой стороны; или post-reset) | реестры пусты; PJ-переход есть [ФАКТ]; разность диагностируется ТОЛЬКО совместной инспекцией §6.2 | совместная классификация E1-E6 (R §6.2): E2 → Outcome 1 (по PJ-переходу после verify якорей); пост-reset (E5) → §7.1 late-ack | трактовка «реестры пусты ⇒ не применено»; fill_voided поверх существующего перехода; слепой reapply | Outcome 1: fill_applied (late-recovery при необходимости); либо Outcome 3 при непоказуемости | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25; PHASE 1.3]; R §6.2 E2/E5; §12.2 сц.14a/19; §12.5 сц.8 |
-| 11 | VPM RESET: journal-append выполнен (position_reset_observation ± RESET_CLEARING в PJ), reset-мутации (_apply_reset_state) НЕ завершены (окно M6a; состояние E4) | PJ reset-записи для (rid, epoch_after) [ФАКТ manager.py:1263-1284]; при этом reset_version_anchor(rid) прежний; confirmed != "OPEN"; epoch_floor старой эпохи [ФАКТ :1286-1309 не выполнены] | ПО УМОЛЧАНИЮ: Outcome 3 — execution_blocked, сохранение доказательств, владелец; без «дочистки» VPM | молчаливое «догоняющее» применение reset-состояния glue; fill_voided/применения поверх неоднозначного состояния; re-delivery notice как «автоматическое» действие (создала бы вторую полную reset-последовательность — replay-совместимость НЕ доказана) | экземпляр EXECUTION_BLOCKED; неоднозначность задокументирована; владелец решает (re-delivery — только через ED-29 + TOBL-R1) | Outcome 3 по умолчанию [ВОПРОС ВЛАДЕЛЬЦУ ED-29 + TOBL-R1]; R §2.1 M6a/§6.2 E4/§7.4 |
+| 10 | PJ содержит переход, а is_applied/transition_for его НЕ показывают (то же окно M3a2 — вид с другой стороны; или post-reset) | реестры пусты; PJ-переход есть [ФАКТ]; разность диагностируется ТОЛЬКО совместной инспекцией §6.2 | совместная классификация E1-E6 (R §6.2): E2 → РОВНО последовательность §6.7 (реконструкция vpm.recover() ДО ack; INV-21); пост-reset (E5) → §7.1 late-ack (при E2 — та же реконструкция) | трактовка «реестры пусты ⇒ не применено»; fill_voided поверх существующего перехода; слепой reapply; ack без реконструкции | Outcome 1: fill_applied (после успешной реконструкции; late-recovery при необходимости); либо Outcome 3 при отказе/непоказуемости | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25/ED-30; PHASE 1.4]; R §6.2 E2/E5/§6.7; §12.2 сц.14a/19; §12.5 сц.8 |
+| 11 | VPM RESET: journal-append выполнен (position_reset_observation ± RESET_CLEARING в PJ), reset-мутации (_apply_reset_state) НЕ завершены (окно M6a; состояние E4) | PJ reset-записи для (rid, epoch_after) [ФАКТ manager.py:1263-1284]; при этом reset_version_anchor(rid) прежний; confirmed != "OPEN"; epoch_floor старой эпохи [ФАКТ :1286-1309 не выполнены] | ПО УМОЛЧАНИЮ: Outcome 3 — execution_blocked, сохранение доказательств, владелец; без «дочистки» VPM. ПРЕДЛОЖЕННАЯ альтернатива (до ратификации НЕ активируется): reconstruction публичным vpm.recover() — [ФАКТ] детерминированно воспроизводит _apply_reset_state БЕЗ новых reset-записей (R §7.5; ED-29 дополнен; TOBL-R1(b)) | молчаливое «догоняющее» применение reset-состояния glue; fill_voided/применения поверх неоднозначного состояния; re-delivery notice или recover()-реконструкция как «автоматические» действия (обе — ТОЛЬКО решение владельца) | экземпляр EXECUTION_BLOCKED; неоднозначность задокументирована; владелец решает (альтернативы — только через ED-29 + TOBL-R1(a)/(b)) | Outcome 3 по умолчанию [ВОПРОС ВЛАДЕЛЬЦУ ED-29 + TOBL-R1(a)/(b)]; R §2.1 M6a/§6.2 E4/§7.4/§7.5 |
 | 12 | VPM RESET ЗАВЕРШЁН (публичные признаки новой эпохи), H7.5 RESET-ack отсутствует (RK1b / api-reset) | reset_version_anchor(rid) == notice.state_version_after; confirmed == "OPEN"; epoch_floor продвинут [ФАКТ manager.py:1697-1719]; EJ: reset_cancelled отсутствует для (rid, epoch) | §7.1 late-ack: ретро-шаги 2-3 (PENDING→CANCELLED(RESET); филлы — шести-состояная инспекция §6.2) + append reset_cancelled(late) + verify (шаг 5) | дублирование vpm.on_reset (повтор — no-op+observation [ФАКТ manager.py:1129-1148]); реконструкция по памяти мимо журналов | RESET-согласованность восстановлена; расхождение → blocked | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25]; R §7.1; §12.4 сц.17 |
 | 13 | PJ недоступен или verify_continuity/verify_record падает (состояние E6) | отказ публичного чтения vpm.journal / verify-функций [ФАКТ journal.py:161-195] | Outcome 3: execution_blocked; владелец; никакой «починки» журналов | продолжение Outcome-решений без PJ-инспекции (реестры в одиночку НЕ достаточны — §6.2); молчаливое игнорирование дефекта | экземпляр EXECUTION_BLOCKED | SUPPORTED fail-closed [ФАКТ PD-13-зеркало]; R §6.5/§6.2 E6; §12.4 сц.17 |
-| 14 | Прерывание в ТОМ ЖЕ процессе (L1; исключение/прерывание glue), объекты EJ и PJ живы | оба журнала читаемы; реестры движка/VPM согласованы с журналами с точностью до окон append-before-state (§6.2) | продолжение протокола §2-§7 (K/M-точки идемпотентно возобновляемы; шести-состояное доказательство); recover() не обязателен | «притворное восстановление» из ничего; трактовка L1 как рестарта процесса; повторные apply | протокол доведён до согласованности; никаких терминальных несогласованностей без владельца | SUPPORTED (в скоупе v1); R §10.2 L1; §7.3; §12.4 сц.13 (переименован) |
+| 14 | Прерывание в ТОМ ЖЕ процессе (L1; исключение/прерывание glue), объекты EJ и PJ живы | оба журнала читаемы; реестры движка/VPM согласованы с журналами с точностью до окон append-before-state (§6.2) | продолжение протокола §2-§7 (K/M-точки идемпотентно возобновляемы; шести-состояное доказательство; при E2 — §6.7 с реконструкцией vpm.recover()); ExecutionEngine.recover() не обязателен | «притворное восстановление» из ничего; трактовка L1 как рестарта процесса; повторные apply | протокол доведён до согласованности; никаких терминальных несогласованностей без владельца | SUPPORTED (в скоупе v1); R §10.2 L1; §7.3; §12.4 сц.13 (переименован) |
 | 15 | ФАКТИЧЕСКОЕ завершение ОС-процесса и запуск нового (L3): in-memory ExecutionJournal И PositionJournal потеряны ОДНОВРЕМЕННО [ФАКТ PD-13] | журналов НЕ существует (восстанавливать нечего); никакой имитации выжившего журнала | никакого восстановления в H7.5 v1; явная фиксация потери; новый прогон требует новой конфигурации/журналов (пустых) | восстановление «с непустым журналом» (невозможно); сериализация/диск/snapshot в H7.5 (нет в v1); любая реконструкция «по памяти» | вне скоупа v1: durable-восстановление — [ОТЛОЖЕНО/DEFERRED] H7.6 | [ОТЛОЖЕНО / DEFERRED] H7.6; R §10.2 L3/§10.1; §7.3 п.6; §14 ARCH; E-T21 (переименован) |
-| 16 | Пересоздание объекта движка с РОВНО ТОЙ ЖЕ реинжекцией ExecutionJournal (L2; поддерживается предлагаемым API recover()) | реинжектированный EJ валиден (verify_record/verify_continuity); execution_config_sha256 совпадает; PJ жив (тот же процесс/объект VPM) [ПРЕДЛОЖЕНИЕ] | §7.3: recover() → EXG-1…EXG-6 → RESET-сверка (§7.1/§7.2 РОВНО один раз) → протокол §6 для FILLED-без-ack | продолжение при расхождении конфигурации (→ UNRECOVERED fail-closed §3.1 п.4); мутации до EXG-гейта | RECOVERED + EXECUTION_RECOVERY_CONSISTENCY_PASSED или fail-closed blocked | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-11; L2 в скоупе]; R §7.3/§10.2 L2; §12.4 сц.18 |
-| 17 | Существующие RESET/K2-исходы 1/2/3 (консолидация; детали §12.4 сц.12/14/16 и R §6) | Outcome 1: переход существует (реестры и/или PJ; verify якорей) / Outcome 2: перехода нет — СОВМЕСТНОЕ доказательство E1 (реестры И PJ) / Outcome 3: непоказуемо (E4/E6; mismatch; недоступность) | Outcome 1 → late fill_applied (НЕ reapply); Outcome 2 → fill_voided с доказательствами; Outcome 3 → execution_blocked; все — ДО vpm.on_reset (шаг 3 RESET-протокола) | безусловное «FILLED old-epoch → VOIDED» (снято PHASE 1.2); пустые реестры как доказательство (снято PHASE 1.3); fill_voided поверх перехода; reapply | РОВНО три исхода; RESET не перезаписывает историю применений VPM (INV-18) | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25; PHASE 1.3 §6.2]; R §5.3/§6/§6.2; §12.4 сц.12/14/16 |
+| 16 | Пересоздание объекта движка с РОВНО ТОЙ ЖЕ реинжекцией ExecutionJournal (L2; поддерживается предлагаемым API ExecutionEngine.recover()) | реинжектированный EJ валиден (verify_record/verify_continuity); execution_config_sha256 совпадает; PJ жив (тот же процесс/объект VPM) [ПРЕДЛОЖЕНИЕ] | §7.3: ExecutionEngine.recover() → EXG-1…EXG-6 → RESET-сверка (§7.1/§7.2 РОВНО один раз) → протокол §6 для FILLED-без-ack (при E2 — §6.7 с РОВНО ОДНИМ публичным vpm.recover() на сессию) | продолжение при расхождении конфигурации (→ UNRECOVERED fail-closed §3.1 п.4); мутации до EXG-гейта | RECOVERED + EXECUTION_RECOVERY_CONSISTENCY_PASSED или fail-closed blocked | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-11/ED-30; L2 в скоупе]; R §7.3/§10.2 L2; §12.4 сц.18 |
+| 17 | Существующие RESET/K2-исходы 1/2/3 (консолидация; детали §12.4 сц.12/14/16 и R §6) | Outcome 1: переход существует (E3: реестры И PJ; ИЛИ E2: переход в PJ — РОВНО после успешной реконструкции §6.7; verify якорей) / Outcome 2: перехода нет — СОВМЕСТНОЕ доказательство E1 (реестры И PJ) / Outcome 3: непоказуемо (E4/E6; mismatch; недоступность; отказ реконструкции — §9 п.15 R) | Outcome 1 → late fill_applied (НЕ reapply; при E2 — только после vpm.recover() + перепроверки); Outcome 2 → fill_voided с доказательствами; Outcome 3 → execution_blocked; все — ДО vpm.on_reset (шаг 3 RESET-протокола) | безусловное «FILLED old-epoch → VOIDED» (снято PHASE 1.2); пустые реестры как доказательство (снято PHASE 1.3); ack по PJ-записи без реконструкции (снято PHASE 1.4 — INV-21); fill_voided поверх перехода; reapply | РОВНО три исхода; RESET не перезаписывает историю применений VPM (INV-18); ack требует операционной полноты (INV-21) | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-25/ED-30; PHASE 1.3/1.4 §6.2/§6.7]; R §5.3/§6/§6.2/§6.7; §12.4 сц.12/14/16 |
+| 18 | K2a: VPM recover() УСПЕШНО реконструировал переход (E2 → РОВНО последовательность §6.7; шаги 3-4 пройдены) | recovery_status == RECOVERED [ФАКТ manager.py:274-279/1349-1351]; is_applied(rid, decision)==True; transition_for() identity-равен PJ-записи [ФАКТ manager.py:1581-1583]; applied_watermark(rid) == (S.epoch, S.ver); новые position_recovery_completed записи per rid в PJ [ФАКТ manager.py:1360-1373] | перепроверка публичных API (шаги 5-6 §6.7) → append fill_applied (recovery; FILLED→APPLIED; transition_binding из верифицированного перехода); затем advance(T)/штатное продолжение | ack БЕЗ перепроверки шагов 5-6; fill_voided; повторный apply; любая мутация VPM кроме публичного recover() | ордер FILLED→APPLIED; операционное состояние VPM согласовано с EJ; EXG-гейт §4 проходит | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-30; ВОПРОС ВЛАДЕЛЬЦУ U-20]; R §6.7/§3.3; ARCH §12.2 сц.14a |
+| 19 | K2a: VPM recover() ОТКАЗАЛ (PositionStateError — дефект журнала) | исключение от recover(); recovery_status == UNRECOVERED [ФАКТ manager.py:1345-1348]; _instances сброшены — ВСЕ экземпляры manager'а недоступны для advance/apply/on_reset [ФАКТ manager.py:302-308] | append execution_blocked для всех незавершённых филлов скоупа; сохранение доказательств; эскалация владельцу | fill_applied (ack невозможен без реконструкции — INV-21); fill_voided; второй apply; приватная мутация; автоматический повтор recover() | EXECUTION_BLOCKED для всех затронутых экземпляров до вмешательства владельца | SUPPORTED fail-closed [ФАКТ PD-13-зеркало] + [ПРЕДЛОЖЕНИЕ ED-30]; R §3.3 п.4-а/§6.5/§9 п.15; §12.5 сц.8 |
+| 20 | K2a: recovery_status НЕ RECOVERED после прохода (UNRECOVERED/RECOVERED_EMPTY/иное) | публичное свойство recovery_status != RECOVERED; RECOVERED_EMPTY невозможен при непустом PJ (дефект/несогласованность) | Outcome 3: execution_blocked с якорями инцидента; владелец | fill_applied; fill_voided; повторный проход без решения владельца; трактовка RECOVERED_EMPTY как успеха при непустом PJ | EXECUTION_BLOCKED; состояние задокументировано | SUPPORTED fail-closed + [ПРЕДЛОЖЕНИЕ ED-30]; R §6.7 шаг 4/§9 п.15 |
+| 21 | K2a: реконструкция успешна, НО якоря перехода НЕ совпали с родословной H7.5-филла (шаг 2 или шаг 6 §6.7) | recovery_status == RECOVERED, is_applied==True — НО identity-сверка PJ-перехода/transition_for против lineage филла (EVENT_ORDERING §3.3) провалилась: иной decision/epoch/price/kind | Outcome 3: execution_blocked (расхождение — инцидент, не «штатный» outcome); сохранение доказательств обоих журналов; владелец | fill_applied по чужому/несовпадающему переходу; fill_voided поверх существующего перехода; «подгонка» якорей; повторный apply | EXECUTION_BLOCKED; расхождение задокументировано в EJ | SUPPORTED fail-closed [ПРЕДЛОЖЕНИЕ ED-30]; R §6.7 шаги 2/6/§6.5; E §3.3 |
+| 22 | Несколько FILLED-без-ack ордеров РАЗНЫХ экземпляров до ОДНОГО VPM-прохода реконструкции | ≥2 незавершённых филла (rid X, rid Y), каждый в E2 (переход в PJ, реестры пусты) или E1; один manager VPM обслуживает оба rid [ФАКТ manager.py:192-197/1315-1373] | классификация ВСЕХ незавершённых филлов §6.2 → РОВНО ОДИН публичный vpm.recover() на recovery-сессию (глобально: оба rid и ВСЕ переходы реконструируются одним проходом [ФАКТ]) → перепроверка КАЖДОГО филла публичными API → пер-ордерные исходы (ack/void/blocked) | вызов recover() пер-ордерно (кардинальность — РОВНО ОДИН проход на сессию; §3.3 п.1); ack первого ордера до перепроверки остальных; fill_voided по E2-ордерам | все затронутые филлы разрешены согласованно (ack/void/blocked per E-классификация); один проход; журнал вырос на completion-записи per rid | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-30]; R §3.3 п.1/§6.2/§6.7; ARCH §12.5 сц.8/10 |
+| 23 | Повторный вызов vpm.recover() и накопление position_recovery_completed | второй (или последующий) публичный проход в той же/новой сессии | проход разрешён ТОЛЬКО по НОВЫМ доказательствам E2/E4, возникшим ПОСЛЕ завершённой сессии, ИЛИ по явному решению владельца [ПРЕДЛОЖЕНИЕ ED-30]; каждый успешный проход append-ит НОВЫЕ position_recovery_completed per rid (без dedup; журнал растёт; digest меняется [ФАКТ manager.py:1360-1373]) — записи audit-only, replay их пропускает [ФАКТ manager.py:1389-1392] | неконтролируемый recovery-цикл (повторные проходы без новых доказательств/без владельца); «профилактические» проходы; трактовка роста completion-записей как дефекта/как доказательства успеха | state-идемпотентность сохранена (полная перестройка); append-рост задокументирован; решение владельца о повторе зафиксировано | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-30; ВОПРОС ВЛАДЕЛЬЦУ U-20]; R §3.3 п.3/§6.7; [ФАКТ manager.py:1360-1373] |
+| 24 | VPM-проход реконструкции ПРЕРВАН во время replay (иное исключение, НЕ PositionStateError) | проход прерван между replay-шагами: обработчик перехватывает РОВНО PositionStateError [ФАКТ manager.py:1345] — _instances может остаться ЧАСТИЧНО перестроенным при прежнем recovery_status; публичного статуса «восстановление в процессе» НЕ существует; публичные свидетельства могут быть ПРОТИВОРЕЧИВЫ (честная фиксация) | трактовка как E6 (недоступные/противоречивые свидетельства §6.2) → Outcome 3: execution_blocked для всего скоупа; владелец; единственный кандидат-ремедиум — ОДИН повторный проход по явному решению владельца [ПРЕДЛОЖЕНИЕ ED-30] | продолжение пер-ордерных исходов по противоречивым свидетельствам; ack/void; автоматический повтор прохода; трактовка «частично RECOVERED» как успеха | EXECUTION_BLOCKED; противоречивость задокументирована; решение владельца | SUPPORTED fail-closed [ФАКТ manager.py:1345] + [ПРЕДЛОЖЕНИЕ ED-30]; R §3.3 п.4-б/§6.2 E6 |
+| 25 | M6a с ПРЕДЛОЖЕННОЙ альтернативой «реконструкция RESET публичным vpm.recover()» (ратифицированный сценарий — только после решения владельца) | владелец ратифицировал ED-29 (дополненный) с TOBL-R1(b); E4: reset-записи в PJ, reset-состояние не завершено [ФАКТ manager.py:1264-1309] | РОВНО ОДИН публичный vpm.recover() (§3.3) → перепроверка: recovery_status == RECOVERED; reset_version_anchor(rid) == notice.state_version_after; confirmed == "OPEN"; epoch_floor продвинут; synthetic decision-ключ RESET_CLEARING (читаемый из PJ-записи) экспонирован transition_for [ФАКТ manager.py:1522-1538/1590-1591] → филлы old-epoch по E1-E3/E6 над реконструированным состоянием → штатное продолжение §5.1 | реконструкция ДО ратификации; re-delivery notice (вторая полная reset-последовательность); приватная мутация; любые записи поверх неоднозначного состояния ДО успешной перепроверки | RESET-состояние детерминированно реконструировано БЕЗ новых reset-записей; протокол §5.1 продолжен; EJ-сверка §7.1 | [ПРЕДЛОЖЕНИЕ / OWNER DECISION REQUIRED] ED-29 + TOBL-R1(b); R §7.5/§3.3; [ФАКТ manager.py:1285-1309/1522-1538/1590-1591] |
+| 26 | M6a: публичные свидетельства реконструкции НЕПОЛНЫ/противоречивы (после прерванного прохода или дефекта) | reset-записи в PJ; anchor/confirmed/epoch_floor противоречат друг другу или recovery_status не RECOVERED; либо проход прерван (сц.24) | Outcome 3 (умолчание СОХРАНЕНО): execution_blocked; сохранение доказательств; владелец; НИ ОДНОЙ записи поверх | fill_applied/fill_voided для old-epoch филлов скоупа; vpm.on_reset повторно; приватная мутация; автоматическая повторная реконструкция | EXECUTION_BLOCKED до разрешения владельца | SUPPORTED fail-closed [ПРЕДЛОЖЕНИЕ ED-29/ED-30]; R §6.2 E4/E6/§6.5/§7.5 |
+| 27 | ExecutionEngine.recover() (EJ) успешен, НО VPM-реконструкция (vpm.recover()) отказала | RECOVERED (движок; реестры ордеров/филлов восстановлены); vpm.recover() → PositionStateError/UNRECOVERED/противоречивые свидетельства | Outcome 3 для всех E2/E4-филлов (ack невозможен без операционной реконструкции — INV-21); E1-филлы (доказанная неприменённость) разрешаются штатно §6.4; execution_blocked для E2/E4; владелец | ack E2-филлов без реконструкции; fill_voided E2-филлов; продолжение fill-конвейера при UNRECOVERED VPM [ФАКТ manager.py:302-308] | EJ-реестры согласованы; VPM-состояние blocked; пер-классовые исходы разделены | SUPPORTED-протокол [ПРЕДЛОЖЕНИЕ ED-30]; R §3.1/§3.3/§6.7/§9 п.15 |
+| 28 | VPM-реконструкция успешна, НО ExecutionEngine.recover() отказал (EJ дефектен — KA) | recovery_status VPM == RECOVERED (после успешного прохода); ExecutionEngine.recover() → ExecutionStateError/UNRECOVERED (дефект EJ — verify_record/verify_continuity) | Outcome 3: движок UNRECOVERED — все протокольные операции → ExecutionStateError (§3.1 п.1); эскалация владельцу; никакой имитации «работающего» движка поверх дефектного EJ | fill_applied/fill_voided из дефектного движка; продолжение конвейера; «починка» EJ | движок UNRECOVERED (fail-closed); VPM RECOVERED; владелец решает (реинжекция/диск — H7.6) | SUPPORTED fail-closed [ФАКТ PD-13-зеркало]; R §3.1/§2 KA/§10; §12.4 сц.18 |
 
-Полная сквозная детализация PHASE 1.3-случаев: мульти-инструментальность
+Полная сквозная детализация PHASE 1.3/1.4-случаев: мульти-инструментальность
 — E §1.4/§6.2; закрытое окно — E §3.1 шаг 2.0-б/§8, L §1.2/§4/§6;
-append-before-state VPM — R §1.1/§2/§6.2; RESET-окно — R §2.1 M6a/
-§7.4; уровни восстановления — R §10.2.
+append-before-state VPM и РЕКОНСТРУКЦИЯ ДО ack — R §1.1/§2/§6.2/§6.7/§3.3;
+RESET-окно и recover()-альтернатива — R §2.1 M6a/§7.4/§7.5; уровни
+восстановления — R §10.2.
 
-## 13. Архитектурные инварианты (INV-1…INV-20)
+## 13. Архитектурные инварианты (INV-1…INV-22)
 
 1. **INV-1 (permission)**: ордер/филл создаётся ТОЛЬКО при
    (allowed verdict) И (execution_enabled=True); умолчание —
@@ -1078,6 +1149,42 @@ append-before-state VPM — R §1.1/§2/§6.2; RESET-окно — R §2.1 M6a/
     violation, ордер заморожен PENDING, доказательства сохранены,
     разрешение владельца (E §3.1 шаг 2.0-б/§8; LIFECYCLE §1.2/§4/§6;
     §12.5 сц.6-7; §9 R-документа п.13).
+21. **INV-21 (PJ-переход ≠ операционная полнота; ack требует
+    реконструкции VPM; PHASE 1.4 — ED-30):** matching
+    PositionTransition в PositionJournal доказывает ТОЛЬКО факт
+    журналирования перехода (append-before-state VPM [ФАКТ
+    manager.py:995-1008/1058-1068]) и НИКОГДА не является достаточным
+    сам по себе для append H7.5 fill_applied, пока операционное
+    состояние VPM может быть незавершённым (состояние E2 — реестры
+    пусты; E4 — reset-журналирование без reset-мутаций). Ack в
+    состоянии E2 разрешён ТОЛЬКО после РОВНО семи-шаговой
+    последовательности R §6.7: детекция E2 → верификация
+    непрерывности/identity PJ → публичный `vpm.recover()` (РОВНО
+    ОДИН проход на recovery-сессию; glue-шаг) → verify
+    recovery_status == RECOVERED → verify is_applied()/transition_for()
+    экспонируют переход → verify всех якорей/watermark'ов →
+    fill_applied. Любой отказ → Outcome 3 (никакого fill_applied,
+    никакого fill_voided, никакого повторного apply, никакой
+    приватной мутации, никакой автоматической повторной
+    реконструкции). Итоговый протокол обеспечивает ОБА условия:
+    исторический переход существует и совпадает + операционное
+    состояние VPM реконструировано и верифицировано публичными API
+    (R §6.2/§6.7; §12.5 сц.8/10/18-21).
+22. **INV-22 (номенклатура и кардинальность восстановления; PHASE
+    1.4):** в нормативных шагах пакета recover() ВСЕГДА
+    квалифицирован: `ExecutionEngine.recover()` (replay СОБСТВЕННОГО
+    ExecutionJournal движка; реестры ордеров/филлов) vs
+    `VirtualPositionManager.recover()` (replay СОБСТВЕННОГО
+    PositionJournal VPM; операционное состояние позиций; выполняется
+    GLUE как протокольный шаг; движок H7.5 его НЕ вызывает —
+    BOUNDARIES §2.1); два метода НИКОГДА не смешиваются
+    (разные журналы/владельцы/роли — R §3.1 п.5/§3.3). VPM-проход —
+    ГЛОБАЛЬНЫЙ (все rid/все переходы одним проходом [ФАКТ
+    manager.py:1315-1373]), РОВНО ОДИН на recovery-сессию, НЕ
+    per-order; повторы — только по новым доказательствам E2/E4 или
+    решению владельца (recovery-цикл запрещён; каждый успешный
+    проход append-ит НОВЫЕ position_recovery_completed per rid [ФАКТ
+    manager.py:1360-1373]); «профилактические» проходы запрещены.
 
 ## 14. Явные не-цели (исключения)
 
@@ -1123,6 +1230,10 @@ append-before-state VPM — R §1.1/§2/§6.2; RESET-окно — R §2.1 M6a/
 | EXECUTION_WINDOW_EXPIRED | причина отмены: следующее accepted-событие не квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха); отмена ДО advance; **ТОЛЬКО при ОТКРЫТОМ окне (PHASE 1.3): УЖЕ ЗАКРЫТОЕ окно — НЕ эта причина (и вообще НЕ отмена): fail-closed execution_blocked (INV-20) | ED-27; L §4; E §3.1 шаг 2.0-б [ПРЕДЛОЖЕНИЕ] |
 | УЖЕ ЗАКРЫТОЕ окно (already-closed window) | PENDING-ордер, чей signal-якорь != confirmed watermark (пережил advance — INV-17b-нарушение/дефект glue): НЕ штатное истечение; НЕТ fill, НЕТ отмены — execution_blocked + сохранение доказательств + владелец | PHASE 1.3; E §3.1 шаг 2.0-б/§8; L §1.2; INV-20; ARCH §12.5 сц.7 [ПРЕДЛОЖЕНИЕ] |
 | Окно append-before-state VPM | меж-шаговое окно внутри vpm.apply/on_reset: journal-append завершён, ephemeral-мутации не завершены — переход в PJ при пустых реестрах (is_applied()==False/transition_for()==None НИЧЕГО не доказывают); шести-состояное доказательство R §6.2 | PHASE 1.3; [ФАКТ manager.py:995-1008/1058-1068 (apply); :1263-1309 (RESET)]; R §2 M3a2/M6a; INV-15 [ПРЕДЛОЖЕНИЕ] |
+| K2a-реконструкция (семи-шаговая последовательность) | РОВНО семь шагов §6.7 (ED-30; PHASE 1.4): детекция E2 → verify PJ/identity → публичный vpm.recover() → verify recovery_status == RECOVERED → verify is_applied/transition_for → verify якорей/watermark'ов → fill_applied; любой отказ → Outcome 3; matching PJ-переход — необходимое, но НЕ достаточное условие ack (INV-21) | PHASE 1.4; R §6.7 [ПРЕДЛОЖЕНИЕ ED-30; ВОПРОС ВЛАДЕЛЬЦУ] |
+| Recovery-сессия | РОВНО ОДИН публичный VPM-проход vpm.recover() на сессию (глобальный: все rid/все переходы; НЕ per-order); порядок: ExecutionEngine.recover() → классификация §6.2 → VPM-проход (при E2/E4) → перепроверка публичных API → EXG-гейт → пер-ордерные исходы; повторы — только по новым доказательствам/решению владельца | PHASE 1.4; R §3.3 [ПРЕДЛОЖЕНИЕ ED-30; INV-22] |
+| VPM recovery-completed записи | position_recovery_completed — audit-only PJ-записи per rid {digest_anchor, recovered_records, recovery_status}, append-имые КАЖДЫМ успешным VPM-проходом (без dedup — повторные проходы накапливают записи; replay их пропускает); НЕ трактуются как per-order/per-rid статус завершения | [ФАКТ manager.py:1360-1373/1389-1392]; R §3.3 |
+| M6a-реконструкция (recover()-альтернатива) | ПРЕДЛОЖЕННАЯ альтернатива умолчанию Outcome 3 для E4: публичный vpm.recover() детерминированно воспроизводит _apply_reset_state из position_reset_observation ± RESET_CLEARING БЕЗ новых reset-записей (в отличие от re-delivery); активируется ТОЛЬКО после ратификации владельцем + TOBL-R1(b) | PHASE 1.4; R §7.5 [ПРЕДЛОЖЕНИЕ ED-29 дополнен; ВОПРОС ВЛАДЕЛЬЦУ] |
 | Композиционный контракт (ED-28) | предложение «один инструмент на runtime_instance_id» (портфель = несколько rid, каждый со своим watermark'ом/окном); мульти-инструментальный FILL в одном rid [БЛОКИРОВАНО]; ратификация владельцем обязательна | PHASE 1.3; E §1.4; INV-19 [ПРЕДЛОЖЕНИЕ; ВОПРОС ВЛАДЕЛЬЦУ] |
 | Уровни восстановления L1/L2/L3 | L1 — прерывание в том же процессе (журналы живы; в скоупе); L2 — пересоздание движка с реинжекцией журнала (в скоупе [ПРЕДЛОЖЕНИЕ]); L3 — рестарт ОС-процесса (in-memory журналы потеряны; [ОТЛОЖЕНО/DEFERRED] H7.6) | PHASE 1.3 Correction D; R §10.2/§7.3; §12.5 сц.14-16 |
 | fill-before-advance | инвариант INV-4 | E §1 |

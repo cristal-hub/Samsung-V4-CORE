@@ -1,14 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.4: VPM RECOVERY RECONSTRUCTION AND ACKNOWLEDGEMENT ORDER)
 # EVENT_ORDERING_AND_VPM_INTEGRATION — ПОРЯДОК СОБЫТИЙ S/T, WATERMARK VPM, ГИПОТЕЗА H5
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
-`44c1bf72…` — коммит интеграции владельцем PHASE 1.2; дед `44c1bf7…` →
-`d4c3f05…` = только 9 файлов пакета PHASE 1.2, ни один принятый файл
+**База:** `31b9932abf5e1eac323bdcef4d5aef84d8179340` (main; родитель
+`d4c3f057…` — коммит интеграции владельцем PHASE 1.3; дед `d4c3f05…` →
+`31b9932…` = только 9 файлов пакета PHASE 1.3, ни один принятый файл
 не изменён — все [ФАКТ] действительны без переинспекции; ключевые
 [ФАКТ] настоящего документа (manager.py/journal.py/events.py/
 dispatcher.py/bar_source.py/event_loop.py) пере-верифицированы на
-`d4c3f05…`).
+`31b9932…`).
 **Статус:** протокол PD-20 (advance-only; CORRECTION-2) и все
 watermark-контракты VPM — [ФАКТ] и НЕ ослабляются. FILL-режим
 [ПРЕДЛОЖЕНИЕ/PROPOSED ED-15] — надстройка glue-протокола. Гипотеза H5
@@ -61,6 +61,17 @@ PENDING-ордера, ордер пережил advance — нарушение I
 EXECUTION_WINDOW_EXPIRED — «отмена до advance» была бы ложью
 (§3.1 шаг 2.0 пере-формулирован; §8; LIFECYCLE §4/§6; ARCHITECTURE
 §12.5 сц.6-7; INV-20).
+**PHASE 1.4 (VPM RECOVERY CORRECTIONS):** (а) канонический конвейер
+§3 НЕ изменён (fill-before-advance, окно, PD-20 — без исключений);
+(б) verify-лист якорей §3.3 дополнен обязательным предусловием для
+состояния E2 (переход только в PJ — окно append-before-state VPM):
+верификация якорей И append fill_applied выполняются РОВНО ПОСЛЕ
+успешной реконструкции операционного состояния VPM публичным
+`vpm.recover()` (РОВНО ОДИН проход на recovery-сессию; glue-шаг;
+R §6.7 — ED-30; INV-21; ARCH §12.5 сц.18-24); (в) §9 дополнен
+интеграционными тестами E-T24 (K2a-реконструкция), E-T25
+(M6a recover()-альтернатива) и E-T26 (номенклатура/кардинальность
+восстановления); все [ФАКТ] — по базлайну `31b9932…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -453,6 +464,18 @@ FILL-конвейер — надстройка glue (гейт окна и шаг
 (fail-closed; R §6.5 Outcome 3). Предварительный фильтр —
 `is_applied(rid, decision_sha256)` [ФАКТ]: True до confirm → конфликт
 применения (протокол); False после успешного apply → дефект glue.
+**PHASE 1.4 (ED-30; R §6.7; INV-21):** если состояние — E2 (переход
+ТОЛЬКО в PJ; is_applied()==False/transition_for()==None — окно
+append-before-state VPM [ФАКТ manager.py:995-1008/1058-1068]), то
+верификация якорей по настоящему листу И append fill_applied
+выполняются РОВНО ПОСЛЕ успешной реконструкции операционного
+состояния VPM публичным `vpm.recover()` (РОВНО ОДИН проход на
+recovery-сессию — R §3.3; glue-шаг) И повторной верификации
+(recovery_status == RECOVERED; is_applied==True;
+transition_for identity-равен PJ-записи; applied_watermark ==
+(S.epoch, S.state_version_after)). Matching PJ-переход — НЕОБХОДИМОЕ,
+но НЕ достаточное условие ack; отказ реконструкции → Outcome 3
+(R §9 п.15). При E3 (реестры полны) — штатный лист без реконструкции.
 
 ## 4. Интеграция Reader (H.7.0)
 
@@ -738,7 +761,7 @@ watermark нет») — НЕВЕРНО и снято настоящей корр
 | E-T7 | Негатив: advance-до-филла; apply-после-advance | §8 |
 | E-T8 | Мульти-инстанс: 2 rid, чередование M(h) | §6 |
 | E-T9 | RESET при outstanding-ордере / при FILLED-не-apply | R §5-§7; сценарии 14-19 |
-| E-T10 | Точки сбоя K0-K3/K2a + восстановление (L1 §10.2 R-документа; PHASE 1.3: +M3a2 окно append-before-state) | R §2; ARCH §12.5 сц.8-10 |
+| E-T10 | Точки сбоя K0-K3/K2a + восстановление (L1 §10.2 R-документа; PHASE 1.3: +M3a2 окно append-before-state; PHASE 1.4: K2a — РОВНО последовательность §6.7 с реконструкцией vpm.recover() ДО ack) | R §2/§3.3/§6.7; ARCH §12.5 сц.8-10/18-24 |
 | E-T11 | H5 singleton-run TOBL-H5-1…9 (жёсткий гейт; PHASE 1.2: +TOBL-H5-9 окно) | §5.7-§5.8 |
 | E-T12 | Не-accepted бар → skip-политика (и альтернатива cancel) | ED-6 |
 | E-T13 | Ценовые отказы → ORDER_CANCELLED, без fallback | ED-8; P §4 |
@@ -747,8 +770,11 @@ watermark нет») — НЕВЕРНО и снято настоящей корр
 | E-T16 | execution_enabled=False: сквозной порядок | ED-18; сценарий 21 |
 | E-T17 (PHASE 1.1) | Позиционный handoff: свежий/устаревший/отсутствующий/неоднозначный снимок; policy-сверка | ED-21; ARCH §4.7; сценарии 1-9 |
 | E-T18 (PHASE 1.1) | Реконструкция входов: recovery_inputs полны/неполны/искажены; Option B-резолвер согласен/расходится/недоступен | ED-22; R §8; сценарии 10-13 |
-| E-T19 (PHASE 1.1) | Окно K2 + RESET: РОВНО три исхода (Outcome 1/2/3); late-ack ветки §7.1/§7.2 | ED-25; R §6-§7; сценарии 15-19 |
+| E-T19 (PHASE 1.1; дополнен PHASE 1.4) | Окно K2 + RESET: РОВНО три исхода (Outcome 1/2/3; Outcome 1 в E2 — ТОЛЬКО после реконструкции vpm.recover() §6.7); late-ack ветки §7.1/§7.2 | ED-25/ED-30; R §6-§7; сценарии 15-19; ARCH §12.5 сц.17-26 |
 | E-T20 (PHASE 1.1) | BarEvidence: полный payload / голый anchor / чужой payload / пропущенный open / чужая эпоха | ED-23; P §1.4; сценарии 22-24 |
 | E-T21 (PHASE 1.1; переименован PHASE 1.3) | **Восстановление при пересоздании движка с реинжекцией непустого EJ (тот же процесс; НЕ рестарт ОС-процесса — Correction D)**: recover + EXG + RESET-сверка §7.3 | R §7.3/§10; сценарий 18; ARCH §12.5 сц.14-16 |
 | E-T22 (PHASE 1.1) | Частичная доставка батча и детерминированный replay (интерфейс TOBL-H5-7/8) | E §5.7 |
 | E-T23 (PHASE 1.2) | Окно исполнения ED-27 сквозно: (a) S→T-соседние: fill+apply до advance(T); (b) S→тик→T: cancel(EXECUTION_WINDOW_EXPIRED) до advance(тика); (c) S→U1→U2→T: ордер отменён на U1, T ничего не заполняет; (d) watermark-трассировка §3.1.1 побитово в run(batch)-post-pass и interleaved (TOBL-H5-9); (e) негатив: PENDING-ордер, переживший advance → execution_blocked (НЕ cancel, НЕ fill); **PHASE 1.3:** (f) S_A → BAR_CLOSED_B → BAR_CLOSED_A: отмена ордера A на B; второй outstanding-ордер не создаётся; BAR_CLOSED_A не заполняет старый ордер; (g) скоуп окна per rid: ≤1 outstanding на rid в любой момент (ED-28-негативы) | §1.2-§1.4; §3.1.1; E §5.8; ARCH §12.4 сценарии 1-3/8; ARCH §12.5 сц.2-7 |
+| E-T24 (PHASE 1.4) | K2a-реконструкция (ED-30; R §6.7): (a) E2 → РОВНО семи-шаговая последовательность → fill_applied после перепроверки; (b) отказ vpm.recover() (PositionStateError) → Outcome 3 для всего скоупа; (c) recovery_status != RECOVERED → Outcome 3; (d) реконструкция успешна, якоря не совпали → Outcome 3; (e) несколько FILLED-без-ack разных rid → РОВНО ОДИН глобальный проход → пер-ордерные исходы; (f) повторный проход → только по новым доказательствам/владельцу; (g) прерванный проход → E6 → Outcome 3; (h) оба recover() разных журналов: EJ-успех+VPM-отказ и наоборот → fail-closed разделение исходов | R §3.3/§6.7/§9 п.15; ARCH §12.5 сц.8/10/18-28; INV-21/22 |
+| E-T25 (PHASE 1.4) | M6a-реконструкция (ED-29 дополнен; R §7.5): (a) ДО ратификации — Outcome 3 по умолчанию; (b) ПОСЛЕ ратификации (owner-approved) — РОВНО ОДИН vpm.recover() → перепроверка публичных признаков RESET → филлы по E1-E3/E6; (c) TOBL-R1(b): реконструированное состояние == побитово-ожидаемому post-reset на публичных API; второй on_reset — no-op+observation; никаких дубликатов synthetic decision-ключей | R §7.5/§6.2 E4; ARCH §12.5 сц.25-26 |
+| E-T26 (PHASE 1.4) | Номенклатура/кардинальность восстановления (INV-22): все нормативные шаги/записи журналов квалифицируют recover(); per-order вызов vpm.recover() — негатив (запрещён); «профилактический» проход — негатив; completion-записи не трактуются как per-order статус | R §3.1 п.5/§3.3; ARCH §12.5 сц.22-23; INV-22 |

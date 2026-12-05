@@ -1,10 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.4: VPM RECOVERY RECONSTRUCTION AND ACKNOWLEDGEMENT ORDER)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
-`44c1bf72…` — интеграция PHASE 1.2; все [ФАКТ] действительны без
-переинспекции; ключевые [ФАКТ] пере-верифицированы на `d4c3f05…`).
+**База:** `31b9932abf5e1eac323bdcef4d5aef84d8179340` (main; родитель
+`d4c3f057…` — интеграция PHASE 1.3; все [ФАКТ] действительны без
+переинспекции; ключевые [ФАКТ] пере-верифицированы на `31b9932…`).
 **Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
 реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
@@ -37,7 +37,16 @@ watermark VPM не имеет измерения инструмента [ФАК�
 1068]) означает, что пустые реестры РОВНО НЕ доказывают
 неприменение (R §6.2 — шести-состояный протокол доказательств;
 INV-15 пере-формулирован).
-Все ссылки [ФАКТ] — по базлайну `d4c3f05…`.
+**PHASE 1.4 (VPM RECOVERY CORRECTIONS):** переход FILLED→APPLIED в
+состоянии E2 (переход только в PJ; реестры пусты — окно
+append-before-state VPM) требует РОВНО семи-шаговой последовательности
+K2a-реконструкции (R §6.7; ED-30; INV-21): verify PJ/identity →
+публичный `vpm.recover()` (РОВНО ОДИН проход на recovery-сессию;
+glue-шаг — движок его НЕ вызывает) → verify recovery_status ==
+RECOVERED → verify is_applied/transition_for → verify якорей/
+watermark'ов → ТОЛЬКО ТОГДА fill_applied; отказ → Outcome 3;
+никакого ack по PJ-записи в одиночку. §2.2 дополнен.
+Все ссылки [ФАКТ] — по базлайну `31b9932…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -123,6 +132,16 @@ PENDING — невозможно (создание филла = переход �
   confirm того же fill_sha256 с РОВНО тем же transition_binding —
   идемпотентный no-op (возврат существующей записи; зеркала: OD-4
   dedup [ФАКТ H7.4 IDEMPOTENCY §1.1], PD-17 diag-dedup [ФАКТ]).
+  **PHASE 1.4 (ED-30; R §6.7; INV-21):** в состоянии E2 (переход
+  только в PJ; реестры пусты — окно append-before-state VPM
+  [ФАКТ manager.py:995-1008/1058-1068]) верификация дополнена
+  ОБЯЗАТЕЛЬНОЙ РЕКОНСТРУКЦИЕЙ операционного состояния VPM публичным
+  `vpm.recover()` (РОВНО ОДИН проход на recovery-сессию; glue-шаг;
+  R §3.3) ДО append fill_applied: после прохода — recovery_status ==
+  RECOVERED, is_applied()==True, transition_for() identity-равен
+  PJ-записи, applied_watermark согласован; отказ любого шага →
+  Outcome 3 (никакого fill_applied/fill_voided/повторного apply).
+  Matching PJ-переход — необходимое, но НЕ достаточное условие ack.
 * Согласование двух гарантий — протокол двух журналов
   (`RECOVERY_AND_RESET_PROTOCOL.md` §1/§4).
 
