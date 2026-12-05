@@ -1,41 +1,68 @@
-# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY) - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY) - SHA256_MANIFEST
 # Checksums of the H7.5 Virtual Execution Engine architecture package
 # (DOCUMENTATION ONLY / ARCHITECTURE ONLY - zero code, zero tests).
 # Baseline: repository cristal-hub/Samsung-V4-CORE, branch main,
-# commit 44c1bf72d2e96384754138ad12c4e757d4e3f5cb (= owner integration
-# of the H7.5 PHASE 1.1 package; parent 904593999c6dc6e9f2df4c1a3b8e091d12ac6f72
-# = owner integration of PHASE 1; parent b111f384b1f95bef523d1d44a89f7aceb0d3b6fb
-# = PHASE 1 baseline). Diff 9045939..44c1bf7 = exactly the 9 files of this
-# package; no accepted file changed, therefore every [UPSTREAM FACT] citation
-# verified at PHASE 1 remains valid at 44c1bf7 (re-verified).
+# commit d4c3f05797d041fa2c70c51678498e69d31d6bb6 (= owner integration
+# of the H7.5 PHASE 1.2 package; parent 44c1bf72d2e96384754138ad12c4e757d4e3f5cb
+# = owner integration of PHASE 1.1; grandparent 904593999c6dc6e9f2df4c1a3b8e091d12ac6f72
+# = owner integration of PHASE 1). Diff 44c1bf7..d4c3f05 = exactly the 9
+# files of the PHASE 1.2 package; no accepted file changed, therefore every
+# [UPSTREAM FACT] citation verified at PHASE 1/1.1/1.2 remains valid at
+# d4c3f05 (re-verified for manager.py/journal.py/events.py/dispatcher.py/
+# bar_source.py/event_loop.py).
 # Entries: SHA-256 of every delivered document EXCEPT this manifest
 # itself; repository-relative paths; no missing entries, no duplicates.
 # All package dates: 2026-12-05. Historical dates inside cited source
 # evidence are preserved verbatim.
-# PHASE 1.2 corrections covered by this package:
-#   A - Event ordering and VPM watermark: execution-window policy
-#       (T = exactly the next accepted event after S; cancel-before-advance;
-#       EXECUTION_WINDOW_EXPIRED; INV-17a/17b; arbitrary delayed execution
-#       BLOCKED for v1) (EVENT_ORDERING 1.2-1.3/3.1/3.1.1/5.8; ED-27; U-17)
-#   B - Price-time consistency: ED-7 scoped to price provenance only;
-#       price_time/time_policy exclusively ED-24/U-14; explicit consequence
-#       of non-ratification (EXECUTION_PRICE_POLICY 2.3/7.3)
-#   C - RESET/K2 consistency: section 5.3 re-formulated (no blanket
-#       FILLED-old-epoch -> VOIDED; five separate states; RESET never
-#       overwrites VPM application history - INV-18); full crash matrix of
-#       the six named mutation points (RECOVERY 2.1/3.2/5.3/5.4/6.6)
-#   D - Cross-document consistency sweep of all 9 files + PHASE 1.2
-#       scenario matrix 1-26 (ARCHITECTURE 12.4) + TOBL-H5-9 window gate
-#       (ED-26 extended; singleton-run hypothesis still UNPROVEN/BLOCKED).
-# PHASE 1.1 corrections remain covered (ED-21..ED-26) and preserved.
-# Protected files (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1,
-# H7.4 packages) are NOT included in this archive: the package contains
-# ONLY the SAMSUNG_V4_STAGE_H7_5/ directory.
-2ddb56675ae3e55c0bcb58c05c4dce964970357df7c716c0ffc489f4899920f4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/ARCHITECTURE_H7_5.md
-4085ff8f865aa5cf18e7dafb18383ac09b524f687a394e3d05dbd2219ab02d45  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/BOUNDARIES_AND_DEPENDENCIES.md
-2672206d991201b8ceae4770d9eb52d4286a771406d9e13ee18d55e4481152e9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EVENT_ORDERING_AND_VPM_INTEGRATION.md
-6439b03a19fc1b375377a1010a2eb1c4935df0caaaffa5ed1172ffa7cc434878  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EXECUTION_PRICE_POLICY.md
-455f16c56423f0017091aad19928501631bc3df8dc7b3a271b05b4f6a5d5e2dd  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
-532460753d50ccef2474e472bcfbf777a826d94b8cd1f396ca7f64678455dc15  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
-27cae38607bc5281b2ca6e2085d8abeb730c51adc601e0f58b8210714f132e0d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/RECOVERY_AND_RESET_PROTOCOL.md
-3451e5344548d55437f16935ffb820693fdf89ca367c6f49d20f91aab8b198a5  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/VIRTUAL_ORDER_LIFECYCLE.md
+# PHASE 1.3 corrections covered by this package:
+#   A - Multi-instrument / execution-window contradiction: VPM watermark
+#       has NO instrument dimension (advance(rid, epoch, version); window
+#       scoped to rid; at most ONE outstanding order per rid; one
+#       BAR_CLOSED carries exactly one instrument_id and qualifies at
+#       most ONE order; former §6.2 multi-qualify claim REMOVED;
+#       multi-instrument FILL within one rid BLOCKED (outcome B);
+#       composition contract "one instrument per runtime_instance_id"
+#       PROPOSED ED-28 / OWNER DECISION REQUIRED - not silently chosen)
+#       (EVENT_ORDERING 1.2/1.4/6.2; LIFECYCLE 1.1/1.2/5.6; ED-5
+#       re-formulated; ARCHITECTURE 7/12.5/13 INV-19; BOUNDARIES 5 F-A1)
+#   B - Closed watermark is NOT a normal cancellation: normal expiry
+#       (EXECUTION_WINDOW_EXPIRED) ONLY with the window open (confirmed
+#       == S anchor exactly) and BEFORE advance; already-closed window
+#       (INV-17b violation) = protocol defect -> execution_blocked,
+#       evidence preserved, owner resolution; NO retroactive
+#       cancellation, NO fill (EVENT_ORDERING 3.1 step 2.0-a/2.0-b/8;
+#       LIFECYCLE 1.2/4/6; ARCHITECTURE 12.5 cases 6-7; INV-20)
+#   C - VPM append-before-state failure window: PositionJournal append
+#       precedes ephemeral registry mutation in _apply_opened/
+#       _apply_closed [FACT manager.py:995-1008/1058-1068] and on the
+#       VPM RESET path [FACT manager.py:1263-1309]; is_applied()==False/
+#       transition_for()==None NEVER prove non-application (pre-reset
+#       rule of PHASE 1.2 REMOVED); six-state joint evidence protocol
+#       (registries AND PJ) - R 6.2; new crash points K2a/M3a2/M6a;
+#       matching PJ transition NEVER treated as non-application;
+#       fill_voided NEVER written over an existing/ambiguous transition;
+#       outcome 3 default for the RESET window (ED-29/TOBL-R1 - owner)
+#       (RECOVERY 1.1/2/3.2/6/7.4/9; LIFECYCLE 1.3/7; ARCHITECTURE 9/10/
+#       12.2 14a/12.5 8-11; INV-15 re-formulated)
+#   D - In-memory journal and process-restart language: exactly three
+#       recovery levels - L1 same-process interruption (in scope), L2
+#       engine-object recreation with journal re-injection (in scope,
+#       PROPOSED), L3 OS process restart (in-memory journals lost;
+#       recovery DEFERRED to H7.6); misleading "crash/restart of
+#       process" wording replaced (RECOVERY 6.1/7.3/10.2; E-T21
+#       renamed; ARCHITECTURE 12.5 cases 14-16)
+#   Cross-document consistency sweep of all 9 files + PHASE 1.3 scenario
+#       matrix (ARCHITECTURE 12.5, 17 cases in the required format).
+# PHASE 1.1/1.2 corrections remain covered (ED-21..ED-27; TOBL-H5-1..9;
+# U-2/U-11..U-19) and preserved. New owner decisions: U-18 (ED-28),
+# U-19 (ED-29). Protected files (Stage A, H2, H3, H5, H6, H7.0, H7.1,
+# H7.2.5, H7.3.1, H7.4 packages) are NOT included in this archive: the
+# package contains ONLY the SAMSUNG_V4_STAGE_H7_5/ directory.
+bb09540a6881fed5997592d81f06893ad6f3d62f3119175e68c936571a081141  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/ARCHITECTURE_H7_5.md
+37b94c38741070bb48f2f311bd68c03324d325422f228769b19ea771927d3a88  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/BOUNDARIES_AND_DEPENDENCIES.md
+bf5273f9204dc21e9811760c21a0e86aaaa9bb2d90ac5aaa7acdda441049146d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EVENT_ORDERING_AND_VPM_INTEGRATION.md
+c9e53196d2f9b34b3efcee54c2d47e37fd1a4f1eba036c296cdf14fa6fe1a50e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EXECUTION_PRICE_POLICY.md
+a37baf570f9297703dd3453621657fad14a93a9ef33e40e921583125c1434cb3  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
+cd6e2c0f3ef7740fa42d841632398a3d6129929d9dc997fcb09e14149ce2dff7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
+e7f48ffe96d508f778e7fc2b45b60bc0897e783a774f1576dabed695c3458011  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/RECOVERY_AND_RESET_PROTOCOL.md
+0634372602ce404cf0259380c2e5a45d9ec6e8ef78f9fa2a5db1738019a8b489  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/VIRTUAL_ORDER_LIFECYCLE.md

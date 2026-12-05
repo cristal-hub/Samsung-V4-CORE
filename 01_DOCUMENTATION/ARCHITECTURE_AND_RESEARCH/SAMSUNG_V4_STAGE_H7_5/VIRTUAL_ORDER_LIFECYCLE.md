@@ -1,10 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
-`9045939…` — коммит интеграции PHASE 1.1; все [ФАКТ] действительны
-без переинспекции).
+**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
+`44c1bf72…` — интеграция PHASE 1.2; все [ФАКТ] действительны без
+переинспекции; ключевые [ФАКТ] пере-верифицированы на `d4c3f05…`).
 **Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
 реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
@@ -22,7 +22,22 @@ recovery_inputs (ED-22; R §8).
 EXECUTION_WINDOW_EXPIRED (§4); (б) §1.3 согласован с пере-формулированным
 R §5.3: VOIDED — только Outcome 2; (в) pre-flight §6 пополнен
 проверкой окна (п.4).
-Все ссылки [ФАКТ] — по базлайну `44c1bf7…`.
+**PHASE 1.3 (CORRECTIONS A/B/C):** (а) кардинальность усилена:
+НЕ БОЛЕЕ ОДНОГО outstanding-ордера на rid (ЛЮБОГО инструмента) —
+watermark VPM не имеет измерения инструмента [ФАКТ manager.py:432-
+433/1709-1719], окно ED-27 действует в скоупе rid (E §1.4; ED-5
+пере-формулирован; ED-28 — композиционный контракт [ВОПРОС ВЛАДЕЛЬЦУ]);
+(б) ШТАТНОЕ истечение окна (EXECUTION_WINDOW_EXPIRED) строго
+ограничено открытым окном: УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) —
+НЕ отмена, а дефект протокола → execution_blocked (§4 примечание;
+§6 п.4 пере-формулирован; E §3.1 шаг 2.0-б; INV-20); (в) доказательство
+неприменённости для VOIDED усилено: реестры VPM И PositionJournal
+(публичное чтение glue) СОВМЕСТНО — append-before-state окно VPM
+(переход в PJ до мутации реестров [ФАКТ manager.py:995-1008/1058-
+1068]) означает, что пустые реестры РОВНО НЕ доказывают
+неприменение (R §6.2 — шести-состояный протокол доказательств;
+INV-15 пере-формулирован).
+Все ссылки [ФАКТ] — по базлайну `d4c3f05…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -33,7 +48,7 @@ R §5.3: VOIDED — только Outcome 2; (в) pre-flight §6 пополнен
 
 | Состояние | Смысл | Терминальное? |
 |---|---|---|
-| PENDING | ордер создан; ОКНО ИСПОЛНЕНИЯ открыто (ED-27): ожидает РОВНО следующее accepted-событие потока rid — оно заполняет (если квалифицирует) или отменяет ордер ДО своего advance; PENDING не переживает ни одного подтверждённого accepted-события | нет |
+| PENDING | ордер создан; ОКНО ИСПОЛНЕНИЯ открыто (ED-27): ожидает РОВНО следующее accepted-событие потока rid — оно заполняет (если квалифицирует) или отменяет ордер ДО своего advance; PENDING не переживает ни одного подтверждённого accepted-события. Скоуп (PHASE 1.3): окно действует НА ВЕСЬ rid (watermark без измерения инструмента — E §1.4) ⇒ не более ОДНОГО PENDING-ордера на rid в любой момент | нет |
 | FILLED | полный филл создан (fill_created в журнале); ожидает применения к VPM | нет (единственный исход — APPLIED) |
 | APPLIED | филл применён к VPM; transition-якоря зафиксированы (fill_applied) | ДА |
 | CANCELLED | ордер отменён до создания филла; причина — из CANCELLATION_REASONS | ДА |
@@ -43,7 +58,8 @@ R §5.3: VOIDED — только Outcome 2; (в) pre-flight §6 пополнен
 | Из | В | Условие | Журнальная запись | Статус |
 |---|---|---|---|---|
 | PENDING | FILLED | наступило ОКНО исполнения (ED-27: следующее accepted-событие после S): событие квалифицирует; provider дал валидные доказательства цены; pre-flight пройден (ED-20) | `fill_created` | разрешён |
-| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / EXECUTION_WINDOW_EXPIRED [ПРЕДЛОЖЕНИЕ ED-27] / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED); все cancel-ветки выполняются ДО advance window-события | `order_cancelled` | разрешён |
+| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / EXECUTION_WINDOW_EXPIRED [ПРЕДЛОЖЕНИЕ ED-27; ТОЛЬКО при ОТКРЫТОМ окне — см. примечание §4 PHASE 1.3] / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED); все cancel-ветки выполняются ДО advance window-события. **PHASE 1.3:** УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ даёт перехода в CANCELLED — см. строку ниже | `order_cancelled` | разрешён |
+| PENDING | PENDING (заморожен; БЕЗ перехода в CANCELLED) | УЖЕ ЗАКРЫТОЕ окно обнаружено при разрешении ордера (confirmed_watermark(rid) != (S_O.epoch, S_O.state_version_after)): нарушение INV-17b — дефект протокола, НЕ штатное истечение; НЕТ fill, НЕТ ретроспективной отмены; append execution_blocked + execution_protocol_violation; исполнение экземпляра блокируется до разрешения владельца; ордер остаётся PENDING (доказательства сохранены) | `execution_blocked`; `execution_protocol_violation` | разрешён (fail-closed; E §3.1 шаг 2.0-б; E §8; ARCHITECTURE §12.5 сц.7; INV-20) |
 | FILLED | APPLIED | vpm.apply() успешен (state-changing transition); якоря верифицированы | `fill_applied` | разрешён |
 | FILLED | * | любой иной переход | — | ЗАПРЕЩЁН (см. §1.3 — особый случай fill_voided) |
 | APPLIED | * | любой переход | — | ЗАПРЕЩЁН |
@@ -61,9 +77,15 @@ R §5.3: VOIDED — только Outcome 2; (в) pre-flight §6 пополнен
 ED-25): автомат ордера НЕ расширяется — переход FILLED→CANCELLED НЕ
 вводится; филл получает служебный терминальный статус VOIDED (запись
 `fill_voided`) ТОЛЬКО ПОСЛЕ ВЕРИФИЦИРОВАННОЙ НЕПРИМЕНЁННОСТИ по
-протоколу трёх исходов (R §6: инспекция is_applied()/transition_for(),
-а после VPM-reset — PJ-инспекция glue; РОВНО три исхода; Outcome 3 →
-execution_blocked БЕЗ вуалирования), ордер ЗАМОРАЖИВАЕТСЯ в FILLED
+протоколу трёх исходов (R §6; **PHASE 1.3:** инспекция
+is_applied()/transition_for() РОВНО НЕ достаточна — append-before-state
+окно VPM: переход может быть в PJ при пустых реестрах [ФАКТ
+manager.py:995-1008/1058-1068]; обязательна СОВМЕСТНАЯ инспекция
+реестров И PositionJournal (публичное чтение glue) по шести-состояному
+протоколу доказательств R §6.2; РОВНО три исхода; Outcome 3 →
+execution_blocked БЕЗ вуалирования; никакой записи fill_voided поверх
+существующего/неоднозначного PositionTransition), ордер ЗАМОРАЖИВАЕТСЯ
+в FILLED
 (структурно мёртв: применение блокировано реестром voided-филлов и,
 после RESET, эпохальными проверками). Это честный fail-closed:
 состояние «филл создан, но неприменим» невозможно замолчать — оно
@@ -127,7 +149,7 @@ replay'ем (PD-13-зеркало).
 | Reason | Триггер | Кто инициирует | Записи | Ссылка |
 |---|---|---|---|---|
 | RESET | ResetNotice экземпляра (шаг 2 RESET-протокола — до vpm.on_reset) | движок (по notice) | order_cancelled + reset_cancelled (сводная) | R §5; [ФАКТ DC-8 RESET-правило] |
-| EXECUTION_WINDOW_EXPIRED | **[ПРЕДЛОЖЕНИЕ ED-27, PHASE 1.2]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a) | движок | order_cancelled | E §1.3; P §2.2/§4 |
+| EXECUTION_WINDOW_EXPIRED | **[ПРЕДЛОЖЕНИЕ ED-27; скоуп сужен PHASE 1.3]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a). **ТОЛЬКО при ОТКРЫТОМ окне** (confirmed_watermark(rid) == (S_O.epoch, S_O.state_version_after) РОВНО): УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ является этим (или любым другим) основанием отмены — это дефект протокола (нарушение INV-17b): НЕТ отмены, НЕТ fill → execution_blocked + execution_protocol_violation, ордер заморожен PENDING, владелец (E §3.1 шаг 2.0-б/§8; INV-20; ARCH §12.5 сц.6-7) | движок | order_cancelled (штатное истечение) / execution_blocked (закрытое окно) | E §1.3/§3.1; P §2.2/§4 |
 | PRICE_EVIDENCE_UNAVAILABLE | provider не дал доказательств цены на допустимом баре (отказ/отсутствие) | движок | order_cancelled | P §5; §6.5 задания |
 | PRICE_EVIDENCE_INVALID | доказательства не прошли pre-flight (структура/provenance/причинность/элигибильность) | движок | order_cancelled | P §4-§5 |
 | ELIGIBLE_BAR_NOT_PROCESSED | допустимый бар не дал accepted-якоря (не-accepted исход), и владелец ратифицировал политику отмены (см. ниже) | движок | order_cancelled | P §4; ED-6 |
@@ -169,11 +191,15 @@ Constraints (§6.3 задания):
    PD-2 на слое исполнения).
 5. **no partial position closing** — PD-5 [ФАКТ]: EXIT-quantity =
    ВЕСЬ remaining_qty публичного view.
-6. **at most one OUTSTANDING (PENDING) order per (rid, instrument_id)** —
-   новое v1-правило (следствие сериализации филлов): решение,
-   поступившее при outstanding-ордере того же слота, НЕ создаёт
-   второй ордер — diagnostic `order_not_created`
-   (reason=OUTSTANDING_ORDER_EXISTS).
+6. **at most one OUTSTANDING (PENDING) order per rid (ЛЮБОГО инструмента) — пере-формулировано PHASE 1.3 (было: «per (rid, instrument_id)»)** —
+   watermark VPM не имеет измерения инструмента [ФАКТ manager.py:432-
+   433/1709-1719]; окно ED-27 действует в скоупе rid и потребляется
+   ЛЮБЫМ следующим accepted-событием (E §1.4 — доказательство);
+   решение, поступившее при outstanding-ордере rid, НЕ создаёт второй
+   ордер — diagnostic `order_not_created`
+   (reason=OUTSTANDING_ORDER_EXISTS). Формулировка «per (rid,
+   instrument_id)» (PHASE 1.2) — ослабленное следствие, никогда не
+   достигающее ограничения; слабейшая (действующая) форма — «per rid».
 
 Обоснование необходимости (совместимость с VPM v1):
 
@@ -200,13 +226,18 @@ Constraints (§6.3 задания):
   Это документированное различие журналов, а не потеря информации
   (ARCHITECTURE §12 сценарии 3/4; OWNER_DECISION_MATRIX ED-5).
 
-Slot-примечание: DC-5 не несёт definition_sha256/profile_hash
-[ФАКТ model.py:173-177] — точный 4-составной slot-ключ VPM
-[ФАКТ manager.py:228-260; DC-5 field list] движку невидим. Для v1 эквивалент
-(rid, instrument_id) достаточен: H.5 dispatch гарантирует один
-активный слот на rid [ФАКТ manager.py:1745-1748 «>1 открытых слотов —
-v1 view требует селектор»; позиция FLAT/единственный OPEN]. Мульти-
-слотовость — отдельное решение владельца (вне v1; OPEN-7).
+Slot-примечание (уточнено PHASE 1.3): DC-5 не несёт definition_sha256/
+profile_hash [ФАКТ model.py:173-177] — точный 4-составной slot-ключ VPM
+[ФАКТ manager.py:228-260; DC-5 field list] движку невидим. Для v1
+эквивалент (rid) достаточен: при «≤1 outstanding на rid» и
+композиционном контракте ED-28 (один инструмент на rid [ПРЕДЛОЖЕНИЕ;
+ВОПРОС ВЛАДЕЛЬЦУ]) H.5 dispatch адресует РОВНО один активный слот на
+rid [ФАКТ manager.py:1745-1748 «>1 открытых слотов — v1 view требует
+селектор»; позиция FLAT/единственный OPEN]. МУЛЬТИ-ИНСТРУМЕНТАЛЬНЫЙ
+FILL в рамках одного rid — [БЛОКИРОВАНО] при неизменяемом
+watermark-контракте (watermark — один на rid; слоты ≠ watermark'ы —
+E §1.4/§6.2); мульти-слотовость и мульти-инструментальность —
+отдельные решения владельца (вне v1; OPEN-7; ED-28).
 
 ## 6. Pre-flight: условия перехода PENDING→FILLED (ED-20)
 
@@ -226,8 +257,13 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
    after_sequence_number binding'а; ордер PENDING; **ОКНО ИСПОЛНЕНИЯ
    открыто (PHASE 1.2, ED-27): confirmed_watermark(rid) ==
    (S.stream_epoch, S.state_version_after) РОВНО (публичный геттер
-   через PositionStateSource; EVENT_ORDERING §3.1 шаг 2.0); закрытое
-   окно → cancel ДО advance, не fill**.
+   через PositionStateSource; EVENT_ORDERING §3.1 шаг 2.0).
+   PHASE 1.3 (пере-формулировано): ШТАТНОЕ истечение окна — cancel ДО
+   advance (EXECUTION_WINDOW_EXPIRED — §4); УЖЕ ЗАКРЫТОЕ окно
+   (confirmed != S-якоря) — НЕ cancel-ветка: нарушение INV-17b →
+   fail-closed execution_blocked + execution_protocol_violation
+   (никакого fill, никакой ретроспективной отмены; ордер заморожен
+   PENDING; владелец — E §3.1 шаг 2.0-б/§8; INV-20)**.
 5. Состояние слота — ТОЛЬКО через иммутабельный снимок из
    доверенного PositionStateSource (ED-21; ARCH §4.7 — механизм,
    связка, staleness-правило, закрытые причины
@@ -268,8 +304,8 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
 | Применение (FILLED→APPLIED) | fill_applied | fill_sha256, order_sha256, transition_binding (transition_sha256, position_id, transition_kind, decision_sha256, execution_price_sha256, applied_watermark) |
 | Отмена ордера (PENDING→CANCELLED) | order_cancelled | order_sha256, cancellation_reason, triggering anchors |
 | Сводка RESET-отмен | reset_cancelled | rid, stream_epoch_after, state_version_after, trigger, cancelled_orders[], voided_fills[], digest |
-| Вуалирование филла | fill_voided | fill_sha256, order_sha256, reason, ДОКАЗАТЕЛЬСТВА верифицированной неприменённости (Outcome 2: проверки is_applied/transition_for/PJ-инспекция, reset-якоря; R §6.4), блокирующий контекст |
-| Блокировка | execution_blocked | rid, причина, якоря инцидента |
+| Вуалирование филла | fill_voided | fill_sha256, order_sha256, reason, ДОКАЗАТЕЛЬСТВА верифицированной неприменённости (Outcome 2; PHASE 1.3: проверки is_applied/transition_for РОВНО НЕ достаточны — append-before-state окно VPM: переход может быть в PJ при пустых реестрах [ФАКТ manager.py:995-1008/1058-1068]; обязательна ДОПОЛНИТЕЛЬНАЯ PJ-инспекция glue (публичный vpm.journal): ни реестры, ни PJ НЕ содержат перехода — R §6.2 шести-состояный протокол; INV-15 пере-формулирован), reset-якоря; R §6.4), блокирующий контекст |
+| Блокировка | execution_blocked | rid, причина (вкл. PHASE 1.3: закрытое окно PENDING-ордера — нарушение INV-17b, E §3.1 шаг 2.0-б; непоказуемое состояние append-before-state окна VPM — R §6.2/§6.5), якоря инцидента |
 | Протокольное нарушение | execution_protocol_violation | reason=PROTOCOL_VIOLATION, operation, якоря |
 | Дефект сборки одного элемента | execution_evaluation_error | detail (структурно), expected_kind, stage |
 

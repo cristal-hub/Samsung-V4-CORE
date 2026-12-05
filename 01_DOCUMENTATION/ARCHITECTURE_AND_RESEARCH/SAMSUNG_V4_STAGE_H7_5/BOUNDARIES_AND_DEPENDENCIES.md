@@ -1,11 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
-`9045939…` — интеграция PHASE 1.1). Все [ФАКТ] инспектированы по
+**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
+`44c1bf72…` — интеграция PHASE 1.2). Все [ФАКТ] инспектированы по
 dереву этого коммита (дерево принятых файлов идентично
-`b111f384…`/`9045939…` — различие только в файлах пакета H7.5).
+`b111f384…`/`9045939…`/`44c1bf7…` — различие только в файлах пакета
+H7.5; ключевые [ФАКТ] пере-верифицированы на `d4c3f05…`).
 Принятые пакеты и контракты не изменяются.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
@@ -17,6 +18,14 @@ PositionView/PortfolioView (ED-21); §3 — API-проект обновлён
 (bar_evidence ED-23; PositionStateSource ED-21). **PHASE 1.2:**
 §3 — fill_outstanding_orders дополнен гейтом окна исполнения
 (ED-27; E §3.1 шаг 2.0); §7 — ссылка на TOBL-H5-1…9.
+**PHASE 1.3:** §2.1 — публичное чтение vpm.journal усилено
+(шести-состояное совместное доказательство «реестры И PJ» — R §6.2;
+INV-15 пере-формулирован; окно append-before-state VPM M3a2); §5 —
+добавлен защищённый контракт F-A1 «watermark VPM без измерения
+инструмента» (Correction A; E §1.4); §7 — скоуп инструмента события
+H3; мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО],
+композиционный контракт «один инструмент на rid» — [ПРЕДЛОЖЕНИЕ
+ED-28; ВОПРОС ВЛАДЕЛЬЦУ] (ARCH §7/§12.5).
 
 ---
 
@@ -129,7 +138,7 @@ H.2 validators ──► H.3 strategy_runtime ──► H.5 runtime_orchestratio
 | `VirtualPositionManager.confirmed_watermark(rid)` / `applied_watermark(rid)` / `reset_version_anchor(rid)` / `epoch_floor(rid)` | проверки watermark'ов/якоря эпохи (кросс-журнальный гейт; staleness-правило ED-21) | `manager.py:1697-1719` |
 | `VirtualPositionManager.config_sha256` | [PHASE 1.1 ED-21] публичная сверка привязки разделяемой политики: == policy.position_config_sha256 | `manager.py:270-272` |
 | `VirtualPositionManager.recovery_status` | cross-recovery сверка статуса восстановления | `manager.py:274-279` |
-| `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает | `journal.py:56-199` |
+| `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает; **PHASE 1.3:** обязательный канал совместного доказательства применения/неприменения (реестры И PJ — шести-состояный протокол R §6.2; окно append-before-state VPM M3a2 [ФАКТ manager.py:995-1008/1058-1068]; INV-15 пере-формулирован) | `journal.py:56-199` |
 | `PositionTransition` (тип) | чтение якорей результата apply() | `model.py:363` |
 
 Чего H.7.5 НЕ делает с VPM: не конструирует, не вызывает
@@ -280,6 +289,7 @@ H.3/H.5/H.6 [ФАКТ]; обмен — только через контракт�
 | N-9/N-12/N-14/N-15/N-20/N-21/N-22/N-23/S-1…S-12 | H.6.2 [ФАКТ] | сквозные конвенции безопасности |
 | F-1/F-2, PD-20-протокол, A+2-якорь | `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` [ФАКТ] | watermark-протокол не ослабляется |
 | H5 T-1/T-2/R-1/P-7/P-8 | `runtime_orchestration/event_loop.py` [ФАКТ] | batch-семантика и порядок не изменяются |
+| **F-A1 (PHASE 1.3): watermark VPM БЕЗ измерения инструмента | advance(rid, stream_epoch, state_version) — РОВНО три аргумента; confirmed/applied ключуются ТОЛЬКО rid [ФАКТ manager.py:432-433/1709-1719]; событие H3 несёт РОВНО ОДИН instrument_id [ФАКТ events.py:197-199] | окно ED-27 в скоупе rid; ≤1 outstanding-ордер на rid; мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО] (E §1.4; INV-19; ED-28 [ВОПРОС ВЛАДЕЛЬЦУ]) |
 
 ## 6. Запреты стыковки (сводка; проверяемо)
 
@@ -303,7 +313,7 @@ H.3/H.5/H.6 [ФАКТ]; обмен — только через контракт�
 | Стадия | Контактная точка | Совместимость |
 |---|---|---|
 | H.2 | canonical/deep-freeze | использование по публичному API; без изменений |
-| H.3 | якоря событий в DC-5/DC-6 | H.7.5 не знает H.3 напрямую; без изменений |
+| H.3 | якоря событий в DC-5/DC-6 | H.7.5 не знает H.3 напрямую; без изменений; событие несёт РОВНО ОДИН instrument_id [ФАКТ events.py:197-199] (PHASE 1.3 Correction A: один BAR_CLOSED не может квалифицировать ордера двух инструментов) |
 | H.5 | T-1 порядок; run()/merge | glue-уровень; гипотеза singleton-run — E §5 (жёсткий гейт TOBL-H5-1…9, вкл. TOBL-H5-9 окно ED-27); H.5 не меняется |
 | H.6 | решения через Reader | без изменений; приостановки соблюдаются (E §7) |
 | H.7.0 | DC-1…DC-4 | потребление только glue; без изменений |

@@ -1,12 +1,14 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
 # EVENT_ORDERING_AND_VPM_INTEGRATION — ПОРЯДОК СОБЫТИЙ S/T, WATERMARK VPM, ГИПОТЕЗА H5
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
-`9045939…` — коммит интеграции владельцем PHASE 1.1; дед `9045939…` →
-`44c1bf7…` = только 9 файлов настоящего пакета H7.5, ни один принятый
-файл не изменён — все [ФАКТ] базлайна PHASE 1 действительны без
-переинспекции).
+**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
+`44c1bf72…` — коммит интеграции владельцем PHASE 1.2; дед `44c1bf7…` →
+`d4c3f05…` = только 9 файлов пакета PHASE 1.2, ни один принятый файл
+не изменён — все [ФАКТ] действительны без переинспекции; ключевые
+[ФАКТ] настоящего документа (manager.py/journal.py/events.py/
+dispatcher.py/bar_source.py/event_loop.py) пере-верифицированы на
+`d4c3f05…`).
 **Статус:** протокол PD-20 (advance-only; CORRECTION-2) и все
 watermark-контракты VPM — [ФАКТ] и НЕ ослабляются. FILL-режим
 [ПРЕДЛОЖЕНИЕ/PROPOSED ED-15] — надстройка glue-протокола. Гипотеза H5
@@ -35,6 +37,30 @@ watermark-трассировкой (§3.1.1); TOBL-гейт расширен д�
 (§5.7-§5.8 — переоценка против политики окна); §9 дополнен E-T23.
 Все [ФАКТ] — по базлайну `44c1bf7…` (дерево принятых файлов идентично
 `b111f384…`/`9045939…`).
+**PHASE 1.3 (CORRECTIONS A/B — мульти-инструментальность, закрытое
+окно):** (а) устранено противоречие ED-27/§6.2/LIFECYCLE §5.6:
+watermark VPM НЕ имеет измерения инструмента (advance(rid, epoch,
+version) [ФАКТ manager.py:432-433]; confirmed/applied ключуются ТОЛЬКО
+rid [ФАКТ manager.py:1709-1719]) ⇒ окно исполнения ED-27 действует в
+скоупе rid: НЕ БОЛЕЕ ОДНОГО outstanding-ордера на rid (ЛЮБОГО
+инструмента); два PENDING-ордера разных инструментов одного rid
+невозможны (§1.4 — доказательство); один BAR_CLOSED несёт РОВНО ОДИН
+instrument_id [ФАКТ events.py:197-199] и может квалифицировать НЕ
+БОЛЕЕ ОДНОГО ордера — прежнее утверждение §6.2 «несколько ордеров
+разных инструментов могут квалифицировать один бар» СНЯТО (§6.2
+пере-формулирован; E-T5 переписан); мульти-инструментальный FILL в
+рамках одного rid — [БЛОКИРОВАНО] при неизменяемом watermark-контракте
+(вариант B §1.4); единственный валидный путь — композиционный контракт
+«один инструмент на runtime_instance_id» ([ПРЕДЛОЖЕНИЕ ED-28;
+ВОПРОС ВЛАДЕЛЬЦУ / OWNER DECISION REQUIRED]; §1.4 — без молчаливого
+выбора владельцем); (б) разграничены ШТАТНОЕ истечение окна и УЖЕ
+ЗАКРЫТОЕ окно: если confirmed != S-якоря в момент разрешения
+PENDING-ордера, ордер пережил advance — нарушение INV-17b, дефект
+протокола → execution_blocked (сохранение доказательств; владелец);
+НИКАКОГО fill, НИКАКОЙ ретроспективной отмены с причиной
+EXECUTION_WINDOW_EXPIRED — «отмена до advance» была бы ложью
+(§3.1 шаг 2.0 пере-формулирован; §8; LIFECYCLE §4/§6; ARCHITECTURE
+§12.5 сц.6-7; INV-20).
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -85,7 +111,23 @@ apply(S) glue подтверждает T (advance(T)); только затем �
   существует PENDING-ордера, чей signal-якорь != confirmed watermark
   экземпляра. Нарушение (детекция на любом шаге) = дефект glue →
   execution_blocked (fail-closed; E §8); штатно невозможно по
-  построению (гейт 2.0).
+  построению (гейт 2.0). **PHASE 1.3 (INV-20-зеркало):** такое
+  нарушение — УЖЕ ЗАКРЫТОЕ окно — НЕ является штатным истечением:
+  никакой отмены с причиной EXECUTION_WINDOW_EXPIRED задним числом,
+  никакого fill, никакой ретро-починки — только execution_blocked с
+  сохранением доказательств и разрешением владельца (§3.1 шаг 2.0-б;
+  §8; ARCHITECTURE §12.5 сц.7; INV-20).
+
+**Скоуп окна (PHASE 1.3):** watermark VPM НЕ имеет измерения
+инструмента: confirmed/applied ключуются ТОЛЬКО rid [ФАКТ
+manager.py:432-433/1709-1719]; событие несёт РОВНО ОДИН instrument_id
+[ФАКТ events.py:197-199]. Следствие: окно ED-27 действует НА ВЕСЬ rid
+— при любом потоке, содержащем события разных инструментов, НЕ БОЛЕЕ
+ОДНОГО PENDING-ордера на rid в любой момент времени (доказательство —
+§1.4); формулировка «≤1 outstanding на (rid, instrument_id)»
+(LIFECYCLE §5 п.6 в редакции PHASE 1.2) — ослабленное следствие,
+заменена более сильным «≤1 outstanding на rid» (ED-5 пере-формулирован;
+ED-28 — композиционный контракт [ВОПРОС ВЛАДЕЛЬЦУ]).
 
 Не-accepted исходы доставки (H3_REJECTED / NO_INSTANCE_FOR_KEY /
 NO_ACTIVE_TARGET / AMBIGUOUS_TARGET), DeliveryFailureNotice и
@@ -162,10 +204,70 @@ VPM (запрещено: VPM не изменяется), не совместим
    — операционный выбор владельца, не изменение контрактов).
    Ратификация ED-27 обязательна (U-17).
 
-[ФАКТ] повтор `advance(v ≤ confirmed)` — идемпотентный no-op;
-`advance(v > confirmed+1)` → GAP_DETECTED; чужая эпоха →
-EPOCH_MISMATCH [ФАКТ manager.py advance docstring]. Эти правила —
-структурный бэкстоп порядка.
+### 1.4. PHASE 1.3 CORRECTION A: мульти-инструментальный анализ (обязательный анализ §3 задания PHASE 1.3)
+
+**Трассировка скоупа watermark'а и идентичности события [ФАКТ]:**
+
+| Факт | Содержание | Ссылка [ФАКТ] |
+|---|---|---|
+| F-A1 | watermark VPM не имеет измерения инструмента: `advance(runtime_instance_id, stream_epoch, state_version)` — РОВНО три аргумента; confirmed/applied ключуются ТОЛЬКО по rid | manager.py:432-433; :1709-1719 |
+| F-A2 | событие H3 несёт РОВНО ОДИН instrument_id (обязательное поле RuntimeEvent); BAR_CLOSED payload — один бар {open, high, low, close, volume} этого инструмента | events.py:197-199; :88-92 |
+| F-A3 | BarEvidence несёт РОВНО один instrument_id (verbatim события) | ED-23; P §1.4.1 [ПРЕДЛОЖЕНИЕ] |
+| F-A4 | VPM slot-ключ ВКЛЮЧАЕТ instrument_id (rid, run, instrument, definition, profile) — слоты РАЗНЫХ инструментов одного rid физически возможны, НО watermark у них ОБЩИЙ (F-A1) | manager.py:319-326 |
+| F-A5 | register_slot_identity регистрирует РОВНО ОДНУ identity на rid | manager.py:228-260 |
+| F-A6 | position_view(rid) при >1 открытых слотах → PositionInputError («v1 view требует селектор») | manager.py:1737-1749 |
+| F-A7 | H5-диспетчер адресует событие экземплярам по (instrument_id, execution_run_id) | dispatcher.py:9-19 |
+| F-A8 | InMemoryBarSource — РОВНО один источник на инструмент; несколько источников объединяются владельцем в батч для run() | bar_source.py:37-38 |
+| F-A9 | merge-порядок M(h) интерливит события разных инструментов в ОДИН глобальный порядок потока | event_loop.py:100-121 |
+
+**Анализируемая интерлив-последовательность (пример задания):
+`S_A → BAR_CLOSED_B → BAR_CLOSED_A`** (один rid; два инструмента A и B;
+S_A — сигнал по инструменту A, породивший ордер O_A):
+
+| Момент | confirmed watermark (rid) | Состояние ордера O_A | Обоснование |
+|---|---|---|---|
+| после S_A (accepted; ордер создан) | (S_A.epoch, S_A.state_version_after) | PENDING; окно открыто | ED-27; INV-17a |
+| BAR_CLOSED_B (accepted; НЕ квалифицирует O_A: чужой instrument_id — F-A2/F-A3) | ещё (S_A.epoch, S_A.ver) | РАЗРЕШАЕТСЯ В ЭТОМ СЛОТЕ: ШТАТНОЕ истечение окна → order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance(B) | ED-27: следующее accepted-событие не квалифицирует |
+| после advance(BAR_CLOSED_B) | (B.epoch, B.state_version_after) | CANCELLED (терминальное) | окно потреблено; apply(S_A) с этого момента структурно невозможен (guard 3) [ФАКТ] |
+| BAR_CLOSED_A (accepted) | (B.epoch, B.ver) → (A.epoch, A.ver) после advance | ордера нет; BAR_CLOSED_A может породить НОВЫЙ сигнал S_A2 (свой якорь) с НОВЫМ окном | PD-20; шаги 5-11 конвейера |
+
+**Вердикт: старый ордер O_A НЕ переживает BAR_CLOSED_B; BAR_CLOSED_A
+НЕ заполняет O_A ни в какой точке.**
+
+**Два outstanding-ордера (инструменты A и B) под одним rid —
+доказательство невозможности:** ордер создаётся ТОЛЬКО шагом 11
+конвейера из сигнала события E (шаг 6-9), а шаг 2.0 ТОГО ЖЕ цикла
+разрешает ВСЕ PENDING-ордера rid ДО шагов 5-11 (fill или cancel ДО
+advance(E)). Следовательно в любой момент между циклами событий у rid
+НЕ БОЛЕЕ ОДНОГО PENDING-ордера; второй ордер (инструмента B) мог бы
+возникнуть только из события, которое уже потребило окно первого
+(инструмента A) — противоречие. Кардинальность «≤1 outstanding на
+(rid, instrument_id)» (LIFECYCLE §5 п.6, PHASE 1.2) никогда не
+достигает ограничения по инструменту — сильнейшее действующее
+ограничение: **«≤1 outstanding на rid»** (ED-5 пере-формулирован).
+
+**Один BAR_CLOSED может квалифицировать НЕ БОЛЕЕ ОДНОГО ордера:**
+квалификация требует совпадения instrument_id ордера с РОВНО ОДНИМ
+instrument_id события (F-A2/F-A3); совместно с «≤1 outstanding на rid»
+максимально возможное число заполняемых одним BAR_CLOSED ордеров = 1.
+
+**Обязательная оценка архитектурных исходов (§3 задания PHASE 1.3):**
+
+| Вариант | Содержание | Совместимость с [ФАКТ] VPM | Вердикт |
+|---|---|---|---|
+| A | H7.5 v1 поддерживает ТОЛЬКО один инструмент на runtime_instance_id (композиционный/изоляционный контракт) | ДА: watermark per rid (F-A1); H5-диспетчер адресует по (instrument, run) (F-A7); бар-источник — один на инструмент (F-A8); портфель = НЕСКОЛЬКО rid (по одному на инструмент), каждый со своим watermark'ом и своим окном; мульти-инструментальность достигается КОМПОЗИЦИЕЙ на уровне выше, без изменения VPM | ВАЛИДЕН — единственный валидный путь; ТРЕБУЕТ явного композиционного контракта и ратификации владельцем: [ПРЕДЛОЖЕНИЕ ED-28; ВОПРОС ВЛАДЕЛЬЦУ] — НЕ выбирается молча |
+| B | Мульти-инструментальный FILL-режим в рамках ОДНОГО rid | НЕТ: потребовал бы пер-инструментных watermark'ов (изобретение новой способности VPM — запрещено) ИЛИ ослабления guard 3 (точное равенство confirmed==S-якоря [ФАКТ manager.py:661-679]) ИЛИ очереди, молча ждущей через сдвиги watermark (запрещено заданием PHASE 1.2 §3.3); ED-27-окно дополнительно закрывает любой второй ордер на первом же accepted-событии (§1.4) | **[БЛОКИРОВАНО / BLOCKED]** при неизменяемом текущем watermark-контракте VPM |
+| C | Иной дизайн, совместимый с публичными API без пер-инструментных watermark'ов | Эквивалентен A: любой дизайн, дающий каждому инструменту собственное окно/apply-якорь, требует отдельного watermark'а, т.е. отдельного (rid, VPM-экземпляра) на инструмент — это и есть A, выраженный через композицию менеджеров; НИКАКОГО нового вида совместимости сверх A не существует | ПОГЛОЩЁН вариантом A (отдельной третьей архитектуры не существует) |
+
+**Явное ограничение (не молчать):** мульти-инструментальная поддержка
+исполнения в рамках одного rid НЕ заявляется только потому, что VPM
+имеет несколько position-слотов (F-A4/F-A6: слоты ≠ watermark'ы;
+>1 открытых слотов режется position_view). РЕШЕНИЕ ВЛАДЕЛЬЦА
+ОБЯЗАТЕЛЬНО: ратифицировать ли композиционный контракт ED-28 (вариант
+A) для v1; вариант B [БЛОКИРОВАНО]; отдельного варианта C нет.
+До ратификации ED-28 все протокольные формулировки пакета читаются в
+скоупе «один инструмент на rid» как [ПРЕДЛОЖЕНИЕ], не как принятый
+факт.
 
 ## 2. Watermark-контракты VPM (не изменяются)
 
@@ -203,19 +305,36 @@ T-1-порядке — §5). **PHASE 1.2:** добавлен гейт окна (
  --- FILL-ФАЗА (до advance!; окно INV-17a) ---
  Шаг 2  engine.fill_outstanding_orders(rid, bar_evidence(E), provider,
         state_source):
-  2.0   ГЕЙТ ОКНА (ED-27): для КАЖДОГО PENDING-ордера O экземпляра rid
-        (в порядке создания — record_index):
-        окно открыто ⟺ confirmed_watermark(rid) ==
-        (S_O.epoch, S_O.state_version_after) РОВНО [публичная проверка;
-        advance(E) ещё НЕ выполнен];
-        - E квалифицирует O (BAR_CLOSED; инструмент/прогон ордера;
-          та же эпоха; seq > after_seq; accepted) → путь филла 2a-2c;
-        - E НЕ квалифицирует (не-бар / чужой инструмент / чужая эпоха /
-          seq ≤ after_seq) ИЛИ окно закрыто (дефект — §8) →
-          append order_cancelled (reason=EXECUTION_WINDOW_EXPIRED;
-          PENDING→CANCELLED) ДО advance(E); fill-путь не выполняется;
-        - квалифицирует, но provider/pre-flight отказал →
-          order_cancelled (PRICE_EVIDENCE_*) ДО advance(E) (ED-8).
+  2.0   ГЕЙТ ОКНА (ED-27; пере-формулирован PHASE 1.3): для КАЖДОГО
+        PENDING-ордера O экземпляра rid (в порядке создания —
+        record_index; НЕ БОЛЕЕ ОДНОГО PENDING на rid — §1.4), РОВНО в
+        таком порядке:
+        (2.0-а) E квалифицирует O (BAR_CLOSED; инструмент/прогон
+              ордера; та же эпоха; seq > after_seq; accepted)?
+              НЕТ → ШТАТНОЕ истечение окна — допустимо ТОЛЬКО при
+              ОТКРЫТОМ окне: confirmed_watermark(rid) ==
+              (S_O.epoch, S_O.state_version_after) РОВНО [публичная
+              проверка; advance(E) ещё НЕ выполнен] → append
+              order_cancelled (reason=EXECUTION_WINDOW_EXPIRED;
+              PENDING→CANCELLED) ДО advance(E); fill-путь не
+              выполняется. ДА → шаг 2a-2c.
+        (2.0-б) ОКНО УЖЕ ЗАКРЫТО (confirmed_watermark(rid) !=
+              (S_O.epoch, S_O.state_version_after) в момент
+              разрешения ордера): PENDING-ордер пережил advance —
+              нарушение INV-17b, ДЕФЕКТ протокола (glue/K1-аномалия),
+              НЕ штатное истечение: НИКАКОГО fill (guard 3 всё равно
+              отвергнет apply [ФАКТ manager.py:661-679]); НИКАКОЙ
+              ретроспективной отмены с причиной
+              EXECUTION_WINDOW_EXPIRED («отмена до advance» была бы
+              ЛОЖЬЮ — требуемая до-advance-возможность уже упущена);
+              append execution_blocked (+ execution_protocol_
+              violation; payload: order_sha256, якоря S_O, текущий
+              confirmed_watermark(rid), причина PROTOCOL_VIOLATION);
+              ордер ЗАМОРАЖИВАЕТСЯ в PENDING; исполнение экземпляра
+              блокируется до разрешения владельца (§8;
+              ARCHITECTURE §12.5 сц.7; INV-20).
+        (2.0-в) квалифицирует, но provider/pre-flight отказал →
+              order_cancelled (PRICE_EVIDENCE_*) ДО advance(E) (ED-8).
    2a   provider.price_for(O, bar_evidence(E)) → ExecutionPrice | отказ
         [PHASE 1.1 ED-23: evidence несёт payload {bar: OHLCV}; P §1.4]
    2b   pre-flight (LIFECYCLE §6: структура; pair-binding; is_applied()
@@ -271,7 +390,7 @@ confirmed до шага 0 == (S.epoch, S.state_version_after)):
 |---|---|---|---|---|---|
 | 0 | доставка события E в run([E]); H3 state update; H5 dispatch | (S.epoch, S.ver) | (S.epoch, S.ver) | без изменений | watermark НЕ двигается диспетчеризацией; двигает ТОЛЬКО advance [ФАКТ PD-20] |
 | 1 | decision construction: build_input(E,outcome) → decide(E) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | чтения позиционно-якорены [ФАКТ decision_input.py:260-290] |
-| 2.0 | гейт окна: confirmed == (S.epoch, S.ver)? для всех PENDING-ордеров rid | (S.epoch, S.ver) | (S.epoch, S.ver) | — | публичное чтение confirmed_watermark(rid) [ФАКТ manager.py:1709-1713]; cancel-ветка НЕ двигает watermark |
+| 2.0 | гейт окна: квалификация события; ШТАТНОЕ истечение (EXECUTION_WINDOW_EXPIRED) ТОЛЬКО при открытом окне; закрытое окно → execution_blocked (НЕ cancel; шаг 2.0-б) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | публичное чтение confirmed_watermark(rid) [ФАКТ manager.py:1709-1713]; cancel/blocked-ветки НЕ двигают watermark |
 | 2a | price evidence acquisition: provider.price_for(O, BarEvidence(E)) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | якоря цены == якоря E; без VPM-взаимодействия |
 | 2b/2c | pre-flight; append fill_created (PENDING→FILLED) | (S.epoch, S.ver) | (S.epoch, S.ver) | — | append-before-state EJ; watermark не трогается филлом |
 | 3 | VPM apply(S_rec, V, price) | (S.epoch, S.ver) — РОВНО ⇒ guard 3 пройден | (S.epoch, S.ver) | (S.epoch, S.ver) — РОВНО | ЕДИНСТВЕННАЯ точка сдвига applied; переход appended в PJ до мутации [ФАКТ apply docstring] |
@@ -538,14 +657,36 @@ dispatch, тогда как TOBL-H5-1…9 требуют побитового р
 * Приостановка одного экземпляра не останавливает другие (P-24
   [ФАКТ]).
 
-### 6.2. Несколько событий/ордеров на одном событии
+### 6.2. Несколько событий/ордеров на одном событии (ПЕРЕ-ФОРМУЛИРОВАНО PHASE 1.3 — прежнее утверждение СНЯТО)
 
-Разные инструменты одного rid → разные слоты → несколько
-outstanding-ордеров могут квалифицировать ОДИН бар T: fill-фаза
-обрабатывает их в порядке создания (record_index) — детерминировано;
-после каждого apply watermark якоря РАЗНЫЙ (каждый apply — свой
-сигнал) — конфликта watermark нет (INV-4 формулируется ПЕР-ОРДЕР:
-apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
+**Прежнее утверждение PHASE 1.1/1.2 («разные инструменты одного rid →
+разные слоты → несколько outstanding-ордеров могут квалифицировать
+ОДИН бар T; после каждого apply watermark якоря РАЗНЫЙ — конфликта
+watermark нет») — НЕВЕРНО и снято настоящей корректировкой.**
+
+1. Событие несёт РОВНО ОДИН instrument_id [ФАКТ events.py:197-199];
+   BarEvidence несёт РОВНО один instrument_id [ПРЕДЛОЖЕНИЕ ED-23; P
+   §1.4.1] — один BAR_CLOSED является допустимым баром РОВНО для
+   ордера СВОЕГО инструмента; квалифицировать ордер чужого
+   инструмента он не может (квалификация «инструмент/прогон ордера» —
+   P §2.2; INVALID_ANCHORS — P §1.4.2 п.2).
+2. Watermark VPM не имеет измерения инструмента [ФАКТ manager.py:432-
+   433/1709-1719] — окно ED-27 действует в скоупе rid: ордер,
+   созданный раньше, разрешается (fill ИЛИ cancel) на первом же
+   accepted-событии после S, КАКОВЫ БЫ НИ БЫЛ его инструмент (§1.4)
+   ⇒ два outstanding-ордера (даже разных инструментов) одного rid НЕ
+   сосуществуют ни в один момент (доказательство — §1.4);
+   кардинальность — LIFECYCLE §5 п.6 (пере-формулирован: ≤1
+   outstanding на rid) и ED-28 (композиционный контракт [ВОПРОС
+   ВЛАДЕЛЬЦУ]).
+3. Мульти-слотовость VPM (slot-ключ включает instrument_id [ФАКТ
+   manager.py:319-326]) НЕ является поддержкой мульти-инструментального
+   исполнения: watermark — РОВНО ОДИН на rid (F-A1 §1.4); >1 открытых
+   слотов режется position_view [ФАКТ manager.py:1745-1749].
+   «Несколько слотов» ≠ «несколько watermark'ов».
+4. Fill-фаза события E обрабатывает outstanding-ордера rid в порядке
+   record_index — детерминировано; при ≤1 outstanding на rid порядок
+   тривиален (единственный ордер).
 
 ## 7. Взаимодействие с приостановкой H.6 (P-24; ОТКРЫТЫЙ вопрос ED-17)
 
@@ -576,7 +717,7 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 |---|---|---|
 | advance(T) до fill-фазы (glue-дефект) | VPM guard 3: confirmed != S-якоря → PositionStateError PREFIX_NOT_CONFIRMED + protocol_violation [ФАКТ manager.py:645-679]; PHASE 1.2: гейт окна 2.0 предотвращает ДО fill_created (проверка confirmed == S-якорей публично) | переход НЕ применён; H.7.5: fill_created был → ордер заморожен FILLED + execution_blocked; владелец |
 | apply(S) ПОСЛЕ advance(T) (то же, в другом порядке; PHASE 1.2: невозможно для PENDING-ордера штатно — окно разрешается до advance, INV-17a/17b; возникает только как дефект glue или аномалия recovery) | тот же guard 3; гейт окна 2.0 закрывает ордер ДО fill_created при сдвинутом watermark | то же |
-| PENDING-ордер, переживший advance (нарушение INV-17b) | пост-проверка шага 8/гейт окна следующего события | execution_blocked (дефект glue; никакой тихой отмены задним числом); владелец |
+| PENDING-ордер, переживший advance — ОКНО УЖЕ ЗАКРЫТО (нарушение INV-17b; PHASE 1.3 §3.1 шаг 2.0-б) | гейт окна следующего события: confirmed != S-якоря в момент разрешения ордера | execution_blocked + execution_protocol_violation (дефект glue; НЕ штатное истечение EXECUTION_WINDOW_EXPIRED; никакой тихой/ретроспективной отмены задним числом; никакого fill; ордер заморожен PENDING; доказательства сохранены); владелец |
 | Повторный apply(S) (blind reapply) | state-registry guard 4b → PositionStateError [ФАКТ manager.py:691-707] | громкий отказ; НЕ считается идемпотентным успехом; fill_applied НЕ создаётся |
 | Confirm без перехода | is_applied == False | ExecutionStateError + execution_blocked |
 | Переход без fill_created (чужой apply в FILL-режиме) | confirm-протокол: order_for() не находит ордер; кросс-журнальный гейт (R §4) | execution_blocked; инцидент владельцу |
@@ -592,12 +733,12 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 | E-T2 | ENTRY LONG/SHORT side-маппинг | ED-2 |
 | E-T3 | EXIT полный remaining_qty | ED-9; PD-5 |
 | E-T4 | fill-before-advance: сдвиг advance(T) на шаг раньше → PREFIX_NOT_CONFIRMED | §8; ARCH §12.3 доп. |
-| E-T5 | Два ордера (разные инструменты) на одном баре T | §6.2 порядок создания |
+| E-T5 | **(переписан PHASE 1.3)** Негатив (мульти-инструментальность): (i) S_A → BAR_CLOSED_B (следующее accepted-событие — чужой инструмент) → order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance(B); BAR_CLOSED_A далее НЕ заполняет старый ордер; (ii) попытка создания второго outstanding-ордера другого инструмента при живом PENDING rid → order_not_created(OUTSTANDING_ORDER_EXISTS); (iii) один BAR_CLOSED против ордеров двух инструментов одновременно — невозможно по построению | §1.4; §6.2; ED-28; ARCH §12.5 сц.2-5 |
 | E-T6 | **(переписан PHASE 1.2)** Промежуточные события между S и T: (i) не-accepted исход между S и следующим accepted-событием — окно НЕ закрывается (нет advance); (ii) следующий accepted-событие — не-бар (SESSION_*/MARKET_DATA_UPDATE) → order_cancelled(EXECUTION_WINDOW_EXPIRED) ДО advance; (iii) следующий accepted-событие — BAR_CLOSED чужого инструмента → cancel ДО advance; (iv) sequence S→U1→U2→T (пример задания §3.2) НЕВАЛИДЕН по построению — apply(S) не выполняется ни в какой точке | гейт окна ED-27: cancel-before-advance; INV-17a/17b |
 | E-T7 | Негатив: advance-до-филла; apply-после-advance | §8 |
 | E-T8 | Мульти-инстанс: 2 rid, чередование M(h) | §6 |
 | E-T9 | RESET при outstanding-ордере / при FILLED-не-apply | R §5-§7; сценарии 14-19 |
-| E-T10 | Крэш-точки K0-K3 + восстановление | R §2 |
+| E-T10 | Точки сбоя K0-K3/K2a + восстановление (L1 §10.2 R-документа; PHASE 1.3: +M3a2 окно append-before-state) | R §2; ARCH §12.5 сц.8-10 |
 | E-T11 | H5 singleton-run TOBL-H5-1…9 (жёсткий гейт; PHASE 1.2: +TOBL-H5-9 окно) | §5.7-§5.8 |
 | E-T12 | Не-accepted бар → skip-политика (и альтернатива cancel) | ED-6 |
 | E-T13 | Ценовые отказы → ORDER_CANCELLED, без fallback | ED-8; P §4 |
@@ -608,6 +749,6 @@ apply(S_i) до advance(T); все apply(S_i) — до advance(T)).
 | E-T18 (PHASE 1.1) | Реконструкция входов: recovery_inputs полны/неполны/искажены; Option B-резолвер согласен/расходится/недоступен | ED-22; R §8; сценарии 10-13 |
 | E-T19 (PHASE 1.1) | Окно K2 + RESET: РОВНО три исхода (Outcome 1/2/3); late-ack ветки §7.1/§7.2 | ED-25; R §6-§7; сценарии 15-19 |
 | E-T20 (PHASE 1.1) | BarEvidence: полный payload / голый anchor / чужой payload / пропущенный open / чужая эпоха | ED-23; P §1.4; сценарии 22-24 |
-| E-T21 (PHASE 1.1) | Рестарт с непустым EJ: recover + EXG + RESET-сверка §7.3 | R §7.3; сценарий 18 |
+| E-T21 (PHASE 1.1; переименован PHASE 1.3) | **Восстановление при пересоздании движка с реинжекцией непустого EJ (тот же процесс; НЕ рестарт ОС-процесса — Correction D)**: recover + EXG + RESET-сверка §7.3 | R §7.3/§10; сценарий 18; ARCH §12.5 сц.14-16 |
 | E-T22 (PHASE 1.1) | Частичная доставка батча и детерминированный replay (интерфейс TOBL-H5-7/8) | E §5.7 |
-| E-T23 (PHASE 1.2) | Окно исполнения ED-27 сквозно: (a) S→T-соседние: fill+apply до advance(T); (b) S→тик→T: cancel(EXECUTION_WINDOW_EXPIRED) до advance(тика); (c) S→U1→U2→T: ордер отменён на U1, T ничего не заполняет; (d) watermark-трассировка §3.1.1 побитово в run(batch)-post-pass и interleaved (TOBL-H5-9); (e) негатив: PENDING-ордер, переживший advance → execution_blocked | §1.2-§1.3; §3.1.1; E §5.8; ARCH §12.4 сценарии 1-3/8 |
+| E-T23 (PHASE 1.2) | Окно исполнения ED-27 сквозно: (a) S→T-соседние: fill+apply до advance(T); (b) S→тик→T: cancel(EXECUTION_WINDOW_EXPIRED) до advance(тика); (c) S→U1→U2→T: ордер отменён на U1, T ничего не заполняет; (d) watermark-трассировка §3.1.1 побитово в run(batch)-post-pass и interleaved (TOBL-H5-9); (e) негатив: PENDING-ордер, переживший advance → execution_blocked (НЕ cancel, НЕ fill); **PHASE 1.3:** (f) S_A → BAR_CLOSED_B → BAR_CLOSED_A: отмена ордера A на B; второй outstanding-ордер не создаётся; BAR_CLOSED_A не заполняет старый ордер; (g) скоуп окна per rid: ≤1 outstanding на rid в любой момент (ED-28-негативы) | §1.2-§1.4; §3.1.1; E §5.8; ARCH §12.4 сценарии 1-3/8; ARCH §12.5 сц.2-7 |

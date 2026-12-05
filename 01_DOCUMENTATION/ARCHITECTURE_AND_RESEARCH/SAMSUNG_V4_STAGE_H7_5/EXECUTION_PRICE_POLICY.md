@@ -1,11 +1,11 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.2: EVENT ORDERING, PRICE-TIME AND RESET CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.3: MULTI-INSTRUMENT, WATERMARK AND RECOVERY CONSISTENCY)
 # EXECUTION_PRICE_POLICY — КОНТРАКТ ДОКАЗАТЕЛЬСТВ ЦЕНЫ И ПОЛИТИКА NEXT_BAR_OPEN
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `44c1bf72d2e96384754138ad12c4e757d4e3f5cb` (main; родитель
-`9045939…` — коммит интеграции PHASE 1.1; дед `9045939…` → `44c1bf7…`
-= только 9 файлов пакета H7.5; все [ФАКТ] действительны без
-переинспекции).
+**База:** `d4c3f05797d041fa2c70c51678498e69d31d6bb6` (main; родитель
+`44c1bf72…` — коммит интеграции PHASE 1.2; дед `44c1bf7…` → `d4c3f05…`
+= только 9 файлов пакета PHASE 1.2; все [ФАКТ] действительны без
+переинспекции; ключевые [ФАКТ] пере-верифицированы на `d4c3f05…`).
 **Статус:** авторитетный ценовой контракт — ПРИНЯТЫЙ
 `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (H.7.3.3; PD-6/PD-7/PD-8)
 [ФАКТ] — НЕ изменяется и не переопределяется. Настоящий документ
@@ -24,7 +24,16 @@ EVENT_ORDERING §1.3): T — РОВНО следующее accepted-событи
 (б) устранено противоречие ED-7/ED-24: ED-7 более НЕ содержит
 price_time-решения — поле price_time/time_policy подчинено ИСКЛЮЧИТЕЛЬНО
 ED-24/U-14 (§2.3, §7.3 — явное последствие нератификации).
-Все [ФАКТ] — по базлайну `44c1bf7…`.
+**PHASE 1.3 (CORRECTION A — скоуп инструмента):** BarEvidence несёт
+РОВНО ОДИН instrument_id [ФАКТ events.py:197-199] — один BAR_CLOSED
+является допустимым баром РОВНО для ордера СВОЕГО инструмента;
+скоуп окна ED-27 — rid (watermark VPM без измерения инструмента
+[ФАКТ manager.py:432-433/1709-1719]) ⇒ следующий accepted-событие
+ЧУЖОГО инструмента штатно отменяет PENDING-ордер
+(EXECUTION_WINDOW_EXPIRED), один BAR_CLOSED может квалифицировать НЕ
+БОЛЕЕ ОДНОГО ордера (≤1 outstanding на rid — E §1.4; ED-28 [ВОПРОС
+ВЛАДЕЛЬЦУ]; INV-19/INV-20).
+Все [ФАКТ] — по базлайну `d4c3f05…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -142,6 +151,11 @@ H7.5-ядро НЕ импортирует H3-типы (RuntimeEvent — тип H
    (строго после сигнала); instrument_id/execution_run_id == ордеру;
    state_version_after — целое (accepted [ФАКТ dispatcher.py:71]).
    Нарушение → PriceEvidenceUnavailable(INVALID_ANCHORS).
+   **PHASE 1.3 (Correction A):** BarEvidence несёт РОВНО ОДИН
+   instrument_id [ФАКТ events.py:197-199] — evidence чужого инструмента
+   НЕВАЛИДНА для ордера (INVALID_ANCHORS); один BAR_CLOSED может
+   квалифицировать НЕ БОЛЕЕ ОДНОГО ордера (≤1 outstanding на rid —
+   E §1.4; ED-28 [ВОПРОС ВЛАДЕЛЬЦУ]).
    **PHASE 1.2 (ED-27):** проверка ОКНА (T — ровно следующее
    accepted-событие после S; confirmed == S-якоря) — НЕ входит в
    provider-контракт: provider не имеет доступа к watermark'ам VPM;
@@ -229,6 +243,18 @@ accepted-событие необратимо сдвигает confirmed watermar
       за якорь S (PD-20 подтверждает каждое accepted-событие), guard 3
       отвергает позднейший apply(S); никакой очереди, молча ждущей
       через сдвиги watermark, не существует.
+      **PHASE 1.3 (Correction A — скоуп rid):** следующий
+      accepted-событие ЧУЖОГО инструмента НЕ квалифицирует (4′:
+      instrument_id == ордеру) — ордер штатно отменяется на нём;
+      один BAR_CLOSED (РОВНО один instrument_id [ФАКТ
+      events.py:197-199]) может квалифицировать НЕ БОЛЕЕ ОДНОГО
+      ордера; два outstanding-ордера разных инструментов одного rid
+      невозможны (E §1.4 — доказательство; ED-28 [ВОПРОС ВЛАДЕЛЬЦУ]).
+      **PHASE 1.3 (Correction B — разграничение):**
+      EXECUTION_WINDOW_EXPIRED — ТОЛЬКО при ОТКРЫТОМ окне
+      (confirmed == S-якоря РОВНО); УЖЕ ЗАКРЫТОЕ окно
+      (confirmed != S-якоря у PENDING — INV-17b-нарушение) — НЕ отмена:
+      fail-closed execution_blocked (INV-20; E §3.1 шаг 2.0-б).
 ```
 
 Движок при обработке события E квалифицирует его по (1)-(4) против
@@ -339,7 +365,7 @@ pre-flight (watermark-независимый); окно — конвейерны
 
 | Ситуация | Исход | Запись |
 |---|---|---|
-| Следующее accepted-событие не является допустимым баром (не-бар / чужой инструмент / чужая эпоха) | **(пере-формулировано PHASE 1.2, ED-27)** ордер PENDING→CANCELLED (EXECUTION_WINDOW_EXPIRED) ДО advance этого события; ожидание более позднего бара [БЛОКИРОВАНО] | order_cancelled |
+| Следующее accepted-событие не является допустимым баром (не-бар / чужой инструмент / чужая эпоха) | **(пере-формулировано PHASE 1.2, ED-27; скоуп уточнён PHASE 1.3, Correction A/B)** ордер PENDING→CANCELLED (EXECUTION_WINDOW_EXPIRED) ДО advance этого события — ТОЛЬКО при ОТКРЫТОМ окне (confirmed == S-якоря РОВНО; один BAR_CLOSED несёт РОВНО один instrument_id — чужой инструмент не квалифицирует); УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря у PENDING — INV-17b-нарушение) — НЕ отмена: fail-closed execution_blocked (INV-20; E §3.1 шаг 2.0-б); ожидание более позднего бара [БЛОКИРОВАНО] | order_cancelled / execution_blocked |
 | Поток событий завершился/более не доставляется при открытом окне | ордер остаётся PENDING (сроков нет — wall-clock домена не существует [ФАКТ PD-14]); при возобновлении потока первое же accepted-событие разрешает окно (fill или cancel, ED-27) | НЕТ (order_created уже был) |
 | Provider вернул отказ на допустимом баре | ордер PENDING→CANCELLED (PRICE_EVIDENCE_UNAVAILABLE) ДО advance | order_cancelled |
 | Цена не прошла pre-flight (структура/доверие/причинность/элигибильность) | ордер PENDING→CANCELLED (PRICE_EVIDENCE_INVALID) ДО advance | order_cancelled |
