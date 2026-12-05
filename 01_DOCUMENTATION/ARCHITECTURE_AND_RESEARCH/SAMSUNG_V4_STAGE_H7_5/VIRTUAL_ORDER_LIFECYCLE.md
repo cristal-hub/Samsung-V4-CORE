@@ -1,0 +1,248 @@
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
+# VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
+
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main).
+**Статус:** [ПРЕДЛОЖЕНИЕ ED-3/ED-4/ED-5] — ратификация в ТЗ реализации
+H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
+добавления состояний: `PENDING → FILLED → APPLIED` или
+`PENDING → CANCELLED`; переходов из FILLED/APPLIED/CANCELLED нет.
+Все ссылки [ФАКТ] — по базлайну `b111f384…`.
+
+---
+
+## 1. Автомат ордера
+
+### 1.1. Состояния (словарь ORDER_STATE_VALUES; ARCHITECTURE §8.2)
+
+| Состояние | Смысл | Терминальное? |
+|---|---|---|
+| PENDING | ордер создан, ожидает допустимого бара (eligible bar) и цены | нет |
+| FILLED | полный филл создан (fill_created в журнале); ожидает применения к VPM | нет (единственный исход — APPLIED) |
+| APPLIED | филл применён к VPM; transition-якоря зафиксированы (fill_applied) | ДА |
+| CANCELLED | ордер отменён до создания филла; причина — из CANCELLATION_REASONS | ДА |
+
+### 1.2. Таблица переходов
+
+| Из | В | Условие | Журнальная запись | Статус |
+|---|---|---|---|---|
+| PENDING | FILLED | допустимый бар T наступил; provider дал валидные доказательства цены; pre-flight пройден (ED-20) | `fill_created` | разрешён |
+| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED) | `order_cancelled` | разрешён |
+| FILLED | APPLIED | vpm.apply() успешен (state-changing transition); якоря верифицированы | `fill_applied` | разрешён |
+| FILLED | * | любой иной переход | — | ЗАПРЕЩЁН (см. §2.3 — особый случай fill_voided) |
+| APPLIED | * | любой переход | — | ЗАПРЕЩЁН |
+| CANCELLED | * | любой переход | — | ЗАПРЕЩЁН |
+| PENDING | PENDING | повторное создание с РОВНО тем же контентом (тот же order_sha256) | НЕТ новой записи (идемпотентный no-op; ED-4) | идемпотентный повтор |
+| PENDING | APPLIED / FILLED→CANCELLED / PENDING→APPLIED | — | — | ЗАПРЕЩЕНЫ (не существуют в автомате) |
+
+### 1.3. Особый случай: FILLED-ордер, чей филл не применяется
+
+Единственные сценарии, где филл создан, а применение невозможно:
+(а) окно сбоя между шагами 1 и 2 протокола двух журналов
+(`RECOVERY_AND_RESET_PROTOCOL.md` §2 K1) с последующим RESET; (б)
+протокольное нарушение glue (сценарий 16; guard PREFIX_NOT_CONFIRMED
+[ФАКТ manager.py]). Архитектурное решение (ED-11/ED-12): автомат
+ордера НЕ расширяется — переход FILLED→CANCELLED НЕ вводится; филл
+получает служебный терминальный статус VOIDED (запись `fill_voided`),
+ордер ЗАМОРАЖИВАЕТСЯ в FILLED (структурно мёртв: применение
+блокировано реестром voided-филлов и, после RESET, эпохальными
+проверками). Это честный fail-closed: состояние «филл создан, но
+неприменим» невозможно замолчать — оно зафиксировано записью
+`fill_voided`/`execution_blocked` и требует вмешательства владельца.
+Альтернатива «добавить FILLED→CANCELLED» — отклонена: она размывает
+семантику «fill создан = обязательство применения» и противоречит
+предложенному владельцем автомату (§6.2 задания). Финальный выбор —
+владелец (ED-3).
+
+## 2. Автомат филла
+
+### 2.1. Состояния (FILL_STATE_VALUES)
+
+| Состояние | Смысл | Терминальное? |
+|---|---|---|
+| CREATED | fill_created; обязательство применения активно | нет |
+| APPLIED | применение верифицировано; transition_binding заполнен | ДА |
+| VOIDED | служебная отмена обязательства (окно сбоя + RESET; протокольная блокировка) | ДА |
+
+Переходы: CREATED→APPLIED (верифицированное применение);
+CREATED→VOIDED (только служебно: RESET-протокол шаг 3 / fail-closed
+блокировка с записью execution_blocked). Из APPLIED/VOIDED переходов
+нет. Существование fill в состоянии CREATED при живом ордере в
+PENDING — невозможно (создание филла = переход ордера в FILLED,
+атомарно в одной журнальной транзакции append-before-state).
+
+### 2.2. РОВНО ОДНОКРАТНОЕ применение
+
+* VPM-гарантия: повторный apply того же decision — PositionStateError
+  (state-registry PD-17 [ФАКТ manager.py guard 4b]); повторный apply
+  — НЕ «успешный идемпотентный replay» (§6.8 задания).
+* H.7.5-гарантия: fill_applied append-ится ТОЛЬКО после верификации
+  якорей через публичные `is_applied()`/`transition_for()`; повторный
+  confirm того же fill_sha256 с РОВНО тем же transition_binding —
+  идемпотентный no-op (возврат существующей записи; зеркала: OD-4
+  dedup [ФАКТ H7.4 IDEMPOTENCY §1.1], PD-17 diag-dedup [ФАКТ]).
+* Согласование двух гарантий — протокол двух журналов
+  (`RECOVERY_AND_RESET_PROTOCOL.md` §1/§4).
+
+## 3. Дубликаты и конфликты (ED-4)
+
+| Вход | Определение | Поведение | Запись |
+|---|---|---|---|
+| Идемпотентный повтор | запрос создания ордера с payload, канонический хеш которого == существующему order_sha256 (тот же decision, детерминированные поля совпали) | no-op: возврат существующего ордера; состояние/журнал не меняются | НЕТ (повтор НЕ журналируется; зеркала: OD-4 no-op дедуп, PD-17 diag-dedup [ФАКТ]) |
+| Конфликт | ключ (rid, stream_epoch, decision_sha256) совпал, а order_sha256 РАЗЛИЧЕН (другой контент: side/quantity/якоря/конфиг) | ExecutionStateError (громко); второй ордер НЕ создаётся; состояние не меняется | `execution_protocol_violation` (payload: ключ, оба order_sha256, различающиеся поля) |
+| Повтор fill-фазы события T | fill_created уже существует для order_sha256 | no-op (replay-безопасность; K1-resume) | НЕТ |
+| Повтор confirm | fill_applied уже существует, transition_binding идентичен | no-op (возврат записи) | НЕТ |
+| Конфликт confirm | fill_applied существует, но предложенный transition_binding РАЗЛИЧАЕТСЯ | ExecutionStateError; fail-closed;EXECUTION_BLOCKED для экземпляра | `execution_blocked` |
+
+Ключ state-registry движка — (rid, stream_epoch, decision_sha256);
+занимается ТОЛЬКО успешным созданием ордера (зеркало PD-17(г):
+«ошибочная операция, не изменившая состояние, не занимает
+state-slot» [ФАКТ]). Реестры движка (контент-дедуп, конфликты,
+применённые решения) НИКОГДА не смешиваются и очищаются при RESET
+только для сбрасываемого экземпляра (DC-2(а) [ФАКТ]); восстанавливаются
+replay'ем (PD-13-зеркало).
+
+## 4. Причины отмены (CANCELLATION_REASONS; закрытый словарь)
+
+| Reason | Триггер | Кто инициирует | Записи | Ссылка |
+|---|---|---|---|---|
+| RESET | ResetNotice экземпляра (шаг 2 RESET-протокола — до vpm.on_reset) | движок (по notice) | order_cancelled + reset_cancelled (сводная) | R §5; [ФАКТ DC-8 RESET-правило] |
+| PRICE_EVIDENCE_UNAVAILABLE | provider не дал доказательств цены на допустимом баре (отказ/отсутствие) | движок | order_cancelled | P §5; §6.5 задания |
+| PRICE_EVIDENCE_INVALID | доказательства не прошли pre-flight (структура/provenance/причинность/элигибильность) | движок | order_cancelled | P §4-§5 |
+| ELIGIBLE_BAR_NOT_PROCESSED | допустимый бар не дал accepted-якоря (не-accepted исход), и владелец ратифицировал политику отмены (см. ниже) | движок | order_cancelled | P §4; ED-6 |
+
+Свободный текст в машиночитаемых полях запрещён (N-20 [ФАКТ]);
+расширение словаря — только решение владельца.
+
+Политика «skip vs cancel» для не-accepted событий допустимого бара:
+[ПРЕДЛОЖЕНИЕ ED-6] — не-accepted событие (H3_REJECTED /
+NO_INSTANCE_FOR_KEY / NO_ACTIVE_TARGET / AMBIGUOUS_TARGET) НЕ
+является допустимым баром (нет якоря состояния — цена невозможна) и
+НЕ триггерит отмену; ожидается СЛЕДУЮЩИЙ BAR_CLOSED с accepted-исходом
+(непрерывность потока экземпляра: не-accepted событие не входило в
+состояние H.3 [ФАКТ R-6]). Вариант «отмена при первом же
+не-accepted баре» — альтернатива для владельца (ED-6); v1-рекомендация
+— skip (см. P §3.3).
+
+## 5. Кардинальность v1 и её обоснование (ED-5)
+
+Constraints (§6.3 задания):
+
+1. **one decision → at most one VirtualOrder** — DC-8/S-2 [ФАКТ];
+   state-registry по (rid, epoch, decision_sha256) делает второй
+   ордер структурно невозможным (§3).
+2. **one order → at most one complete VirtualFill** — автомат: из
+   PENDING ровно один переход в FILLED; филл полный (quantity ==
+   order.quantity); никаких частичных.
+3. **no partial fills / no multiple fills / no replacement orders** —
+   PD-5 [ФАКТ]: VPM v1 не имеет DECREASED/частичных ветвей; словарь
+   UNSUPPORTED-причин PARTIAL_* уже существует в VPM [ФАКТ
+   H7_3_1_OWNER_DECISIONS §PD-5]; филл, содержащий маркер частичности,
+   невозможен по конструированию (quantity — единственное скалярное
+   поле).
+4. **no pyramiding** — PD-2 [ФАКТ]: ENTRY при открытой позиции —
+   диагностический no-op; в FILL-режиме H.7.5 пре-чек
+   `position_view(rid).status == OPEN` → ордер не создаётся
+   (order_not_created, reason=POSITION_OPEN_ENTRY_IGNORED — зеркало
+   PD-2 на слое исполнения).
+5. **no partial position closing** — PD-5 [ФАКТ]: EXIT-quantity =
+   ВЕСЬ remaining_qty публичного view.
+6. **at most one OUTSTANDING (PENDING) order per (rid, instrument_id)** —
+   новое v1-правило (следствие сериализации филлов): решение,
+   поступившее при outstanding-ордере того же слота, НЕ создаёт
+   второй ордер — diagnostic `order_not_created`
+   (reason=OUTSTANDING_ORDER_EXISTS).
+
+Обоснование необходимости (совместимость с VPM v1):
+
+* VPM применяет переход РОВНО ОДИН раз на decision (PD-17 [ФАКТ]) и
+  допускает только {OPENED, CLOSED, RESET_CLEARING} state-changing
+  исходы [ФАКТ]; множественные/частичные филлы одного решения не
+  имеют контракта применения — каждый «лишний» филл либо упал бы в
+  state-registry guard (PositionStateError, сценарий 16-стиль), либо
+  потребовал бы расширения словаря transition_kind, т.е. ИЗМЕНЕНИЯ
+  принятых контрактов VPM — запрещено §4 задания.
+* Пирамидинг/усреднение отсутствуют в PD-2; частичное закрытие —
+  PD-5; замена ордеров не существует ни в одном принятом контракте
+  (DC-8 не определяет replacement-семантику) — их введение было бы
+  новым торговым поведением вне ratified-политик.
+* Один outstanding-ордер на слот исключает двойное применение двух
+  ожидающих филлов к одному слоту (первый → OPENED, второй →
+  ENTRY_IGNORED/громкий отказ — расхождение режимов DIRECT/FILL и
+  fail-closed блокировки; см. E §6.2).
+* Расхождение режимов честно зафиксировано: в DIRECT-режиме
+  ENTRY@OPEN/EXIT@FLAT диагностируются VPM (PositionJournal); в
+  FILL-режиме те же ситуации диагностируются движком
+  (ExecutionJournal, kind order_not_created) ДО создания doomed-
+  ордера — VPM-диагностики этих видов в FILL-режиме недостижимы.
+  Это документированное различие журналов, а не потеря информации
+  (ARCHITECTURE §12 сценарии 3/4; OWNER_DECISION_MATRIX ED-5).
+
+Slot-примечание: DC-5 не несёт definition_sha256/profile_hash
+[ФАКТ model.py:173-177] — точный 4-составной slot-ключ VPM
+[ФАКТ manager.py:228-260; DC-5 field list] движку невидим. Для v1 эквивалент
+(rid, instrument_id) достаточен: H.5 dispatch гарантирует один
+активный слот на rid [ФАКТ manager.py:1745-1748 «>1 открытых слотов —
+v1 view требует селектор»; позиция FLAT/единственный OPEN]. Мульти-
+слотовость — отдельное решение владельца (вне v1; OPEN-7).
+
+## 6. Pre-flight: условия перехода PENDING→FILLED (ED-20)
+
+Все проверки ДО FILL_CREATED (нулевые эффекты при отказе — прецедент
+guards 0-9 VPM [ФАКТ manager.py:568]):
+
+1. Структурная валидация ордера/сигнала/вердикта (типы, hex64,
+   закрытые словари) — fail-closed InputError.
+2. Связка пары (signal↔verdict по всем общим полям) — зеркало guard 2
+   [ФАКТ manager.py:627-659].
+3. Отсутствие решения в state-registry применённых VPM:
+   `is_applied(rid, decision_sha256) == False` (публично [ФАКТ]); True
+   → конфликт/протокольное нарушение (не повторная подача успешного
+   ордера).
+4. Элигибильность события T: T — BAR_CLOSED [ФАКТ events.py:75-92],
+   accepted-исход, та же эпоха, sequence_number строго после
+   after_sequence_number binding'а; ордер PENDING.
+5. Состояние слота: ENTRY при OPEN → отказ (POSITION_OPEN_ENTRY_IGNORED);
+   EXIT при FLAT → отказ (NO_OPEN_POSITION_EXIT) — публичный
+   `position_view(rid)`.
+6. Количество: ENTRY — `policy.quantity_for()`; EXIT —
+   `position_view(rid).remaining_qty`; сверка с `order.quantity`
+   (расхождение = дефект сборки → отказ ДО филла; INV-9).
+7. Цена: структурная валидация ExecutionPrice (контракт §2.2 [ФАКТ]),
+   `provider_registered(price.source)` [ФАКТ policy.py:611-613],
+   `price_basis == OWNER_EXPLICIT`, `price_source_policy == LATER_EVENT`,
+   причинность по якорям ИСХОДНОГО сигнала S — публичная
+   `validate_execution_price_causality()` (та же функция, что у VPM —
+   согласование исходов pre-flight↔apply).
+8. Отсутствие активной блокировки экземпляра (EXECUTION_BLOCKED).
+
+Любой отказ → НЕТ филла, НЕТ мутаций, НЕТ state-slot; результат —
+диагностический исход закрытого словаря. Последствия отказа цены —
+отмена ордера (§4), отказов элигибильности — диагностика (ордер
+остаётся PENDING при OUTSTANDING/POSITION_OPEN — семантика
+«ордер не создан» относится к НОВОМУ решению, не к существующему).
+
+Если после успешного pre-flight vpm.apply() тем не менее вернул
+диагностику/исключение (единственные причины — дефект glue или
+состояние, изменившееся между pre-flight и apply вопреки
+сериализации) — это протокольное нарушение: `execution_blocked`
+(fail-closed; автомат сохранён: ордер заморожен в FILLED — §1.3).
+
+## 7. Журнальное отражение переходов (сводка)
+
+| Переход/факт | kind (EJ) | Ключевые поля payload |
+|---|---|---|
+| Создание ордера | order_created | order_sha256, родословная, side, quantity, quantity_basis, bindings, execution_config_sha256 |
+| Отказ создания (диагностика) | order_not_created | reason (EXECUTION_NOT_PERMITTED / OUTSTANDING_ORDER_EXISTS / POSITION_OPEN_ENTRY_IGNORED / NO_OPEN_POSITION_EXIT / QUANTITY_UNAVAILABLE / DIRECTION_UNAVAILABLE), decision_sha256, signal_sha256, якоря |
+| Создание филла (PENDING→FILLED) | fill_created | fill_sha256, order_sha256, quantity, ExecutionPrice.as_dict() |
+| Применение (FILLED→APPLIED) | fill_applied | fill_sha256, order_sha256, transition_binding (transition_sha256, position_id, transition_kind, decision_sha256, execution_price_sha256, applied_watermark) |
+| Отмена ордера (PENDING→CANCELLED) | order_cancelled | order_sha256, cancellation_reason, triggering anchors |
+| Сводка RESET-отмен | reset_cancelled | rid, stream_epoch_after, state_version_after, trigger, cancelled_orders[], voided_fills[], digest |
+| Вуалирование филла | fill_voided | fill_sha256, order_sha256, reason, блокирующий контекст |
+| Блокировка | execution_blocked | rid, причина, якоря инцидента |
+| Протокольное нарушение | execution_protocol_violation | reason=PROTOCOL_VIOLATION, operation, якоря |
+| Дефект сборки одного элемента | execution_evaluation_error | detail (структурно), expected_kind, stage |
+
+Каждая запись — собственный record_sha256 (композиция §8.1
+ARCHITECTURE); append-before-state (INV-6); источник РОВНО
+"EXECUTION" [ED-13].

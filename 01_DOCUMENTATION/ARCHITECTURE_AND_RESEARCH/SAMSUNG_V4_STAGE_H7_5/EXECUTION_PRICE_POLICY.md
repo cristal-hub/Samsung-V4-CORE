@@ -1,0 +1,261 @@
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
+# EXECUTION_PRICE_POLICY — КОНТРАКТ ДОКАЗАТЕЛЬСТВ ЦЕНЫ И ПОЛИТИКА NEXT_BAR_OPEN
+
+**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main).
+**Статус:** авторитетный ценовой контракт — ПРИНЯТЫЙ
+`EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (H.7.3.3; PD-6/PD-7/PD-8)
+[ФАКТ] — НЕ изменяется и не переопределяется. Настоящий документ
+[ПРЕДЛОЖЕНИЕ ED-6/ED-7/ED-8] специфицирует ТОЛЬКО сторону H.7.5:
+provider-контракт доказательств цены для филлов и v1-модель
+NEXT_BAR_OPEN. Все [ФАКТ] — по базлайну `b111f384…`.
+
+---
+
+## 1. Доверенный provider-контракт (ED-6)
+
+### 1.1. Кто поставляет цену
+
+Цену перехода не выбирает ни VPM (PD-6 [ФАКТ]), ни сам движок
+автономно. Доказательства цены поставляет ЯВНО доверенный
+orchestration/execution-price provider — glue-контур владельца
+[ФАКТ `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` §2: «Конструируется
+ДОВЕРЕННЫМ orchestration/execution-price provider (glue-контур
+владельца)»]. Доверие ЯВНО и верифицируемо:
+
+1. `price.source` (непустая метка provider) обязан состоять в
+   РЕЕСТРЕ ДОВЕРЕННЫХ ИСТОЧНИКОВ — `policy.price_policy.provider_versions`
+   принятого объекта `PositionOperationPolicy`; проверка — публичный
+   метод `provider_registered(source)` [ФАКТ policy.py:611-613].
+   Единственный реестр доверия — тот же объект политики, что передан
+   VPM (композиция; никакого конкурирующего реестра движок не ведёт).
+2. `price_basis == OWNER_EXPLICIT` — единственный допустимый базис
+   перехода v1 [ФАКТ контракт §2.1/§5; PRICE_BASIS_VALUES].
+3. `price_source_policy == LATER_EVENT` для ВСЕХ филлов (§3);
+   `SAME_EVENT_LATER_POINT` в FILL-режиме недопустим (§3.4).
+4. Объект цены — РОВНО принятый тип `ExecutionPrice`
+   (`virtual_position/pricing.py`) с верифицированным
+   `execution_price_sha256` [ФАКТ контракт §2.2 п.9].
+
+### 1.2. Форма provider-интерфейса (проект; ED-1)
+
+```
+class PriceEvidenceProvider (протокол, реализуемый glue):
+    def price_for(self, *, order: VirtualOrder,
+                  bar_anchor: Mapping   # (event_id, sequence_number,
+                  ) -> ExecutionPrice | PriceEvidenceUnavailable
+                                        #  stream_epoch, state_version,
+                                        #  event_time)
+```
+
+* Успех — готовый валидный `ExecutionPrice` (движок всё равно
+  выполняет полный pre-flight — доверие не отменяет валидацию).
+* Отказ — типизированный `PriceEvidenceUnavailable` с причиной из
+  закрытого словаря {UNAVAILABLE, INVALID_STRUCTURE, INVALID_ANCHORS};
+  НИКОГДА не «цена-заглушка», ноль или last-known (§5).
+* Вызов provider — внедрённая доверенная зависимость (композиция);
+  ядро движка остаётся без I/O (N-20 [ФАКТ]).
+
+### 1.3. Повторные вызовы provider
+
+По умолчанию: РОВНО ОДНА детерминированная оценка provider на
+допустимый бар; отказ → отмена ордера (ED-8; §5). Право
+«in-bar retry» (повтор вызова provider в пределах обработки ТОГО ЖЕ
+события до фиксации исхода) — операционная политика владельца/glue;
+движок её не навязывает и не запрещает (фиксация исхода — по
+первому возврату provider; повторов после фиксации нет).
+[ОТКРЫТО ED-8 — ратификация.]
+
+## 2. Доказательства цены для BAR_CLOSED (ED-6/ED-7)
+
+### 2.1. Факты H.3 [ФАКТ]
+
+* Закрытый набор событий: {MARKET_DATA_UPDATE, BAR_CLOSED,
+  SESSION_STARTED, SESSION_ENDED, RESET_REQUESTED} [ФАКТ
+  `Samsung_V4_STAGE_H3/.../strategy_runtime/events.py:72-79`].
+* `BAR_CLOSED` — «событие закрытия бара (основной шаг исполнения)»
+  [ФАКТ events.py:19]; payload-схема РОВНО {"bar"} [ФАКТ
+  events.py:88]; ключи элемента bar РОВНО {open, high, low, close,
+  volume} [ФАКТ events.py:92].
+* `MARKET_DATA_UPDATE` несёт {"price"} (тик/котировка) [ФАКТ
+  events.py:18/87].
+* `last_price` заполняется только MARKET_DATA_UPDATE; в бар-прогонах
+  None [ФАКТ `VIRTUAL_EXECUTION_AND_PRICE_MODEL.md` §3].
+
+### 2.2. Модель v1 — NEXT_BAR_OPEN (ED-7)
+
+**Определение.** Цена исполнения филла сигнала S — значение
+`open` из payload первого ДОПУСТИМОГО (eligible) бара строго после
+сигнального события S:
+
+```
+допустимый бар T для ордера O ⇔
+  (1) T.event_type == BAR_CLOSED                          [ФАКТ словарь H.3]
+  (2) T.stream_epoch == S.stream_epoch                    (та же эпоха)
+  (3) T.sequence_number > S.sequence_number               (строго после)
+  (4) исход доставки T — accepted (kind="event", accepted=True;
+      state_version_after существует — якорь цены)
+  (5) T — ПЕРВЫЙ такой бар после S в T-1-порядке потока rid
+      (гарантировано по построению: первый же qualifying-бар
+      переводит ордер в FILLED; последующие бары неэффективны)
+```
+
+Движок при обработке события E квалифицирует его по (1)-(4) против
+`eligible_bar_binding` ордера {event_kind: "BAR_CLOSED",
+stream_epoch, after_sequence_number == S.sequence_number}.
+
+**Соответствие принятому контракту — конфликтов НЕТ:**
+
+* `price_source_policy=LATER_EVENT` прямо легализует «next-bar-open /
+  next-tick — домен provider / H.7.5» [ФАКТ
+  `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` §3.4 п.4 и §9 строка 2;
+  `VIRTUAL_EXECUTION_AND_PRICE_MODEL.md` §4 «Допустимый будущий
+  механизм: H.7.5/provider предоставляет next-bar-open/next-tick с
+  подтверждаемой причинностью»].
+* Валидация VPM: `sequence_number > S.sequence_number` И
+  `state_version > S.state_version_after` И равенство эпох [ФАКТ
+  контракт §3.4 п.4 LATER_EVENT] — выполняются по построению (2)(3)
+  + state_version_after(T) > state_version_after(S) [ФАКТ
+  монотонность H.3, EVENT_ORDERING §0.1].
+* Look-ahead отсутствует: open бара T становится доступен вместе с
+  событием T (бар закрыт); никакие данные ПОСЛЕ T не используются.
+  Запрет «CURRENT_CANDLE_CLOSE сигнальной свечи» не нарушается:
+  цена берётся не из сигнальной свечи [ФАКТ контракт §3 п.5].
+* «BAR_CLOSED — основной шаг исполнения» — формулировка самого H.3
+  [ФАКТ events.py:19].
+
+### 2.3. Поле цены: маппинг evidence → ExecutionPrice
+
+| Поле ExecutionPrice | Значение для NEXT_BAR_OPEN | Правило |
+|---|---|---|
+| `price` | `bar["open"]` payload события T | float > 0, конечное; bool запрещён [ФАКТ контракт §2.2 п.1]; PD-7: без округления движком |
+| `price_basis` | OWNER_EXPLICIT | [ФАКТ] |
+| `source` | метка доверенного provider (реестр политики) | [ФАКТ §1.1] |
+| `price_time` | event_time события T (момент ДОСТУПНОСТИ данных бара) | [ПРЕДЛОЖЕНИЕ ED-7]; альтернатива — None + EVENT_TIME_ABSENT_DECLARED; выбор — владелец (§7) |
+| `time_policy` | EVENT_TIME_PROVIDED (при price_time=event_time) | закрытый словарь PD-6 [ФАКТ] |
+| `stream_epoch` | T.stream_epoch == S.stream_epoch | [ФАКТ контракт §3 п.1] |
+| `state_version` | T.state_version_after | > S.state_version_after [ФАКТ §3 п.3] |
+| `event_id`, `sequence_number` | T.event_id, T.sequence_number | якоря события-источника цены |
+| `signal_decision_sha256` | S.decision_sha256 (ИСХОДНОГО сигнала ордера) | [ФАКТ контракт §3 п.2] |
+| `price_source_policy` | LATER_EVENT | [ФАКТ §3.4] |
+| `causality_token` | детерминированная метка provider, напр. canonical_sha256({provider_version, event_id, sequence_number, state_version}) | [ФАКТ контракт §2.1] |
+| `slippage` / `normalization` | provenance provider (applied/method/version) или {applied: False,...} | PD-8/PD-7 [ФАКТ]; VPM не применяет slippage |
+| `execution_price_sha256` | canonical identity §2.3 контракта | пересчитывается и сверяется [ФАКТ] |
+
+### 2.4. Тики (MARKET_DATA_UPDATE) — вне v1
+
+Тиковое исполнение исключено из v1: принятые контракты не определяют
+тиковую модель исполнения для H.7.5 (домен provider/H.7.5 по PD-6 —
+заполнен настоящим пакетом только бар-моделью); VIRTUAL_EXECUTION §5
+[ФАКТ] прямо оставляет режим источнику. Расширение на тики —
+отдельное решение владельца (аддитивное: ELIGIBLE_PRICE_EVENT_KINDS
+расширяется решением; N-20).
+
+## 3. Причинность и валидация (pre-flight; ED-20)
+
+Порядок валидации цены ДО fill_created (все шаги — fail-closed,
+нулевые эффекты):
+
+1. **Структура** — §2.2 принятого контракта (9 правил) [ФАКТ];
+   `execution_price_sha256` пересчитан и совпал [ФАКТ п.9].
+2. **Доверие** — `provider_registered(price.source)` [ФАКТ
+   policy.py:611-613]; basis == OWNER_EXPLICIT.
+3. **Заявленная политика** — price_source_policy == LATER_EVENT для
+   филлов (§3.4 ниже).
+4. **Причинность по якорям ИСХОДНОГО сигнала S** — та же публичная
+   функция, которой валидирует VPM:
+   `validate_execution_price_causality(price, signal_S, policy=policy)`
+   [ФАКТ pricing.py:360; manager.py guard 5]. Проверяются: равенство
+   эпох; signal_decision_sha256 == S.decision_sha256;
+   state_version ≥ S.state_version_after (не-раньше-сигнала;
+   верхняя граница отсутствует [ФАКТ контракт §3 п.3]); согласованность
+   LATER_EVENT с event-якорями. Использование ПУБЛИЧНОЙ функции
+   гарантирует совпадение исходов pre-flight и apply (две реализации
+   одних правил запрещены).
+5. **Элигибильность binding'а** — price.event_id/sequence_number ==
+   якорям квалифицированного бара T (§2.2); цена другого события →
+   PRICE_EVIDENCE_INVALID.
+
+Валидация цены НИКОГДА не зависит от watermark'ов VPM (Блокер №2
+H.7.3.2 [ФАКТ контракт §3 принцип]) — только от якорей сигнала.
+
+### 3.4. SAME_EVENT_LATER_POINT vs LATER_EVENT (сценарий 15)
+
+| Политика | Определение [ФАКТ контракт §3.4] | Статус в FILL-режиме v1 |
+|---|---|---|
+| SAME_EVENT_LATER_POINT | цена из ТОГО ЖЕ события, что породила сигнал (event_id/sequence_number == S-якорей) | НЕ используется филлами: цена филла обязана быть якорена событием T (строго после S) — SAME_EVENT-цена не проходит pre-flight п.5 → PRICE_EVIDENCE_INVALID → отмена ордера. SAME_EVENT-семантика остаётся валидной для DIRECT-режима (domain provider/glue) — не отменяется настоящим пакетом |
+| LATER_EVENT | цена из СТРОГО последующего события той же эпохи (seq > S.seq; state_version > S.state_version_after) | ЕДИНСТВЕННАЯ политика филлов v1 (NEXT_BAR_OPEN) |
+
+## 4. Отсутствующая/невалидная цена (ED-8; сценарий 5/6)
+
+| Ситуация | Исход | Запись |
+|---|---|---|
+| Допустимый бар не наступил (нет BAR_CLOSED после S) | ордер остаётся PENDING; сроков нет (wall-clock домена не существует [ФАКТ PD-14]) | НЕТ (order_created уже был) |
+| Provider вернул отказ на допустимом баре | ордер PENDING→CANCELLED (PRICE_EVIDENCE_UNAVAILABLE) | order_cancelled |
+| Цена не прошла pre-flight (структура/доверие/причинность/элигибильность) | ордер PENDING→CANCELLED (PRICE_EVIDENCE_INVALID) | order_cancelled |
+| Событие допустимого бара не принято (не-accepted исход) | НЕ является допустимым баром; ожидается следующий qualifying-бар (ED-6; альтернатива-отмена — владелец) | НЕТ |
+
+**Никогда:** fallback к следующему бару после отказа цены (исполнение
+«первого ВАЛИДНОГО» бара после отказа — скрытая замена согласованной
+цены); fallback к close/high/low того же бара; last-known/previous-
+candle/zero/previous-operation; MARK_PRICE как переход; значения из
+MarketDataView. Отмена — ЯВНАЯ, с причиной из закрытого словаря;
+повтор сигнала невозможен (decision уже занят ордером) — позиция
+просто не открывается/не закрывается этим решением; состояние VPM не
+меняется. Это соответствует §6.5 задания («never a fallback») и
+строже PD-15 DIRECT-режима (там retry разрешён [ФАКТ]) — различие
+режимов зафиксировано как осознанное свойство FILL-режима (ED-8).
+
+## 5. Запрещённые механизмы (полное наследование)
+
+`FORBIDDEN_PRICE_FALLBACKS` = {LAST_KNOWN_PRICE, PREVIOUS_CANDLE_CLOSE,
+CURRENT_CANDLE_CLOSE, ARBITRARY_MARKET_DATA_VIEW, ZERO_PRICE,
+PREVIOUS_OPERATION_PRICE} [ФАКТ контракт §5] — запрещены РЕШЕНИЕМ
+PD-6; реализация H.7.5 обязана не содержать ни одного (проверка —
+группа тестов ROADMAP). Дополнительно запрещено в H.7.5:
+
+1. подмена допустимого бара другим баром после отказа цены (§4);
+2. округление/квантование цены движком (PD-7: ROUNDING_POLICY=NONE —
+   [ФАКТ]; нормализация — только upstream с provenance-отражением в
+   `normalization`);
+3. конструирование «средних»/агрегированных цен из OHLC элемента бара
+   (цена филла — РОВНО open; high/low/close/volume элемента движком
+   не используются и не копируются в доказательства);
+4. применение slippage (только provenance-поле; PD-8 [ФАКТ]);
+5. кэширование/переиспользование цены одного ордера для другого
+   (каждый филл — собственное доказательство с собственным
+   execution_price_sha256);
+6. повторное использование causality_token между ордерами (токен
+   детерминирован якорями конкретного события T и сигнала S).
+
+## 6. Согласование с VPM-валидацией (double-check, не double-authority)
+
+VPM ПОВТОРНО валидирует цену при apply() (guard 5 [ФАКТ]) — это
+авторитетная валидация. Pre-flight движка — та же публичная функция,
+те же правила: при честном протоколе исходы совпадают
+(предсказуемость). Расхождение возможНО только при: (а) изменении
+ИСХОДНОГО сигнала между pre-flight и apply (невозможно — frozen);
+(б) дефекте glue (подмена объекта); (в) состоянии гонки вне
+однопоточной модели (исключена конвенциями [ФАКТ]). Любое фактическое
+расхождение — протокольное нарушение → `execution_blocked`
+(fail-closed; сценарий 12/16 ARCHITECTURE §12).
+
+## 7. price_time: точная семантика (открытый выбор; ED-7)
+
+Bar-элемент H.3 не несёт intra-bar timestamp: ключи РОВНО
+{open, high, low, close, volume} [ФАКТ events.py:92]; event_time
+события — время ЗАКРЫТИЯ бара (данные события [ФАКТ конвенций]).
+
+* **Рекомендация [ПРЕДЛОЖЕНИЕ]:** `price_time = event_time` события T,
+  `time_policy = EVENT_TIME_PROVIDED`. Семантика — «момент
+  доступности доказательства»: событие T — единственная
+  верифицируемая event-time-точка, в которую цена вошла в данные;
+  время intra-bar open из публичных контрактов невыводимо
+  (фиктивная метка запрещена — «никаких выдуманных цен/меток»).
+* **Альтернатива:** `price_time = None`,
+  `time_policy = EVENT_TIME_ABSENT_DECLARED` (контракт допускает
+  [ФАКТ §2.1 п.4]) — честная декларация отсутствия intra-bar метки.
+* Выбор между вариантами — решение владельца (ED-7); в обоих случаях
+  identity цены детерминирована (processing_timestamp вне identity,
+  V-9=B [ФАКТ]); смена варианта — смена `price_policy_version`
+  владельцем (identity политик различается, смешения прогонов нет).
