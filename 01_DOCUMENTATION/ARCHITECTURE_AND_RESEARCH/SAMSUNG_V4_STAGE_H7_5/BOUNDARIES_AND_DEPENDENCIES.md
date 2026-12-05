@@ -1,14 +1,20 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main; = PHASE 2.1
-H7.4 интегрированы владельцем). Все [ФАКТ] инспектированы по дереву
-этого коммита. Принятые пакеты и контракты не изменяются.
+**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
+`b111f384…` — базлайн PHASE 1). Все [ФАКТ] инспектированы по дереву
+этого коммита (дерево принятых файлов идентично `b111f384…` —
+различие только в файлах пакета H7.5). Принятые пакеты и контракты
+не изменяются.
+**Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
 границы владения состоянием, защищённые upstream-контракты и
-направление зависимостей для H.7.5. Предложения — [ПРЕДЛОЖЕНИЕ]
-(ED-x; `OWNER_DECISION_MATRIX.md`).
+направление зависимостей для H.7.5. Предложения — [ПРЕДЛОЖЕНИЕ /
+PROPOSED] (ED-x; `OWNER_DECISION_MATRIX.md`). **PHASE 1.1:**
+§1.2/§2.1 — импорт-белый список и API-таблица дополнены типами
+PositionView/PortfolioView (ED-21); §3 — API-проект обновлён
+(bar_evidence ED-23; PositionStateSource ED-21).
 
 ---
 
@@ -61,7 +67,7 @@ H.3 RuntimeInstance ── H.5 dispatch (T-1) ── H.6 decide()
 | | `decision_stream/` — только ТИПЫ уведомлений (ResetNotice для on_reset) | DC-2 [ФАКТ] |
 | | `signal_interpretation/` — только ТИП SignalRecord (structural isinstance) | DC-5 [ФАКТ] |
 | | `risk_gate/` — только ТИП RiskVerdict (structural isinstance) | DC-6 [ФАКТ] |
-| | `virtual_position/` — ТОЛЬКО контрактные объекты/функции: `ExecutionPrice`, `MarketDataView`, `PositionOperationPolicy`, `validate_execution_price_causality`, `execution_price_sha256_of` | ED-19; шов [ФАКТ DOWNSTREAM_INTEGRATION §4 H.7.3.4] |
+| | `virtual_position/` — ТОЛЬКО контрактные объекты/функции: `ExecutionPrice`, `MarketDataView`, `PositionOperationPolicy`, `validate_execution_price_causality`, `execution_price_sha256_of`, **PHASE 1.1 (ED-21): `PositionView`, `PortfolioView` (read-only типы view — ровно типы, НЕ manager)** | ED-19/ED-21; шов [ФАКТ DOWNSTREAM_INTEGRATION §4 H.7.3.4] |
 | | `decision_engine/` — ТОЛЬКО опосредованный bootstrap (прецедент `virtual_position/manager.py:63-69` [ФАКТ]) | прецедент bootstrap |
 | `virtual_execution/` НЕ импортирует | `runtime_orchestration/`, `virtual_position.manager` (класс VirtualPositionManager), `audit_ledger/`, `strategy_runtime/` напрямую | N-11-направление; ED-19 |
 
@@ -114,11 +120,13 @@ H.2 validators ──► H.3 strategy_runtime ──► H.5 runtime_orchestratio
 | `validate_execution_price_causality(price, signal, policy=)` | pre-flight причинности ДО FILL_CREATED (та же функция, что валидирует VPM — согласование исходов) | `pricing.py:360`; экспорт `__init__.py:166-167` |
 | `execution_price_sha256_of(payload)` | identity-проверка цены | `pricing.py:211` |
 | `PositionOperationPolicy` (тип) + `direction_for()`/`quantity_for()`/`provider_registered()`/`config_sha256` | sizing/direction/provider-доверие; тот же объект передан VPM | `policy.py:603-613`; `build_policy()` :628 |
-| `VirtualPositionManager.position_view(rid)` | ENTRY@OPEN/EXIT@FLAT pre-checks; EXIT-направление; remaining_qty | `manager.py:1729-1755` |
-| `VirtualPositionManager.is_applied(rid, decision_sha256)` | pre-check повторного применения (recovery/протокол) | `manager.py:1675-1682` |
-| `VirtualPositionManager.transition_for(rid, decision_sha256)` | верификация якорей перехода перед fill_applied | `manager.py:1684-1695` |
-| `VirtualPositionManager.confirmed_watermark(rid)` / `applied_watermark(rid)` / `reset_version_anchor(rid)` / `epoch_floor(rid)` | проверки watermark'ов/якоря эпохи (кросс-журнальный гейт) | `manager.py:1697-1719` |
-| `VirtualPositionManager.recovery_status` / `config_sha256` | cross-recovery сверка identity конфигурации | `manager.py:271-279` |
+| `VirtualPositionManager.position_view(rid)` | поставляется glue-источником PositionStateSource (ED-21; ARCH §4.7); поля view — [ФАКТ model.py:594-660]; возвращает None для неизвестного rid, режет PositionInputError при >1 открытых слотах [ФАКТ manager.py:1729-1756] | `manager.py:1729-1756` |
+| `VirtualPositionManager.portfolio_view(rid)` | [PHASE 1.1 ED-21] публичный источник freshness-привязки (runtime_instance_id + confirmed/applied watermark + reset_version_anchor + reset_seen [ФАКТ views.py:91-102]) для snapshot/staleness | `manager.py:1758-1809` |
+| `VirtualPositionManager.is_applied(rid, decision_sha256)` | pre-check повторного применения (recovery/протокол; Outcome-инспекция R §6) | `manager.py:1675-1682` |
+| `VirtualPositionManager.transition_for(rid, decision_sha256)` | верификация якорей перехода перед fill_applied (Outcome 1 R §6.3) | `manager.py:1684-1695` |
+| `VirtualPositionManager.confirmed_watermark(rid)` / `applied_watermark(rid)` / `reset_version_anchor(rid)` / `epoch_floor(rid)` | проверки watermark'ов/якоря эпохи (кросс-журнальный гейт; staleness-правило ED-21) | `manager.py:1697-1719` |
+| `VirtualPositionManager.config_sha256` | [PHASE 1.1 ED-21] публичная сверка привязки разделяемой политики: == policy.position_config_sha256 | `manager.py:270-272` |
+| `VirtualPositionManager.recovery_status` | cross-recovery сверка статуса восстановления | `manager.py:274-279` |
 | `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает | `journal.py:56-199` |
 | `PositionTransition` (тип) | чтение якорей результата apply() | `model.py:363` |
 
@@ -172,7 +180,9 @@ Blueprint-подписи (финализируются в ТЗ реализац�
 ```
 class VirtualExecutionEngine:
     def __init__(self, *, policy: PositionOperationPolicy,
-                 config: ExecutionConfig) -> None
+                 config: ExecutionConfig,
+                 state_source: PositionStateSource,   # PHASE 1.1 ED-21
+                 ) -> None
     # recovery_status: str  (UNRECOVERED | RECOVERED_EMPTY | RECOVERED)
     # config_sha256: str    (execution_config_sha256; N-22)
     # journal: ExecutionJournal
@@ -181,14 +191,17 @@ class VirtualExecutionEngine:
                                  verdict: RiskVerdict, *,
                                  processing_timestamp: str | None = None
                                  ) -> VirtualOrder | OrderNotCreatedOutcome
-    # DC-8 точка входа; fail-closed при execution_enabled=False (ED-18)
+    # DC-8 точка входа; позиционные проверки — РОВНО через
+    # state_source (ED-21); fail-closed при execution_enabled=False (ED-18)
 
-    def fill_outstanding_orders(self, rid: str, event_anchor: Mapping,
+    def fill_outstanding_orders(self, rid: str,
+                                bar_evidence: Mapping,          # ED-23
                                 price_provider: PriceEvidenceProvider, *,
                                 processing_timestamp: str | None = None
                                 ) -> tuple[FillOutcome, ...]
-    # fill-фаза события T: доказательства цены → pre-flight →
-    # fill_created; возврат обязательств apply для glue (ED-10)
+    # fill-фаза события T: bar-доказательства (P §1.4) → pre-flight →
+    # fill_created (payload несёт recovery_inputs — ED-22); возврат
+    # обязательств apply для glue (ED-10)
 
     def confirm_fill_applied(self, fill_sha256: str,
                              transition: PositionTransition) -> Mapping
@@ -196,24 +209,40 @@ class VirtualExecutionEngine:
 
     def on_reset(self, notice: ResetNotice, *,
                  processing_timestamp: str | None = None) -> Mapping
-    # шаги 1-3 RESET-протокола (ED-12); шаг 4 (vpm.on_reset) — glue
+    # шаги 1-3 RESET-протокола (ED-12 + ED-25 Outcome-инспекция); шаг 4
+    # (vpm.on_reset) — glue
 
     def verify_reset_consistency(self, rid: str) -> Mapping
     # шаг 5 RESET-протокола; несогласованность → EXECUTION_BLOCKED
 
-    def recover(self) -> None
-    # replay СОБСТВЕННОГО ExecutionJournal; RECOVERY_ACK (ED-11)
+    def recover(self, *, reset_state: Mapping | None = None) -> None
+    # replay СОБСТВЕННОГО ExecutionJournal; RECOVERY_ACK (ED-11);
+    # PHASE 1.1: RESET-сверка несимметричных окон (R §7)
 
     def pending_orders(self, rid: str | None = None) -> tuple
     def order_for(self, rid: str, decision_sha256: str) -> VirtualOrder | None
     # read-only реестры
+
+class PositionStateSource (протокол; PHASE 1.1 ED-21 — реализуемый glue):
+    position_view(rid) -> PositionView | None
+    portfolio_freshness(rid) -> Mapping
+    is_applied(rid, decision_sha256) -> bool
+    transition_for(rid, decision_sha256) -> PositionTransition | None
+    confirmed_watermark(rid) -> tuple | None
+    applied_watermark(rid) -> tuple | None
+    reset_version_anchor(rid) -> int | None
+    epoch_floor(rid) -> int | None
+    policy_config_sha256() -> str
 ```
 
 `PriceEvidenceProvider` — протокол, которому удовлетворяет
 доверенный glue-provider (`EXECUTION_PRICE_POLICY.md` §1): возвращает
-`ExecutionPrice` или явный отказ с причиной закрытого словаря.
-Никакого I/O в ядре движка: provider вызывается движком как
-внедрённая доверенная зависимость (композиция; N-20 — I/O вне ядра).
+`ExecutionPrice` или явный отказ с причиной закрытого словаря;
+**PHASE 1.1 (ED-23):** `price_for(*, order, bar_evidence)` —
+иммутабельные bar-доказательства (P §1.4) вместо «голого» anchor.
+Никакого I/O в ядре движка: provider и state_source вызываются
+движком как внедрённые доверенные зависимости (композиция;
+N-20 — I/O вне ядра).
 
 ## 4. Границы владения состоянием
 

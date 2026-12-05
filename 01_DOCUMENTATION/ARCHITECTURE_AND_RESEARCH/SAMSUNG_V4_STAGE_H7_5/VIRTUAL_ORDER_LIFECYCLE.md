@@ -1,13 +1,20 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main).
-**Статус:** [ПРЕДЛОЖЕНИЕ ED-3/ED-4/ED-5] — ратификация в ТЗ реализации
-H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
+**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
+`b111f384…` — базлайн PHASE 1).
+**Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
+реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
 `PENDING → CANCELLED`; переходов из FILLED/APPLIED/CANCELLED нет.
-Все ссылки [ФАКТ] — по базлайну `b111f384…`.
+**PHASE 1.1:** (а) переход CREATED→VOIDED требует ВЕРИФИЦИРОВАННОЙ
+неприменённости по протоколу трёх исходов (R §6; ED-25) — отсутствие
+fill_applied НЕ основание для VOIDED (INV-15); (б) pre-flight §6
+пополнен контрактом позиционного снимка (ED-21; ARCH §4.7) и
+recovery_inputs (ED-22; R §8).
+Все ссылки [ФАКТ] — по базлайну `9045939…`.
+**Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
 
@@ -40,19 +47,22 @@ H.7.5. Предложенный в задании v1-автомат принят
 Единственные сценарии, где филл создан, а применение невозможно:
 (а) окно сбоя между шагами 1 и 2 протокола двух журналов
 (`RECOVERY_AND_RESET_PROTOCOL.md` §2 K1) с последующим RESET; (б)
-протокольное нарушение glue (сценарий 16; guard PREFIX_NOT_CONFIRMED
-[ФАКТ manager.py]). Архитектурное решение (ED-11/ED-12): автомат
-ордера НЕ расширяется — переход FILLED→CANCELLED НЕ вводится; филл
-получает служебный терминальный статус VOIDED (запись `fill_voided`),
-ордер ЗАМОРАЖИВАЕТСЯ в FILLED (структурно мёртв: применение
-блокировано реестром voided-филлов и, после RESET, эпохальными
-проверками). Это честный fail-closed: состояние «филл создан, но
-неприменим» невозможно замолчать — оно зафиксировано записью
-`fill_voided`/`execution_blocked` и требует вмешательства владельца.
-Альтернатива «добавить FILLED→CANCELLED» — отклонена: она размывает
-семантику «fill создан = обязательство применения» и противоречит
-предложенному владельцем автомату (§6.2 задания). Финальный выбор —
-владелец (ED-3).
+протокольное нарушение glue (ARCH §12.3 доп. сценарии; guard PREFIX_NOT_CONFIRMED
+[ФАКТ manager.py]). Архитектурное решение (ED-11/ED-12 + PHASE 1.1
+ED-25): автомат ордера НЕ расширяется — переход FILLED→CANCELLED НЕ
+вводится; филл получает служебный терминальный статус VOIDED (запись
+`fill_voided`) ТОЛЬКО ПОСЛЕ ВЕРИФИЦИРОВАННОЙ НЕПРИМЕНЁННОСТИ по
+протоколу трёх исходов (R §6: инспекция is_applied()/transition_for(),
+а после VPM-reset — PJ-инспекция glue; РОВНО три исхода; Outcome 3 →
+execution_blocked БЕЗ вуалирования), ордер ЗАМОРАЖИВАЕТСЯ в FILLED
+(структурно мёртв: применение блокировано реестром voided-филлов и,
+после RESET, эпохальными проверками). Это честный fail-closed:
+состояние «филл создан, но неприменим» невозможно замолчать — оно
+зафиксировано записью `fill_voided`/`execution_blocked` и требует
+вмешательства владельца. Альтернатива «добавить FILLED→CANCELLED» —
+отклонена: она размывает семантику «fill создан = обязательство
+применения» и противоречит предложенному владельцем автомату (§6.2
+задания). Финальный выбор — владелец (ED-3).
 
 ## 2. Автомат филла
 
@@ -65,8 +75,9 @@ H.7.5. Предложенный в задании v1-автомат принят
 | VOIDED | служебная отмена обязательства (окно сбоя + RESET; протокольная блокировка) | ДА |
 
 Переходы: CREATED→APPLIED (верифицированное применение);
-CREATED→VOIDED (только служебно: RESET-протокол шаг 3 / fail-closed
-блокировка с записью execution_blocked). Из APPLIED/VOIDED переходов
+CREATED→VOIDED (только служебно и ТОЛЬКО после верифицированной
+неприменённости — R §6 протокол трёх исходов: Outcome 2; Outcome 3 →
+execution_blocked БЕЗ вуалирования). Из APPLIED/VOIDED переходов
 нет. Существование fill в состоянии CREATED при живом ордере в
 PENDING — невозможно (создание филла = переход ордера в FILLED,
 атомарно в одной журнальной транзакции append-before-state).
@@ -159,7 +170,7 @@ Constraints (§6.3 задания):
   допускает только {OPENED, CLOSED, RESET_CLEARING} state-changing
   исходы [ФАКТ]; множественные/частичные филлы одного решения не
   имеют контракта применения — каждый «лишний» филл либо упал бы в
-  state-registry guard (PositionStateError, сценарий 16-стиль), либо
+  state-registry guard (PositionStateError; ARCH §12.3 доп. сценарии), либо
   потребовал бы расширения словаря transition_kind, т.е. ИЗМЕНЕНИЯ
   принятых контрактов VPM — запрещено §4 задания.
 * Пирамидинг/усреднение отсутствуют в PD-2; частичное закрытие —
@@ -202,12 +213,16 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
 4. Элигибильность события T: T — BAR_CLOSED [ФАКТ events.py:75-92],
    accepted-исход, та же эпоха, sequence_number строго после
    after_sequence_number binding'а; ордер PENDING.
-5. Состояние слота: ENTRY при OPEN → отказ (POSITION_OPEN_ENTRY_IGNORED);
-   EXIT при FLAT → отказ (NO_OPEN_POSITION_EXIT) — публичный
-   `position_view(rid)`.
+5. Состояние слота — ТОЛЬКО через иммутабельный снимок из
+   доверенного PositionStateSource (ED-21; ARCH §4.7 — механизм,
+   связка, staleness-правило, закрытые причины
+   POSITION_VIEW_*): ENTRY при OPEN → отказ
+   (POSITION_OPEN_ENTRY_IGNORED); EXIT при FLAT → отказ
+   (NO_OPEN_POSITION_EXIT); снимок фиксируется в payload (§7).
 6. Количество: ENTRY — `policy.quantity_for()`; EXIT —
-   `position_view(rid).remaining_qty`; сверка с `order.quantity`
-   (расхождение = дефект сборки → отказ ДО филла; INV-9).
+   `position_view(rid).remaining_qty` ИЗ ТОГО ЖЕ свежего снимка;
+   сверка с `order.quantity` (расхождение = дефект сборки → отказ ДО
+   филла; INV-9).
 7. Цена: структурная валидация ExecutionPrice (контракт §2.2 [ФАКТ]),
    `provider_registered(price.source)` [ФАКТ policy.py:611-613],
    `price_basis == OWNER_EXPLICIT`, `price_source_policy == LATER_EVENT`,
@@ -233,12 +248,12 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
 | Переход/факт | kind (EJ) | Ключевые поля payload |
 |---|---|---|
 | Создание ордера | order_created | order_sha256, родословная, side, quantity, quantity_basis, bindings, execution_config_sha256 |
-| Отказ создания (диагностика) | order_not_created | reason (EXECUTION_NOT_PERMITTED / OUTSTANDING_ORDER_EXISTS / POSITION_OPEN_ENTRY_IGNORED / NO_OPEN_POSITION_EXIT / QUANTITY_UNAVAILABLE / DIRECTION_UNAVAILABLE), decision_sha256, signal_sha256, якоря |
-| Создание филла (PENDING→FILLED) | fill_created | fill_sha256, order_sha256, quantity, ExecutionPrice.as_dict() |
+| Отказ создания (диагностика) | order_not_created | reason (EXECUTION_NOT_PERMITTED / OUTSTANDING_ORDER_EXISTS / POSITION_OPEN_ENTRY_IGNORED / NO_OPEN_POSITION_EXIT / QUANTITY_UNAVAILABLE / DIRECTION_UNAVAILABLE / PHASE 1.1: POSITION_VIEW_UNAVAILABLE / POSITION_VIEW_STALE / POSITION_VIEW_AMBIGUOUS / POSITION_VIEW_INVALID [ПРЕДЛОЖЕНИЕ ED-21]), decision_sha256, signal_sha256, якоря |
+| Создание филла (PENDING→FILLED) | fill_created | fill_sha256, order_sha256, quantity, ExecutionPrice.as_dict(), recovery_inputs {signal/verdict/execution_price as_dict — ED-22; R §8}, position_snapshot (ED-21) |
 | Применение (FILLED→APPLIED) | fill_applied | fill_sha256, order_sha256, transition_binding (transition_sha256, position_id, transition_kind, decision_sha256, execution_price_sha256, applied_watermark) |
 | Отмена ордера (PENDING→CANCELLED) | order_cancelled | order_sha256, cancellation_reason, triggering anchors |
 | Сводка RESET-отмен | reset_cancelled | rid, stream_epoch_after, state_version_after, trigger, cancelled_orders[], voided_fills[], digest |
-| Вуалирование филла | fill_voided | fill_sha256, order_sha256, reason, блокирующий контекст |
+| Вуалирование филла | fill_voided | fill_sha256, order_sha256, reason, ДОКАЗАТЕЛЬСТВА верифицированной неприменённости (Outcome 2: проверки is_applied/transition_for/PJ-инспекция, reset-якоря; R §6.4), блокирующий контекст |
 | Блокировка | execution_blocked | rid, причина, якоря инцидента |
 | Протокольное нарушение | execution_protocol_violation | reason=PROTOCOL_VIOLATION, operation, якоря |
 | Дефект сборки одного элемента | execution_evaluation_error | detail (структурно), expected_kind, stage |

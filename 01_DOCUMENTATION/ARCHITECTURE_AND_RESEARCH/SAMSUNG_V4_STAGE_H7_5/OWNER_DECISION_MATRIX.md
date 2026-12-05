@@ -1,15 +1,22 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
-# OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА H.7.5 (НАСЛЕДОВАННЫЕ + ED-1…ED-20)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
+# OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА H.7.5 (НАСЛЕДОВАННЫЕ + ED-1…ED-26)
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main).
+**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
+`b111f384…` — базлайн PHASE 1).
 **Правила:** §1 — ТОЛЬКО унаследованные РАТИФИЦИРОВАННЫЕ/принятые
 решения с точными источниками (не переоткрываются). §2 — НОВЫЕ
 предложения H.7.5 (ED-x), КАЖДОЕ со статусом PROPOSED: НИ ОДНО не
-принято владельцем; реализация не стартует без ратификации (критерий
-— §11 задания). §3 — unresolved/blocked. Никакое предложение не
-описывается как owner-approved; ни один открытый upstream-вопрос не
-закрывается молча (§9 задания).
+принято владельцем; реализация не стартует без ратификации. §3 —
+unresolved/blocked. **PHASE 1.1:** добавлены ED-21…ED-26 по
+корректировкам A-D владельца (позиционный handoff; реконструкция
+входов recovery; RESET/K2 — три исхода; bar-evidence; price-time;
+TOBL-H5-7/8); U-3 заменён на U-14 (расширенная постановка price-time).
+Никакое предложение не описывается как owner-approved; ни один
+открытый upstream-вопрос не закрывается молча (§9 задания PHASE 1;
+§10 задания PHASE 1.1: метки [UPSTREAM FACT]/[PROPOSED]/[OWNER
+DECISION REQUIRED]/[BLOCKED]/[DEFERRED] обязательны).
+**Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
 
@@ -86,23 +93,48 @@
 | ED-18 | Наблюдаемость отказа: glue направляет КАЖДЫЙ allowed-вердикт в движок; execution_enabled=False → order_not_created(EXECUTION_NOT_PERMITTED) audit-only | принять | N-12 fail-closed наблюдаем (§6.1 задания) | замалчивание glue = невидимый отказ | N-12 |
 | ED-19 | Импорт-белый список: из virtual_position — только {ExecutionPrice, MarketDataView, PositionOperationPolicy, validate_execution_price_causality, execution_price_sha256_of}; НЕ manager | принять | type-следование принятому шву (BOUNDARIES §1.2) | дубль-тип цены = рассинхрон контрактов | N-11 |
 | ED-20 | Pre-flight полный (LIFECYCLE §6) ДО fill_created; VPM-отказ после pre-flight = протокольное нарушение → fail-closed | принять | машина ордера сохраняется без FILLED→CANCELLED | «оптимистичный» филл потребовал бы нового перехода | PD-17; §6.2 задания |
+| ED-21 (PHASE 1.1, CORRECTION A) | **PositionView handoff**: доверенный PositionStateSource (read-only протокол поверх публичных API VPM: position_view/portfolio_freshness/is_applied/transition_for/watermark-геттеры/policy_config_sha256) + иммутабельный PositionSnapshot; staleness-правило (снимок валиден только в своём шаге; сверка живых watermark'ов); элигибильность ENTRY/EXIT по снимку; привязка политики через policy.position_config_sha256 == vpm.config_sha256; новые причины POSITION_VIEW_UNAVAILABLE/STALE/AMBIGUOUS/INVALID в EXECUTION_REASON_CODES | принять (см. ARCH §4.7) | позиционные данные движка получают ЕДИНСТВЕННЫЙ контрактный канал; приватный доступ VPM структурно исключён | без канала движок не может выполнять §6.4 задания (направление/количество/элигибильность); появление «второго канала» нарушило бы S-12 | ARCH §4.7; BOUNDARIES §1.2/§2.1/§3; model.py:594-660; views.py:91-102 [ФАКТ] |
+| ED-22 (PHASE 1.1, CORRECTION B) | **Recovery input-resolution**: Option A — EJ хранит recovery_inputs (SignalRecord/RiskVerdict/ExecutionPrice as_dict) в fill_created — ЕДИНСТВЕННЫЙ основной механизм; Option B — доверенный upstream-резолвер (SignalJournal/RiskJournal payload'ы) ТОЛЬКО верификация; отказ/несовпадение → EXECUTION_BLOCKED | строго определённый гибрид: A основной, B опциональная верификация | K1-завершение reconstructible; самодостаточность собственного журнала (AL-2-прецедент); детерминированный replay | только Option B — противоречит AL-2 и создаёт зависимость от чужих in-memory журналов; только hash'и — недостаточно (guard 1 apply — isinstance) | R §8; manager.py:578-588; interpreter.py:256-259; gate.py:447 [ФАКТ] |
+| ED-23 (PHASE 1.1, CORRECTION D) | **BarEvidence handoff**: иммутабельный frozen Mapping (event_id/event_type/instrument_id/execution_run_id/stream_epoch/sequence_number/event_time/source/state_version_after/bar {open,high,low,close,volume}), строится glue из исходного RuntimeEvent + DispatchOutcome; provider-верификация структуры/элигибильности; цена РОВНО bar[\"open\"]; signature price_for(*, order, bar_evidence) заменяет bar_anchor | принять (см. P §1.4) | NEXT_BAR_OPEN получает фактический OHLC; H7.5-ядро не импортирует H3; голый anchor → отказ | bar_anchor не содержит OHLC — NEXT_BAR_OPEN нереализуем без фабрикации (запрещено) | P §1.4; events.py:75-92/102-131; dispatcher.py:64-75 [ФАКТ] |
+| ED-24 (PHASE 1.1) | **Price-time semantics**: содержательный смысл price_time (момент доступности данных vs intra-bar open vs иное) НЕ устанавливается пакетом; обе альтернативы (EVENT_TIME_PROVIDED с price_time=T.event_time; EVENT_TIME_ABSENT_DECLARED с None) структурно поддержаны принятым контрактом, но НЕ ратифицированы; six-notions таблица — P §7.1; смена варианта = другая price_policy_version | выбрать вариант + зафиксировать семантику метки в price_policy_version ДО ТЗ (заменяет U-3) | provenance-форма цены фиксируется; identity детерминирована в обоих вариантах | молчаливая ратификация приписала бы event_time смысл, отсутствующий в принятых контрактах | P §7; контракт §2.1 п.4/§2.2 п.4 [ФАКТ]; events.py:92/110-113 [ФАКТ] |
+| ED-25 (PHASE 1.1, CORRECTION C) | **RESET и окно K2 — РОВНО три исхода**: решение о филле CREATED-без-ack ТОЛЬКО после VPM-инспекции (is_applied/transition_for; после VPM-reset — PJ-инспекция glue, т.к. reset_ephemeral чистит реестры [ФАКТ manager.py:166-176]); Outcome 1 — verify+append fill_applied; Outcome 2 — верифицированная неприменённость → VOIDED с доказательствами; Outcome 3 — EXECUTION_BLOCKED (без авто-VOID/reapply/починки); late-ack ветки §7.1/§7.2; рестарт-алгоритм §7.3 | принять (INV-15) | fill не может быть помечен VOIDED из-за отсутствия ack; RESET-порядок DC-8/PD-11 сохранён без изменений | PHASE 1-правило «created-без-ack → void» содержало риск ложного вуалирования применённого филла | R §6-§7; manager.py:166-176, 1129-1148, 1675-1695 [ФАКТ] |
+| ED-26 (PHASE 1.1) | **H5 singleton-run — жёсткий гейт**: статус гипотезы сохранён; TOBL расширен (TOBL-H5-7 частичная доставка батча; TOBL-H5-8 детерминированный replay); провал любого TOBL-H5-1…8 → [БЛОКИРОВАНО]; изменение принятого поведения H5 как «автоматическое решение» запрещено | принять как условие реализации | доказательная база полного перечня гарантий H5 | недоказанная семантика singleton-run | E §5.7; event_loop.py [ФАКТ]; §9 задания PHASE 1.1 |
 
 ## 3. Неразрешённые и блокирующие позиции (UNRESOLVED / BLOCKED)
 
 | # | Позиция | Статус | Кто решает / когда |
 |---|---|---|---|
-| U-1 | Ратификация ED-1…ED-20 (РОВНО этот список — prerequisite ТЗ реализации H.7.5) | UNRESOLVED | владелец, до ТЗ реализации |
-| U-2 | TOBL-H5-1…6 (эквивалентность singleton-run) — гипотеза НЕ доказана | UNRESOLVED → при провале БЛОКИРУЕТ реализацию (BLOCKED) | доказывается интеграционными тестами группы E-T11 до старта остальных групп |
-| U-3 | price_time-вариант (ED-7: EVENT_TIME_PROVIDED vs ABSENT_DECLARED) | UNRESOLVED | владелец |
+| U-1 | Ратификация ED-1…ED-26 (РОВНО этот список — prerequisite ТЗ реализации H.7.5) | UNRESOLVED | владелец, до ТЗ реализации |
+| U-2 | TOBL-H5-1…8 (эквивалентность singleton-run; PHASE 1.1: +частичная доставка +детерминированный replay) — гипотеза НЕ доказана | UNRESOLVED → при провале любого обязательства БЛОКИРУЕТ реализацию ([BLOCKED]) | доказывается интеграционными тестами группы E-T11/E-T22 до старта остальных групп |
+| U-3 | price_time-вариант (ED-7) | ЗАМЕНЁН U-14 (PHASE 1.1: расширенная постановка — семантика метки + вариант; ED-24) | см. U-14 |
 | U-4 | skip-vs-cancel для не-accepted допустимого бара (ED-6 альтернатива) | UNRESOLVED | владелец |
 | U-5 | in-bar provider retry (ED-8) | UNRESOLVED (операционная политика) | владелец |
 | U-6 | Политика приостановки ED-17 | UNRESOLVED | владелец |
 | U-7 | Источник и форма конфигурации прогона (где живёт execution_enabled в run-config владельца) | UNRESOLVED (владельческая run-config вне контрактов пакета) | владелец |
 | U-8 | Активация слоя EXECUTION H7.4 (перечень EXECUTION-якорей per-kind таблицы) | UNRESOLVED — будущая ОТДЕЛЬНАЯ фаза H7.4 (наследованный открытый вопрос №8 H7.4 §3) | владелец после приёмки H.7.5 |
-| U-9 | Мульти-слотовость (слот-селектор view) | UNRESOLVED — вне v1 [ФАКТ] | владелец |
+| U-9 | Мульти-слотовость (слот-селектор view) | UNRESOLVED — вне v1 [ФАКТ]; [DEFERRED] для позиционного handoff (ARCH §4.7.8) | владелец |
 | U-10 | Экспирация/тайм-аут pending-ордеров (нет wall-clock домена) | UNRESOLVED — вне v1 | владелец |
-| B-1 | Изменение принятых пакетов/контрактов под нужды H.7.5 | BLOCKED постоянно (§4 задания) | не запрашивается; все потребности закрыты glue/composition |
+| U-11 (PHASE 1.1) | Ратификация ED-21 (PositionView handoff + freshness + новые причины POSITION_VIEW_* в закрытом словаре) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E (pre-flight) BLOCKED до ратификации | владелец, до ТЗ |
+| U-12 (PHASE 1.1) | Ратификация ED-22 (recovery input-resolution: Option A основной + Option B верификация) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы F (recovery) BLOCKED до ратификации | владелец, до ТЗ |
+| U-13 (PHASE 1.1) | Ратификация ED-23 (BarEvidence handoff; смена signature price_for) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E BLOCKED до ратификации | владелец, до ТЗ |
+| U-14 (PHASE 1.1) | Price-time semantics (ED-24): выбор EVENT_TIME_PROVIDED vs EVENT_TIME_ABSENT_DECLARED И содержательная семантика метки (момент доступности / intra-bar open / иное) — [OWNER DECISION REQUIRED]; ни один вариант не активируется до решения | UNRESOLVED (заменяет U-3) | владелец, до ТЗ группы E |
+| U-15 (PHASE 1.1) | Ратификация ED-25 (RESET/K2 три исхода + late-ack ветки + INV-15) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы G (RESET) BLOCKED до ратификации | владелец, до ТЗ |
+| U-16 (PHASE 1.1) | Ратификация ED-26 (TOBL-H5-7/8 расширение жёсткого гейта) | UNRESOLVED (входит в U-2-периметр) | владелец, до группы H |
+| B-1 | Изменение принятых пакетов/контрактов под нужды H.7.5 | BLOCKED постоянно (§4 задания PHASE 1) | не запрашивается; все потребности закрыты glue/composition |
+| B-2 (PHASE 1.1) | Провал любого TOBL-H5-1…8 (singleton-run не эквивалентен run(batch)) | [BLOCKED] — эскалация владельцу; интеграция возвращается на run(batch)-базлайн; изменение H5 как «автоматическое решение» запрещено | владелец, при провале гейта |
 
 **Явное отсутствие выдуманных ратификаций:** ни один ED не помечен
 approved/accepted; ссылки на [ФАКТ] — только на фактически принятые
-документы базлайна `b111f384…`.
+документы базлайна `9045939…` (дерево принятых файлов идентично
+`b111f384…`).
+
+### 3.1. Сводка обязательных вопросов владельца (§10 задания PHASE 1.1)
+
+| № вопроса задания | Вопрос | ED | U | Статус реализации до решения |
+|---|---|---|---|---|
+| 1 | PositionView handoff и freshness | ED-21 | U-11 | группы E BLOCKED |
+| 2 | Recovery input reconstruction/resolution | ED-22 | U-12 | группа F BLOCKED |
+| 3 | K2 RESET behavior (три исхода) | ED-25 | U-15 | группа G BLOCKED |
+| 4 | Bar payload/provider handoff | ED-23 | U-13 | группа E BLOCKED |
+| 5 | Price-time semantics | ED-24 | U-14 | группа E BLOCKED |
+| 6 | H5 singleton-run proof | ED-26 | U-2/U-16/B-2 | группа H BLOCKED до прохождения гейта |

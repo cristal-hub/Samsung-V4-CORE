@@ -1,14 +1,22 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1: ARCHITECTURE SPECIFICATION)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.1: TARGETED ARCHITECTURE CORRECTIONS)
 # EXECUTION_PRICE_POLICY — КОНТРАКТ ДОКАЗАТЕЛЬСТВ ЦЕНЫ И ПОЛИТИКА NEXT_BAR_OPEN
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `b111f384b1f95bef523d1d44a89f7aceb0d3b6fb` (main).
+**База:** `904593999c6dc6e9f2df4c1a3b8e091d12ac6f72` (main; родитель
+`b111f384…` — базлайн PHASE 1).
 **Статус:** авторитетный ценовой контракт — ПРИНЯТЫЙ
 `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (H.7.3.3; PD-6/PD-7/PD-8)
 [ФАКТ] — НЕ изменяется и не переопределяется. Настоящий документ
-[ПРЕДЛОЖЕНИЕ ED-6/ED-7/ED-8] специфицирует ТОЛЬКО сторону H.7.5:
-provider-контракт доказательств цены для филлов и v1-модель
-NEXT_BAR_OPEN. Все [ФАКТ] — по базлайну `b111f384…`.
+[ПРЕДЛОЖЕНИЕ/PROPOSED ED-6/ED-7/ED-8] специфицирует ТОЛЬКО сторону
+H.7.5: provider-контракт доказательств цены для филлов и v1-модель
+NEXT_BAR_OPEN. NEXT_BAR_OPEN и конвенция price_time НЕ ратифицируются
+настоящим пакетом молча — ED-7/ED-24 остаются [ВОПРОС ВЛАДЕЛЬЦУ /
+OWNER DECISION REQUIRED]. **PHASE 1.1:** добавлен §1.4 — иммутабельный
+handoff bar-доказательств glue→provider (BarEvidence; ED-23);
+§7 уточнён корректной семантикой времён (шести понятий) и более НЕ
+приписывает event_time роли «времени закрытия бара» без решения
+владельца. Все [ФАКТ] — по базлайну `9045939…`.
+**Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
 
@@ -37,16 +45,21 @@ orchestration/execution-price provider — glue-контур владельца
    (`virtual_position/pricing.py`) с верифицированным
    `execution_price_sha256` [ФАКТ контракт §2.2 п.9].
 
-### 1.2. Форма provider-интерфейса (проект; ED-1)
+### 1.2. Форма provider-интерфейса (проект; ED-1 + PHASE 1.1 ED-23)
 
 ```
 class PriceEvidenceProvider (протокол, реализуемый glue):
     def price_for(self, *, order: VirtualOrder,
-                  bar_anchor: Mapping   # (event_id, sequence_number,
+                  bar_evidence: BarEvidence   # §1.4 — иммутабельные
                   ) -> ExecutionPrice | PriceEvidenceUnavailable
-                                        #  stream_epoch, state_version,
-                                        #  event_time)
+                                              # доказательства бара
 ```
+
+**[PHASE 1.1 — ED-23]:** параметр `bar_anchor` PHASE 1 (event_id/
+sequence_number/stream_epoch/state_version/event_time) ЗАМЕНЁН на
+`bar_evidence` — anchor НЕ содержит OHLC и не позволяет NEXT_BAR_OPEN
+собрать цену (§7 задания PHASE 1.1). «Голый» anchor без payload —
+отказ provider'а (§1.4 п.6); фабрикация значения ЗАПРЕЩЕНА.
 
 * Успех — готовый валидный `ExecutionPrice` (движок всё равно
   выполняет полный pre-flight — доверие не отменяет валидацию).
@@ -65,6 +78,98 @@ class PriceEvidenceProvider (протокол, реализуемый glue):
 движок её не навязывает и не запрещает (фиксация исхода — по
 первому возврату provider; повторов после фиксации нет).
 [ОТКРЫТО ED-8 — ратификация.]
+
+### 1.4. Иммутабельный handoff bar-доказательств — BarEvidence (CORRECTION D; ED-23)
+
+**[ПРЕДЛОЖЕНИЕ / PROPOSED ED-23].** NEXT_BAR_OPEN требует фактическое
+значение `open` бара; event-anchor (event_id/sequence_number/epoch/
+state_version/event_time) сам OHLC НЕ несёт [§7 задания PHASE 1.1].
+Источник payload'а — ИСХОДНОЕ событие RuntimeEvent, которое glue сам
+передал в `event_loop.run([event])` [ФАКТ event_loop.py:198]; payload
+публичен: `RuntimeEvent.payload` deep-frozen, BAR_CLOSED payload-схема
+РОВНО {"bar"} [ФАКТ events.py:75-92], ключи bar РОВНО {open, high,
+low, close, volume} [ФАКТ events.py:92], строгая валидация
+validate_bar_payload (OHLC-геометрия; неизвестные ключи запрещены)
+[ФАКТ events.py:102-131]; state_version_after поставляет DispatchOutcome
+[ФАКТ dispatcher.py:64-75 — None ⟺ «доставка не состоялась»].
+
+#### 1.4.1. Контракт BarEvidence (frozen Mapping; строит glue)
+
+```
+BarEvidence (frozen; ровно эти поля):
+  event_id            str — verbatim RuntimeEvent.event_id
+  event_type          "BAR_CLOSED" — verbatim RuntimeEventType.value
+  instrument_id       str — verbatim
+  execution_run_id    str — verbatim (привязка прогона [ФАКТ H.3.1])
+  stream_epoch        int — verbatim
+  sequence_number     int — verbatim
+  event_time          str ISO-8601 — verbatim (data-carried метка)
+  source              str — identity ИСТОЧНИКА данных [ФАКТ events.py:11]
+  state_version_after int — из DispatchOutcome (accepted-исход;
+                            None запрещён в evidence)
+  bar                 frozen Mapping {open, high, low, close, volume}
+                            — РОВНО payload элемента bar [ФАКТ
+                            events.py:92]; никакие другие ключи
+```
+
+Привязка payload к event-identity — ПО КОНСТРУКЦИИ: payload является
+частью того же frozen RuntimeEvent; glue НЕ может собрать evidence из
+чужого payload'а без нарушения своей обязанности честной композиции;
+движок и provider дополнительно верифицируют согласованность (п.5).
+H7.5-ядро НЕ импортирует H3-типы (RuntimeEvent — тип H.3; evidence —
+нейтральный frozen Mapping; BOUNDARIES §1.2: strategy_runtime не
+импортируется).
+
+#### 1.4.2. Верификация provider'ом (все шаги обязательны)
+
+1. Структура: все поля §1.4.1 присутствуют и типизированы; bar-ключи
+   РОВНО {open, high, low, close, volume}; значения конечные,
+   open/high/low/close > 0, volume ≥ 0, OHLC-геометрия (те же правила,
+   что [ФАКТ events.py:102-131]); нарушение →
+   PriceEvidenceUnavailable(INVALID_STRUCTURE).
+2. Элигибильность против ордера: event_type == BAR_CLOSED;
+   stream_epoch == order.stream_epoch (та же эпоха);
+   sequence_number > order.eligible_bar_binding.after_sequence_number
+   (строго после сигнала); instrument_id/execution_run_id == ордеру;
+   state_version_after — целое (accepted [ФАКТ dispatcher.py:71]).
+   Нарушение → PriceEvidenceUnavailable(INVALID_ANCHORS).
+3. Цена — РОВНО `bar["open"]`; без округления (PD-7 [ФАКТ]);
+   high/low/close/volume НЕ используются и НЕ копируются в
+   доказательства (§5 п.3).
+4. Форма возврата: ExecutionPrice с якорями события-источника
+   (stream_epoch/state_version/event_id/sequence_number == BarEvidence;
+   signal_decision_sha256 == ИСХОДНОГО сигнала ордера;
+   price_source_policy == LATER_EVENT) — далее движок выполняет
+   ПОЛНЫЙ pre-flight §3 (в т.ч. публичную
+   validate_execution_price_causality [ФАКТ pricing.py:360] и
+   сверку якорей п.5) — совпадение якорей цены с якорями
+   квалифицированного бара и есть доказательство «цена из ТОГО ЖЕ
+   бара»; расхождение → PRICE_EVIDENCE_INVALID → отмена ордера.
+5. Отсутствующий/дефектный payload: ключ bar отсутствует / ключ open
+   отсутствует или невалиден →
+   PriceEvidenceUnavailable(INVALID_STRUCTURE); H.3 сам режет
+   невалидные события на входе [ФАКТ events.py from_mapping],
+   provider защищается дополнительно —
+   никакого выдумывания OHLC (AL-6/N-20-зеркало [ФАКТ]).
+6. «Голый» anchor без bar-payload (нарушение handoff) —
+   PriceEvidenceUnavailable(INVALID_STRUCTURE); движок журналирует
+   отказ; ордер отменяется по ED-8 (никакого fallback).
+7. Устаревшие/чужие-эпохи/несовпадающие данные: stream_epoch !=
+   order.stream_epoch → INVALID_ANCHORS; sequence_number ≤ binding →
+   INVALID_ANCHORS; state_version_after отсутствует → INVALID_ANCHORS
+   (событие не-accepted — не допустимый бар [ФАКТ dispatcher]).
+   Расширение словаря причин {UNAVAILABLE, INVALID_STRUCTURE,
+   INVALID_ANCHORS} — только решение владельца (N-20) — не требуется
+   для v1.
+
+#### 1.4.3. Полнота публичного контракта (BLOCKED-оценка)
+
+Принятые публичные контракты H.3/H.5 ДОСТАВЛЯЮТ всё необходимое glue:
+RuntimeEvent.payload (public frozen) + DispatchOutcome.state_version_
+after [ФАКТ]; собственная реализация handoff — обязанность glue-композиции.
+**БЛОКИРОВАНО НЕТ.** Что НЕ существует в принятых контрактах и потому
+не используется: per-bar intra-bar метки (§7); доступ payload'а из
+H.7.5-ядра (ядро получает только frozen Mapping через provider).
 
 ## 2. Доказательства цены для BAR_CLOSED (ED-6/ED-7)
 
@@ -131,8 +236,8 @@ stream_epoch, after_sequence_number == S.sequence_number}.
 | `price` | `bar["open"]` payload события T | float > 0, конечное; bool запрещён [ФАКТ контракт §2.2 п.1]; PD-7: без округления движком |
 | `price_basis` | OWNER_EXPLICIT | [ФАКТ] |
 | `source` | метка доверенного provider (реестр политики) | [ФАКТ §1.1] |
-| `price_time` | event_time события T (момент ДОСТУПНОСТИ данных бара) | [ПРЕДЛОЖЕНИЕ ED-7]; альтернатива — None + EVENT_TIME_ABSENT_DECLARED; выбор — владелец (§7) |
-| `time_policy` | EVENT_TIME_PROVIDED (при price_time=event_time) | закрытый словарь PD-6 [ФАКТ] |
+| `price_time` | event_time события T — ТОЛЬКО при ратификации ED-24 (семантика метки — решение владельца); альтернатива — None + EVENT_TIME_ABSENT_DECLARED; НИ ОДИН вариант не активируется до ратификации (§7) | [ВОПРОС ВЛАДЕЛЬЦУ / OWNER DECISION REQUIRED ED-7/ED-24] |
+| `time_policy` | EVENT_TIME_PROVIDED (при price_time=event_time) ИЛИ EVENT_TIME_ABSENT_DECLARED — выбор владельца | закрытый словарь PD-6 [ФАКТ]; выбор — ED-24 [ВОПРОС ВЛАДЕЛЬЦУ] |
 | `stream_epoch` | T.stream_epoch == S.stream_epoch | [ФАКТ контракт §3 п.1] |
 | `state_version` | T.state_version_after | > S.state_version_after [ФАКТ §3 п.3] |
 | `event_id`, `sequence_number` | T.event_id, T.sequence_number | якоря события-источника цены |
@@ -179,14 +284,14 @@ stream_epoch, after_sequence_number == S.sequence_number}.
 Валидация цены НИКОГДА не зависит от watermark'ов VPM (Блокер №2
 H.7.3.2 [ФАКТ контракт §3 принцип]) — только от якорей сигнала.
 
-### 3.4. SAME_EVENT_LATER_POINT vs LATER_EVENT (сценарий 15)
+### 3.4. SAME_EVENT_LATER_POINT vs LATER_EVENT (ARCH §12.3 доп. сценарии)
 
 | Политика | Определение [ФАКТ контракт §3.4] | Статус в FILL-режиме v1 |
 |---|---|---|
 | SAME_EVENT_LATER_POINT | цена из ТОГО ЖЕ события, что породила сигнал (event_id/sequence_number == S-якорей) | НЕ используется филлами: цена филла обязана быть якорена событием T (строго после S) — SAME_EVENT-цена не проходит pre-flight п.5 → PRICE_EVIDENCE_INVALID → отмена ордера. SAME_EVENT-семантика остаётся валидной для DIRECT-режима (domain provider/glue) — не отменяется настоящим пакетом |
 | LATER_EVENT | цена из СТРОГО последующего события той же эпохи (seq > S.seq; state_version > S.state_version_after) | ЕДИНСТВЕННАЯ политика филлов v1 (NEXT_BAR_OPEN) |
 
-## 4. Отсутствующая/невалидная цена (ED-8; сценарий 5/6)
+## 4. Отсутствующая/невалидная цена (ED-8; ARCH §12.3 доп. сценарии)
 
 | Ситуация | Исход | Запись |
 |---|---|---|
@@ -238,24 +343,64 @@ VPM ПОВТОРНО валидирует цену при apply() (guard 5 [ФА
 (б) дефекте glue (подмена объекта); (в) состоянии гонки вне
 однопоточной модели (исключена конвенциями [ФАКТ]). Любое фактическое
 расхождение — протокольное нарушение → `execution_blocked`
-(fail-closed; сценарий 12/16 ARCHITECTURE §12).
+(fail-closed; Outcome 3 R §6.5 / ARCH §12.3 доп. сценарии).
 
-## 7. price_time: точная семантика (открытый выбор; ED-7)
+## 7. price_time: точная семантика — РАЗРЕШЕНИЕ ОСТАЁТСЯ ЗА ВЛАДЕЛЬЦЕМ (ED-7 + PHASE 1.1 ED-24)
 
-Bar-элемент H.3 не несёт intra-bar timestamp: ключи РОВНО
-{open, high, low, close, volume} [ФАКТ events.py:92]; event_time
-события — время ЗАКРЫТИЯ бара (данные события [ФАКТ конвенций]).
+**[ВОПРОС ВЛАДЕЛЬЦУ / OWNER DECISION REQUIRED].** Настоящий раздел НЕ
+ратифицирует ни NEXT_BAR_OPEN, ни какую-либо конвенцию price_time
+(§8 задания PHASE 1.1). Bar-элемент H.3 не несёт intra-bar timestamp:
+ключи РОВНО {open, high, low, close, volume} [ФАКТ events.py:92];
+event_time — data-carried ISO-8601 метка события с правилом
+монотонности (не-убывание; равенство допускается — MARKET_DATA_UPDATE
+и BAR_CLOSED одного шага могут нести одну метку) [ФАКТ events.py:
+110-113]; принятые конвенции определяют event_time ТОЛЬКО как «время
+из данных события» [ФАКТ DATA_CONTRACTS.md §1 строка «Время — только
+из данных события»] и НЕ привязывают его ни к открытию, ни к закрытию
+бара. PHASE 1-формулировка «event_time — время ЗАКРЫТИЯ бара
+[ФАКТ конвенций]» — ПРЕУВЕЛИЧЕНИЕ: она снята настоящей корректировкой
+(последствия для метки события допустимого бара определены ниже).
 
-* **Рекомендация [ПРЕДЛОЖЕНИЕ]:** `price_time = event_time` события T,
-  `time_policy = EVENT_TIME_PROVIDED`. Семантика — «момент
-  доступности доказательства»: событие T — единственная
-  верифицируемая event-time-точка, в которую цена вошла в данные;
-  время intra-bar open из публичных контрактов невыводимо
-  (фиктивная метка запрещена — «никаких выдуманных цен/меток»).
-* **Альтернатива:** `price_time = None`,
-  `time_policy = EVENT_TIME_ABSENT_DECLARED` (контракт допускает
-  [ФАКТ §2.1 п.4]) — честная декларация отсутствия intra-bar метки.
-* Выбор между вариантами — решение владельца (ED-7); в обоих случаях
-  identity цены детерминирована (processing_timestamp вне identity,
-  V-9=B [ФАКТ]); смена варианта — смена `price_policy_version`
-  владельцем (identity политик различается, смешения прогонов нет).
+### 7.1. Различение шести временных понятий (обязательная таблица)
+
+| # | Понятие | Носитель/источник | Контрактный статус |
+|---|---|---|---|
+| 1 | Bar event time | `RuntimeEvent.event_time` события BAR_CLOSED (data-carried метка потока) | [ФАКТ] поле существует; семантика (open/close/availability) НЕ определена принятыми контрактами |
+| 2 | Bar opening time | мгновение формирования `bar.open` | НЕ представимо в принятых контрактах (нет intra-bar метки [ФАКТ BAR_KEYS]) — НЕ выводимо, фабрикация запрещена |
+| 3 | Bar closing time | мгновение закрытия бара | НЕ представимо в принятых контрактах как отдельное поле; связь с event_time НЕ зафиксирована принятыми контрактами |
+| 4 | Price observation time | мгновение, когда provider взял значение open | домен provider; в evidence не представимо иначе как через (1)/(5) |
+| 5 | Execution-price time | `ExecutionPrice.price_time` + `time_policy` (декларация provider) | [ФАКТ контракт §2.1/§2.2 п.4]; содержательный смысл переданной метки — решение владельца (ED-24) |
+| 6 | Processing timestamp | не-identity метка владельца на границе журнальной записи | [ФАКТ V-9=B; вне identity] |
+
+Следствие (§8 задания PHASE 1.1): event_time события BAR_CLOSED НЕ
+может автоматически трактоваться ни как метка открытия, ни как метка
+закрытия бара. В v1 verifiable — только факт: «значение open вошло в
+данные вместе с событием T» (look-ahead отсутствует — P §2.2).
+
+### 7.2. Оценка предложенных альтернатив (ни одна НЕ ратифицирована)
+
+* **EVENT_TIME_PROVIDED** (price_time = event_time события T):
+  структурно поддержан принятым контрактом (валидация §2.2 п.4 —
+  непустая строка [ФАКТ pricing.py:139-144]) — НО содержательная
+  семантика передаваемой метки (что именно она обозначает: момент
+  доступности данных / момент закрытия бара / иное) принятым
+  контрактом НЕ фиксируется и H.7.5 не вправе назначить её молча
+  [ПРЕДЛОЖЕНИЕ PHASE 1 = НЕ owner-approved]. Требует решения владельца
+  (ED-24) с фиксацией смысла метки в price_policy_version.
+* **EVENT_TIME_ABSENT_DECLARED** (price_time = None): структурно
+  поддержан [ФАКТ контракт §2.1 п.4; pricing.py:145-151]; честная
+  декларация отсутствия intra-bar метки. Также требует ратификации
+  владельца (ED-24).
+* Любая третья конвенция (например «время закрытия бара из данных
+  владельца», если владелец располагает отдельной меткой) — возможна
+  ТОЛЬКО как owner-решение с provenance в BarEvidence/провайдере;
+  движком не конструируется.
+
+В обоих вариантах identity цены детерминирована (price_time входит в
+execution_price_sha256 [ФАКТ контракт §2.3]; processing_timestamp вне
+identity — V-9=B); смена варианта владельцем = другая
+price_policy_version (смешения прогонов нет). До ратификации ED-24
+ни один вариант в реализации НЕ активируется; provide-семантика
+v1-модели NEXT_BAR_OPEN (само происхождение цены из open допустимого
+бара) — также [ВОПРОС ВЛАДЕЛЬЦУ] (ED-7), конфликтов с принятыми
+контрактами не обнаружено (P §2.2), но эквивалентность не провозглашается.
