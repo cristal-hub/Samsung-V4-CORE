@@ -1,10 +1,11 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.4: VPM RECOVERY RECONSTRUCTION AND ACKNOWLEDGEMENT ORDER)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.5: RECOVERY API PRECISION AND SESSION BOUNDARIES)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `31b9932abf5e1eac323bdcef4d5aef84d8179340` (main; родитель
-`d4c3f057…` — интеграция PHASE 1.3; все [ФАКТ] действительны без
-переинспекции; ключевые [ФАКТ] пере-верифицированы на `31b9932…`).
+**База:** `102c9c39659b5a9c197fd68e402587b7babbefc5` (main; родитель
+`31b9932…` — интеграция PHASE 1.4; дед `31b9932…` → `102c9c39…` =
+только 8 файлов пакета PHASE 1.4; все [ФАКТ] действительны без
+переинспекции; ключевые [ФАКТ] пере-верифицированы на `102c9c39…`).
 **Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
 реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
@@ -46,7 +47,23 @@ glue-шаг — движок его НЕ вызывает) → verify recovery_s
 RECOVERED → verify is_applied/transition_for → verify якорей/
 watermark'ов → ТОЛЬКО ТОГДА fill_applied; отказ → Outcome 3;
 никакого ack по PJ-записи в одиночку. §2.2 дополнен.
-Все ссылки [ФАКТ] — по базлайну `31b9932…`.
+**PHASE 1.5 (RECOVERY API PRECISION AND SESSION BOUNDARIES):** (а)
+шаг 2 последовательности K2a — точный API PJ-верификации [ФАКТ
+journal.py:161-195, пере-верифицировано на `102c9c39…`]:
+`verify_continuity()` — БЕЗ аргументов, непрерывность record_index
+ВСЕГО PositionJournal (проверка непрерывности выборки НЕ
+поддерживается); `verify_record(record)` — валидация record_sha256
+ОДНОЙ записи; нормативная последовательность шага 2 (R §6.7): выборка
+через `all_records()`/`journal_for(rid)` → verify_continuity() всего
+PJ → verify_record(record) найденных записей → количество кандидатов
++ полная identity-связка перехода с FILLED-ордером; (б) recovery-
+сессия формально определена (R §3.3.1; ED-31 [ПРЕДЛОЖЕНИЕ]):
+РОВНО ОДИН глобальный `vpm.recover()` на сессию; сессия — от
+остановки новой доставки событий до завершения классификации всех
+незавершённых FILLED-без-ack операций и EXG-гейта либо fail-closed
+EXECUTION_BLOCKED; per-ордерный VPM-проход, «профилактический»
+проход, автоматический повтор и новая сессия до завершения
+предыдущей ЗАПРЕЩЕНЫ. Все ссылки [ФАКТ] — по базлайну `102c9c39…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -137,7 +154,12 @@ PENDING — невозможно (создание филла = переход �
   [ФАКТ manager.py:995-1008/1058-1068]) верификация дополнена
   ОБЯЗАТЕЛЬНОЙ РЕКОНСТРУКЦИЕЙ операционного состояния VPM публичным
   `vpm.recover()` (РОВНО ОДИН проход на recovery-сессию; glue-шаг;
-  R §3.3) ДО append fill_applied: после прохода — recovery_status ==
+  R §3.3; **PHASE 1.5: формальные границы сессии — R §3.3.1**)
+  ДО append fill_applied: **(PHASE 1.5 — точный API шага 2 [ФАКТ
+  journal.py:161-195]):** PJ-верификация ДО реконструкции — выборка
+  через `all_records()`/`journal_for(rid)` → `verify_continuity()`
+  ВСЕГО журнала (без аргументов) → `verify_record(record)` найденных
+  записей → количество кандидатов + identity-связка; после прохода — recovery_status ==
   RECOVERED, is_applied()==True, transition_for() identity-равен
   PJ-записи, applied_watermark согласован; отказ любого шага →
   Outcome 3 (никакого fill_applied/fill_voided/повторного apply).

@@ -1,12 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.4: VPM RECOVERY RECONSTRUCTION AND ACKNOWLEDGEMENT ORDER)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.5: RECOVERY API PRECISION AND SESSION BOUNDARIES)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
 **Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `31b9932abf5e1eac323bdcef4d5aef84d8179340` (main; родитель
-`d4c3f057…` — интеграция PHASE 1.3). Все [ФАКТ] инспектированы по
-dереву этого коммита (дерево принятых файлов идентично
-`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…` — различие только в файлах пакета
-H7.5; ключевые [ФАКТ] пере-верифицированы на `31b9932…`).
+**База:** `102c9c39659b5a9c197fd68e402587b7babbefc5` (main; родитель
+`31b9932…` — интеграция PHASE 1.4). Все [ФАКТ] инспектированы по
+дереву этого коммита (дерево принятых файлов идентично
+`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…`/`31b9932…`; diff
+`31b9932…` → `102c9c39…` = только 8 файлов пакета PHASE 1.4; ключевые
+[ФАКТ] пере-верифицированы на `102c9c39…`).
 Принятые пакеты и контракты не изменяются.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
@@ -31,12 +32,27 @@ ED-28; ВОПРОС ВЛАДЕЛЬЦУ] (ARCH §7/§12.5).
 РОВНО ОДИН глобальный проход на recovery-сессию при детекции E2/E4 —
 R §3.3; ED-30; INV-22; движок H7.5 recover() НЕ вызывает);
 recovery_status-строка уточнена (публичное условие допуска ack K2a —
-РОВНО RECOVERED); PositionJournal-строка дополнена verify_record/
-verify_continuity как обязательной валидацией PJ-выборки K2a-детекции
+РОВНО RECOVERED); PositionJournal-строка дополнена (PHASE 1.5 —
+точный API) verify_continuity() ВСЕГО журнала (без аргументов) +
+verify_record(record) найденных записей как обязательной валидацией
+K2a-детекции
 (R §6.7 шаг 2); §2.1-примечание уточнено (реконструкция — РОВНО
 публичным recover(), никаких приватных мутаций); последовательность
 K2a (R §6.7) требует реконструкции операционного состояния VPM ДО
 fill_applied (INV-21).
+**PHASE 1.5 (RECOVERY API PRECISION AND SESSION BOUNDARIES):**
+§2.1 — (а) PositionJournal-строка пере-формулирована по точному API
+[ФАКТ journal.py:161-195, пере-верифицировано на `102c9c39…`]:
+`verify_continuity()` — БЕЗ аргументов, непрерывность record_index
+ВСЕГО журнала (проверка непрерывности PJ-выборки НЕ поддерживается);
+`verify_record(record)` — валидация record_sha256 ОДНОЙ записи;
+нормативная последовательность K2a-инспекции: выборка через
+all_records()/journal_for(rid) → verify_continuity() всего PJ →
+verify_record() найденных записей (R §6.7 шаг 2); (б) recover()-строка
+дополнена ссылкой на формальное определение recovery-сессии
+(R §3.3.1 — девять нормативных шагов; запреты per-ордерного/
+«профилактического» прохода/автоповтора/новой сессии до завершения
+предыдущей; ED-31 [ПРЕДЛОЖЕНИЕ]).
 
 ---
 
@@ -149,10 +165,15 @@ H.2 validators ──► H.3 strategy_runtime ──► H.5 runtime_orchestratio
 | `VirtualPositionManager.confirmed_watermark(rid)` / `applied_watermark(rid)` / `reset_version_anchor(rid)` / `epoch_floor(rid)` | проверки watermark'ов/якоря эпохи (кросс-журнальный гейт; staleness-правило ED-21) | `manager.py:1697-1719` |
 | `VirtualPositionManager.config_sha256` | [PHASE 1.1 ED-21] публичная сверка привязки разделяемой политики: == policy.position_config_sha256 | `manager.py:270-272` |
 | `VirtualPositionManager.recovery_status` | cross-recovery сверка статуса восстановления; **PHASE 1.4 (ED-30):** публичное условие допуска ack K2a — РОВНО RECOVERED после прохода (R §6.7 шаг 4); RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED (EXG-гейт остаётся обязательным) | `manager.py:274-279` |
-| `VirtualPositionManager.recover()` | **PHASE 1.4 (Correction B; ED-30; R §3.3):** ЯВНЫЙ протокольный шаг GLUE в recovery-сессии — РОВНО ОДИН ГЛОБАЛЬНЫЙ проход (все rid/все переходы; без аргументов; НЕ per-order) при детекции E2/E4; детерминированный replay СОБСТВЕННОГО PositionJournal (state_registry/transition_map/slots; оба watermark'а + якорь НЕЗАВИСИМО [ФАКТ manager.py:1315-1373/1540-1669]); успех → RECOVERED + position_recovery_completed per rid [ФАКТ manager.py:1349-1373]; дефект журнала → UNRECOVERED fail-closed [ФАКТ manager.py:1345-1348]; повторы — только по новым доказательствам/решению владельца (recovery-цикл запрещён — INV-22); движок H7.5 его НЕ вызывает (строка ниже); M6a-альтернатива — ТОЛЬКО после ратификации ED-29 + TOBL-R1(b) (R §7.5) | `manager.py:1315-1373` |
-| `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает; **PHASE 1.3:** обязательный канал совместного доказательства применения/неприменения (реестры И PJ — шести-состояный протокол R §6.2; окно append-before-state VPM M3a2 [ФАКТ manager.py:995-1008/1058-1068]; INV-15 пере-формулирован); **PHASE 1.4 (ED-30):** verify_record/
-verify_continuity выборки — обязательная валидация K2a-детекции ДО
-реконструкции (R §6.7 шаг 2) | `journal.py:56-199; :161-195` |
+| `VirtualPositionManager.recover()` | **PHASE 1.4 (Correction B; ED-30; R §3.3):** ЯВНЫЙ протокольный шаг GLUE в recovery-сессии — РОВНО ОДИН ГЛОБАЛЬНЫЙ проход (все rid/все переходы; без аргументов; НЕ per-order) при детекции E2/E4; **PHASE 1.5: recovery-сессия формально определена R §3.3.1 (девять нормативных шагов от остановки доставки до возобновления; запреты per-ордерного/«профилактического» прохода/автоповтора/новой сессии до завершения предыдущей; ED-31 [ПРЕДЛОЖЕНИЕ]);** детерминированный replay СОБСТВЕННОГО PositionJournal (state_registry/transition_map/slots; оба watermark'а + якорь НЕЗАВИСИМО [ФАКТ manager.py:1315-1373/1540-1669]); успех → RECOVERED + position_recovery_completed per rid [ФАКТ manager.py:1349-1373]; дефект журнала → UNRECOVERED fail-closed [ФАКТ manager.py:1345-1348]; повторы — только по новым доказательствам/решению владельца (recovery-цикл запрещён — INV-22); движок H7.5 его НЕ вызывает (строка ниже); M6a-альтернатива — ТОЛЬКО после ратификации ED-29 + TOBL-R1(b) (R §7.5) | `manager.py:1315-1373` |
+| `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает; **PHASE 1.3:** обязательный канал совместного доказательства применения/неприменения (реестры И PJ — шести-состояный протокол R §6.2; окно append-before-state VPM M3a2 [ФАКТ manager.py:995-1008/1058-1068]; INV-15 пере-формулирован); **PHASE 1.5 (точный API [ФАКТ journal.py:161-195]):** `verify_continuity()` —
+без аргументов, непрерывность record_index ВСЕГО журнала (выборка НЕ
+является объектом проверки непрерывности); `verify_record(record)` —
+валидация record_sha256 ОДНОЙ записи; нормативная последовательность
+K2a-детекции ДО реконструкции: публичная выборка `all_records()`/
+`journal_for(rid)` [ФАКТ journal.py:125-134] → `verify_continuity()`
+всего PJ → `verify_record(record)` найденных записей → количество
+кандидатов + identity-связка (R §6.7 шаг 2) | `journal.py:56-199; :161-195` |
 | `PositionTransition` (тип) | чтение якорей результата apply() | `model.py:363` |
 
 Чего H.7.5 НЕ делает с VPM: не конструирует, не вызывает
