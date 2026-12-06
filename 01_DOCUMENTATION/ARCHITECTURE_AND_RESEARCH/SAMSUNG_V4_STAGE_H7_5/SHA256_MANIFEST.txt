@@ -1,106 +1,83 @@
-# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.9: FINAL ROADMAP STATUS AND
-# ED-29 ALIGNMENT) - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.10: FINAL AUDIT POINTER
+# CORRECTION) - SHA256_MANIFEST
 # Checksums of the delivered H7.5 Virtual Execution Engine architecture
 # package (DOCUMENTATION ONLY / ARCHITECTURE ONLY - zero code, zero tests).
 # Baseline: repository cristal-hub/Samsung-V4-CORE, branch main,
-# commit a66a3d735b5123bd9aff2423a026153a68309458 (= owner integration of
-# the H7.5 PHASE 1.8 package; parent
-# e7e2fc5e8915464db9acd83f92666831a31ae57e = owner integration of PHASE 1.7;
-# grandparent 9d7bcaf5157138501e4fa41b1310ea340427e7fc = owner integration
-# of PHASE 1.6). Diff e7e2fc5..a66a3d7 = exactly the 6 files of the
-# PHASE 1.8 package (five documents + SHA256_MANIFEST); no accepted code
+# commit 68d40b1a81ac23a846be35c34d1c07ebd609a0eb (= owner integration of
+# the H7.5 PHASE 1.9 package; parent
+# a66a3d735b5123bd9aff2423a026153a68309458 = owner integration of PHASE 1.8;
+# grandparent e7e2fc5e8915464db9acd83f92666831a31ae57e = owner integration
+# of PHASE 1.7). Diff a66a3d7..68d40b1 = exactly the 4 files of the
+# PHASE 1.9 package (three documents + SHA256_MANIFEST); no accepted code
 # file changed, therefore every [UPSTREAM FACT] citation remains valid at
-# a66a3d7 (PHASE 1.7 re-verified manager.py/journal.py facts carried over
+# 68d40b1 (PHASE 1.7 re-verified manager.py/journal.py facts carried over
 # unchanged).
 # Entries: SHA-256 of every delivered document of THIS package EXCEPT this
 # manifest itself; repository-relative paths; no missing entries, no
-# duplicates. This package delivers EXACTLY THE THREE CHANGED documents of
-# PHASE 1.9 (ARCHITECTURE_H7_5.md, IMPLEMENTATION_ROADMAP.md,
-# OWNER_DECISION_MATRIX.md). The other five documents of the directory are
-# UNCHANGED at baseline a66a3d7 and are therefore NOT part of this delivery
-# (their PHASE 1.7/1.8 hashes remain authoritative):
-#   EVENT_ORDERING_AND_VPM_INTEGRATION.md  f7e3735e04b1bc7b5df9d911f847deba3b9623fac9b2ef2211b9a9744bcc0d14
-#   RECOVERY_AND_RESET_PROTOCOL.md         d69385882e0d937e4203cb260e346caf9285f20f0c40a430f9bed82d8e237ba7
-#   BOUNDARIES_AND_DEPENDENCIES.md         e577a0d31066d55e30a8a5a52ceb87c32b474e3133d373ab3c0925c866931cc6
-#   EXECUTION_PRICE_POLICY.md              27222f253f1c3eccc88440df457984f551abbf5b72c330648346dbfbc03baa15
-#   VIRTUAL_ORDER_LIFECYCLE.md             177a0671a34cb9cf35c2e3de5d3f6112ee0231365a5fa7839c67b65c77b1d1e4
+# duplicates. This package delivers EXACTLY THE TWO CHANGED documents of
+# PHASE 1.10 (IMPLEMENTATION_ROADMAP.md, OWNER_DECISION_MATRIX.md). The
+# other six documents of the directory are UNCHANGED at baseline 68d40b1
+# and are therefore NOT part of this delivery (their PHASE 1.7/1.8/1.9
+# hashes remain authoritative):
+#   ARCHITECTURE_H7_5.md                    1e52a39a76938d758c26106d46971011bc86afd8622de1dd5aadd23493ac1c33
+#   EVENT_ORDERING_AND_VPM_INTEGRATION.md   f7e3735e04b1bc7b5df9d911f847deba3b9623fac9b2ef2211b9a9744bcc0d14
+#   RECOVERY_AND_RESET_PROTOCOL.md          d69385882e0d937e4203cb260e346caf9285f20f0c40a430f9bed82d8e237ba7
+#   BOUNDARIES_AND_DEPENDENCIES.md          e577a0d31066d55e30a8a5a52ceb87c32b474e3133d373ab3c0925c866931cc6
+#   EXECUTION_PRICE_POLICY.md               27222f253f1c3eccc88440df457984f551abbf5b72c330648346dbfbc03baa15
+#   VIRTUAL_ORDER_LIFECYCLE.md              177a0671a34cb9cf35c2e3de5d3f6112ee0231365a5fa7839c67b65c77b1d1e4
 # All files LF-terminated. All package dates: 2026-12-06 (base package
-# PHASE 1.8; PHASE 1.9 package). Historical dates inside cited source
-# evidence and in the PHASE 1.1-1.8 history blocks are preserved verbatim.
-# PHASE 1.9 corrections covered by this package (DOCUMENTATION ONLY; no
+# PHASE 1.9; PHASE 1.10 package). Historical dates inside cited source
+# evidence and in the PHASE 1.1-1.9 history blocks are preserved verbatim.
+# PHASE 1.10 corrections covered by this package (DOCUMENTATION ONLY; no
 # new ED introduced; PHASE 1.7 ratifications are NOT reopened; EXG-5 /
 # EXG_RID_PASSED / SESSION_PASSED / SESSION_FAILED semantics and the
 # GATE-2 PRE / GATE-9 POST definitions of PHASE 1.8 are NOT changed):
-#   A Group G actualization (ROADMAP section 1 row G - item 2.A of the
-#       task): the row no longer presents the PHASE 1.4 two optional
-#       alternatives as active. Current norm: ED-29 ratified PHASE 1.7 -
-#       in v1 ONLY Outcome 3 EXECUTION_BLOCKED is permitted; BOTH optional
-#       alternatives - ResetNotice re-delivery (TOBL-R1(a)) and
-#       reconstruction via the public vpm.recover() (TOBL-R1(b)) - are
-#       DEFERRED beyond v1; NEITHER ResetNotice re-delivery NOR
-#       vpm.recover() reconstruction for E4 is permitted in v1; group G
-#       implements and tests ONLY the ratified v1 behavior; the
-#       formulation "M6a reconstruction - only after ED-29 ratification"
-#       REMOVED from the live description; U-19 is RESOLVED (PHASE 1.7)
-#       and is NOT an awaiting-ratification dependency
-#   B UT-G test boundaries (ROADMAP section 3.1 row UT-G - item 2.B):
-#       mandatory v1 tests prove ONLY Outcome 3 and the absence of
-#       forbidden actions (no fill_applied / fill_voided / re-apply /
-#       ResetNotice re-delivery / separate vpm.recover() for E4); the
-#       positive TOBL-R1(a)/(b) tests (bitwise replay compatibility; no
-#       synthetic decision-key duplicates; stability under repeated
-#       completion records) are NOT part of the v1 acceptance - their
-#       possible implementation and testing belong to a SEPARATE FUTURE
-#       phase; the deferred mechanism is NOT required to pass v1
-#   C GATE-1 actualization (ROADMAP section 4 - item 2.C): the outdated
-#       "until the PHASE 1.7 audit" reference is replaced. Current
-#       formulation: ED-1..ED-31 ratified - GATE-1 closed; the final
-#       architecture audit of the current package is H7.5 PHASE 1.8; the
-#       START of the FILL/integration implementation is additionally
-#       FORBIDDEN until GATE-2 PRE is actually passed; GATE-9 POST is
-#       executed ONLY after the implementation and is a MANDATORY
-#       condition of the integration acceptance; the GATE-2 PRE /
-#       GATE-9 POST definitions of PHASE 1.8 are NOT changed
-#   D U-1 sequence (OWNER section 3 row U-1 - item 2.D): the outdated
-#       "after the PHASE 1.7 audit" reference is replaced by the actual
-#       sequence: 1) successful final architecture audit PHASE 1.8;
-#       2) actual GATE-2 PRE pass; 3) separate implementation task. The
-#       ratification of ED-1..ED-31 is NOT reopened; OWNER section 3.9
-#       (PHASE 1.9 position summary) added; historical summaries
-#       section 3.1-3.6 explicitly marked as history
-#   E E-T25 check (EVENT_ORDERING - item 2.E): the current formulation
-#       already provides the required delineation (v1 checks branch (a)
-#       Outcome 3; branch (b) is the DEFERRED path beyond v1; the
-#       "before/after ratification" wording reads as PHASE 1.3-1.4
-#       history) - therefore EVENT_ORDERING_AND_VPM_INTEGRATION.md is NOT
-#       changed by PHASE 1.9 (no rewrite without necessity)
-#   3 Cross-document sweep (section 3 of the task): live (non-historical)
-#       sections of all package documents checked for four outdated
-#       patterns: (i) PHASE 1.7 audit as a future implementation
-#       prerequisite; (ii) two ACTIVE ED-29 alternatives; (iii) E4
-#       reconstruction possible after ED-29 ratification; (iv) U-19 as an
-#       open blocker. Fixes: ROADMAP (group G / UT-G / GATE-1 / section 6
-#       historical traceability note / final package status), OWNER
-#       (U-1 / section 3.9 / history note), ARCHITECTURE (section 10 -
-#       short reference to the current ED-29 norm; the historical
-#       PHASE 1.3-1.4 wording itself is preserved verbatim). Historical
-#       PHASE 1.1-1.8 blocks preserved as history. Final status:
-#       READY FOR FINAL ARCHITECTURE AUDIT - H7.5 PHASE 1.9 (this status
-#       does NOT permit implementation; the owner decides on the
-#       transition to implementation after an independent audit of the
-#       package)
-# PHASE 1.1-1.8 corrections remain covered and preserved (ratification of
+#   1 GATE-1 audit pointer (IMPLEMENTATION_ROADMAP.md section 4 row
+#       GATE-1 + final package status - item 1 of the task): the
+#       indication that the current final architecture audit is
+#       H7.5 PHASE 1.8 is replaced by H7.5 PHASE 1.9 (after the owner
+#       integration of the PHASE 1.9 package at commit 68d40b1...; the
+#       PHASE 1.9 actualization had pointed at the PHASE 1.8 audit before
+#       that integration). GATE-2 PRE / GATE-9 POST definitions NOT
+#       changed. Title/date/baseline lines of the document synchronized
+#       with the PHASE 1.10 package; PHASE 1.10 narrative block added;
+#       the PHASE 1.9 narrative block preserved verbatim as history
+#   2 U-1 transition sequence (OWNER_DECISION_MATRIX.md section 3 row
+#       U-1 - item 2 of the task): the sequence is replaced by the actual
+#       one: 1) successful final architecture audit PHASE 1.9; 2) actual
+#       GATE-2 PRE pass; 3) separate implementation task. The
+#       ratification of ED-1..ED-31 is NOT reopened. Title/date/baseline
+#       lines synchronized; PHASE 1.10 narrative block added; the
+#       PHASE 1.9 narrative block preserved verbatim as history
+#   3 OWNER_DECISION_MATRIX.md section 3.9 (PHASE 1.9 position summary) -
+#       item 3 of the task: the U-1 row of the summary is synchronized
+#       with the corrected sequence (audit pointer PHASE 1.8 -> PHASE
+#       1.9, with an explicit PHASE 1.10 synchronization marker); the
+#       GATE-1 row of the same summary carries the identical stale audit
+#       pointer and is actualized the same way (pointer PHASE 1.8 ->
+#       PHASE 1.9 with a marker preserving the historical fact)
+#   Cross-document check: no stale "final architecture audit =
+#       H7.5 PHASE 1.8" pointer remains in any ACTIVE (non-historical)
+#       formulation of the transition to implementation; remaining
+#       PHASE 1.8 audit mentions are confined to phase-labeled history
+#       blocks (PHASE 1.1-1.9 narratives/summaries, superseded by the
+#       PHASE 1.10 narrative blocks and/or explicit PHASE 1.10 markers)
+#       and to protected historical records. Final status: READY FOR
+#       FINAL ARCHITECTURE AUDIT - H7.5 PHASE 1.10 (this status does NOT
+#       permit implementation; the owner decides on the transition to
+#       implementation after an independent audit of the package)
+# PHASE 1.1-1.9 corrections remain covered and preserved (ratification of
 # ED-1..ED-31 by the owner-delegated technical decision of 2026-12-05;
 # EXG-5 A/B for E4; per-rid EXG results and session results; GATE-2 PRE /
 # GATE-9 POST split; ED-19 whitelist sync; scenario matrices 12.5-12.8;
 # U-9/U-10 DEFERRED; U-2 open until the Pre-implementation proof is
-# actually executed; no protected components changed).
+# actually executed; ED-29 v1 = Outcome 3 EXECUTION_BLOCKED only,
+# TOBL-R1(a)/(b) deferred beyond v1; no protected components changed).
 # Protected files (runtime_orchestration/, virtual_position/,
 # decision_engine/, decision_stream/, signal_interpretation/, risk_gate/,
 # audit_ledger/, Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1,
 # H7.4 packages) are NOT included in this archive: the package contains
-# ONLY the three changed documents of the SAMSUNG_V4_STAGE_H7_5/ directory
+# ONLY the two changed documents of the SAMSUNG_V4_STAGE_H7_5/ directory
 # (plus this manifest); no Python source, no tests, no Git operations.
-1e52a39a76938d758c26106d46971011bc86afd8622de1dd5aadd23493ac1c33  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/ARCHITECTURE_H7_5.md
-37d00de8b82192b9a6262832ba7906f56e5f3d634527bc0b3276fc0d5d18740c  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
-c59167f12efbbeb9f3edb5956d3b036cd853c1e8c69226e3710fc02a1bba72f8  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
+f5ab21fb586ed08a06d819fc9a7437ad30078ce9ae7308765600240203196a42  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
+96137c51817a7123d1335c4951a497d4696839f35896f99c571593929ebe3f67  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
