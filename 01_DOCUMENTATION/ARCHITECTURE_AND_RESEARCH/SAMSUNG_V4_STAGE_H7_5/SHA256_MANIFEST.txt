@@ -1,78 +1,91 @@
-# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.12 CORRECTION A: OWNER DECISION
-# MATRIX METADATA SYNCHRONIZATION) - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.12 CORRECTION B: FINAL AUDIT POINTER
+# AND ROADMAP METADATA SYNCHRONIZATION) - SHA256_MANIFEST
 # Checksums of the delivered H7.5 Virtual Execution Engine architecture
 # package (DOCUMENTATION ONLY / ARCHITECTURE ONLY - zero code, zero tests).
 # Baseline: repository cristal-hub/Samsung-V4-CORE, branch main,
-# commit 1dd652a086a02780478236fed8ef9e2dece326df (= owner integration of
-# the H7.5 PHASE 1.12 package; parent
+# commit b3283a1f6598fe4c091112e846ddc465fdc38163 (= owner integration of
+# the H7.5 PHASE 1.12 CORRECTION A package; parent
+# 1dd652a086a02780478236fed8ef9e2dece326df = owner integration of the
+# PHASE 1.12 package; grandparent
 # 1ddf42349ba06e7b39f93143f7ef74198ca885be = owner integration of
-# PHASE 1.11; grandparent
+# PHASE 1.11; great-grandparent
 # 3638a3242fde665fd0dd9069e11c4be3135fe05d = owner integration of
 # PHASE 1.10).
 # Entries: SHA-256 of every delivered document of THIS package EXCEPT this
-# manifest itself; repository-relative paths; no missing entries, no
-# duplicates. This package delivers EXACTLY THE ONE CHANGED document of
-# PHASE 1.12 CORRECTION A: OWNER_DECISION_MATRIX.md (metadata
-# synchronization of the ratified decision matrix). The seven documents
-# changed by the base PHASE 1.12 package are UNCHANGED at baseline
-# 1dd652a and are therefore NOT part of this delivery (their PHASE 1.12
-# hashes remain authoritative):
+# manifest itself; repository-relative paths; exactly TWO entries; no
+# missing entries, no duplicates, no stale hashes. This package delivers
+# EXACTLY THE TWO CHANGED documents of PHASE 1.12 CORRECTION B:
+# OWNER_DECISION_MATRIX.md (operative U-1 row audit pointer PHASE 1.10 ->
+# PHASE 1.12) and IMPLEMENTATION_ROADMAP.md (header metadata to the
+# PHASE 1.12 CORRECTION B package + operative GATE-1 row audit pointer
+# PHASE 1.10 -> PHASE 1.12 + final status synchronization). The six
+# documents changed by the base PHASE 1.12 package are UNCHANGED at
+# baseline b3283a1 and are therefore NOT part of this delivery (their
+# PHASE 1.12 hashes remain authoritative):
 #   ARCHITECTURE_H7_5.md                     13451521a10b4a00c813459d37c0eb093f451c6cab8fc96962135aa064625df8
 #   BOUNDARIES_AND_DEPENDENCIES.md           23162748afc70ffa2f9ab76fb0557a3a4e83347b231c0e2227f855ab0200b5ed
 #   EVENT_ORDERING_AND_VPM_INTEGRATION.md    a0ec989525844f0bafdeb8f0de29516726304ab81f9f32e757a621b6d90708ce
 #   EXECUTION_PRICE_POLICY.md                90a263de0374bb514fa3e642f92c4bbba4b62238c100667cadf84b84449862a9
-#   IMPLEMENTATION_ROADMAP.md                420729243646190f787f886a3e1b74aa38a9b0c69f6402f2e590f939da00788e
 #   RECOVERY_AND_RESET_PROTOCOL.md           ab8a3f02ee00796c409d74aaef760eaeeeac9332e9c027fe278e8ea60e565935
 #   VIRTUAL_ORDER_LIFECYCLE.md               c3aaac83e6895c3fe3eb5d131cc12b143b992975e39732f8f0b4eec152462c89
+# Superseded package hashes (history; replaced by the entries above):
+#   OWNER_DECISION_MATRIX.md (PHASE 1.12 CORRECTION A):
+#     505e5d2a10042d9f0b5bda068f44458d910bf2d51a464059660583e3802cc5e4
+#   IMPLEMENTATION_ROADMAP.md (base PHASE 1.12 package):
+#     420729243646190f787f886a3e1b74aa38a9b0c69f6402f2e590f939da00788e
 # All files LF-terminated. All package dates: 2026-12-06 (base package
-# PHASE 1.12; PHASE 1.12 CORRECTION A package). Historical dates inside
-# cited source evidence and in the PHASE 1.1-1.11 history blocks are
-# preserved verbatim.
-# PHASE 1.12 CORRECTION A corrections covered by this package
-# (DOCUMENTATION ONLY; the ONLY file changed is OWNER_DECISION_MATRIX.md;
-# no new ED introduced; PHASE 1.7 ratifications are NOT reopened; the
-# technical semantics of ED-1..ED-31, U-2, U-8/U-9/U-10, ED-29, EXG,
-# RESET, the contracts of accepted stages
-# (H2/H3/H5/H6/H7.0/H7.1/H7.2.5/H7.3.1/H7.4), the GATE-2 PRE / GATE-9 POST
-# definitions, recovery cardinality and fill-before-advance are NOT
+# PHASE 1.12 CORRECTION A; PHASE 1.12 CORRECTION B package). Historical
+# dates inside cited source evidence and in the PHASE 1.1-1.11 history
+# blocks are preserved verbatim.
+# PHASE 1.12 CORRECTION B corrections covered by this package
+# (DOCUMENTATION ONLY; the ONLY files changed are
+# OWNER_DECISION_MATRIX.md and IMPLEMENTATION_ROADMAP.md; no new ED
+# introduced; PHASE 1.7 ratifications are NOT reopened; the technical
+# semantics of ED-1..ED-31, U-2, U-8/U-9/U-10, ED-29, EXG, RESET, the
+# contracts of accepted stages
+# (H2/H3/H5/H6/H7.0/H7.1/H7.2.5/H7.3.1/H7.4), the GATE-2 PRE / GATE-9
+# POST definitions, recovery cardinality and fill-before-advance are NOT
 # changed; historical formulations of PHASE 1.1-1.11 are preserved
 # verbatim as history):
-#   1 Document header updated to the current PHASE 1.12 CORRECTION A
-#       package (was PHASE 1.11: FINAL AUDIT POINTER SYNCHRONIZATION).
-#   2 Date/base metadata updated to the actual history: baseline
-#       1dd652a086a02780478236fed8ef9e2dece326df = owner integration of
-#       the PHASE 1.12 package; parent 1ddf423... = owner integration of
-#       PHASE 1.11; grandparent 3638a324... = owner integration of
-#       PHASE 1.10.
-#   3 Rules block corrected: section 1 - inherited accepted decisions;
-#       section 2 - ED-1..ED-31 OWNER-RATIFIED (PHASE 1.7, delegated
-#       technical decision of the owner dated 2026-12-05); section 3 -
-#       current unresolved and blocking positions. The contradictory
-#       statement that every ED-x still has PROPOSED status and that
-#       NONE of them was accepted by the owner is REMOVED.
-#   4 Columns "Recommendation / Consequences / Risk / Dependencies" of
-#       the ratified matrix are explicitly preserved as the historical
-#       argumentation of the ratified decisions, NOT as an open vote.
-#   5 Outdated final package status of PHASE 1.11 superseded by the
-#       current package status: READY FOR FINAL CROSS-DOCUMENT
-#       ARCHITECTURE AUDIT - H7.5 PHASE 1.12 (this status does NOT
-#       permit implementation; the independent final cross-document
-#       architecture audit, the actual GATE-2 PRE pass and a separate
-#       owner implementation task are still required).
-#   6 Historical tables/blocks PHASE 1.1-1.6 and the phase blocks
-#       PHASE 1.7-1.11 preserved verbatim as history; no historical
-#       wording rewritten.
-# Cross-document check: with this correction the decision matrix no
-#     longer contradicts the seven other H7.5 documents (base PHASE 1.12
-#     package), whose current normative sections already state
-#     ED-1..ED-31 OWNER-RATIFIED (PHASE 1.7); no CURRENT section of
-#     OWNER_DECISION_MATRIX.md presents ED-1..ED-31 as awaiting
-#     ratification anymore; the remaining "PROPOSED" wordings are
-#     confined to phase-labeled history blocks (PHASE 1.1-1.6), the
-#     PHASE 1.7 supersession declaration, the PHASE 1.12 CORRECTION A
-#     block itself, the label legend, the quoted historical column
-#     header inside the section 2 superseded-note, and the inherited
-#     H7.4 reference OD-15 (outside the ED-1..ED-31 scope).
+#   1 OWNER_DECISION_MATRIX.md: the operative U-1 row (section 3) audit
+#       pointer replaced - the implementation transition sequence now
+#       references the successful INDEPENDENT FINAL ARCHITECTURE AUDIT
+#       of H7.5 PHASE 1.12 (was PHASE 1.10; the PHASE 1.11
+#       actualization pointer is preserved as history); the sequence
+#       itself is unchanged: 1) successful independent final
+#       architecture audit of H7.5 PHASE 1.12; 2) actual GATE-2 PRE
+#       pass; 3) separate owner implementation task. U-1 status remains
+#       RESOLVED (PHASE 1.7). A PHASE 1.12 CORRECTION B traceability
+#       block was added; historical records PHASE 1.1-1.11 (incl. the
+#       synchronized GATE-1/U-1 rows of summary 3.9) are preserved
+#       verbatim.
+#   2 IMPLEMENTATION_ROADMAP.md: header metadata actualized - document
+#       version is the PHASE 1.12 CORRECTION B package (was PHASE
+#       1.11-era date/base metadata), base commit
+#       b3283a1f6598fe4c091112e846ddc465fdc38163; the operative GATE-1
+#       row (section 4) audit pointer replaced PHASE 1.10 -> PHASE 1.12
+#       (GATE-1 stays closed by the ED-1..ED-31 ratification; GATE-2
+#       PRE stays the mandatory pre-implementation gate before the
+#       start of FILL/integration implementation; GATE-9 POST stays the
+#       mandatory post-implementation gate before the integration
+#       acceptance); the outdated final package status of PHASE 1.11 at
+#       the end of the document is explicitly marked historical
+#       (superseded) and synchronized with the current package status:
+#       READY FOR FINAL CROSS-DOCUMENT ARCHITECTURE AUDIT - H7.5
+#       PHASE 1.12 (this status does NOT permit implementation; the
+#       independent final cross-document architecture audit, the actual
+#       GATE-2 PRE pass and a separate owner implementation task are
+#       still required). Historical blocks PHASE 1.1-1.11 preserved
+#       verbatim; a PHASE 1.12 CORRECTION B traceability block was
+#       added.
+# Cross-document check: the operative implementation-transition pointers
+#     of the H7.5 package (OWNER_DECISION_MATRIX.md operative U-1 row;
+#     IMPLEMENTATION_ROADMAP.md operative GATE-1 row and final status)
+#     now reference the PHASE 1.12 final architecture audit; historical
+#     records (phase blocks, summary 3.9 sync rows, superseded notes)
+#     keep their PHASE 1.10/1.11 pointers as history; no CURRENT
+#     normative pointer to the mandatory final audit references
+#     PHASE 1.10/1.11 anymore.
 # PHASE 1.1-1.12 corrections remain covered and preserved (ratification
 # of ED-1..ED-31 by the owner-delegated technical decision of
 # 2026-12-05; EXG-5 A/B for E4; per-rid EXG results and session
@@ -85,6 +98,7 @@
 # decision_engine/, decision_stream/, signal_interpretation/, risk_gate/,
 # audit_ledger/, Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1,
 # H7.4 packages) are NOT included in this archive: the package contains
-# ONLY the one changed document of the SAMSUNG_V4_STAGE_H7_5/ directory
+# ONLY the two changed documents of the SAMSUNG_V4_STAGE_H7_5/ directory
 # (plus this manifest); no Python source, no tests, no Git operations.
-505e5d2a10042d9f0b5bda068f44458d910bf2d51a464059660583e3802cc5e4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
+1cb9c2e7081cca090f8a36c64e15ee036ca4e81ac0c4187a1fba19bb15245a34  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
+4aabb9dd806adc85d385edb25e7df78fffa2738a736db18d4483d0653512823b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
