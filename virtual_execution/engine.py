@@ -346,6 +346,50 @@ class ExecutionEngine:
         return self._journal.append("execution_evaluation_error", rid,
                                     payload)
 
+    # --- CORRECTION A: диагностическая запись risk-фазы composition ----
+
+    def record_risk_phase_view_failure(self, signal: SignalRecord,
+                                       reason: str, detail: str) -> Mapping:
+        """CORRECTION A (§4.7.7; ARCHITECTURE_H7_5): диагностическая
+        audit-only запись order_not_created(POSITION_VIEW_*) для отказа
+        чтения Position View на risk-фазе composition root — РОВНО ДО
+        Risk Gate (вердикта не существует; Risk Gate НЕ получает
+        фиктивный ноль; ордер/филл НЕ создаются).
+
+        Контракт:
+          * причина — закрытый словарь POSITION_VIEW_REASONS (подмножество
+            ратифицированного EXECUTION_REASON_CODES; N-20 без новых
+            значений);
+          * ЕДИНСТВЕННЫЙ писатель ExecutionJournal остаётся движок —
+            composition root вызывает РОВНО этот публичный метод (никаких
+            прямых append из glue);
+          * audit-only: НИКАКИХ мутаций реестров ордеров/филлов, НИКАКИХ
+            переходов автомата; запись наблюдаема read-only выборками
+            журнала и в детальном отчёте координатора."""
+        self._require_operational()
+        if not isinstance(signal, SignalRecord):
+            raise ExecutionInputError(
+                "signal обязан быть DC-5 SignalRecord (signal_"
+                f"interpretation H.7.1); получено {type(signal).__name__}")
+        if reason not in D.POSITION_VIEW_REASONS:
+            raise ExecutionInputError(
+                f"reason {reason!r} вне закрытого набора "
+                f"{list(D.POSITION_VIEW_REASONS)} (§4.7.7; N-20)")
+        require_non_empty_str(detail, "detail")
+        rid = signal.runtime_instance_id
+        payload = {
+            "reason": reason,
+            "decision_sha256": signal.decision_sha256,
+            "signal_sha256": signal.signal_sha256,
+            "stream_epoch": signal.stream_epoch,
+            "state_version_after": signal.state_version_after,
+            "event_id": signal.event_id,
+            "sequence_number": signal.sequence_number,
+            "stage": "risk_context_position_view",
+            "detail": {"note": detail, "risk_gate_invoked": False},
+        }
+        return self._journal.append("order_not_created", rid, payload)
+
     @staticmethod
     def _s_anchor(order: VirtualOrder) -> Tuple[int, int]:
         return (order.stream_epoch, order.state_version_after)
@@ -815,6 +859,13 @@ class ExecutionEngine:
         )
 
     def _safe_position_view(self, rid: str) -> Optional[Mapping]:
+        """CORRECTION A (проверенный fallback-путь; ТЗ §4.2 call graph):
+        None при ЛЮБОМ отказе чтения; fail-open результата НЕТ — оба
+        потребителя fail-closed: (а) pre-flight (fill-фаза) → None →
+        EVALUATION_ERROR (halt; §4.7.7 строка 5 «источник недоступен»);
+        (б) dedup-кандидат identity → пустой кандидат → конфликт дедупа
+        → ExecutionStateError. Ошибка чтения НИКОГДА не принимается за
+        подтверждённое отсутствие позиции/нулевую экспозицию."""
         try:
             view = self._state_source.position_view(rid)
         except Exception:

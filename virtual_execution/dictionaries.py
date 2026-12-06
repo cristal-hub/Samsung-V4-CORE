@@ -79,6 +79,20 @@ EXECUTION_REASON_CODES: tuple = (
     "POSITION_VIEW_INVALID",
 )
 
+# --- причины отказов чтения Position View (CORRECTION A; ED-21/U-11) ----------
+# ПОДМНОЖЕСТВО ратифицированного EXECUTION_REASON_CODES (НИКАКИХ новых
+# значений — N-20): закрытый набор причин отказов чтения Position View
+# для диагностических order_not_created-записей risk-фазы composition
+# root (ARCHITECTURE_H7_5 §4.7.7; запись appended движком — единственным
+# писателем журнала).
+
+POSITION_VIEW_REASONS: tuple = (
+    "POSITION_VIEW_UNAVAILABLE",
+    "POSITION_VIEW_STALE",
+    "POSITION_VIEW_AMBIGUOUS",
+    "POSITION_VIEW_INVALID",
+)
+
 # --- элигибильность цены v1 (ED-6; ARCHITECTURE §8.2) --------------------------
 
 ELIGIBLE_PRICE_EVENT_KINDS: tuple = ("BAR_CLOSED",)
@@ -149,6 +163,7 @@ __all__ = [
     "EXECUTION_RECORD_KINDS",
     "EXECUTION_JOURNAL_SOURCES",
     "EXECUTION_REASON_CODES",
+    "POSITION_VIEW_REASONS",
     "ELIGIBLE_PRICE_EVENT_KINDS",
     "PRICE_EVIDENCE_UNAVAILABLE_REASONS",
     "ROUTABLE_SIGNAL_KINDS",

@@ -83,6 +83,8 @@ ExecutionEngine(*, policy: PositionOperationPolicy,
             fill_evidence: Mapping[str, JointFillEvidence] | None = None)
       -> Mapping
   .verify_reset_consistency(rid) -> Mapping
+  .record_risk_phase_view_failure(signal, reason, detail) -> Mapping
+      # CORRECTION A: диагностическая order_not_created(POSITION_VIEW_*)
   .resolve_incomplete_fill(fill_sha256, *, joint_evidence,
                            processing_timestamp=None) -> Mapping
   .recover() -> None
@@ -143,6 +145,23 @@ glue. `verify_reset_consistency` — шаг 5: reset_version_anchor ==
 notice.state_version_after; confirmed == "OPEN"; epoch_floor; нет
 outstanding; расхождение → `execution_blocked` (шаг 6).
 
+**CORRECTION B (контракт fill_evidence):** параметр — keyword-only,
+умолчание None; blueprint-форма вызова РОВНО `on_reset(notice)`
+(R §5.1 шаг 2) сохраняется. fill_evidence — glue-переданное СОВМЕСТНОЕ
+доказательство (реестры И PositionJournal из публичных API; R §6.2/§6.7
+шаги 1-2) для протокола трёх исходов ШАГА 3, который обязан выполняться
+ДО vpm.on_reset (R §5.2 INV-10); движок не имеет доступа к
+PositionJournal по конструкции (PositionStateSource без журнала —
+ED-21/§4.7.1(г)). Параметр НЕ создаёт альтернативного пути
+подтверждения Fill: разрешение — РОВНО `resolve_incomplete_fill`
+(ED-25) с identity-сверкой доказательства с реестрами (fail-closed);
+движок в on_reset НИКОГДА не мутирует VPM (ретроспективное применение
+исключено; `fill_applied(recovery)` — ack верифицированного СУЩЕСТВУЮЩЕГО
+перехода). Отсутствие доказательства для незавершённого филла →
+RESET приостанавливается fail-closed (RK1 — повторная доставка
+разрешена). Доказательства: `test_correction_b_contract.py
+(TestOnResetFillEvidenceContract)`.
+
 ### 3.5. `resolve_incomplete_fill` (протокол трёх исходов; ED-25)
 
 Шести-состояное решение (R §6.2) по СОВМЕСТНОМУ доказательству glue:
@@ -168,6 +187,18 @@ Replay СОБСТВЕННОГО ExecutionJournal (ED-11; исправление 
 recovery_ack; повторный recover() — no-op (recovery-цикл запрещён).
 Движок vpm.recover() НЕ вызывает (BOUNDARIES §2.1).
 
+### 3.7. `record_risk_phase_view_failure` (CORRECTION A)
+
+Публичный диагностический метод (§4.7.7): append audit-only записи
+`order_not_created(POSITION_VIEW_*)` для отказа чтения Position View на
+risk-фазе composition root — ДО Risk Gate (вердикта не существует;
+Risk Gate НЕ получает фиктивный ноль; ордер/филл НЕ создаются).
+Причина — закрытый словарь `POSITION_VIEW_REASONS` (подмножество
+ратифицированного EXECUTION_REASON_CODES; N-20 без новых значений).
+ЕДИНСТВЕННЫЙ писатель журнала остаётся движок — glue вызывает РОВНО
+этот метод (никаких прямых append). audit-only: НИКАКИХ мутаций
+реестров/автомата.
+
 ## 4. PositionStateSource (протокол ED-21; реализует glue)
 
 ```python
@@ -183,10 +214,16 @@ policy_config_sha256() -> str
 ```
 
 Референсная реализация glue — `VpmPositionStateSource` (поверх РОВНО
-публичных API VPM; отображение отказов: view==None →
-POSITION_VIEW_UNAVAILABLE; исключение view (v1 cut >1 слота) →
-POSITION_VIEW_AMBIGUOUS). Кэширование снимка между шагами запрещено
-(fresh-by-construction; staleness-правило §4.7.5).
+публичных API VPM; **CORRECTION A — ЕДИНООБРАЗНЫЙ typed fail-closed
+маппинг для ВСЕХ чтений источника**: view==None →
+POSITION_VIEW_UNAVAILABLE; исключение position_view/portfolio_freshness
+(v1 cut >1 слота; структурные отказы) → POSITION_VIEW_AMBIGUOUS;
+исключение прочих публичных чтений (is_applied/transition_for/
+watermark-геттеры/anchor-геттеры) → POSITION_VIEW_UNAVAILABLE; исходное
+исключение сохраняется цепочкой `__cause__`). Кэширование снимка между
+шагами запрещено (fresh-by-construction; staleness-правило §4.7.5).
+Ни одно чтение не может дать fail-open результат: исключение VPM
+НИКОГДА не превращается в «нет позиции»/«0»/валидный ответ.
 
 ## 5. PriceEvidenceProvider (протокол ED-23) и price policy
 
@@ -200,6 +237,20 @@ instrument_id, execution_run_id, stream_epoch, sequence_number,
 event_time, source, state_version_after, bar{open,high,low,close,volume}).
 `WindowEventAnchors` — те же якоря БЕЗ bar-payload (не-баровые accepted-
 события; «голый» anchor → отмена по ED-8).
+
+**CORRECTION B (контракт WindowEventAnchors):** внутренний
+вспомогательный тип ГЕЙТА ОКНА (ED-27), публичный по сигнатуре
+`fill_outstanding_orders`; НЕ публичная альтернатива BarEvidence:
+несёт РОВНО якоря (никаких полей OHLC); из него принципиально
+невозможно собрать ExecutionPrice — provider отвергает anchors-only
+evidence типизированным отказом INVALID_STRUCTURE (P §1.4.2 п.6);
+provider вызывается движком ТОЛЬКО при `isinstance(window_event,
+BarEvidence)`; обязательная валидация BarEvidence НЕ обходится
+(конструктор + повторная валидация в provider; P §1.4.2 п.1). Полный
+OHLC и причинная связь с исходным сигналом сохраняются ТОЛЬКО через
+BarEvidence из ИСХОДНОГО RuntimeEvent + DispatchOutcome (P §1.4.1).
+Доказательства: `test_correction_b_contract.py
+(TestWindowEventAnchorsContract)`.
 
 `NextBarOpenPriceProvider` — референсный доверенный provider:
 цена РОВНО `bar["open"]` без округления (PD-7); `price_time=None`,
@@ -256,6 +307,21 @@ ExecutionCompositionRoot(*, position_policy, execution_config,
 окно каждого события ДО его advance; `interleaved` — пособытийные
 run([e]) в merge-порядке той же публичной функции). Fail-closed останов
 при любой критической ошибке; никаких скрытых повторов.
+
+**CORRECTION A (risk-фаза):** построение RiskContext (PD-16) выполняется
+ТОЛЬКО после ПОДТВЕРЖДЁННОГО fail-closed чтения Position View через
+`VpmPositionStateSource` (`_open_positions_count`): валидный FLAT-view →
+подтверждённый 0 («истинное значение», RISK_GATE_INTEGRATION_CONTRACT
+§2); валидный OPEN-view → 1; ЛЮБОЙ отказ канала (unavailable/ambiguous/
+stale/invalid/неожиданное исключение) → типизированный
+`PositionStateSourceUnavailable(POSITION_VIEW_*)` — Risk Gate НЕ
+вызывается вовсе (никакого фиктивного нуля), ордер/филл НЕ создаются,
+append'ится диагностическая запись `order_not_created` через
+`record_risk_phase_view_failure`. Второй подряд отказ того же rid без
+успешного чтения между ними = «систематический отказ» → fail-closed
+halt доставки (EXECUTION_BLOCKED-семантика §4.7.7; ED-26); успешное
+чтение сбрасывает счётчик. Доказательства:
+`test_position_view_fail_closed.py`.
 
 ## 8. RecoverySession (R §3.3.1 — РОВНО двенадцать шагов; ED-30/ED-31)
 

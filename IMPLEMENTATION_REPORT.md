@@ -6,6 +6,29 @@
 
 ---
 
+## 0. PHASE 2 — CORRECTION A (ДОПОЛНЕНИЕ 2026-12-06; повторный аудит)
+
+Настоящий отчёт дополнен корректирующей поставкой **CORRECTION A** после
+независимого аудита V1. Полное доказательство — отдельный документ
+`CORRECTION_AUDIT_REPORT.md` (11 обязательных разделов ТЗ). Кратко:
+
+| Пункт | Статус |
+|---|---|
+| Fail-open `_open_positions_count()` устранён | ДА: fail-closed `_open_positions_count(signal, rid)` — подтверждённый 0 ТОЛЬКО при валидном FLAT-view; unavailable/ambiguous/stale/invalid/исключение → типизированный `PositionStateSourceUnavailable(POSITION_VIEW_*)`; Risk Gate НЕ вызывается (никакого фиктивного нуля); ордер/филл НЕ создаются; диагностическая запись `order_not_created` appended движком (новый публичный `record_risk_phase_view_failure` — единственный писатель журнала); систематический отказ (2 подряд) → fail-closed halt (§4.7.7) |
+| Проверен весь call graph | ДА: `_open_positions_count` → RiskContext → `gate.check` → `process_allowed_decision` → `_capture_snapshot` → `_safe_position_view` fallback → `VpmPositionStateSource` (единообразный typed маппинг ВСЕХ чтений) — см. CORRECTION_AUDIT_REPORT §4.5 |
+| WindowEventAnchors vs BarEvidence | ПРОВЕРЕН: внутренний вспомогательный тип ГЕЙТА ОКНА (ED-27), blueprint не нарушает — оставлен и задокументирован (без OHLC; provider отвергает anchors-only evidence; валидация BarEvidence не обходится) — CORRECTION_AUDIT_REPORT §5 |
+| `on_reset(fill_evidence)` | ПРОВЕРЕН: контракт RESET не меняет, внутренне необходим (Шаг 3 протокола трёх исходов ДО vpm.on_reset требует glue-доказательства — движок не имеет доступа к PositionJournal по конструкции); ретроспективное применение невозможно; оставлен с документированной семантикой — CORRECTION_AUDIT_REPORT §6 |
+| Python 3.11.6 | PASS — фактически выполнено (исходник python.org, GPG-верифицирован; 188 passed дважды; детерминизм подтверждён; команда для PowerShell-проверки владельцем выдана) — CORRECTION_AUDIT_REPORT §7 |
+| Регрессия | 9 stage suites раздельными командами на 3.12.16 И 3.11.6 — все зелёные (см. §9 отчёта-коррекции); старые тесты не изменены |
+| Защищённые компоненты | НОЛЬ изменений (`git status` — только virtual_execution/, IMPLEMENTATION-документы, CORRECTION_AUDIT_REPORT.md) |
+
+База коррекции: baseline `768b0aed45198f02bffd075d6302a53ae0970313`
+(main на момент CORRECTION A; `baadaa3` + применение поставки V1
+владельцем). H7.5 НЕ переписан; несвязанного рефакторинга НЕТ; поставка
+— для ПОВТОРНОГО аудита (принятие не заявляется).
+
+---
+
 ## 1. Базовая точка и фактический HEAD
 
 | Параметр | Значение |

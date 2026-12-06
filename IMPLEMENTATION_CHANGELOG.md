@@ -4,7 +4,44 @@
 (main; поставка GATE-2 PRE harness). Поставка — ТОЛЬКО новые файлы;
 НИ ОДИН существующий файл репозитория не изменён и не удалён.
 
-## Добавлено (новые файлы; полный список)
+---
+
+# CORRECTION A (2026-12-06; база `768b0aed45198f02bffd075d6302a53ae0970313`)
+
+Узкая корректировка по результатам независимого аудита V1. Полное
+доказательство — `CORRECTION_AUDIT_REPORT.md`. H7.5 НЕ переписан;
+несвязанного рефакторинга НЕТ; защищённые компоненты — НОЛЬ изменений.
+
+## Изменено (CORRECTION A)
+
+| Файл | Изменение |
+|---|---|
+| `virtual_execution/composition.py` | CORRECTION A: fail-open `_open_positions_count` устранён — fail-closed чтение Position View ДО Risk Gate (подтверждённый 0/1 ИЛИ типизированный отказ POSITION_VIEW_*); структурная валидация PositionView + staleness §4.7.5-зеркало; `_position_view_failure` (диагностика; систематический отказ → halt); `VpmPositionStateSource` — единообразный typed fail-closed маппинг ВСЕХ публичных чтений (`_typed_failure`; `__cause__` сохраняется); composition root хранит единый `self._position_source` |
+| `virtual_execution/engine.py` | CORRECTION A: новый публичный диагностический метод `record_risk_phase_view_failure(signal, reason, detail)` — append `order_not_created(POSITION_VIEW_*)` ЕДИНСТВЕННЫМ писателем журнала; audit-only |
+| `virtual_execution/dictionaries.py` | CORRECTION A: `POSITION_VIEW_REASONS` — подмножество ратифицированного `EXECUTION_REASON_CODES` (ни одного нового значения — N-20) |
+| `…/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md` | CORRECTION A/B документация: §3.4 контракт fill_evidence; §3.7 `record_risk_phase_view_failure`; §4 единый typed маппинг источника; §5 контракт WindowEventAnchors; §7 fail-closed risk-фаза |
+| `IMPLEMENTATION_REPORT.md` | раздел 0 «PHASE 2 — CORRECTION A» (указатель на CORRECTION_AUDIT_REPORT.md) |
+| `SHA256_MANIFEST.txt` | пересчитан (изменённые + новые файлы) |
+
+## Добавлено (CORRECTION A)
+
+| Файл | Тестов | Назначение |
+|---|---|---|
+| `virtual_execution/tests/test_position_view_fail_closed.py` | 16 | ТЗ CORRECTION A §4.3: подтверждённый 0/1; unavailable/ambiguous/stale/invalid/исключение → fail-closed; Risk Gate без фиктивного нуля; ноль ордеров/филлов при отказе; диагностическая запись; корректный 0 не блокируется; систематический отказ → halt; движковый слой `_capture_snapshot` |
+| `virtual_execution/tests/test_correction_b_contract.py` | 8 | CORRECTION B: WindowEventAnchors (без OHLC; provider отвергает anchors-only; только два типа evidence; BarEvidence из исходного события с полным OHLC/причинностью) + on_reset(fill_evidence) (blueprint-форма; keyword-only; identity-сверка fail-closed; ноль ретроспективных применений VPM) |
+| `CORRECTION_AUDIT_REPORT.md` | — | доказательный отчёт коррекции (11 разделов ТЗ §8) |
+
+## Регрессия (CORRECTION A)
+
+Все 9 stage suites раздельными командами на Python 3.12.16 И 3.11.6:
+H7.5 188 passed; H7.3.1 207; H7.2.5 93; H7.1 53; H7.0 62; H6 180;
+H5 85; H3 150; H2 159 passed + 1 skipped (пред-существующий).
+Старые 164 теста H7.5 — БЕЗ изменений. Детали и метрики (pytest
+version, exit codes, даты) — CORRECTION_AUDIT_REPORT §7-§9.
+
+---
+
+## Добавлено (новые файлы; полный список) — IMPLEMENTATION V1
 
 ### Production-пакет `virtual_execution/`
 

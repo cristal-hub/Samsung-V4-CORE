@@ -100,17 +100,38 @@ class VpmPositionStateSource:
     РОВНО публичных API VirtualPositionManager. Класс VirtualPositionManager
     НЕ импортируется (ED-19): менеджер внедряется duck-typed зависимостью.
 
-    Отображение отказов (§4.7.7):
+    Отображение отказов (§4.7.7; CORRECTION A — ЕДИНООБРАЗНО для ВСЕХ
+    публичных чтений источника; ни одно чтение не может дать
+    fail-open результат — исключение VPM НИКОГДА не превращается в
+    «нет позиции»/«0»/валидный ответ):
       * position_view(rid) == None → POSITION_VIEW_UNAVAILABLE (unknown
         rid [ФАКТ manager.py:1731-1732]);
-      * исключение position_view (v1: >1 открытых слотов — cut
-        [ФАКТ manager.py:1749-1753]; иные структурные отказы) →
-        POSITION_VIEW_AMBIGUOUS (единый fail-closed код «view не может
-        быть произведён однозначно»; инцидент владельцу);
-      * прочие публичные чтения — синхронные чистые вызовы."""
+      * исключение position_view/portfolio_freshness (v1: >1 открытых
+        слотов — cut [ФАКТ manager.py:1749-1753]; иные структурные
+        отказы) → POSITION_VIEW_AMBIGUOUS (единый fail-closed код «view
+        не может быть произведён однозначно»; инцидент владельцу);
+      * исключение прочих публичных чтений (is_applied/transition_for/
+        watermark-геттеры/anchor-геттеры) → POSITION_VIEW_UNAVAILABLE
+        («источник недоступен/исключение»; §4.7.7 строка 5).
+    Все отказы — типизированный PositionStateSourceUnavailable с
+    закрытой причиной POSITION_VIEW_*; исходное исключение сохраняется
+    как __cause__ (диагностируемость; никакой потери причины)."""
 
     def __init__(self, position_manager: Any) -> None:
         self._vpm = position_manager
+
+    @staticmethod
+    def _typed_failure(reason: str, operation: str, rid: str,
+                       error: Exception) -> "PositionStateSourceUnavailable":
+        """Единый конструктор типизированного отказа чтения источника
+        (CORRECTION A: исходное исключение сохраняется цепочкой
+        __cause__)."""
+        failure = PositionStateSourceUnavailable(
+            reason,
+            f"{operation}({rid!r}) отказался: "
+            f"{type(error).__name__}: {error}")
+        failure.__cause__ = error
+        return failure
 
     def position_view(self, rid: str) -> Optional[PositionView]:
         try:
@@ -122,12 +143,9 @@ class VpmPositionStateSource:
             # иные структурные отказы view → единый fail-closed код
             # «view не может быть произведён однозначно» (§4.7.7);
             # произвольный слот НЕ выбирается (ED-28/U-9 DEFERRED)
-            raise PositionStateSourceUnavailable(
-                "POSITION_VIEW_AMBIGUOUS",
-                f"position_view({rid!r}) отказался: "
-                f"{type(error).__name__}: {error} (v1: >1 открытых "
-                "слотов — cut; произвольный слот НЕ выбирается — "
-                "ED-28)") from error
+            raise self._typed_failure(
+                "POSITION_VIEW_AMBIGUOUS", "position_view", rid,
+                error)
 
     def _read_position_view(self, rid: str) -> Optional[PositionView]:
         """Точка расширения glue (subclasses могут перехватывать отказ
@@ -135,27 +153,79 @@ class VpmPositionStateSource:
         return self._vpm.position_view(rid)
 
     def portfolio_freshness(self, rid: str) -> Mapping:
-        view = self._vpm.portfolio_view(rid)
-        return view.freshness
+        try:
+            view = self._vpm.portfolio_view(rid)
+            return view.freshness
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            # структурный отказ portfolio_view (>1 открытых слотов —
+            # cut [ФАКТ manager.py:1769-1772]; иные структурные отказы)
+            # → единый fail-closed код неоднозначности (§4.7.7);
+            # unknown-rid отказ недостижим в санкционированных
+            # последовательностях: и движок, и glue-счётчик вызывают
+            # position_view(rid) ПЕРВЫМ (None → UNAVAILABLE раньше)
+            raise self._typed_failure(
+                "POSITION_VIEW_AMBIGUOUS", "portfolio_freshness", rid,
+                error)
 
     def is_applied(self, rid: str, decision_sha256: str) -> bool:
-        return bool(self._vpm.is_applied(rid, decision_sha256))
+        try:
+            return bool(self._vpm.is_applied(rid, decision_sha256))
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "is_applied", rid, error)
 
     def transition_for(self, rid: str,
                        decision_sha256: str) -> Optional[PositionTransition]:
-        return self._vpm.transition_for(rid, decision_sha256)
+        try:
+            return self._vpm.transition_for(rid, decision_sha256)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "transition_for", rid, error)
 
     def confirmed_watermark(self, rid: str) -> Optional[tuple]:
-        return self._vpm.confirmed_watermark(rid)
+        try:
+            return self._vpm.confirmed_watermark(rid)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "confirmed_watermark", rid,
+                error)
 
     def applied_watermark(self, rid: str) -> Optional[tuple]:
-        return self._vpm.applied_watermark(rid)
+        try:
+            return self._vpm.applied_watermark(rid)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "applied_watermark", rid,
+                error)
 
     def reset_version_anchor(self, rid: str) -> Optional[int]:
-        return self._vpm.reset_version_anchor(rid)
+        try:
+            return self._vpm.reset_version_anchor(rid)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "reset_version_anchor", rid,
+                error)
 
     def epoch_floor(self, rid: str) -> Optional[int]:
-        return self._vpm.epoch_floor(rid)
+        try:
+            return self._vpm.epoch_floor(rid)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "epoch_floor", rid, error)
 
     def policy_config_sha256(self) -> str:
         return self._vpm.config_sha256
@@ -209,6 +279,10 @@ class ExecutionCompositionRoot:
         self._policy = position_policy
         self._config = execution_config
         self._vpm = position_manager
+        # CORRECTION A: glue-источник позиционных данных (ED-21) —
+        # ЕДИНСТВЕННЫЙ канал чтений position view composition root'а
+        # (единый typed fail-closed маппинг отказов §4.7.7)
+        self._position_source = VpmPositionStateSource(position_manager)
         self._loop = event_loop
         self._adapter = decision_input_adapter
         self._decision_engine = decision_engine
@@ -223,7 +297,7 @@ class ExecutionCompositionRoot:
             source="execution_composition_provider_v1")
         self._engine = engine or ExecutionEngine(
             policy=position_policy, config=execution_config,
-            state_source=VpmPositionStateSource(position_manager),
+            state_source=self._position_source,
             journal=journal)
         if not callable(self._stream_merge):
             raise ExecutionInputError(
@@ -234,6 +308,12 @@ class ExecutionCompositionRoot:
         self._recovery_session_open = False
         self._delivery_stopped = False
         self._reactivation_pending: list = []
+        # CORRECTION A: подряд идущие отказы чтения Position View per rid
+        # (сбрасываются УСПЕШНЫМ чтением; ≥2 подряд = «систематический
+        # отказ» §4.7.7 → fail-closed halt); состояние координатора —
+        # НЕ скрытое межпрогонное состояние исполнения (read-only
+        # диагностика; исполнение ордеров от него не зависит)
+        self._view_read_failures: dict = {}
         self._counters: dict = {}
         self._report: dict = {}
 
@@ -659,6 +739,17 @@ class ExecutionCompositionRoot:
                 "event_id": signal.event_id,
             })
             return
+        # --- CORRECTION A: fail-closed чтение Position View ДО Risk Gate --
+        # Ошибка чтения view — НЕ «отсутствие позиции»: Risk Gate НЕ
+        # вызывается вовсе (никакого фиктивного нуля в контексте); ордер
+        # и филл НЕ создаются; отказ наблюдаем диагностической записью
+        # order_not_created(POSITION_VIEW_*) в ExecutionJournal (§4.7.7).
+        try:
+            open_positions = self._open_positions_count(signal, rid)
+        except PositionStateSourceUnavailable as unavailable:
+            self._position_view_failure(signal, unavailable, record)
+            return
+        self._view_read_failures[rid] = 0   # успешное чтение сбрасывает
         context = self._risk_context_factory({
             "risk_context_version": "risk_context_v1",
             "context_id": f"ctx_{signal.signal_sha256[:12]}",
@@ -669,8 +760,10 @@ class ExecutionCompositionRoot:
             "state_version": signal.state_version_after,
             "state_sha256": None,
             "provided_sections": ("PORTFOLIO_POSITIONS",),
-            "active_positions_count": self._open_positions_count(rid),
-            "instrument_positions_count": self._open_positions_count(rid),
+            # ПОДТВЕРЖДЁННОЕ количество (0 — только при валидном
+            # FLAT-view; отказ чтения НИКОГДА не принимает вид 0)
+            "active_positions_count": open_positions,
+            "instrument_positions_count": open_positions,
             "instrument_exposure": None,
             "total_exposure": None,
             "period_pnl": None,
@@ -693,14 +786,139 @@ class ExecutionCompositionRoot:
             self._counters["orders_not_created"] += 1
             record["order_not_created"] = outcome.as_dict()
 
-    def _open_positions_count(self, rid: str) -> int:
-        try:
-            view = self._vpm.position_view(rid)
-        except Exception:
-            return 0
-        if view is not None and getattr(view, "status", None) == "OPEN":
-            return 1
-        return 0
+    def _open_positions_count(self, signal: SignalRecord, rid: str) -> int:
+        """CORRECTION A (fail-closed замена fail-open чтения): возвращает
+        ПОДТВЕРЖДЁННОЕ количество открытых позиций rid для RiskContext
+        (PD-16) — 0 ТОЛЬКО при валидном FLAT-view («истинное значение»,
+        RISK_GATE_INTEGRATION_CONTRACT §2); 1 при валидном OPEN-view.
+
+        ЛЮБОЙ отказ канала данных → PositionStateSourceUnavailable с
+        закрытой причиной POSITION_VIEW_* (§4.7.7):
+          * view == None                    → POSITION_VIEW_UNAVAILABLE;
+          * не-PositionView / статус вне {FLAT, OPEN} / нарушенный
+            FLAT/OPEN-инвариант → POSITION_VIEW_INVALID;
+          * несогласованность эпох (§4.7.5-зеркало: view.stream_epoch vs
+            epoch_floor vs сигнальная эпоха; confirmed-эпоха) →
+            POSITION_VIEW_STALE;
+          * отказ чтения источника          → типизированный отказ
+            (AMBIGUOUS для view-производящих чтений; UNAVAILABLE для
+            геттеров — см. VpmPositionStateSource).
+        НЕ возвращает 0 при ошибке: downstream-компонент (Risk Gate)
+        принципиально не может принять отказ чтения за нулевую
+        экспозицию — исключение прерывает построение RiskContext до
+        вызова gate.check."""
+        view = self._position_source.position_view(rid)
+        if view is None:
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_UNAVAILABLE",
+                f"position_view({rid!r}) == None (view отсутствует)")
+        # --- структурная валидация view (PositionView — публичный
+        # тип H7.3.1 [ФАКТ model.py:594-660]; конструктор fail-closed,
+        # duck-typed подмена/чужой объект отвергаются здесь)
+        if not isinstance(view, PositionView):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"position_view({rid!r}) вернул {type(view).__name__} "
+                "вместо публичного PositionView (структурно невалидный "
+                "envelope)")
+        status = view.status
+        if status not in ("FLAT", "OPEN"):
+            # текущий view одного слота несёт РОВНО FLAT или OPEN
+            # [ФАКТ manager.py:1737-1756]; CLOSED/CLEARED/неизвестный
+            # статус в этой позиции протокола — структурный отказ
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"view.status {status!r} вне {{FLAT, OPEN}} для "
+                f"position_view({rid!r})")
+        if status == "FLAT":
+            # FLAT-инвариант [ФАКТ model.py:617-622]: слот без вхождения
+            if view.position_id is not None or view.direction is not None \
+                    or view.remaining_qty is not None:
+                raise PositionStateSourceUnavailable(
+                    "POSITION_VIEW_INVALID",
+                    "FLAT-view несёт вхождение (position_id/direction/"
+                    "remaining_qty != None) — инвариант нарушен")
+            confirmed_count = 0
+        else:
+            # OPEN-инвариант [ФАКТ model.py:623-631]: направление из
+            # закрытого словаря, остаток определён
+            if view.direction not in ("LONG", "SHORT") or \
+                    view.remaining_qty is None:
+                raise PositionStateSourceUnavailable(
+                    "POSITION_VIEW_INVALID",
+                    "OPEN-view без direction/remaining_qty — инвариант "
+                    "нарушен")
+            confirmed_count = 1
+        # --- staleness (§4.7.5-зеркало): снимок валиден ТОЛЬКО при
+        # согласованности живых якорей с сигнальной эпохой
+        freshness = self._position_source.portfolio_freshness(rid)
+        confirmed = freshness.get("confirmed_watermark")
+        if confirmed == "OPEN":
+            pass   # допустимая форма freshness [ФАКТ views.py:91-102]
+        elif isinstance(confirmed, (list, tuple)) and len(confirmed) == 2:
+            if int(confirmed[0]) != int(signal.stream_epoch):
+                raise PositionStateSourceUnavailable(
+                    "POSITION_VIEW_STALE",
+                    f"confirmed_watermark эпоха {confirmed[0]} != "
+                    f"сигнальная эпоха {signal.stream_epoch}")
+        else:
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"freshness.confirmed_watermark {confirmed!r} вне "
+                "контрактной формы (\"OPEN\" | [epoch, version])")
+        view_epoch = view.stream_epoch
+        epoch_floor = self._position_source.epoch_floor(rid)
+        if view_epoch is not None and epoch_floor is not None \
+                and int(view_epoch) != int(epoch_floor):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_STALE",
+                f"view.stream_epoch {view_epoch} != epoch_floor "
+                f"{epoch_floor}")
+        if epoch_floor is not None and \
+                int(epoch_floor) != int(signal.stream_epoch):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_STALE",
+                f"epoch_floor {epoch_floor} != сигнальная эпоха "
+                f"{signal.stream_epoch} (снимок другой эпохи)")
+        return confirmed_count
+
+    def _position_view_failure(self, signal: SignalRecord,
+                               unavailable: PositionStateSourceUnavailable,
+                               record: Mapping) -> None:
+        """CORRECTION A: отказ чтения Position View на risk-фазе — РОВНО
+        §4.7.7: ордер НЕ создаётся; Risk Gate НЕ вызывается (никакого
+        фиктивного нуля); диагностическая audit-only запись
+        order_not_created(POSITION_VIEW_*) appended движком (ЕДИНСТВЕННЫЙ
+        писатель журнала — публичный метод
+        ExecutionEngine.record_risk_phase_view_failure); исход наблюдаем
+        в детальном отчёте. Второй подряд отказ того же rid (без
+        успешного чтения между ними) = «систематический отказ» →
+        fail-closed halt доставки до владельческого разбора
+        (EXECUTION_BLOCKED-семантика §4.7.7; ED-26)."""
+        rid = signal.runtime_instance_id
+        self._engine.record_risk_phase_view_failure(
+            signal, unavailable.reason, unavailable.detail)
+        self._counters["orders_not_created"] += 1
+        record["order_not_created"] = {
+            "reason": unavailable.reason,
+            "stage": "risk_context_position_view",
+            "detail": {"note": unavailable.detail,
+                       "risk_gate_invoked": False},
+        }
+        self._report.setdefault("position_view_failures", []).append({
+            "runtime_instance_id": rid,
+            "event_id": signal.event_id,
+            "reason": unavailable.reason,
+        })
+        consecutive = self._view_read_failures.get(rid, 0) + 1
+        self._view_read_failures[rid] = consecutive
+        if consecutive >= 2:
+            self._halt(
+                "систематический отказ чтения Position View ("
+                f"{unavailable.reason}) для rid {rid!r}: "
+                "позиционные данные недоступны повторно без "
+                "успешного чтения между отказами — EXECUTION_BLOCKED-"
+                "семантика §4.7.7; владелец")
 
     # --- границы батча ----------------------------------------------------------------
 
