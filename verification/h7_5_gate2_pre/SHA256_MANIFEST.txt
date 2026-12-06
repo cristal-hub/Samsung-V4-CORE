@@ -1,0 +1,29 @@
+# SAMSUNG V4 — STAGE H7.5. GATE-2 PRE (TOBL-H5-1…9)
+# Независимый доказательный harness Pre-implementation proof.
+# База: ceae19ae59089c6ef0cabc418db7d43d75ba80c6 (main Samsung-V4-CORE).
+# Формат: SHA-256 <относительный путь от verification/h7_5_gate2_pre/>.
+# Проверка: cd verification/h7_5_gate2_pre && sha256sum -c SHA256_MANIFEST.txt
+# Все пути в манифесте — относительные (корень = каталог поставки);
+# путь поставки в репозитории: verification/h7_5_gate2_pre/<путь>.
+# Сгенерирован packaging-скриптом после финального полного прогона
+# (89 passed; отчёт — REPORT.md §3).
+1fdd3ffe98463386ab864d721fff5d2fbdccc147edadc1ba160ed2e2190136c9  README.md
+d7e2aaa1eee79757eb7b43ff975e38f459b377d6e2c7641bfeda1931717364ea  REPORT.md
+56e62ce6d07db2ee66ba44cba2271e9dd7bed8651b1883a4779afe2585932661  TOBL_COMPLIANCE_MATRIX.md
+a183d1667308c1524e22ce155488f84fbd3deb8ef171c63e4b9132cd236ce9e1  conftest.py
+d489327739362d467d4c36cb39bad4d1d715e15f73ba3737b4ac1f3f4fd4ea9a  gate2_harness/__init__.py
+1f398f9afa304e2ab28873b838656199c298e5a93859240434550b9efee956e2  gate2_harness/comparison.py
+af87279ab4a9083aa8ab8f4327f4fa51551606c37be6d567a852b815ae847ff0  gate2_harness/driver.py
+a787224e81bf654f54e19ddbdaf313108b98aa0388b90b4b5903496e3680af0c  gate2_harness/env.py
+16c8b3cd7f1802cd61d81e751a34565a11f5da7739e58b1d7674d84aace27180  gate2_harness/fixtures_data.py
+a80bec35eb4526f8df292bb8d921d4eb8b1e881268be3a20da35723c8052b50d  gate2_harness/obligations.py
+a2e18f8c1b8984d3a50b028604b31c18d400f39c1b1fbfff49680355063aac9f  gate2_harness/scenarios.py
+17b883c9c4144e9ce7ccae4cf97bc4c7fd7f587a796c1e1fbec023b24c3b58aa  tests/test_tobl_h5_1_dispatch_order.py
+b0679ce1c0ee04a7949d47ef7d582f9d098bcbbb2bb3bf7fb48f2bed0233812b  tests/test_tobl_h5_2_h3_evolution.py
+66331aa791dfb5267150f2ad9a5a54ff14a355f929bfae84d212f6095b1a5564  tests/test_tobl_h5_3_h6_equivalence.py
+fd15dc2a8f1ae00f46f1d5bf52f1c6f8ef7450fdebc2616db9988e67e7774f7d  tests/test_tobl_h5_4_downstream_journals.py
+87f66cd56ec39f7eb59e0d8866b02fa77040c7261fdf68028cc1eb4a23acb1a2  tests/test_tobl_h5_5_failure_branches.py
+cff468bfac47df8f6efc839a0f5d22e81177bf6699b01de48ed42d2a3413f49e  tests/test_tobl_h5_6_reset_semantics.py
+eb038eebbdd2cffddd547310a4b51c8e4e99f9b41f31101539df05621a180110  tests/test_tobl_h5_7_partial_delivery.py
+83d42da1275f8659a9b4c79aae0743f70cf39d79cb40b9ceeaa83e18a68dbae3  tests/test_tobl_h5_8_replay.py
+c2c4585e9d91e08fe90c1eda8021bbdf1a61ee4756898663f6ead25e2ab0d92c  tests/test_tobl_h5_9_execution_window.py
