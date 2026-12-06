@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.12: FINAL RATIFICATION STATUS SYNCHRONIZATION)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
 **Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -6,8 +6,10 @@
 `d7056498…` — интеграция PHASE 1.6; дед `d7056498…` → `9d7bcaf…` =
 только 8 файлов пакета PHASE 1.6; все [ФАКТ] действительны без
 переинспекции; ключевые [ФАКТ] пере-верифицированы на `9d7bcaf…`).
-**Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
-реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
+**Статус:** ED-3/ED-4/ED-5 — OWNER-RATIFIED (PHASE 1.7;
+`OWNER_DECISION_MATRIX.md` §2; историческая формулировка
+«[ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ реализации
+H.7.5» superseded). Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
 `PENDING → CANCELLED`; переходов из FILLED/APPLIED/CANCELLED нет.
 **PHASE 1.1:** (а) переход CREATED→VOIDED требует ВЕРИФИЦИРОВАННОЙ
@@ -96,6 +98,19 @@ selector не входит в v1 — U-9 DEFERRED); (ED-29) — Outcome 3 —
 кардинальность recovery-сессии — МАКСИМУМ ОДИН глобальный VPM-проход
 (РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4).
 
+**PHASE 1.12 (FINAL RATIFICATION STATUS SYNCHRONIZATION):**
+исключительно документальная синхронизация статусов — устранены
+сохранившиеся метки «[ПРЕДЛОЖЕНИЕ]/[ВОПРОС ВЛАДЕЛЬЦУ]» в действующих
+нормативных разделах настоящего документа, противоречащие
+ратификации ED-1…ED-31 владельцем (PHASE 1.7;
+OWNER_DECISION_MATRIX.md §2). Новые технические решения НЕ
+принимаются; семантика ED-1…ED-31 (автомат/дедуп/кардинальность/
+pre-flight/окно/причины отмены) не меняется. Правки настоящего
+документа: §Статус (ED-3/ED-4/ED-5 — OWNER-RATIFIED); §1.3 (ED-3 —
+финальный выбор совершён владельцем); §4 (EXECUTION_WINDOW_EXPIRED —
+ED-27); §7 (POSITION_VIEW_* — ED-21). Исторические блоки
+PHASE 1.1–1.11 сохранены как история.
+
 ---
 
 ## 1. Автомат ордера
@@ -149,7 +164,7 @@ execution_blocked БЕЗ вуалирования; никакой записи f
 вмешательства владельца. Альтернатива «добавить FILLED→CANCELLED» —
 отклонена: она размывает семантику «fill создан = обязательство
 применения» и противоречит предложенному владельцем автомату (§6.2
-задания). Финальный выбор — владелец (ED-3).
+задания). Финальный выбор совершён владельцем — ED-3 РАТИФИЦИРОВАН (PHASE 1.7; исторический оборот «финальный выбор — владелец» superseded).
 
 ## 2. Автомат филла
 
@@ -230,7 +245,7 @@ replay'ем (PD-13-зеркало).
 | Reason | Триггер | Кто инициирует | Записи | Ссылка |
 |---|---|---|---|---|
 | RESET | ResetNotice экземпляра (шаг 2 RESET-протокола — до vpm.on_reset) | движок (по notice) | order_cancelled + reset_cancelled (сводная) | R §5; [ФАКТ DC-8 RESET-правило] |
-| EXECUTION_WINDOW_EXPIRED | **[ПРЕДЛОЖЕНИЕ ED-27; скоуп сужен PHASE 1.3]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a). **ТОЛЬКО при ОТКРЫТОМ окне** (confirmed_watermark(rid) == (S_O.epoch, S_O.state_version_after) РОВНО): УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ является этим (или любым другим) основанием отмены — это дефект протокола (нарушение INV-17b): НЕТ отмены, НЕТ fill → execution_blocked + execution_protocol_violation, ордер заморожен PENDING, владелец (E §3.1 шаг 2.0-б/§8; INV-20; ARCH §12.5 сц.6-7) | движок | order_cancelled (штатное истечение) / execution_blocked (закрытое окно) | E §1.3/§3.1; P §2.2/§4 |
+| EXECUTION_WINDOW_EXPIRED | **[РАТИФИЦИРОВАНО ED-27 — PHASE 1.7; скоуп сужен PHASE 1.3; историческая метка «[ПРЕДЛОЖЕНИЕ ED-27]» superseded]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a). **ТОЛЬКО при ОТКРЫТОМ окне** (confirmed_watermark(rid) == (S_O.epoch, S_O.state_version_after) РОВНО): УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ является этим (или любым другим) основанием отмены — это дефект протокола (нарушение INV-17b): НЕТ отмены, НЕТ fill → execution_blocked + execution_protocol_violation, ордер заморожен PENDING, владелец (E §3.1 шаг 2.0-б/§8; INV-20; ARCH §12.5 сц.6-7) | движок | order_cancelled (штатное истечение) / execution_blocked (закрытое окно) | E §1.3/§3.1; P §2.2/§4 |
 | PRICE_EVIDENCE_UNAVAILABLE | provider не дал доказательств цены на допустимом баре (отказ/отсутствие) | движок | order_cancelled | P §5; §6.5 задания |
 | PRICE_EVIDENCE_INVALID | доказательства не прошли pre-flight (структура/provenance/причинность/элигибильность) | движок | order_cancelled | P §4-§5 |
 
@@ -394,7 +409,7 @@ guards 0-9 VPM [ФАКТ manager.py:568]):
 | Переход/факт | kind (EJ) | Ключевые поля payload |
 |---|---|---|
 | Создание ордера | order_created | order_sha256, родословная, side, quantity, quantity_basis, bindings, execution_config_sha256 |
-| Отказ создания (диагностика) | order_not_created | reason (EXECUTION_NOT_PERMITTED / OUTSTANDING_ORDER_EXISTS / POSITION_OPEN_ENTRY_IGNORED / NO_OPEN_POSITION_EXIT / QUANTITY_UNAVAILABLE / DIRECTION_UNAVAILABLE / PHASE 1.1: POSITION_VIEW_UNAVAILABLE / POSITION_VIEW_STALE / POSITION_VIEW_AMBIGUOUS / POSITION_VIEW_INVALID [ПРЕДЛОЖЕНИЕ ED-21]), decision_sha256, signal_sha256, якоря |
+| Отказ создания (диагностика) | order_not_created | reason (EXECUTION_NOT_PERMITTED / OUTSTANDING_ORDER_EXISTS / POSITION_OPEN_ENTRY_IGNORED / NO_OPEN_POSITION_EXIT / QUANTITY_UNAVAILABLE / DIRECTION_UNAVAILABLE / PHASE 1.1: POSITION_VIEW_UNAVAILABLE / POSITION_VIEW_STALE / POSITION_VIEW_AMBIGUOUS / POSITION_VIEW_INVALID [РАТИФИЦИРОВАНО ED-21 — PHASE 1.7]), decision_sha256, signal_sha256, якоря |
 | Создание филла (PENDING→FILLED) | fill_created | fill_sha256, order_sha256, quantity, ExecutionPrice.as_dict(), recovery_inputs {signal/verdict/execution_price as_dict — ED-22; R §8}, position_snapshot (ED-21) |
 | Применение (FILLED→APPLIED) | fill_applied | fill_sha256, order_sha256, transition_binding (transition_sha256, position_id, transition_kind, decision_sha256, execution_price_sha256, applied_watermark) |
 | Отмена ордера (PENDING→CANCELLED) | order_cancelled | order_sha256, cancellation_reason, triggering anchors |

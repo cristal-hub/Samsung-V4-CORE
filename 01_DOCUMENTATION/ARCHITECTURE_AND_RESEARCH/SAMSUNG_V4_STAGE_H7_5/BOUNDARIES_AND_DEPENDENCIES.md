@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.12: FINAL RATIFICATION STATUS SYNCHRONIZATION)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
 **Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -12,8 +12,10 @@
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
 границы владения состоянием, защищённые upstream-контракты и
-направление зависимостей для H.7.5. Предложения — [ПРЕДЛОЖЕНИЕ /
-PROPOSED] (ED-x; `OWNER_DECISION_MATRIX.md`). **PHASE 1.1:**
+направление зависимостей для H.7.5. Контракты H.7.5 — ED-1…ED-31
+OWNER-RATIFIED (PHASE 1.7; `OWNER_DECISION_MATRIX.md` §2;
+историческая формулировка «Предложения — [ПРЕДЛОЖЕНИЕ / PROPOSED]
+(ED-x)» superseded). **PHASE 1.1:**
 §1.2/§2.1 — импорт-белый список и API-таблица дополнены типами
 PositionView/PortfolioView (ED-21); §3 — API-проект обновлён
 (bar_evidence ED-23; PositionStateSource ED-21). **PHASE 1.2:**
@@ -94,6 +96,20 @@ proof (фактические EJ/PJ) — E §5.7.1/§5.7.2. Историческ
 PHASE 1.1-1.6 блоки сохранены как история; противоречащие PHASE 1.7
 формулировки superseded.
 
+**PHASE 1.12 (FINAL RATIFICATION STATUS SYNCHRONIZATION):**
+исключительно документальная синхронизация статусов — устранены
+сохранившиеся метки «[ПРЕДЛОЖЕНИЕ]/[ВОПРОС ВЛАДЕЛЬЦУ]» в действующих
+нормативных разделах настоящего документа, противоречащие
+ратификации ED-1…ED-31 владельцем (PHASE 1.7;
+OWNER_DECISION_MATRIX.md §2). Новые технические решения НЕ
+принимаются; семантика ED-1…ED-31 не меняется; защищённые
+upstream-контракты (вкл. метку «[ПРЕДЛОЖЕНИЕ базлайна]» унаследованных
+OD-1…OD-16) не затронуты. Ратифицированные ED помечены
+«РАТИФИЦИРОВАНО (PHASE 1.7)»; U-2 остаётся ОТКРЫТЫМ до фактического
+прохождения GATE-2 PRE. Правки настоящего документа: §Статус (ED-x —
+OWNER-RATIFIED); §1.2 (заголовок ED-19); §4 (строка ExecutionEngine —
+ED-1). Исторические блоки PHASE 1.1–1.11 сохранены как история.
+
 ---
 
 ## 1. Карта зависимостей
@@ -137,7 +153,7 @@ H.3 RuntimeInstance ── H.5 dispatch (T-1) ── H.6 decide()
    через glue; слой EXECUTION в v1 НЕ активирован [ФАКТ]
 ```
 
-### 1.2. Импорт-зависимости пакетов (предложение ED-19)
+### 1.2. Импорт-зависимости пакетов (ED-19 — РАТИФИЦИРОВАНО PHASE 1.7; историческое «предложение ED-19» superseded)
 
 | Пакет | Импортирует (публичные API) | Основание |
 |---|---|---|
@@ -353,7 +369,7 @@ N-20 — I/O вне ядра).
 
 | Владелец | Состояние | Ключ изоляции | Персистентность |
 |---|---|---|---|
-| H.7.5 ExecutionEngine [ПРЕДЛОЖЕНИЕ] | реестр ордеров (по order_sha256), реестр филлов, state-registry применённых решений (rid, epoch, decision_sha256) — дедуп контента, реестр конфликтов, реестр выдачи provider-отказов | runtime_instance_id (+ order_sha256/fill_sha256) | в памяти + append-only ExecutionJournal; replay-восстановление (PD-13-зеркало); durable — H.7.6 |
+| H.7.5 ExecutionEngine (ED-1 — РАТИФИЦИРОВАНО PHASE 1.7; историческая метка «[ПРЕДЛОЖЕНИЕ]» superseded) | реестр ордеров (по order_sha256), реестр филлов, state-registry применённых решений (rid, epoch, decision_sha256) — дедуп контента, реестр конфликтов, реестр выдачи provider-отказов | runtime_instance_id (+ order_sha256/fill_sha256) | в памяти + append-only ExecutionJournal; replay-восстановление (PD-13-зеркало); durable — H.7.6 |
 | H.7.5 ExecutionJournal | append-only записи (§8) | runtime_instance_id | в памяти; реинжекция журнала — glue (H.7.6) |
 
 Правило неизменно: ни один слой не пишет в состояние другого слоя и

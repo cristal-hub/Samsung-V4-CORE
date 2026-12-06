@@ -1,4 +1,4 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.12: FINAL RATIFICATION STATUS SYNCHRONIZATION)
 # EXECUTION_PRICE_POLICY — КОНТРАКТ ДОКАЗАТЕЛЬСТВ ЦЕНЫ И ПОЛИТИКА NEXT_BAR_OPEN
 
 **Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
@@ -8,12 +8,15 @@
 переинспекции; ключевые [ФАКТ] пере-верифицированы на `9d7bcaf…`).
 **Статус:** авторитетный ценовой контракт — ПРИНЯТЫЙ
 `EXECUTION_PRICE_PROVENANCE_CONTRACT.md` (H.7.3.3; PD-6/PD-7/PD-8)
-[ФАКТ] — НЕ изменяется и не переопределяется. Настоящий документ
-[ПРЕДЛОЖЕНИЕ/PROPOSED ED-6/ED-7/ED-8] специфицирует ТОЛЬКО сторону
-H.7.5: provider-контракт доказательств цены для филлов и v1-модель
-NEXT_BAR_OPEN. NEXT_BAR_OPEN и конвенция price_time НЕ ратифицируются
-настоящим пакетом молча — ED-7/ED-24 остаются [ВОПРОС ВЛАДЕЛЬЦУ /
-OWNER DECISION REQUIRED]. **PHASE 1.1:** добавлен §1.4 — иммутабельный
+[ФАКТ] — НЕ изменяется и не переопределяется. Настоящий документ (ED-6/ED-7/ED-8 — OWNER-RATIFIED PHASE 1.7;
+`OWNER_DECISION_MATRIX.md` §2) специфицирует ТОЛЬКО сторону H.7.5:
+provider-контракт доказательств цены для филлов и v1-модель
+NEXT_BAR_OPEN. **PHASE 1.7: superseded —** ED-1…ED-31
+ратифицированы; NEXT_BAR_OPEN ратифицирован (ED-7); конвенция
+price_time ратифицирована (ED-24: EVENT_TIME_ABSENT_DECLARED).
+Историческая формулировка «[ПРЕДЛОЖЕНИЕ/PROPOSED
+ED-6/ED-7/ED-8]; ED-7/ED-24 остаются [ВОПРОС ВЛАДЕЛЬЦУ /
+OWNER DECISION REQUIRED]» superseded. **PHASE 1.1:** добавлен §1.4 — иммутабельный
 handoff bar-доказательств glue→provider (BarEvidence; ED-23);
 §7 уточнён корректной семантикой времён (шести понятий) и более НЕ
 приписывает event_time роли «времени закрытия бара» без решения
@@ -56,6 +59,19 @@ EVENT_TIME_ABSENT_DECLARED`; `RuntimeEvent.event_time` остаётся
 ED-23/ED-27/ED-28)** — ратифицированы (skip-политика; NEXT_BAR_OPEN;
 BarEvidence; окно; один instrument_id на rid). Исторические
 PHASE 1.1–1.3 блоки сохранены как история.
+
+**PHASE 1.12 (FINAL RATIFICATION STATUS SYNCHRONIZATION):**
+исключительно документальная синхронизация статусов — устранены
+сохранившиеся метки «[ПРЕДЛОЖЕНИЕ]/[ВОПРОС ВЛАДЕЛЬЦУ]» в действующих
+нормативных разделах настоящего документа, противоречащие
+ратификации ED-1…ED-31 владельцем (PHASE 1.7;
+OWNER_DECISION_MATRIX.md §2). Новые технические решения НЕ
+принимаются; семантика ED-1…ED-31 не меняется; принятый контракт
+EXECUTION_PRICE_PROVENANCE_CONTRACT.md не затронут. Правки
+настоящего документа: §Статус (ED-6/ED-7/ED-8 ратифицированы; ED-24
+ратифицирован — исторические обороты superseded); §1.4 (метка
+ED-23); §2.2 (метка ED-27). Исторические блоки PHASE 1.1–1.11
+сохранены как история.
 
 ---
 
@@ -128,7 +144,7 @@ M2b — запрет «повторный вызов provider»).
 
 ### 1.4. Иммутабельный handoff bar-доказательств — BarEvidence (CORRECTION D; ED-23)
 
-**[ПРЕДЛОЖЕНИЕ / PROPOSED ED-23].** NEXT_BAR_OPEN требует фактическое
+**[РАТИФИЦИРОВАНО ED-23 — PHASE 1.7; историческая метка «[ПРЕДЛОЖЕНИЕ / PROPOSED ED-23]» superseded].** NEXT_BAR_OPEN требует фактическое
 значение `open` бара; event-anchor (event_id/sequence_number/epoch/
 state_version/event_time) сам OHLC НЕ несёт [§7 задания PHASE 1.1].
 Источник payload'а — ИСХОДНОЕ событие RuntimeEvent, которое glue сам
@@ -250,7 +266,7 @@ H.7.5-ядра (ядро получает только frozen Mapping через
 **Определение.** Цена исполнения филла сигнала S — значение
 `open` из payload события T, где T — РОВНО СЛЕДУЮЩЕЕ accepted-событие
 после S, при условии что оно квалифицирует как допустимый бар ордера
-([ПРЕДЛОЖЕНИЕ ED-27]; обоснование — EVENT_ORDERING §1.3: промежуточное
+(РАТИФИЦИРОВАНО ED-27 — PHASE 1.7; историческая метка «[ПРЕДЛОЖЕНИЕ ED-27]» superseded; обоснование — EVENT_ORDERING §1.3: промежуточное
 accepted-событие необратимо сдвигает confirmed watermark, apply(S)
 после этого невозможен guard 3 [ФАКТ manager.py:645-679]):
 
