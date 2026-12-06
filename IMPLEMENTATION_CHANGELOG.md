@@ -139,3 +139,42 @@ H7.5 НЕ переписан; защищённые компоненты — НО
 H6 180, H7.0 62, H7.1 53, H7.2.5 93, H7.3.1 207 — все зелёные.
 Python 3.12.16 (3.11.6 в окружении GLM отсутствует — BLOCKED,
 PowerShell-команды владельцу выданы — CORRECTION_C_AUDIT_REPORT §9).
+
+
+---
+
+# CORRECTION D (2026-12-06; база `1d499dcfb5224f6ddcf7003d27a73e5d979c9e55`)
+
+Узкая корректировка по ТЗ H7.5 PHASE 2 — CORRECTION D: per-runtime
+изоляция отказов Position View / строгий контракт Position View
+freshness / единообразная классификация. Полное доказательство —
+`CORRECTION_D_AUDIT_REPORT.md`. H7.5 НЕ переписан; принятые контракты
+H2–H7.4 НЕ изменены; защищённые компоненты — НОЛЬ изменений.
+
+## Изменено (CORRECTION D)
+
+| Файл | Изменение |
+|---|---|
+| `virtual_execution/composition.py` | D-A: `_position_view_failure` — систематический отказ rid → ЛОКАЛЬНЫЙ карантин (INV-20 blocked_rids движка) + отчёт `position_view_quarantines`; ГЛОБАЛЬНЫЙ `_halt` для этого класса УСТРАНЁН: доставка/`run()` продолжаются, независимые rid обслуживаются в текущем и последующих батчах; события карантинного rid — audit-only (window_skips/order_creation_blocked). D-B: `_open_positions_count` — `epoch_floor` РОВНО int (None/bool/не-int → INVALID; `is not None`-пропуск устранён); СТРОГОЕ равенство view.stream_epoch == epoch_floor == сигнальная эпоха |
+| `virtual_execution/engine.py` | D-B: `_capture_snapshot` — строгие формы epoch_floor (None/bool → INVALID), reset_version_anchor (None \| int), reset_seen (НАСТОЯЩИЙ bool; отсутствие ключа → INVALID; `bool(value)`-нормализация устранена), applied_watermark (strict `_wm_tuple`); СТРОГОЕ равенство эпох; pre-flight — те же формы + СТРОГОЕ равенство epoch_floor == ордерная эпоха; `_wm_tuple` — строгая форма (None \| [int,int], bool-компонент → INVALID); window gate — неконтрактный confirmed → fail-closed `EVALUATION_ERROR(window_gate)` РОВНО в протоколе fill-фазы |
+| `virtual_execution/tests/test_position_view_fail_closed.py` | систематический отказ: `test_second_consecutive_failure_quarantines_rid` (D-A: локальный карантин, НЕ halt; последующие run() разрешены; карантинный rid не создаёт ордеров) |
+| `virtual_execution/tests/test_correction_c.py` | 3 теста TestSystematicFailurePolicy выровнены под D-A (not halted / delivery not stopped / window_skips + order_creation_blocked / recover не снимает) |
+| `…/IMPLEMENTATION/PUBLIC_API_REFERENCE.md` | §10: Correction D примечание (поведенческое изменение доставки; сигнатуры сохранены) |
+| `IMPLEMENTATION_REPORT.md` | раздел 0.2 «PHASE 2 — CORRECTION D» |
+| `SHA256_MANIFEST.txt` | пересчитан (CORRECTION D; +2 записи: test_correction_d.py, CORRECTION_D_AUDIT_REPORT.md) |
+
+## Добавлено (CORRECTION D)
+
+| Файл | Содержимое |
+|---|---|
+| `CORRECTION_D_AUDIT_REPORT.md` | ТЗ §8: baseline/HEAD, изменённые файлы, доказательство защиты защищённых компонентов, результаты наборов, подтверждение per-rid isolation и строгой freshness, ограничения/BLOCKED |
+| `virtual_execution/tests/test_correction_d.py` | 20 тестов: TestPerRuntimeIsolation (п.1-7 ТЗ §3, вкл. КЛЮЧЕВОЙ «последующий батч: A заблокирован — B создаёт ордер») + TestStrictFreshnessContract (13 сценариев §4/§5) |
+
+## Тесты (CORRECTION D)
+
+240 passed H7.5 (220 + 20); GATE-2 PRE 89 passed (harness не изменён);
+детерминизм — двойной прогон 240/240; регрессия защищённых стадий
+раздельно: H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53,
+H7.2.5 93, H7.3.1 207 — все зелёные. Python 3.12.16 (3.11.6
+отсутствует — BLOCKED; PowerShell-команды — CORRECTION_D_AUDIT_REPORT
+§8).

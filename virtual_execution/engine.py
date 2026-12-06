@@ -144,8 +144,23 @@ class PositionStateSourceUnavailable(ExecutionEvaluationError):
 
 
 def _wm_tuple(value) -> Optional[Tuple[int, int]]:
+    """CORRECTION D (ТЗ §4/§5): контрактная форма watermark — None либо
+    [epoch, version] из ДВУХ целых (bool НЕ является int-компонентом).
+    Неконтрактная форма → типизированный POSITION_VIEW_INVALID
+    (никакой молчаливой нормализации/подмены; fail-closed)."""
     if value is None:
         return None
+    if not (isinstance(value, (list, tuple)) and len(value) == 2):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"watermark {value!r} вне контрактной формы "
+            "[epoch, version] (CORRECTION D §4)")
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, int):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"watermark {value!r}: компоненты обязаны быть int "
+                "(не bool) — неконтрактная форма (CORRECTION D §4)")
     return (int(value[0]), int(value[1]))
 
 
@@ -995,13 +1010,58 @@ class ExecutionEngine:
             self.note_position_view_failure(rid, failure.reason,
                                             failure.detail)
             raise failure
-        applied = _wm_tuple(
-            self._state_source.applied_watermark(rid))
+        try:
+            applied = _wm_tuple(
+                self._state_source.applied_watermark(rid))
+        except PositionStateSourceUnavailable as unavailable:
+            self.note_position_view_failure(rid, unavailable.reason,
+                                            unavailable.detail)
+            raise
         reset_anchor = self._state_source.reset_version_anchor(rid)
+        # CORRECTION D (ТЗ §4): reset_version_anchor — контрактная форма
+        # None | int (bool НЕ является int); никакой нормализации
+        if reset_anchor is not None and (isinstance(reset_anchor, bool)
+                or not isinstance(reset_anchor, int)):
+            failure = PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"reset_version_anchor {reset_anchor!r} вне контрактной "
+                "формы (None | int) — CORRECTION D §4")
+            self.note_position_view_failure(rid, failure.reason,
+                                            failure.detail)
+            raise failure
         epoch_floor = self._state_source.epoch_floor(rid)
+        # CORRECTION D (ТЗ §4): epoch_floor=None НЕ является допустимым
+        # пропуском проверки — отсутствующее обязательное поле привязки
+        # к эпохе → INVALID (строгая форма int, не bool)
+        if epoch_floor is None or isinstance(epoch_floor, bool) \
+                or not isinstance(epoch_floor, int):
+            failure = PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"epoch_floor({rid!r}) {epoch_floor!r} отсутствует или "
+                "вне контрактной формы int при обязательной привязке к "
+                f"сигнальной эпохе {signal.stream_epoch} "
+                "(CORRECTION D §4)")
+            self.note_position_view_failure(rid, failure.reason,
+                                            failure.detail)
+            raise failure
+        # CORRECTION D (ТЗ §4): reset_seen обязан присутствовать и иметь
+        # НАСТОЯЩИЙ тип bool; bool(value)-нормализация неизвестных
+        # значений ЗАПРЕЩЕНА
+        if "reset_seen" not in freshness \
+                or not isinstance(freshness.get("reset_seen"), bool):
+            failure = PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"freshness.reset_seen "
+                f"{freshness.get('reset_seen')!r} отсутствует или не "
+                "bool — обязательное поле (CORRECTION D §4)")
+            self.note_position_view_failure(rid, failure.reason,
+                                            failure.detail)
+            raise failure
+        reset_seen = freshness["reset_seen"]
         # staleness-проверки (§4.7.5): снимок валиден ТОЛЬКО при
-        # согласованности живых якорей
-        if view.stream_epoch is not None and epoch_floor is not None \
+        # согласованности живых якорей; СТРОГОЕ равенство
+        # view.stream_epoch == epoch_floor == сигнальная эпоха
+        if view.stream_epoch is not None \
                 and view.stream_epoch != epoch_floor:
             failure = PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
@@ -1010,7 +1070,7 @@ class ExecutionEngine:
             self.note_position_view_failure(rid, failure.reason,
                                             failure.detail)
             raise failure
-        if epoch_floor is not None and epoch_floor != signal.stream_epoch:
+        if epoch_floor != signal.stream_epoch:
             failure = PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"epoch_floor {epoch_floor} != сигнальная эпоха "
@@ -1018,7 +1078,6 @@ class ExecutionEngine:
             self.note_position_view_failure(rid, failure.reason,
                                             failure.detail)
             raise failure
-        reset_seen = bool(freshness.get("reset_seen", False))
         # CORRECTION C §4: УСПЕШНОЕ чтение и проверка снимка сбрасывает
         # счётчик последовательных отказов (ТЗ §4.1)
         self.note_position_view_success(rid)
@@ -1150,7 +1209,26 @@ class ExecutionEngine:
         if not outstanding:
             return tuple(outcomes)
         order = outstanding[0]
-        confirmed = _wm_tuple(self._state_source.confirmed_watermark(rid))
+        try:
+            confirmed = _wm_tuple(
+                self._state_source.confirmed_watermark(rid))
+        except PositionStateSourceUnavailable as unavailable:
+            # CORRECTION D (§4/§5): неконтрактная форма confirmed —
+            # fail-closed исход fill-фазы (EVALUATION_ERROR; §4.7.7)
+            self._evaluation_error(rid, "window_gate", {
+                "reason": unavailable.reason,
+                "note": f"confirmed_watermark неконтрактной формы: "
+                        f"{unavailable.detail}",
+            })
+            return (FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "window_gate",
+                        "reason": unavailable.reason},
+            ),)
         if confirmed != self._s_anchor(order):
             # шаг 2.0-б: окно УЖЕ ЗАКРЫТО (нарушение INV-17b) — НИКАКОГО
             # fill, НИКАКОЙ ретроспективной отмены: fail-closed (INV-20)
@@ -1463,9 +1541,97 @@ class ExecutionEngine:
                 detail={"stage": "pre_flight",
                         "reason": failure.reason},
             )
-        applied = _wm_tuple(self._state_source.applied_watermark(rid))
+        try:
+            applied = _wm_tuple(self._state_source.applied_watermark(rid))
+        except PositionStateSourceUnavailable as unavailable:
+            self.note_position_view_failure(rid, unavailable.reason,
+                                            unavailable.detail)
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": unavailable.reason,
+                "note": f"applied_watermark неконтрактной формы: "
+                        f"{unavailable.detail}",
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": unavailable.reason},
+            )
         live_reset_anchor = self._state_source.reset_version_anchor(rid)
+        # CORRECTION D (ТЗ §4): reset_version_anchor — контрактная форма
+        # None | int (bool не является int)
+        if live_reset_anchor is not None and (
+                isinstance(live_reset_anchor, bool)
+                or not isinstance(live_reset_anchor, int)):
+            self.note_position_view_failure(rid, "POSITION_VIEW_INVALID",
+                                            "reset_version_anchor "
+                                            f"{live_reset_anchor!r} вне "
+                                            "контрактной формы")
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": "POSITION_VIEW_INVALID",
+                "note": f"reset_version_anchor {live_reset_anchor!r} "
+                        "вне контрактной формы (None | int) — "
+                        "CORRECTION D §4",
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": "POSITION_VIEW_INVALID"},
+            )
         epoch_floor = self._state_source.epoch_floor(rid)
+        # CORRECTION D (ТЗ §4): epoch_floor=None НЕ является допустимым
+        # пропуском проверки; форма — РОВНО int (не bool)
+        if epoch_floor is None or isinstance(epoch_floor, bool) \
+                or not isinstance(epoch_floor, int):
+            self.note_position_view_failure(rid, "POSITION_VIEW_INVALID",
+                                            "epoch_floor отсутствует/"
+                                            f"не int: {epoch_floor!r}")
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": "POSITION_VIEW_INVALID",
+                "note": f"epoch_floor({rid!r}) {epoch_floor!r} "
+                        "отсутствует или вне контрактной формы int при "
+                        "обязательной привязке к эпохе ордера "
+                        f"{order.stream_epoch} (CORRECTION D §4)",
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": "POSITION_VIEW_INVALID"},
+            )
+        # CORRECTION D (ТЗ §4): reset_seen обязан присутствовать и иметь
+        # НАСТОЯЩИЙ тип bool (никакой bool(value)-нормализации)
+        if "reset_seen" not in freshness \
+                or not isinstance(freshness.get("reset_seen"), bool):
+            self.note_position_view_failure(rid, "POSITION_VIEW_INVALID",
+                                            "freshness.reset_seen "
+                                            "отсутствует или не bool")
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": "POSITION_VIEW_INVALID",
+                "note": f"freshness.reset_seen "
+                        f"{freshness.get('reset_seen')!r} отсутствует "
+                        "или не bool — обязательное поле (CORRECTION "
+                        "D §4)",
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": "POSITION_VIEW_INVALID"},
+            )
         # CORRECTION C §4: УСПЕШНОЕ чтение набора снимка сбрасывает
         # счётчик последовательных отказов Position View
         self.note_position_view_success(rid)
@@ -1476,8 +1642,8 @@ class ExecutionEngine:
         creation = self._order_creation_view_snapshot(order.order_sha256)
         if creation is not None and (
                 live_reset_anchor != creation.get("reset_version_anchor")
-                or bool(freshness.get("reset_seen", False))
-                != bool(creation.get("reset_seen", False))):
+                or freshness.get("reset_seen")
+                != creation.get("reset_seen", False)):
             self.note_position_view_failure(rid, "POSITION_VIEW_STALE",
                                             "reset-якоря изменились с "
                                             "момента capture")
@@ -1492,8 +1658,7 @@ class ExecutionEngine:
                     "reset_seen": creation.get("reset_seen", False)},
                 "live": {
                     "reset_version_anchor": live_reset_anchor,
-                    "reset_seen": bool(freshness.get("reset_seen",
-                                                     False))},
+                    "reset_seen": freshness.get("reset_seen")},
             })
             return FillOutcome(
                 kind="EVALUATION_ERROR",
@@ -1504,7 +1669,7 @@ class ExecutionEngine:
                 detail={"stage": "pre_flight",
                         "reason": "POSITION_VIEW_STALE"},
             )
-        if epoch_floor is not None and epoch_floor != order.stream_epoch:
+        if epoch_floor != order.stream_epoch:
             self.note_position_view_failure(rid, "POSITION_VIEW_STALE",
                                             "epoch_floor != ордерная "
                                             "эпоха на pre-flight")

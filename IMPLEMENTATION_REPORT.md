@@ -53,6 +53,30 @@ PHASE 2 — CORRECTION C). Полное доказательство — отд�
 
 ---
 
+## 0.2. PHASE 2 — CORRECTION D (ДОПОЛНЕНИЕ 2026-12-06; независимый аудит)
+
+Отчёт дополнен корректирующей поставкой **CORRECTION D** (ТЗ H7.5
+PHASE 2 — CORRECTION D). Полное доказательство —
+`CORRECTION_D_AUDIT_REPORT.md`. Кратко:
+
+| Пункт ТЗ CORRECTION D | Статус |
+|---|---|
+| D-A: per-runtime isolation | ДА: систематический отказ rid (второй подряд без успешного чтения) → ЛОКАЛЬНЫЙ EXECUTION_BLOCKED-карантин ТОЛЬКО этого rid (INV-20 blocked_rids движка; execution_blocked запись SYSTEMATIC_POSITION_VIEW_FAILURE; отчёт position_view_quarantines); ГЛОБАЛЬНЫЙ _halt/_delivery_stopped для этого класса УСТРАНЕНЫ — доставка и run() последующих батчей продолжаются; независимые rid создают ордера; события карантинного rid — audit-only (window_skips/order_creation_blocked; никаких ордеров/филлов); никакого автоснятия карантина (recover() восстанавливает, не снимает); глобальный _halt сохранён РОВНО для нарушений целостности (fill-фаза EVALUATION_ERROR/EXECUTION_BLOCKED, RESET Outcome 3, consistency mismatch, отказ vpm.apply — ED-26); проверен весь жизненный цикл run/_run_interleaved/_run_batch_post_pass/_walk_event/_risk_phase/resume |
+| D-B: строгая freshness | ДА: epoch_floor РОВНО int (None/bool/не-int → INVALID; прежний «допустимый пропуск» устранён) во ВСЕХ путях (glue/capture/preflight); СТРОГОЕ равенство view.stream_epoch == epoch_floor == сигнальная/ордерная эпоха; reset_seen — НАСТОЯЩИЙ bool (отсутствие ключа → INVALID; bool(value)-нормализация устранена); reset_version_anchor/applied_watermark — контрактные формы; window gate — неконтрактный confirmed → fail-closed EVALUATION_ERROR в протоколе; никаких подстановок None/False/нулей |
+| D-C: единая классификация | ДА: таблица §5 сохранена; устранены 3 расхождения трактовок (null-epoch_floor, bool-нормализация reset_seen, молчаливые watermark-формы); ни один отказ не превращается в «отсутствие позиции»/нулевую экспозицию |
+| Тесты | **240 passed** H7.5 (220 + 20 новых CORRECTION D; 4 существующих выровнены под D-A — документировано); GATE-2 PRE 89 passed (harness не изменён); детерминизм 240/240 |
+| Регрессия | 8 stage suites раздельно: H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53, H7.2.5 93, H7.3.1 207 — все зелёные |
+| Python 3.11.6 | **BLOCKED** в окружении GLM (3.12.16; результаты 3.12 НЕ выдаются за 3.11.6); PowerShell-команды владельцу — CORRECTION_D_AUDIT_REPORT §8 |
+| Защищённые компоненты | НОЛЬ изменений (`git status` — только virtual_execution/, документы реализации, CORRECTION_D_AUDIT_REPORT.md) |
+
+База коррекции: HEAD `1d499dcfb5224f6ddcf7003d27a73e5d979c9e55` (=
+интегрированная владельцем CORRECTION C; верифицирована fetch'ем и
+байт-сравнением всех 11 файлов). H7.5 НЕ переписан; поставка — для
+НЕЗАВИСИМОГО аудита; H7.5 владельцем НЕ принимается; GATE-9 POST не
+заявлен пройденным.
+
+---
+
 ## 1. Базовая точка и фактический HEAD
 
 | Параметр | Значение |

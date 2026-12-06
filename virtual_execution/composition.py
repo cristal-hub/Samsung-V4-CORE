@@ -929,14 +929,25 @@ class ExecutionCompositionRoot:
                 f"сигнальной эпохе {signal.stream_epoch} "
                 "(CORRECTION C §2.6)")
         epoch_floor = self._position_source.epoch_floor(rid)
-        if view_epoch is not None and epoch_floor is not None \
-                and int(view_epoch) != int(epoch_floor):
+        # CORRECTION D (ТЗ §4): epoch_floor=None НЕ является допустимым
+        # пропуском проверки — отсутствующее обязательное поле привязки
+        # к сигнальной эпохе → INVALID (строгая форма int, не bool;
+        # никакой подмены); СТРОГОЕ равенство
+        # view.stream_epoch == epoch_floor == сигнальная эпоха
+        if epoch_floor is None or isinstance(epoch_floor, bool) \
+                or not isinstance(epoch_floor, int):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"epoch_floor({rid!r}) {epoch_floor!r} отсутствует или "
+                "вне контрактной формы int при обязательной привязке к "
+                f"сигнальной эпохе {signal.stream_epoch} "
+                "(CORRECTION D §4)")
+        if int(view_epoch) != int(epoch_floor):
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"view.stream_epoch {view_epoch} != epoch_floor "
                 f"{epoch_floor}")
-        if epoch_floor is not None and \
-                int(epoch_floor) != int(signal.stream_epoch):
+        if int(epoch_floor) != int(signal.stream_epoch):
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"epoch_floor {epoch_floor} != сигнальная эпоха "
@@ -946,16 +957,25 @@ class ExecutionCompositionRoot:
     def _position_view_failure(self, signal: SignalRecord,
                                unavailable: PositionStateSourceUnavailable,
                                record: Mapping) -> None:
-        """CORRECTION A: отказ чтения Position View на risk-фазе — РОВНО
-        §4.7.7: ордер НЕ создаётся; Risk Gate НЕ вызывается (никакого
-        фиктивного нуля); диагностическая audit-only запись
+        """CORRECTION A/C/D: отказ чтения Position View на risk-фазе —
+        РОВНО §4.7.7: ордер НЕ создаётся; Risk Gate НЕ вызывается
+        (никакого фиктивного нуля); диагностическая audit-only запись
         order_not_created(POSITION_VIEW_*) appended движком (ЕДИНСТВЕННЫЙ
         писатель журнала — публичный метод
-        ExecutionEngine.record_risk_phase_view_failure); исход наблюдаем
-        в детальном отчёте. Второй подряд отказ того же rid (без
-        успешного чтения между ними) = «систематический отказ» →
-        fail-closed halt доставки до владельческого разбора
-        (EXECUTION_BLOCKED-семантика §4.7.7; ED-26)."""
+        ExecutionEngine.record_risk_phase_view_failure).
+
+        CORRECTION D (ТЗ §3): систематический отказ (второй подряд отказ
+        ТОГО ЖЕ rid без успешного чтения между ними, порог ведёт движок)
+        = ЛОКАЛЬНЫЙ карантин экземпляра (INV-20 blocked_rids движка;
+        execution_blocked запись), НЕ глобальный halt композиции:
+        доставка продолжается, независимые rid обслуживаются в текущем
+        и последующих батчах. События карантинного rid не создают новых
+        решений исполнения/ордеров/филлов (window_skips /
+        order_creation_blocked в составе протокола события). Глобальный
+        _halt сохранён РОВНО для нарушений целостности композиции
+        (EVALUATION_ERROR fill-фазы, RESET Outcome 3, consistency
+        mismatch, отказ vpm.apply — ED-26). Никакого автоматического
+        снятия карантина; никаких retry/таймеров."""
         rid = signal.runtime_instance_id
         # CORRECTION C §4: счётчик последовательных отказов и решение о
         # «систематическом отказе» (порог 2) ведёт ЕДИНСТВЕННО движок —
@@ -978,15 +998,27 @@ class ExecutionCompositionRoot:
             "reason": unavailable.reason,
         })
         if rid in self._engine.blocked_runtime_instances():
-            # CORRECTION C §4.1: второй последовательный отказ =
-            # систематический отказ → EXECUTION_BLOCKED; доставка для
-            # rid останавливается (INV-20 карантин движка; fail-closed
-            # halt координатора до вмешательства владельца)
-            self._halt(
-                "EXECUTION_BLOCKED: систематический отказ чтения "
-                f"Position View ({unavailable.reason}) для rid "
-                f"{rid!r}: два последовательных отказа без успешного "
-                "чтения между ними (CORRECTION C §4.1); владелец")
+            # CORRECTION D (ТЗ §3): второй последовательный отказ ТОГО ЖЕ
+            # rid = систематический отказ → ЛОКАЛЬНЫЙ карантин rid
+            # (INV-20 blocked_rids движка). ГЛОБАЛЬНЫЙ halt НЕ
+            # выполняется: независимые rid продолжают обработку в
+            # текущем и последующих батчах; событие, вызвавшее карантин,
+            # завершает протокол штатно (risk-фаза — audit-only исход);
+            # последующие события карантинного rid обслуживаются путями
+            # window_skips/order_creation_blocked. Снятие карантина —
+            # ТОЛЬКО вмешательство владельца.
+            self._report.setdefault("position_view_quarantines",
+                                    []).append({
+                "runtime_instance_id": rid,
+                "event_id": signal.event_id,
+                "reason": unavailable.reason,
+                "note": "CORRECTION D: систематический отказ чтения "
+                        "Position View (два последовательных отказа без "
+                        "успешного чтения между ними) → ЛОКАЛЬНЫЙ "
+                        "EXECUTION_BLOCKED-карантин rid (INV-20); "
+                        "доставка продолжается; независимые rid "
+                        "обслуживаются; снятие — только владелец",
+            })
 
     # --- границы батча ----------------------------------------------------------------
 

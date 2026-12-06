@@ -382,3 +382,13 @@ view_read_failure_counts() -> Mapping      # read-only инспекция (ау�
  выход из карантина — только вмешательство владельца.
 Инкремент из `record_risk_phase_view_failure` встроен (risk-фаза glue
  вызова не требуется отдельно).
+
+**CORRECTION D (2026-12-06):** систематический отказ Position View
+(порог 2, note_position_view_failure) ставит ЛОКАЛЬНЫЙ карантин rid —
+глобальный halt композиции / delivery_stopped НЕ выполняется: доставка
+и run() последующих батчей продолжаются; независимые rid обслуживаются;
+события карантинного rid — audit-only (window_skips /
+order_creation_blocked). Сигнатуры НЕ изменены; наблюдение карантина —
+`blocked_runtime_instances()` /
+`detailed_report()["position_view_quarantines"]`. Глобальный `_halt`
+сохранён РОВНО для нарушений целостности композиции (ED-26).

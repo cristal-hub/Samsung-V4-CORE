@@ -350,11 +350,13 @@ class TestFailClosedOnReadFailures:
 
 @MARKER
 class TestSystematicFailureAndRecovery:
-    def test_second_consecutive_failure_halts_delivery(self):
-        """«Систематический отказ» (второй подряд отказ того же rid без
-        успешного чтения между ними) → fail-closed halt доставки
-        (EXECUTION_BLOCKED-семантика §4.7.7; ED-26) до владельческого
-        разбора."""
+    def test_second_consecutive_failure_quarantines_rid(self):
+        """CORRECTION D (ТЗ §3): «систематический отказ» (второй подряд
+        отказ того же rid без успешного чтения между ними) → ЛОКАЛЬНЫЙ
+        EXECUTION_BLOCKED-карантин ТОЛЬКО этого rid (INV-20
+        blocked_rids движка; execution_blocked запись); ГЛОБАЛЬНЫЙ halt
+        НЕ выполняется — доставка продолжается; последующие run()-
+        вызовы разрешены; снятие карантина — только владелец."""
         stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
                          execution_enabled=True)
         factory = CapturingRiskContextFactory(
@@ -367,18 +369,28 @@ class TestSystematicFailureAndRecovery:
         assert not first.halted           # одиночный отказ не халтит
         second = composition.run([_bar("sf-b2", 3, 3)],
                                  mode="interleaved")
-        assert second.halted
-        assert "Position View" in (second.halt_reason or "")
-        assert composition.delivery_stopped
+        assert not second.halted          # CORRECTION D: НЕ глобальный halt
+        assert second.halt_reason is None
+        assert not composition.delivery_stopped
         assert len(_view_failure_records(stack)) == 2
         _assert_no_order_fill(stack)
-        # никакого скрытого автоповтора: дальнейшая доставка запрещена
-        with pytest.raises(ve.ExecutionStateError):
-            composition.run([_bar("sf-b3", 4, 4)], mode="interleaved")
+        rid = stack.primary_rid()
+        assert rid in stack.engine.blocked_runtime_instances()
+        blocked = [record for record in stack.engine.journal.all_records()
+                   if record["kind"] == "execution_blocked"]
+        assert blocked[-1]["payload"]["reason"] == \
+            "SYSTEMATIC_POSITION_VIEW_FAILURE"
+        # карантинный rid не создаёт ордеров из последующих событий
+        third = composition.run([_bar("sf-b3", 4, 4)], mode="interleaved")
+        assert not third.halted
+        assert third.orders_created == 0
+        assert len(stack.engine.blocked_runtime_instances()) == 1
+        assert _view_failure_records(stack)[-1]["payload"]["reason"] == \
+            "POSITION_VIEW_UNAVAILABLE"
 
     def test_success_between_failures_resets_counter(self):
         """Успешное чтение сбрасывает счётчик подряд-отказов: отказ →
-        успех (подтверждённый 0, ордер создан) → отказ — halt НЕ
+        успех (подтверждённый 0, ордер создан) → отказ — карантин НЕ
         наступает; корректный нулевой view после отказа НЕ блокируется."""
         stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
                          execution_enabled=True)
@@ -398,6 +410,7 @@ class TestSystematicFailureAndRecovery:
         third = composition.run([_bar("rc-b3", 4, 4)], mode="interleaved")
         assert not third.halted           # счётчик был сброшен успехом
         assert len(_view_failure_records(stack)) == 2
+        assert stack.engine.blocked_runtime_instances() == ()
 
 
 @MARKER

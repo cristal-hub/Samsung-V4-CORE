@@ -1,19 +1,20 @@
-# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION C)
-# Дата: 2026-12-06. База CORRECTION C: d1845d72cf5515fd4917e4dcac35c86addcb1442 (main; = 768b0ae + применение CORRECTION A владельцем).
+# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION D)
+# Дата: 2026-12-06. База CORRECTION D: 1d499dcfb5224f6ddcf7003d27a73e5d979c9e55 (main; = d1845d7 + применение CORRECTION C владельцем).
 # Формат: SHA-256  <путь относительно корня репозитория>.
-# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
-# CORRECTION C: строгая свежесть Position View (точное равенство confirmed == (S.stream_epoch, S.state_version_after); OPEN fail-closed; RESET-якорная сверка capture<->использование), нормативная классификация отказов (PositionInputError -> AMBIGUOUS; неожиданное исключение -> UNAVAILABLE; wrong type -> INVALID), систематическая политика отказа источника (порог 2, per-rid, сброс успехом, EXECUTION_BLOCKED-карантин, без retry); WindowEventAnchors и on_reset(fill_evidence) — проверены и оставлены; +2 записи (test_correction_c.py, CORRECTION_C_AUDIT_REPORT.md; 34 записи).
+# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
+# CORRECTION D: per-runtime isolation (систематический отказ rid -> ЛОКАЛЬНЫЙ карантин, НЕ глобальный halt; независимые rid продолжают обработку; карантинные rid — audit-only; снятие только владельцем) + строгий контракт Position View freshness (epoch_floor РОВНО int, reset_seen НАСТОЯЩИЙ bool, контрактные формы reset_version_anchor/applied_watermark, строгие равенства эпох, строгий _wm_tuple, window-gate fail-closed) + единообразная классификация отказов; +2 записи (test_correction_d.py, CORRECTION_D_AUDIT_REPORT.md; 36 записей).
 # Пересчёт: sha256sum -c SHA256_MANIFEST.txt (из корня репозитория после распаковки ZIP в корень).
 ee53d632b79c6d66c08978d9e47363df074ab63a36ed659cb36cfb6f505f1e1a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
-f27dac60ddc0cc6857f4a494c17b033e445f5947e83eac52854a591cc9200edc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
+90411f2a7dfc81f2c88cd5fe48dd302d661e1408fe0f9af96fdb1a8fba6521f9  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
 4d3511ac22daccb7fa5492aabdc6e1a5b179ca6ffd430dc07d0896a4e6fd5fd8  CORRECTION_AUDIT_REPORT.md
 1d19460a3e3c42c8294f62cfc476ba02437ef0aa8339cf938dceb9422e1c4ea0  CORRECTION_C_AUDIT_REPORT.md
-15591f2848dc465e837bec72d82ec4f6c59a345d708adab466b33b9c63f03065  IMPLEMENTATION_CHANGELOG.md
-8ce0b64a4b938f26469f131ba93b73a5cd3fe2f590c9de53d5bcbd0ba0189bbd  IMPLEMENTATION_REPORT.md
+b61433602ee90d87f6937a26ce5833d85d9ae37e482d54da4dd5497ab8a8cc22  CORRECTION_D_AUDIT_REPORT.md
+0cf097ee438b7c70857d8f9e130655065c7480fb688f696d2a05845103f371f8  IMPLEMENTATION_CHANGELOG.md
+20fe2adb16c2f28d262c634d27405d483c1d32bec1ad1a58d0e6cc926b5264fe  IMPLEMENTATION_REPORT.md
 69d44ef5dd96fae40789a33d525f83bc29a825c25458891129865dda6b8eca6f  virtual_execution/__init__.py
-e834213d78d6cf683338a2f32e65d06aa6e7dda4a6230b47a2679d7ecc9cec4b  virtual_execution/composition.py
+5acdbbde626ea4faec020721b2d643d7f235c2081b72c07e9d3addcf82f74280  virtual_execution/composition.py
 740fadfcd25844d1212285e658bf5a699aadc23ae800f1ca5fe86f89e0bce4bb  virtual_execution/dictionaries.py
-9d405660a4068a29da2050bd68f7c7348a8039e2f5bd2028f7effbdc22a17c89  virtual_execution/engine.py
+1f3d2136a6bf67df2e57094347febce4b13108c3ade5c679c01c804a66bb6b04  virtual_execution/engine.py
 19bfd9f20bae7c264936f1dd9ce0437ae16ef8b53459a80a98050b6148f7f285  virtual_execution/errors.py
 30a30712460a53378f0c7ba8c00b36a6a569fe33254fc95c9a6bfd1268562fb5  virtual_execution/identity.py
 bda06360c22cf9bfc64201fa245849de0c2aba0725a381fee3009660a6d2e6e9  virtual_execution/journal.py
@@ -24,7 +25,8 @@ bda06360c22cf9bfc64201fa245849de0c2aba0725a381fee3009660a6d2e6e9  virtual_execut
 cf979a6880e7763fa889f877f86886168dcb690c3c11474d9934ef873fcadad2  virtual_execution/tests/stack.py
 74bb917b0e171340f54814e64ecf821dcfaef9158344da48715a593ffbebb28e  virtual_execution/tests/test_bar_evidence.py
 827fb373ea1e07f3ed461a62230ff5586f9440845e46a3a586f27a0d28de8d04  virtual_execution/tests/test_correction_b_contract.py
-95c9b5bbb50e0d72052eac2971e73ef6d6b551c9746e84428d91e9cf2b14bc3b  virtual_execution/tests/test_correction_c.py
+0575e1c1cc198607c2068bf14df03c1fb0ae2c7a0007c96a6cc3a07fa550e1f4  virtual_execution/tests/test_correction_c.py
+2f2b04af03db5ca213a705c699d40d03adc8d8d17954066cdc516ba100e19c64  virtual_execution/tests/test_correction_d.py
 9ececc854ae5707c1fcc1102d72451a07813706d88dce8b71167a70a6513a555  virtual_execution/tests/test_engine_integration.py
 0f61e79b40861d85153b0fb8c266508c5db808a4c7980451e7780c1def80a9ab  virtual_execution/tests/test_execution_config.py
 7e342998e912ad550acd8a0cb671613ddc20aa89a8edc9cbc5836d46f6996e05  virtual_execution/tests/test_execution_journal.py
@@ -34,7 +36,7 @@ af85918e01334e671af67df273c7f14bdaa67d7960b0864b8c5307f7ce152c40  virtual_execut
 b4a43c7eb2eaf9a740da3f189b56888421eb602a124110495d633e717c748040  virtual_execution/tests/test_fill_handoff.py
 06f509eb0b7317f31152d9d1f28594678cf6067005fdebd9869cef17ac292934  virtual_execution/tests/test_foundation.py
 658645057d7b1f444539ec9f6a9ffad115a84ef9567385c318fcb2952353aa7c  virtual_execution/tests/test_order_lifecycle.py
-fd64adf2f4a8ac5d404581d98ce7d6861c7280c777de552159081b7fd703375e  virtual_execution/tests/test_position_view_fail_closed.py
+a0c8d534c7c788302729d8b9c99f75e4375af6f4395727bbf620bc5bdae03f4f  virtual_execution/tests/test_position_view_fail_closed.py
 5c62f8a5414a3067aff3839e703041dda999f4cd2720d8b328cf8332196345f1  virtual_execution/tests/test_recovery.py
 8221d285f7545025a5099b03ddcf8b7fda042f0cca3a2211256c3975892a8ffd  virtual_execution/tests/test_reset_protocol.py
 e053333c97aeb7a6832c1f17dc79dfbec232ca21815d4034746678c81951c762  virtual_execution/validation.py

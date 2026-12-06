@@ -604,8 +604,8 @@ class TestSystematicFailurePolicy:
         composition.run([_bar("cc-s0", 1, 1)], mode="interleaved")
         composition.run([_bar("cc-s1", 2, 2)], mode="interleaved")
         second = composition.run([_bar("cc-s2", 3, 3)], mode="interleaved")
-        assert second.halted
-        assert composition.delivery_stopped
+        assert not second.halted              # CORRECTION D: НЕ halt
+        assert not composition.delivery_stopped
         rid = stack.primary_rid()
         assert rid in stack.engine.blocked_runtime_instances()
         blocked = _journal_records(stack.engine, "execution_blocked")
@@ -666,8 +666,8 @@ class TestSystematicFailurePolicy:
         # merge-порядок групп: run_x (1,2) → run_y (1,2,3):
         #   x1 прогрев B; x2 сигнал B → ордер B (успех);
         #   y1 прогрев A; y2 сигнал A → отказ 1; y3 сигнал A → отказ 2
-        #   → карантин A + halt (B уже обслужен; delivery halt НЕ
-        #   отменяет созданный B-ордер)
+        #   → ЛОКАЛЬНЫЙ карантин A (CORRECTION D: НЕ глобальный halt;
+        #   B уже обслужен)
         result = composition.run([
             make_bar_event("cc-u0", INSTRUMENT_X, "run_x", 1,
                            "2026-12-01T10:01:00Z", 1, _bar_payload(1)),
@@ -680,7 +680,7 @@ class TestSystematicFailurePolicy:
             make_bar_event("cc-u4", INSTRUMENT_X, "run_y", 3,
                            "2026-12-01T10:05:00Z", 1, _bar_payload(5)),
         ], mode="interleaved")
-        assert result.halted                    # систематический отказ A
+        assert not result.halted                # CORRECTION D: не halt
         assert rid_a in stack.engine.blocked_runtime_instances()
         assert rid_b not in stack.engine.blocked_runtime_instances()
         counts = stack.engine.view_read_failure_counts()
@@ -698,9 +698,10 @@ class TestSystematicFailurePolicy:
         assert a_created == []                  # A: ордера не создаются
 
     def test_blocked_rid_not_processed(self):
-        """§4.4 п.5: после блокировки rid A новые события для него не
-        обрабатываются: risk-фаза — audit-only order_creation_blocked;
-        ордера НЕ создаются."""
+        """§4.4 п.5 (CORRECTION D): после блокировки rid A новые события
+        для него не обрабатываются: risk-фаза — audit-only
+        order_creation_blocked; fill-фаза — window_skips; ордера НЕ
+        создаются; доставка НЕ остановлена."""
         stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
                          execution_enabled=True)
         factory = CapturingRiskContextFactory(
@@ -713,20 +714,23 @@ class TestSystematicFailurePolicy:
         composition.run([_bar("cc-v2", 3, 3)], mode="interleaved")
         rid = stack.primary_rid()
         assert rid in stack.engine.blocked_runtime_instances()
-        # явное владельческое возобновление доставки + новые события rid:
-        composition.resume_delivery_after_owner_review()
+        # CORRECTION D: карантин НЕ останавливает доставку —
+        # последующие события карантинного rid обслуживаются audit-only
         blocked_view = composition.run([_bar("cc-v3", 4, 4)],
                                        mode="interleaved")
+        assert not blocked_view.halted
         report = composition.detailed_report()
         assert any(entry["runtime_instance_id"] == rid for entry
                    in report.get("order_creation_blocked", []))
+        assert any(entry["runtime_instance_id"] == rid for entry
+                   in report.get("window_skips", []))
         assert len(_journal_records(stack.engine, "order_created")) == 0
-        del blocked_view
 
     def test_recover_does_not_reset_protection(self):
-        """§4.4 п.6: повторный запуск (recover()) не сбрасывает защитное
-        состояние произвольно: карантин rid восстановлен из журнала;
-        счётчик не обнуляет карантин."""
+        """§4.4 п.6 (CORRECTION D): повторный запуск (recover()) не
+        сбрасывает защитное состояние произвольно: карантин rid
+        восстановлен из журнала; последующие события карантинного rid
+        не создают ордеров; карантин не снимается автоматически."""
         stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
                          execution_enabled=True)
         factory = CapturingRiskContextFactory(
@@ -741,10 +745,13 @@ class TestSystematicFailurePolicy:
         assert rid in stack.engine.blocked_runtime_instances()
         stack.engine.recover()                # replay СОБСТВЕННОГО EJ
         assert rid in stack.engine.blocked_runtime_instances()
-        assert composition.delivery_stopped   # halt НЕ сброшен сам
-        # повторный run() без владельческого разрешения — отказ
-        with pytest.raises(ve.ExecutionStateError):
-            composition.run([_bar("cc-x3", 4, 4)], mode="interleaved")
+        assert not composition.delivery_stopped   # глобальный halt НЕ ставился
+        # повторный run() разрешён (CORRECTION D), но карантин rid жив:
+        # события карантинного rid не создают ордеров
+        after = composition.run([_bar("cc-x3", 4, 4)], mode="interleaved")
+        assert not after.halted
+        assert after.orders_created == 0
+        assert rid in stack.engine.blocked_runtime_instances()
 
     def test_no_hidden_repeated_requests(self):
         """§4.4 п.7: никаких скрытых повторных запросов — отказ канала
