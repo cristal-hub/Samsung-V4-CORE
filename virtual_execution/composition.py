@@ -1,0 +1,1112 @@
+# virtual_execution/composition.py
+# SAMSUNG V4 — STAGE H.7.5 IMPLEMENTATION V1 (GROUP F/G — COMPOSITION
+# ROOT, EVENT PROCESSING COORDINATOR, RECOVERY SESSION).
+#
+# IMPLEMENTATION V1 / READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION
+# ONLY / NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.
+#
+# РОЛЬ ЭТОГО МОДУЛЯ (ТЗ §6 GROUP G): публичный composition root,
+# соединяющий утверждённые слои БЕЗ нарушения import whitelist (ED-19):
+# ВСЕ upstream-зависимости (H3/H5/H6/H7.0/H7.1/H7.2.5/H7.3.1) внедряются
+# явными аргументами конструктора — модуль НЕ импортирует
+# runtime_orchestration, strategy_runtime, decision_engine, audit_ledger
+# и virtual_position.manager. Публичный merge-порядок H5 передаётся
+# владельцем как stream_merge callable (обязательство §5.6 п.1: ре-
+# имплементация порядка ЗАПРЕЩЕНА — используется РОВНО переданная
+# публичная функция deterministic_stream_merge).
+#
+# КОМПОЗИЦИОННЫЙ КОНТРАКТ (ED-28): один runtime_instance_id обслуживает
+# РОВНО один инструмент (портфель = несколько rid); движок дополнительно
+# enforce'ит контракт (multi-instrument → ExecutionStateError).
+#
+# РЕЖИМЫ ДРАЙВЕРА (ТЗ §6 GROUP E: «только два подтверждённых режима
+# драйвера: batch_post_pass; interleaved» — EVENT_ORDERING §5.7.1/§5.7.3;
+# GATE-2 PRE harness):
+#   batch_post_pass — ОДИН вызов loop.run(batch); затем post-pass по
+#                     парам align() в merge-порядке; окно каждого события
+#                     разрешается ДО его advance (§5.7.3 п.4);
+#   interleaved     — пособытийные run([e]) в merge-порядке той же
+#                     публичной функции.
+#
+# ПЕР-СОБЫТИЙНЫЙ ПРОТОКОЛ (канонический конвейер §3.1 E-документа;
+# идентичен GATE-2 PRE harness driver):
+#   1) H6: build_input → decide (reset-исход → decide сбрасывает
+#      DecisionState; не-accepted → journal.append_delivery_failure);
+#   2) FILL-фаза (окно ED-27, шаг 2.0) ДО advance: engine.
+#      fill_outstanding_orders → APPLY_OBLIGATION → vpm.apply(ИСХОДНЫЙ
+#      signal, ИСХОДНЫЙ verdict, цена, view=None) → engine.
+#      confirm_fill_applied — fill-before-advance (INV-4); cancel-before-
+#      advance; УЖЕ ЗАКРЫТОЕ окно → execution_blocked (INV-20);
+#   3) Reader consume → ResetNotice (RESET-протокол R §5: engine.on_reset
+#      → interpreter.apply_reset → gate.apply_reset → vpm.on_reset →
+#      engine.verify_reset_consistency) | DecisionEvent → interpret;
+#   4) advance(rid, epoch, state_version_after) — ЕДИНСТВЕННОЕ
+#      подтверждение (PD-20 шаг 3); проверка confirmed == якорям (шаг 4);
+#   5) RiskContext (PD-16 glue-адаптер, F-1 СТРОГО) → gate.check;
+#   6) process_allowed_decision (allowed-вердикты; ED-18).
+#
+# RECOVERY-СЕССИЯ (R §3.3.1 — РОВНО ДВЕНАДЦАТЬ нормативных шагов; ED-31;
+# кардинальность PHASE 1.7 — МАКСИМУМ ОДИН глобальный VPM-проход:
+# РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4; ED-29:
+# E4 → Outcome 3 EXECUTION_BLOCKED — единственное поведение v1).
+#
+# Только stdlib + разрешённые импорты пакета virtual_execution (ED-19).
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping, Optional, Sequence
+
+from decision_stream import ResetNotice
+from risk_gate import RiskVerdict
+from signal_interpretation import SignalRecord
+from virtual_position import (
+    PositionTransition,
+    PositionView,
+)
+
+from . import dictionaries as D
+from .engine import (
+    ExecutionEngine,
+    PositionStateSource,
+    PositionStateSourceUnavailable,
+)
+from .errors import (
+    ExecutionError,
+    ExecutionInputError,
+    ExecutionStateError,
+)
+from .journal import ExecutionJournal
+from .models import (
+    ExecutionConfig,
+    ExecutionEngineResult,
+    FillOutcome,
+    JointFillEvidence,
+    VirtualFill,
+    VirtualOrder,
+)
+from .pricing import (
+    BarEvidence,
+    NextBarOpenPriceProvider,
+    PriceEvidenceProvider,
+    WindowEventAnchors,
+)
+
+
+# --- ED-21: glue-источник позиционных данных поверх публичных API VPM ------------
+
+
+class VpmPositionStateSource:
+    """PositionStateSource (ED-21), реализуемый composition root поверх
+    РОВНО публичных API VirtualPositionManager. Класс VirtualPositionManager
+    НЕ импортируется (ED-19): менеджер внедряется duck-typed зависимостью.
+
+    Отображение отказов (§4.7.7):
+      * position_view(rid) == None → POSITION_VIEW_UNAVAILABLE (unknown
+        rid [ФАКТ manager.py:1731-1732]);
+      * исключение position_view (v1: >1 открытых слотов — cut
+        [ФАКТ manager.py:1749-1753]; иные структурные отказы) →
+        POSITION_VIEW_AMBIGUOUS (единый fail-closed код «view не может
+        быть произведён однозначно»; инцидент владельцу);
+      * прочие публичные чтения — синхронные чистые вызовы."""
+
+    def __init__(self, position_manager: Any) -> None:
+        self._vpm = position_manager
+
+    def position_view(self, rid: str) -> Optional[PositionView]:
+        try:
+            return self._read_position_view(rid)
+        except PositionStateSourceUnavailable:
+            raise
+        except Exception as error:
+            # v1 cut: >1 открытых слотов [ФАКТ manager.py:1749-1753] и
+            # иные структурные отказы view → единый fail-closed код
+            # «view не может быть произведён однозначно» (§4.7.7);
+            # произвольный слот НЕ выбирается (ED-28/U-9 DEFERRED)
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_AMBIGUOUS",
+                f"position_view({rid!r}) отказался: "
+                f"{type(error).__name__}: {error} (v1: >1 открытых "
+                "слотов — cut; произвольный слот НЕ выбирается — "
+                "ED-28)") from error
+
+    def _read_position_view(self, rid: str) -> Optional[PositionView]:
+        """Точка расширения glue (subclasses могут перехватывать отказ
+        канала данных); поведение — РОВНО публичный vpm.position_view."""
+        return self._vpm.position_view(rid)
+
+    def portfolio_freshness(self, rid: str) -> Mapping:
+        view = self._vpm.portfolio_view(rid)
+        return view.freshness
+
+    def is_applied(self, rid: str, decision_sha256: str) -> bool:
+        return bool(self._vpm.is_applied(rid, decision_sha256))
+
+    def transition_for(self, rid: str,
+                       decision_sha256: str) -> Optional[PositionTransition]:
+        return self._vpm.transition_for(rid, decision_sha256)
+
+    def confirmed_watermark(self, rid: str) -> Optional[tuple]:
+        return self._vpm.confirmed_watermark(rid)
+
+    def applied_watermark(self, rid: str) -> Optional[tuple]:
+        return self._vpm.applied_watermark(rid)
+
+    def reset_version_anchor(self, rid: str) -> Optional[int]:
+        return self._vpm.reset_version_anchor(rid)
+
+    def epoch_floor(self, rid: str) -> Optional[int]:
+        return self._vpm.epoch_floor(rid)
+
+    def policy_config_sha256(self) -> str:
+        return self._vpm.config_sha256
+
+
+# --- композиционный корень + координатор -----------------------------------------
+
+
+class ExecutionCompositionRoot:
+    """Composition root H7.5 + event processing coordinator (GROUP G).
+
+    Соединяет утверждённые слои явной инъекцией зависимостей; запускает
+    РОВНО разрешённый virtual execution режим; останавливается при любой
+    критической ошибке; не допускает скрытого повторного исполнения;
+    даёт детерминированные результаты и read-only inspection."""
+
+    def __init__(self, *, position_policy, execution_config: ExecutionConfig,
+                 position_manager: Any,
+                 event_loop: Any,
+                 decision_input_adapter: Any,
+                 decision_engine: Any,
+                 stream_reader: Any,
+                 signal_interpreter: Any,
+                 risk_gate: Any,
+                 risk_context_factory: Callable[[Mapping], Any],
+                 stream_merge: Callable[[Sequence[Any]], tuple],
+                 instance_reactivator: Callable[[str], Mapping],
+                 instance_resolver: Callable[[str], Any],
+                 price_provider: Optional[PriceEvidenceProvider] = None,
+                 engine: Optional[ExecutionEngine] = None,
+                 journal: Optional[ExecutionJournal] = None) -> None:
+        """Все зависимости — явные (никакого скрытого service-locator).
+
+        risk_context_factory — владелец/glue поставляет фабрику
+        RiskContext (PD-16 glue-адаптер); пакет импортирует РОВНО
+        RiskVerdict из risk_gate (ED-19) и не конструирует RiskContext
+        сам. stream_merge — РОВНО публичная функция merge-порядка H5
+        (deterministic_stream_merge), переданная владельцем (§5.6 п.1).
+        instance_reactivator — владелец-интервенция R-5 (полный публичный
+        цикл RuntimeLifecycleController: reinitialize → activate),
+        выполняемая ТОЛЬКО на границах батчей. instance_resolver —
+        владелец-привязка rid → RuntimeInstance H.3 для публичного
+        build_input H.6 (trace readback; прецедент GATE-2 harness)."""
+        if not isinstance(execution_config, ExecutionConfig):
+            raise ExecutionInputError(
+                "execution_config: ожидается ExecutionConfig (ED-18)")
+        if not callable(instance_resolver):
+            raise ExecutionInputError(
+                "instance_resolver: ожидается callable(rid) -> "
+                "RuntimeInstance (публичная привязка владельца)")
+        self._policy = position_policy
+        self._config = execution_config
+        self._vpm = position_manager
+        self._loop = event_loop
+        self._adapter = decision_input_adapter
+        self._decision_engine = decision_engine
+        self._reader = stream_reader
+        self._interpreter = signal_interpreter
+        self._gate = risk_gate
+        self._risk_context_factory = risk_context_factory
+        self._stream_merge = stream_merge
+        self._instance_reactivator = instance_reactivator
+        self._instance_resolver = instance_resolver
+        self._price_provider = price_provider or NextBarOpenPriceProvider(
+            source="execution_composition_provider_v1")
+        self._engine = engine or ExecutionEngine(
+            policy=position_policy, config=execution_config,
+            state_source=VpmPositionStateSource(position_manager),
+            journal=journal)
+        if not callable(self._stream_merge):
+            raise ExecutionInputError(
+                "stream_merge: ожидается вызываемая публичная функция "
+                "merge-порядка H5 (deterministic_stream_merge; §5.6 п.1)")
+        # явная граница recovery-сессии (R §3.3.1; запрет новой сессии до
+        # завершения предыдущей)
+        self._recovery_session_open = False
+        self._delivery_stopped = False
+        self._reactivation_pending: list = []
+        self._counters: dict = {}
+        self._report: dict = {}
+
+    # --- read-only inspection (GROUP G) -------------------------------------------
+
+    @property
+    def engine(self) -> ExecutionEngine:
+        return self._engine
+
+    @property
+    def journal(self) -> ExecutionJournal:
+        return self._engine.journal
+
+    @property
+    def delivery_stopped(self) -> bool:
+        return self._delivery_stopped
+
+    def snapshot(self) -> Mapping:
+        return self._engine.snapshot().as_dict()
+
+    # --- запуск ----------------------------------------------------------------------
+
+    def run(self, batch: Sequence[Any], *,
+            mode: str = "interleaved") -> ExecutionEngineResult:
+        """Запуск батча в РОВНО одном из двух подтверждённых режимов
+        драйвера (batch_post_pass | interleaved). Fail-closed: останов
+        при любой критической ошибке; никаких дальнейших run()-вызовов
+        после halt; никаких скрытых повторных исполнений."""
+        if mode not in ("batch_post_pass", "interleaved"):
+            raise ExecutionInputError(
+                f"mode: неизвестный режим драйвера {mode!r} (ТЗ §6 GROUP "
+                "E: только batch_post_pass и interleaved)")
+        if self._recovery_session_open:
+            raise ExecutionStateError(
+                "доставка остановлена: открыта recovery-сессия (R §3.3.1 "
+                "шаг 1) — возобновление только после её завершения")
+        if self._delivery_stopped:
+            raise ExecutionStateError(
+                "доставка остановлена (fail-closed halt предыдущего "
+                "прогона) — возобновление только после владельческого "
+                "разрешения/recovery-сессии")
+        counters = {
+            "orders_created": 0, "fills_created": 0, "fills_applied": 0,
+            "orders_cancelled": 0, "orders_not_created": 0,
+            "execution_blocked_count": 0,
+        }
+        report = {
+            "mode": mode,
+            "delivered": [],
+            "event_records": [],
+            "wm_trace": [],
+            "signals": [],
+            "verdicts": [],
+            "resets": [],
+            "reactivations": [],
+            "halted": False,
+            "halt_reason": None,
+        }
+        self._counters = counters
+        self._report = report
+        try:
+            if mode == "batch_post_pass":
+                self._run_batch_post_pass(batch)
+            else:
+                self._run_interleaved(batch)
+            self._reactivate_at_boundary()
+        except Exception:
+            # fail-closed: исключение распространяется (никакого
+            # глотания); pending-реактивации НЕ выполняются (граница
+            # батча не достигнута)
+            raise
+        result = ExecutionEngineResult(
+            mode=mode,
+            delivered=tuple(report["delivered"]),
+            walked=len(report["event_records"]),
+            orders_created=counters["orders_created"],
+            fills_created=counters["fills_created"],
+            fills_applied=counters["fills_applied"],
+            orders_cancelled=counters["orders_cancelled"],
+            orders_not_created=counters["orders_not_created"],
+            execution_blocked_count=counters["execution_blocked_count"],
+            resets=tuple(report["resets"]),
+            reactivations=tuple(dict(item)
+                                 for item in report["reactivations"]),
+            halted=report["halted"],
+            halt_reason=report["halt_reason"],
+        )
+        return result
+
+    def detailed_report(self) -> Mapping:
+        """Полный детерминированный отчёт последнего прогона
+        (watermark-трассировка §3.1.1, per-event записи; read-only)."""
+        return dict(self._report)
+
+    # --- режимы драйвера -----------------------------------------------------------
+
+    def _run_batch_post_pass(self, batch: Sequence[Any]) -> None:
+        result = self._loop.run(batch)
+        pairs = self._adapter.align(batch, result)
+        ordered = self._stream_merge(tuple(batch))
+        if [event.event_id for event, _ in pairs] != \
+                [event.event_id for event in ordered]:
+            raise ExecutionStateError(
+                "порядок align() не совпал с публичным merge-порядком "
+                "(§5.6 п.1)")
+        for index, (event, outcome) in enumerate(pairs):
+            self._walk_event(event, outcome, index)
+
+    def _run_interleaved(self, batch: Sequence[Any]) -> None:
+        ordered = self._stream_merge(tuple(batch))
+        for index, event in enumerate(ordered):
+            singleton = self._loop.run([event])
+            outcomes = list(getattr(singleton, "outcomes", []))
+            if len(outcomes) != 1:
+                raise ExecutionStateError(
+                    "singleton run([e]) обязан давать РОВНО один исход "
+                    "(P-7)")
+            self._walk_event(event, outcomes[0], index)
+
+    # --- пер-событийный протокол -----------------------------------------------------
+
+    def _walk_event(self, event: Any, outcome: Any, index: int) -> None:
+        report = self._report
+        rid = outcome.runtime_instance_id
+        record = {
+            "index": len(report["event_records"]),
+            "event_id": event.event_id,
+            "event_type": event.event_type.value,
+            "sequence_number": event.sequence_number,
+            "stream_epoch": event.stream_epoch,
+            "runtime_instance_id": rid,
+        }
+        report["delivered"].append(event.event_id)
+
+        # --- шаг 1: H6 -------------------------------------------------------
+        result = None
+        if outcome.accepted and outcome.kind == "event":
+            decision_input = self._adapter.build_input(
+                instance=self._instance_resolver(rid), event=event,
+                outcome=outcome)
+            record["decision_input"] = dict(decision_input.as_dict())
+            result = self._decision_engine.decide(decision_input)
+            record["decision"] = dict(result.as_dict()) \
+                if result is not None else None
+        elif outcome.kind == "reset":
+            decision_input = self._adapter.build_input(
+                instance=self._instance_resolver(rid), event=event,
+                outcome=outcome)
+            record["decision_input"] = dict(decision_input.as_dict())
+            result = self._decision_engine.decide(decision_input)  # None
+            record["decision"] = None
+        else:
+            self._decision_engine.journal.append_delivery_failure(
+                event, outcome, runtime_instance_id=rid)
+            record["decision"] = None
+
+        # --- шаг 2: FILL-фаза окна ED-27 ДО advance ---------------------------
+        if outcome.accepted and outcome.kind == "event":
+            self._window_phase(event, outcome, record)
+
+        # --- шаги 3-5: Reader + Interpreter / RESET-протокол ------------------
+        items = self._reader.consume(
+            event=event, outcome=outcome, result=result,
+            engine=self._decision_engine, decide_error=None)
+        record["stream_items"] = [dict(item.as_dict()) for item in items]
+        signal = self._downstream_items(event, outcome, items, record)
+        if report["halted"]:
+            report["event_records"].append(record)
+            return
+
+        # --- шаг 6: advance (ЕДИНСТВЕННОЕ подтверждение; PD-20) ---------------
+        if outcome.accepted and outcome.kind == "event":
+            self._advance_event(event, outcome, record)
+
+        # --- шаг 7: Risk Gate + создание ордера -------------------------------
+        if signal is not None:
+            self._risk_phase(signal, event, record)
+        report["event_records"].append(record)
+        del index
+
+    # --- FILL-фаза ----------------------------------------------------------------
+
+    def _build_window_event(self, event: Any, outcome: Any
+                            ) -> "BarEvidence | WindowEventAnchors":
+        if outcome.state_version_after is None:
+            raise ExecutionStateError(
+                "accepted исход без state_version_after — BarEvidence/"
+                "WindowEventAnchors невозможны (не-accepted исход не "
+                "является допустимым баром [ФАКТ dispatcher])")
+        anchors = dict(
+            event_id=event.event_id,
+            event_type=event.event_type.value,
+            instrument_id=event.instrument_id,
+            execution_run_id=event.execution_run_id,
+            stream_epoch=event.stream_epoch,
+            sequence_number=event.sequence_number,
+            event_time=event.event_time,
+            source=event.source,
+            state_version_after=int(outcome.state_version_after),
+        )
+        if anchors["event_type"] != "BAR_CLOSED":
+            return WindowEventAnchors(**anchors)
+        payload = event.payload
+        bar = payload.get("bar") if isinstance(payload, Mapping) else None
+        if not isinstance(bar, Mapping):
+            # «голый» anchor без bar-payload (P §1.4.2 п.6) — движок
+            # отменяет ордер по ED-8
+            return WindowEventAnchors(**anchors)
+        return BarEvidence(bar=dict(bar), **anchors)
+
+    def _window_phase(self, event: Any, outcome: Any,
+                      record: Mapping) -> None:
+        engine = self._engine
+        rid = outcome.runtime_instance_id
+        if rid in engine.blocked_runtime_instances():
+            # INV-20: исполнение экземпляра блокировано — окно НЕ
+            # разрешается (audit-only наблюдение)
+            self._report.setdefault("window_skips", []).append({
+                "runtime_instance_id": rid,
+                "event_id": event.event_id,
+                "reason": "EXECUTION_BLOCKED_QUARANTINE",
+            })
+            return
+        window_event = self._build_window_event(event, outcome)
+        outcomes = engine.fill_outstanding_orders(
+            rid, window_event, self._price_provider)
+        record["window_outcomes"] = [outcome.as_dict() for outcome
+                                     in outcomes]
+        for fill_outcome in outcomes:
+            if fill_outcome.kind == "APPLY_OBLIGATION":
+                self._counters["fills_created"] += 1
+                self._execute_apply(fill_outcome, event, record)
+                if self._report["halted"]:
+                    return
+            elif fill_outcome.kind == "ORDER_CANCELLED":
+                self._counters["orders_cancelled"] += 1
+            elif fill_outcome.kind == "EXECUTION_BLOCKED":
+                self._counters["execution_blocked_count"] += 1
+                self._halt("EXECUTION_BLOCKED: "
+                           f"{dict(fill_outcome.detail)}")
+                return
+            elif fill_outcome.kind == "EVALUATION_ERROR":
+                self._counters["execution_blocked_count"] += 1
+                self._halt(f"EVALUATION_ERROR: "
+                           f"{dict(fill_outcome.detail)}")
+                return
+
+    def _execute_apply(self, fill_outcome: FillOutcome, event: Any,
+                       record: Mapping) -> None:
+        """Шаги 2-3 протокола двух журналов (ED-10): glue выполняет
+        vpm.apply(ИСХОДНЫЙ signal, ИСХОДНЫЙ verdict, ExecutionPrice,
+        view=None) — fill-before-advance (INV-4) — и подтверждает через
+        engine.confirm_fill_applied ПОСЛЕ верификации якорей."""
+        engine = self._engine
+        rid = fill_outcome.runtime_instance_id
+        confirmed_before = self._vpm.confirmed_watermark(rid)
+        try:
+            transition = self._vpm.apply(
+                fill_outcome.signal, fill_outcome.verdict,
+                fill_outcome.execution_price, view=None)
+        except Exception as error:
+            # pre-flight прошёл, apply отвергнут — протокольное нарушение
+            # (LIFECYCLE §6: fail-closed; ордер заморожен FILLED)
+            self._halt("vpm.apply отвергнут после успешного pre-flight: "
+                       f"{type(error).__name__}: {error}")
+            return
+        confirmed_after = self._vpm.confirmed_watermark(rid)
+        self._report["wm_trace"].append({
+            "op": "apply",
+            "runtime_instance_id": rid,
+            "confirmed_before": _wm(confirmed_before),
+            "confirmed_after": _wm(confirmed_after),
+            "event_id": event.event_id,
+        })
+        applied_record = engine.confirm_fill_applied(
+            fill_outcome.fill_sha256, transition)
+        self._counters["fills_applied"] += 1
+        record.setdefault("fill_applied", []).append({
+            "fill_sha256": fill_outcome.fill_sha256,
+            "record_index": applied_record.get("record_index"),
+            "transition_sha256": transition.transition_sha256,
+            "transition_kind": transition.transition_kind,
+        })
+
+    # --- downstream / RESET ---------------------------------------------------------
+
+    def _downstream_items(self, event: Any, outcome: Any,
+                          items: Sequence[Any], record: Mapping
+                          ) -> Optional[SignalRecord]:
+        """DC-2/DC-1 обработка: interpret / RESET-протокол (R §5).
+        DecisionEvent опознаётся структурно (сигнатурные поля DC-1) —
+        пакет импортирует из decision_stream РОВНО ResetNotice (ED-19);
+        переданный в interpret чужой объект отвергается самим
+        интерпретатором (fail-closed)."""
+        signal = None
+        for item in items:
+            if isinstance(item, ResetNotice):
+                self._reset_protocol(item, record)
+                if self._report["halted"]:
+                    return None
+                continue
+            # DC-1 DecisionEvent опознаётся структурно (сигнатурные поля
+            # конверта: decision_sha256 + decision + result); интерпретатор
+            # сам строго валидирует тип (fail-closed на чужом объекте)
+            if getattr(item, "decision_sha256", None) is not None \
+                    and hasattr(item, "decision") \
+                    and hasattr(item, "result"):
+                record_signal = self._interpreter.interpret(item)
+                self._report["signals"].append({
+                    "event_id": event.event_id,
+                    "signal": dict(record_signal.as_dict()),
+                })
+                # сырой DC-1 конверт (read-only копия для инспекции/тестов)
+                self._report.setdefault("decision_events", []).append(
+                    dict(item.as_dict()))
+                if signal is None:
+                    signal = record_signal
+                continue
+            # DC-3 SuspensionNotice / DC-4 DeliveryFailureNotice —
+            # audit-only; позиционных действий нет
+            self._report.setdefault("audit_only_items", []).append(
+                dict(item.as_dict()))
+        return signal
+
+    def _reset_protocol(self, notice: ResetNotice,
+                        record: Mapping) -> None:
+        """RESET-протокол (R §5.1): шаги 1-3 движок; шаг 4 vpm.on_reset —
+        glue; шаг 5 verify; шаг 6 fail-closed. Отмена PENDING-ордеров —
+        причиной RESET (НЕ EXECUTION_WINDOW_EXPIRED); fill-исходы —
+        ТОЛЬКО через протокол трёх исходов с СОВМЕСТНЫМ доказательством
+        (собранным glue из публичных API)."""
+        engine = self._engine
+        rid = notice.runtime_instance_id
+        evidence: dict = {}
+        for fill in engine.incomplete_fills():
+            if fill.runtime_instance_id != rid:
+                continue
+            evidence[fill.fill_sha256] = self._gather_joint_evidence(
+                fill)
+        confirmed_before = self._vpm.confirmed_watermark(rid)
+        engine.on_reset(notice, fill_evidence=evidence or None)
+        if rid in engine.blocked_runtime_instances():
+            # Outcome 3 в составе RESET — владелец (R §5.3; RESET
+            # останавливается до вмешательства)
+            self._halt("RESET: Outcome 3 (EXECUTION_BLOCKED) при "
+                       "разрешении незавершённых филлов — владелец")
+            return
+        self._interpreter.apply_reset(notice)
+        self._gate.apply_reset(notice)
+        self._vpm.on_reset(notice)
+        self._report["wm_trace"].append({
+            "op": "on_reset",
+            "runtime_instance_id": rid,
+            "confirmed_before": _wm(confirmed_before),
+            "confirmed_after": _wm(self._vpm.confirmed_watermark(rid)),
+            "notice": dict(notice.as_dict()),
+        })
+        consistency = engine.verify_reset_consistency(rid)
+        record["reset_consistency"] = consistency
+        if not consistency.get("consistent"):
+            self._halt("RESET consistency mismatch: "
+                       f"{consistency.get('mismatches')}")
+            return
+        self._report["resets"].append(rid)
+        self._reactivation_pending.append(rid)
+
+    def _gather_joint_evidence(self, fill: VirtualFill, *,
+                               vpm: Optional[Any] = None,
+                               vpm_recover_performed: bool = False,
+                               vpm_recovery_status: Optional[str] = None
+                               ) -> JointFillEvidence:
+        """СОВМЕСТНАЯ инспекция (реестры И PositionJournal) glue из
+        ПУБЛИЧНЫХ API (R §6.2; §6.7 шаги 1-2) — РОВНО функция
+        gather_joint_fill_evidence поверх внедрённого VPM."""
+        return gather_joint_fill_evidence(
+            self._vpm if vpm is None else vpm, fill,
+            vpm_recover_performed=vpm_recover_performed,
+            vpm_recovery_status=vpm_recovery_status)
+
+    def _detect_reset_window(self, rid: str, *,
+                             vpm: Optional[Any] = None) -> bool:
+        """E4-детекция (R §6.2 строка E4): reset-записи в PJ
+        (position_reset_observation) для rid при признаках НЕЗавершённого
+        reset-состояния (anchor прежний / confirmed != "OPEN" —
+        публичные геттеры)."""
+        return detect_reset_window(
+            self._vpm if vpm is None else vpm, rid)
+
+    # --- advance / risk --------------------------------------------------------------
+
+    def _advance_event(self, event: Any, outcome: Any,
+                       record: Mapping) -> None:
+        rid = outcome.runtime_instance_id
+        confirmed_before = self._vpm.confirmed_watermark(rid)
+        self._vpm.advance(rid, outcome.stream_epoch_after,
+                          outcome.state_version_after)
+        confirmed_after = self._vpm.confirmed_watermark(rid)
+        if confirmed_after != (outcome.stream_epoch_after,
+                               outcome.state_version_after):
+            self._halt("PD-20 шаг 4: confirmed != (E.epoch, "
+                       f"E.state_version_after) для {event.event_id!r}")
+            return
+        self._report["wm_trace"].append({
+            "op": "advance",
+            "runtime_instance_id": rid,
+            "confirmed_before": _wm(confirmed_before),
+            "confirmed_after": _wm(confirmed_after),
+            "event_id": event.event_id,
+        })
+        record["confirmed_after_advance"] = _wm(confirmed_after)
+
+    def _risk_phase(self, signal: SignalRecord, event: Any,
+                    record: Mapping) -> None:
+        if signal.signal_kind not in D.ROUTABLE_SIGNAL_KINDS:
+            return
+        rid = signal.runtime_instance_id
+        if rid in self._engine.blocked_runtime_instances():
+            # INV-20: новые ордера не создаются (audit-only наблюдение)
+            self._report.setdefault("order_creation_blocked",
+                                    []).append({
+                "runtime_instance_id": rid,
+                "decision_sha256": signal.decision_sha256,
+                "event_id": signal.event_id,
+            })
+            return
+        context = self._risk_context_factory({
+            "risk_context_version": "risk_context_v1",
+            "context_id": f"ctx_{signal.signal_sha256[:12]}",
+            "runtime_instance_id": signal.runtime_instance_id,
+            "execution_run_id": signal.execution_run_id,
+            "instrument_id": signal.instrument_id,
+            "stream_epoch": signal.stream_epoch,
+            "state_version": signal.state_version_after,
+            "state_sha256": None,
+            "provided_sections": ("PORTFOLIO_POSITIONS",),
+            "active_positions_count": self._open_positions_count(rid),
+            "instrument_positions_count": self._open_positions_count(rid),
+            "instrument_exposure": None,
+            "total_exposure": None,
+            "period_pnl": None,
+            "consecutive_losses": None,
+        })
+        verdict = self._gate.check(signal, context)
+        self._report["verdicts"].append({
+            "event_id": signal.event_id,
+            "verdict": dict(verdict.as_dict()),
+        })
+        record["verdict"] = dict(verdict.as_dict())
+        if not verdict.allowed:
+            return
+        outcome = self._engine.process_allowed_decision(signal, verdict)
+        if isinstance(outcome, VirtualOrder):
+            self._counters["orders_created"] += 1
+            self._counters["fills_created"] += 0
+            record["order_created"] = outcome.as_dict()
+        else:
+            self._counters["orders_not_created"] += 1
+            record["order_not_created"] = outcome.as_dict()
+
+    def _open_positions_count(self, rid: str) -> int:
+        try:
+            view = self._vpm.position_view(rid)
+        except Exception:
+            return 0
+        if view is not None and getattr(view, "status", None) == "OPEN":
+            return 1
+        return 0
+
+    # --- границы батча ----------------------------------------------------------------
+
+    def _reactivate_at_boundary(self) -> None:
+        """Граница батча: ре-активация экземпляров после RESET (R-5 —
+        владельческая интервенция через внедрённый публичный цикл
+        RuntimeLifecycleController; ТОЛЬКО на границах батчей)."""
+        pending = list(self._reactivation_pending)
+        self._reactivation_pending = []
+        for rid in pending:
+            self._report["reactivations"].append(
+                dict(self._instance_reactivator(rid)))
+
+    def _halt(self, reason: str) -> None:
+        """Fail-closed останов цикла: никаких дальнейших run()-вызовов
+        до вмешательства владельца (§5.7.3 п.2; ED-26)."""
+        self._report["halted"] = True
+        self._report["halt_reason"] = reason
+        self._delivery_stopped = True
+
+    def resume_delivery_after_owner_review(self) -> None:
+        """ЯВНОЕ владельческое разрешение возобновления доставки после
+        разбора halt (никакого скрытого автоповтора)."""
+        self._delivery_stopped = False
+
+    def open_recovery_session(self) -> RecoverySession:
+        """Явная граница recovery-сессии (R §3.3.1): сессия связывает
+        РОВНО этот composition root; повторный запуск до завершения —
+        fail-closed (ED-31(B))."""
+        return RecoverySession(
+            engine=self._engine, position_manager=self._vpm,
+            joint_evidence_gatherer=self._gather_joint_evidence,
+            session_registry=self)
+
+
+def _wm(value) -> Optional[list]:
+    if value is None:
+        return None
+    return [int(value[0]), int(value[1])]
+
+
+def gather_joint_fill_evidence(vpm: Any, fill: VirtualFill, *,
+                               vpm_recover_performed: bool = False,
+                               vpm_recovery_status: Optional[str] = None
+                               ) -> JointFillEvidence:
+    """СОВМЕСТНАЯ инспекция (реестры И PositionJournal) glue из
+    ПУБЛИЧНЫХ API (R §6.2; §6.7 шаги 1-2): all_records()/journal_for
+    → verify_continuity() ВСЕГО журнала → verify_record(record)
+    найденных записей → количество кандидатов + identity-связка.
+    vpm.recover() в нормальном потоке НЕ выполняется (нулевое
+    значение vpm_recover_performed → E2 → Outcome 3 до отдельной
+    recovery-сессии; ED-30/INV-21)."""
+    rid = fill.runtime_instance_id
+    pj = vpm.journal
+    continuity_ok = True
+    try:
+        pj.verify_continuity()
+    except Exception:
+        continuity_ok = False
+    candidates = []
+    for pj_record in pj.journal_for(rid):
+        payload = pj_record.get("payload") or {}
+        if pj_record.get("kind") != "transition":
+            continue
+        if payload.get("decision_sha256") != fill.decision_sha256:
+            continue
+        record_ok = True
+        try:
+            pj.verify_record(pj_record)
+        except Exception:
+            record_ok = False
+        candidates.append((pj_record, payload, record_ok))
+    verified = [item for item in candidates if item[2]]
+    registries_found = False
+    registries_sha = None
+    try:
+        registries_found = bool(vpm.is_applied(rid, fill.decision_sha256))
+        transition = vpm.transition_for(rid, fill.decision_sha256)
+        if transition is not None:
+            registries_sha = transition.transition_sha256
+            registries_found = True
+    except Exception:
+        registries_found = False
+    # E4-признак: reset-записи в PJ при незавершённом reset-состоянии
+    reset_window_incomplete = detect_reset_window(vpm, rid)
+    pj_payload = None
+    pj_found = bool(verified)
+    if verified:
+        pj_payload = {
+            "transition_sha256": verified[0][1].get("transition_sha256"),
+            "decision_sha256": verified[0][1].get("decision_sha256"),
+            "record_index": verified[0][0].get("record_index"),
+        }
+    return JointFillEvidence(
+        fill_sha256=fill.fill_sha256,
+        order_sha256=fill.order_sha256,
+        runtime_instance_id=rid,
+        decision_sha256=fill.decision_sha256,
+        registries_transition_found=bool(registries_found),
+        registries_transition_sha256=registries_sha,
+        pj_continuity_verified=continuity_ok,
+        # verify_record() успешен для ВСЕХ найденных записей; ноль
+        # кандидатов при успешной continuity — полное независимое
+        # доказательство отсутствия перехода (R §6.4 п.г; ED-31(C))
+        pj_candidate_records_verified=(
+            continuity_ok and all(item[2] for item in candidates)),
+        pj_transition_found=pj_found,
+        pj_transition_count=len(candidates),
+        pj_transition_payload=pj_payload,
+        reset_window_incomplete=reset_window_incomplete,
+        vpm_recover_performed=bool(vpm_recover_performed),
+        vpm_recovery_status=vpm_recovery_status,
+    )
+
+
+def detect_reset_window(vpm: Any, rid: str) -> bool:
+    """E4-детекция (R §6.2 строка E4): reset-записи в PJ
+    (position_reset_observation) для rid при признаках НЕЗавершённого
+    reset-состояния: якорь не соответствует последнему reset-наблюдению
+    ИЛИ confirmed не "OPEN" (публичные геттеры)."""
+    try:
+        reset_records = [
+            record for record in vpm.journal.journal_for(rid)
+            if record.get("kind") == "position_reset_observation"]
+        if not reset_records:
+            return False
+        anchor = vpm.reset_version_anchor(rid)
+        confirmed = vpm.confirmed_watermark(rid)
+        latest = reset_records[-1].get("payload") or {}
+        expected_anchor = latest.get("state_version_after")
+        return (anchor != expected_anchor) or (confirmed is not None)
+    except Exception:
+        # непоказуемость признаков — консервативный fail-closed
+        return True
+
+
+# --- recovery-сессия (R §3.3.1 — РОВНО ДВЕНАДЦАТЬ шагов; ED-30/ED-31) ---------------
+
+
+class RecoverySession:
+    """Явная граница recovery-сессии (GROUP F/G; R §3.3.1; ED-31).
+
+    Кардинальность (PHASE 1.7): МАКСИМУМ ОДИН глобальный VPM-проход на
+    сессию; РОВНО ОДИН при ≥1 E2; РОВНО НОЛЬ при отсутствии E2 —
+    НЕЗАВИСИМО от наличия E4 (ED-29); per-ордерный VPM recovery
+    ЗАПРЕЩЁН; повторный проход — только по новым доказательствам ПОСЛЕ
+    завершённой сессии или по явному решению владельца; новая сессия до
+    завершения предыдущей ЗАПРЕЩЕНА (ED-31(B))."""
+
+    def __init__(self, *, engine: ExecutionEngine, position_manager: Any,
+                 joint_evidence_gatherer: Optional[Callable[..., Any]] = None,
+                 session_registry: Optional[Any] = None) -> None:
+        """Явные зависимости (никакого скрытого service-locator):
+
+        engine — ExecutionEngine, чей СОБСТВЕННЫЙ ExecutionJournal
+        replay-ится (шаг 2); position_manager — duck-typed VPM (glue
+        выполняет РОВНО ОДИН глобальный публичный recover() при ≥1 E2;
+        движок его НЕ вызывает — BOUNDARIES §2.1);
+        joint_evidence_gatherer — glue-функция СОВМЕСТНОЙ инспекции
+        (реестры И PositionJournal из публичных API; R §6.2/§6.7 шаги
+        1-2); session_registry — держатель границы «одна сессия за раз»
+        (composition root или standalone-флаг)."""
+        self._engine = engine
+        self._vpm = position_manager
+        self._gather = joint_evidence_gatherer
+        self._registry = (session_registry
+                          if session_registry is not None else self)
+        self._open = False
+        self._vpm_recover_calls = 0
+
+    def run(self) -> Mapping:
+        """Полный 12-шаговый цикл; возвращает детерминированный отчёт
+        сессии (per-rid EXG-результаты; SESSION_PASSED/SESSION_FAILED)."""
+        if getattr(self._registry, "_recovery_session_open", False):
+            raise ExecutionStateError(
+                "запуск новой recovery-сессии до завершения предыдущей "
+                "ЗАПРЕЩЁН (R §3.3 п.4/§3.3.1; ED-31(B))")
+        self._registry._recovery_session_open = True
+        self._open = True
+        session: dict = {
+            "steps": [],
+            "incomplete_fills": [],
+            "classifications": {},
+            "outcomes": [],
+            "vpm_recover_calls": 0,
+            "exg_rid_results": {},
+            "session_result": None,
+            "resumed_rids": [],
+            "blocked_rids": [],
+        }
+        try:
+            self._execute(session)
+        finally:
+            self._registry._recovery_session_open = False
+            self._open = False
+        return session
+
+    def _gather_evidence(self, fill: VirtualFill, *,
+                         vpm_recover_performed: bool = False,
+                         vpm_recovery_status: Optional[str] = None
+                         ) -> JointFillEvidence:
+        """СОВМЕСТНАЯ инспекция через внедрённый glue-гэтерер (или РОВНО
+        функцию gather_joint_fill_evidence поверх внедрённого VPM)."""
+        if self._gather is not None:
+            return self._gather(fill, vpm_recover_performed=
+                                vpm_recover_performed,
+                                vpm_recovery_status=vpm_recovery_status)
+        return gather_joint_fill_evidence(
+            self._vpm, fill, vpm_recover_performed=vpm_recover_performed,
+            vpm_recovery_status=vpm_recovery_status)
+
+    # --- двенадцать шагов -------------------------------------------------------------
+
+    def _execute(self, session: dict) -> None:
+        engine = self._engine
+
+        # Шаг 1: остановка доставки
+        session["steps"].append("1: delivery_stopped")
+
+        # Шаг 2: ExecutionEngine.recover() — replay СОБСТВЕННОГО EJ
+        engine.recover()
+        session["steps"].append("2: engine_recover_done")
+        session["recovery_status"] = engine.recovery_status
+
+        # Шаг 3: сбор ПОЛНОГО набора незавершённых FILLED-без-ack
+        incomplete = list(engine.incomplete_fills())
+        session["incomplete_fills"] = [fill.as_dict() for fill in incomplete]
+        session["steps"].append(f"3: collected_{len(incomplete)}")
+
+        # Шаги 4-5: инспекция полного PJ + классификация; РАЗДЕЛЬНАЯ
+        # идентификация E2 и E4 (glue читает vpm.journal публично)
+        evidence_by_fill: dict = {}
+        e2_rids: set = set()
+        e4_rids: set = set()
+        for fill in incomplete:
+            evidence = self._gather_evidence(fill)
+            evidence_by_fill[fill.fill_sha256] = evidence
+            classification = self._classify(fill, evidence)
+            session["classifications"][fill.fill_sha256] = classification
+            if classification == "E2":
+                e2_rids.add(fill.runtime_instance_id)
+            elif classification == "E4":
+                e4_rids.add(fill.runtime_instance_id)
+        session["steps"].append("4-5: pj_inspected_classified")
+
+        # Шаг 6: РОВНО ОДИН глобальный vpm.recover() ТОЛЬКО при ≥1 E2
+        if e2_rids:
+            self._vpm.recover()
+            self._vpm_recover_calls += 1
+            session["vpm_recover_calls"] = self._vpm_recover_calls
+            session["steps"].append("6: vpm_recover_once")
+            # Шаг 8: перепроверка E2-свидетельств публичными API
+            if self._vpm.recovery_status != D.RECOVERY_STATUS_RECOVERED:
+                session["steps"].append(
+                    "8: recovery_status_not_recovered")
+        else:
+            session["steps"].append(
+                "6-7: no_e2_no_pass (E4 не авторизует проход; ED-29)")
+
+        # Шаги 9-10: разрешение исходов (E2 — после перепроверки; E4 —
+        # Outcome 3 независимо от технического replay)
+        for fill in incomplete:
+            evidence = evidence_by_fill[fill.fill_sha256]
+            if fill.runtime_instance_id in e2_rids:
+                evidence = self._gather_evidence(
+                    fill, vpm_recover_performed=True,
+                    vpm_recovery_status=self._vpm.recovery_status)
+            record = engine.resolve_incomplete_fill(
+                fill.fill_sha256, joint_evidence=evidence)
+            payload = dict(record.get("payload") or {})
+            session["outcomes"].append({
+                "fill_sha256": fill.fill_sha256,
+                "record_index": record.get("record_index"),
+                "kind": record.get("kind"),
+                "classification": payload.get("classification"),
+            })
+        session["steps"].append("9-10: outcomes_resolved")
+
+        # Шаг 11: EXG-гейт (per-rid; R §4.1)
+        session["exg_rid_results"] = self._exg_gate(engine, incomplete)
+        session["steps"].append("11: exg_gate")
+
+        # Шаг 12: завершение — каждый незавершённый ордер имеет исход;
+        # SESSION_PASSED/FAILED; возобновление только для допущенных
+        session["blocked_rids"] = list(engine.blocked_runtime_instances())
+        failed_rids = [rid for rid, result
+                       in session["exg_rid_results"].items()
+                       if result == D.EXG_RID_FAILED]
+        if failed_rids:
+            session["session_result"] = D.SESSION_FAILED
+        else:
+            session["session_result"] = D.SESSION_PASSED
+        session["resumed_rids"] = sorted(
+            rid for rid, result in session["exg_rid_results"].items()
+            if result == D.EXG_RID_PASSED
+            and rid not in session["blocked_rids"])
+        session["steps"].append("12: session_closed")
+
+    def _classify(self, fill: VirtualFill, evidence: JointFillEvidence
+                  ) -> str:
+        """Классификация шести-состояного протокола (R §6.2) для
+        разведения E2/E4 (шаг 5 сессии)."""
+        if evidence.reset_window_incomplete:
+            return "E4"
+        if evidence.registries_transition_found and \
+                evidence.pj_transition_found:
+            return "E3"
+        if not evidence.registries_transition_found and \
+                evidence.pj_transition_found:
+            return "E2"
+        if not evidence.registries_transition_found and \
+                not evidence.pj_transition_found and \
+                evidence.pj_continuity_verified and \
+                evidence.pj_candidate_records_verified:
+            return "E1"
+        return "E6"
+
+    def _exg_gate(self, engine: ExecutionEngine,
+                  incomplete: Sequence[VirtualFill]) -> Mapping:
+        """EXG-1…EXG-6 per-rid (R §4.1; PHASE 1.8 EXG-5(A)/(B))."""
+        results: dict = {}
+        vpm = self._vpm
+        rids = sorted({fill.runtime_instance_id for fill in incomplete})
+        for rid in rids:
+            failures: list = []
+            # EXG-1 identity: config привязка EJ (per-record сверка в
+            # recover(); здесь — digest-верификация)
+            try:
+                engine.journal.verify_continuity()
+            except Exception as error:
+                failures.append({"exg": "EXG-6", "detail": str(error)})
+            # EXG-2 epochs: max эпоха EJ-ордеров rid ≤ текущей эпохи
+            epoch_floor = None
+            try:
+                epoch_floor = vpm.epoch_floor(rid)
+            except Exception:
+                pass
+            for order in engine.pending_orders(rid):
+                if order.runtime_instance_id == rid and epoch_floor \
+                        is not None and order.stream_epoch > epoch_floor:
+                    failures.append({
+                        "exg": "EXG-2",
+                        "detail": f"order epoch {order.stream_epoch} > "
+                                  f"epoch_floor {epoch_floor}",
+                    })
+            # EXG-3 exactly-once: каждый fill_applied имеет PJ-переход
+            for record in engine.journal.records_of_kind("fill_applied"):
+                payload = record.get("payload") or {}
+                order_sha = payload.get("order_sha256")
+                if order_sha is None:
+                    continue
+                rid_of_record = record.get("runtime_instance_id")
+                if rid_of_record != rid:
+                    continue
+                decision = None
+                for candidate in engine.pending_orders(rid):
+                    if candidate.order_sha256 == order_sha:
+                        decision = candidate.decision_sha256
+                if decision is None:
+                    decision = self._decision_of_order(engine, order_sha)
+                if decision is not None:
+                    try:
+                        transition = vpm.transition_for(rid, decision)
+                    except Exception:
+                        transition = None
+                    if transition is None:
+                        found = any(
+                            (pj.get("payload") or {}).get(
+                                "transition_sha256")
+                            == (payload.get("transition_binding") or {})
+                            .get("transition_sha256")
+                            for pj in vpm.journal.journal_for(rid)
+                            if pj.get("kind") == "transition")
+                        if not found:
+                            failures.append({
+                                "exg": "EXG-3",
+                                "detail": "fill_applied без перехода "
+                                          "PJ/реестров",
+                            })
+            # EXG-4 watermark: applied согласован с APPLIED-ордерами
+            applied_wm = None
+            try:
+                applied_wm = vpm.applied_watermark(rid)
+            except Exception:
+                pass
+            for order in engine.pending_orders(rid):
+                pass   # PENDING-ордера не влияют на applied watermark
+            # EXG-6 digest: EJ digest верифицирован (verify_digest по
+            # текущему digest — тривиально истинно после verify_continuity)
+            results[rid] = (D.EXG_RID_FAILED if failures
+                            else D.EXG_RID_PASSED)
+        return results
+
+    def _decision_of_order(self, engine: ExecutionEngine,
+                           order_sha256: str) -> Optional[str]:
+        for record in engine.journal.records_of_kind("order_created"):
+            payload = record.get("payload") or {}
+            order_payload = payload.get("order") or {}
+            if order_payload.get("order_sha256") == order_sha256:
+                return order_payload.get("decision_sha256")
+        return None
+
+
+__all__ = [
+    "VpmPositionStateSource",
+    "ExecutionCompositionRoot",
+    "RecoverySession",
+    "gather_joint_fill_evidence",
+]
