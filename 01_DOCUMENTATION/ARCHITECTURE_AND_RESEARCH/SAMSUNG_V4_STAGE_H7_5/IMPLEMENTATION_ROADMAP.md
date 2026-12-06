@@ -1,12 +1,12 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.6: E2/E4 RECOVERY SESSION CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
 # IMPLEMENTATION_ROADMAP — BLUEPRINT БУДУЩЕЙ РЕАЛИЗАЦИИ (НЕ РЕАЛИЗАЦИЯ)
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY —
+**Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY —
 настоящий документ является ТОЛЬКО планом (blueprint) будущей
 реализации; ноль кода, ноль тестов в этой поставке.
-**База:** `d705649842191d187741479df2d9073abca2784a` (main; родитель
-`102c9c39…` — интеграция PHASE 1.5; дед `102c9c39…` → `d7056498…` =
-только 8 файлов пакета PHASE 1.5).
+**База:** `9d7bcaf5157138501e4fa41b1310ea340427e7fc` (main; родитель
+`d7056498…` — интеграция PHASE 1.6; дед `d7056498…` → `9d7bcaf…` =
+только 8 файлов пакета PHASE 1.6).
 **Статус:** [ПРЕДЛОЖЕНИЕ / PROPOSED] — группы, границы модулей,
 публичный API, тест-план, интеграционные гейты приёмки, зависимости
 и блокеры. Реализация стартует ТОЛЬКО после ратификации ED-1…ED-31
@@ -65,6 +65,31 @@ VOIDED/fill_applied); смешанная сессия E2+E4: E2-запущенн
 активируется E2-проходом), ED-31(B) дополнен (двенадцать шагов),
 §3.6 — сводка PHASE 1.6; §6.7 — трассировка PHASE 1.6.**
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
+**PHASE 1.7 (OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY):
+ED-1…ED-31 РАТИФИЦИРОВАНЫ владельцем (делегированное техническое
+решение от 2026-12-05); U-1/U-4…U-8/U-11…U-18/U-20/U-21 — RESOLVED;
+U-9/U-10 — DEFERRED (ратифицировано как отложенное); U-2 — остаётся
+ОТКРЫТЫМ гейтом (TOBL-H5-1…9 фактически не выполнялись — ни один
+TOBL не помечается PASSED без реального выполнения тестов).
+Обязательные правки настоящего документа: (6.3) — параметр
+`reset_state` УДАЛЁН из blueprint `ExecutionEngine.recover()` §2.2
+(не имел определённого источника/схемы/контракта; recover()
+восстанавливает РОВНО собственный EJ; VPM RESET — только через
+определённые публичные API/протоколы); (6.1) — кардинальность
+recovery-сессии: МАКСИМУМ ОДИН глобальный VPM-проход на сессию;
+РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4;
+per-ордерный ЗАПРЕЩЁН (R §3.3 п.1/§3.3.1); (6.2) — EXG дополнен
+per-rid результатами (EXG_RID_PASSED/EXG_RID_FAILED) и общим
+результатом сессии (SESSION_PASSED/SESSION_FAILED) — R §4.1;
+(6.4) — `PositionTransition` добавлен в импорт-белый список
+(BOUNDARIES §1.2; AST-гейт группы AST — сверка с §1.2/§2.1);
+(6.5) — ED-28 ратифицирован: >1 открытых слотов → fail-closed
+POSITION_VIEW_AMBIGUOUS, произвольный выбор запрещён, selector
+DEFERRED (U-9); (§7 ТЗ) — TOBL-H5 гейт пере-собран: Pre-implementation
+proof (без H7.5-движка/журнала) + Post-implementation integration
+proof (фактические журналы) + ЯВНАЯ failure-semantics
+run(batch)-post-pass (E §5.7.1/§5.7.2/§5.7.3). Группы E/F/G/H
+остаются НЕ РЕАЛИЗОВАННЫМИ: настоящая фаза — документация.
 
 ---
 
@@ -106,7 +131,13 @@ VirtualExecutionEngine(*, policy: PositionOperationPolicy,
   .confirm_fill_applied(fill_sha256, transition, *, processing_timestamp=None) -> Mapping
   .on_reset(notice, *, processing_timestamp=None) -> Mapping          # ED-25
   .verify_reset_consistency(rid) -> Mapping
-  .recover(*, reset_state: Mapping | None = None) -> None             # R §7.3
+  .recover() -> None                                                  # R §7.3
+  # PHASE 1.7 (исправление 6.3): параметр `reset_state` УДАЛЁН из
+  # blueprint — не имел определённого источника/схемы/контракта;
+  # recover() восстанавливает РОВНО СОБСТВЕННЫЙ ExecutionJournal
+  # (ED-11; RECOVERY_ACK); VPM RESET сверяется ТОЛЬКО через
+  # определённые публичные API и протоколы (R §5-§7); внешний
+  # источник состояния НЕ вводится (ED-11/ED-31 — РАТИФИЦИРОВАНЫ PHASE 1.7)
   .pending_orders(rid=None) -> tuple
   .order_for(rid, decision_sha256) -> VirtualOrder | None
   .journal -> ExecutionJournal
@@ -172,12 +203,12 @@ PriceEvidenceUnavailable / BarEvidence (frozen Mapping; ED-23):
 
 | Гейт | Критерий | Блокирует |
 |---|---|---|
-| GATE-1 | Ратификация ED-1…ED-31 владельцем (профильные U-11…U-21 — до соответствующих групп) | все группы |
-| GATE-2 | TOBL-H5-1…9 пройдены (или singleton-run отвергнут и режим пересогласован) | группы E-H; при провале — BLOCKED-эскалация (U-2/B-2) |
+| GATE-1 | **PHASE 1.7: ВЫПОЛНЕН** — ED-1…ED-31 РАТИФИЦИРОВАНЫ владельцем (делегированное техническое решение от 2026-12-05; OWNER_DECISION_MATRIX §2/§3.7); профильные U-1/U-4…U-8/U-11…U-18/U-20/U-21 — RESOLVED; U-9/U-10 — DEFERRED (ратифицировано) | все группы (гейт закрыт ратификацией; реализация всё равно не стартует до аудита PHASE 1.7 и прохождения TOBL-гейта) |
+| GATE-2 | TOBL-H5-1…9 пройдены **фактическим выполнением тестов** (PHASE 1.7: разделение на Pre-implementation proof — НЕ требует H7.5-движка/журнала — и Post-implementation integration proof — фактический EJ/PJ/fill-before-advance/RESET/recovery/равенство; ни один TOBL не помечается PASSED без реального выполнения; singleton-run equivalence остаётся жёстким гейтом при использовании этого режима; run(batch)-post-pass — альтернативный вариант с ЯВНОЙ failure-semantics E §5.7.3, НЕ автоматически доказанный) (или singleton-run отвергнут и режим пересогласован) | группы E-H; при провале — BLOCKED-эскалация (U-2/B-2) |
 | GATE-3 | Согласование с VPM: все apply-сценарии FILL-режима не создают ни одного нового VPM-исхода вне принятого контракта (дифф журналов VPM == ожидаемым) | G |
-| GATE-4 | Полное ядро/реестры без I/O (AST-гейты); PositionStateSource/провайдер без приватных имён | все |
-| GATE-5 | Сценарии 1-26 ARCHITECTURE §12 (PHASE 1.1) + §12.4 (PHASE 1.2) + §12.5 (PHASE 1.3/1.4, 28 случаев) + §12.6 (PHASE 1.5, 11 случаев: сц.29-39) + §12.7 (PHASE 1.6, 11 случаев: сц.40-50 — E2/E4 раздельная авторизация/смешанная сессия) — побитовое соответствие ожиданиям; K2a-сценарии (18-24) — РОВНО по §6.7; API-сценарии §12.6 — verify_continuity() всего журнала/verify_record(record)/границы сессии §3.3.1; E2/E4-сценарии §12.7 — РОВНО по §3.3.1 (двенадцать шагов) | H |
-| GATE-6 | Кросс-журнальные согласования: EXG-1…EXG-6 идемпотентны; никаких молчаливых «починок»; Outcome-протокол ED-25 инвариантен (INV-15); PHASE 1.4: K2a-ack ТОЛЬКО после РОВНО ОДНОГО глобального vpm.recover() + перепроверки (INV-21/INV-22); ни одного per-order/«профилактического» VPM-прохода; PHASE 1.5: recovery-сессия — РОВНО по девяти шагам §3.3.1 (остановка доставки; завершение только после допустимого исхода каждого незавершённого ордера; возобновление доставки только проверенных экземпляров; повтор в незавершённой сессии — негатив); **PHASE 1.6: сессия — РОВНО по ДВЕНАДЦАТИ шагам §3.3.1 (проход авторизован РОВНО E2; при отсутствии E2 проход не выполняется ни при каких E4 — негатив; E4 остаётся EXECUTION_BLOCKED независимо от E2-запущенного технического replay; RECOVERED ≠ доказательство согласованности экземпляров; негатив: fill_applied/fill_voided для E4-ордера из глобального RECOVERED)** | F-H |
+| GATE-4 | Полное ядро/реестры без I/O (AST-гейты); PositionStateSource/провайдер без приватных имён; **PHASE 1.7: AST-гейт импортов сверяется с РАСШИРЕННЫМ whitelist (BOUNDARIES §1.2 — вкл. `PositionTransition`)** | все |
+| GATE-5 | Сценарии 1-26 ARCHITECTURE §12 (PHASE 1.1) + §12.4 (PHASE 1.2) + §12.5 (PHASE 1.3/1.4, 28 случаев) + §12.6 (PHASE 1.5, 11 случаев: сц.29-39) + §12.7 (PHASE 1.6, 11 случаев: сц.40-50 — E2/E4 раздельная авторизация/смешанная сессия) — побитовое соответствие ожиданиям; K2a-сценарии (18-24) — РОВНО по §6.7; API-сценарии §12.6 — verify_continuity() всего журнала/verify_record(record)/границы сессии §3.3.1; E2/E4-сценарии §12.7 — РОВНО по §3.3.1 (двенадцать шагов); **PHASE 1.7: кардинальность сессии — МАКСИМУМ ОДИН VPM-проход (РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2) + EXG per-rid результаты §4.1** | H |
+| GATE-6 | Кросс-журнальные согласования: EXG-1…EXG-6 идемпотентны; никаких молчаливых «починок»; Outcome-протокол ED-25 инвариантен (INV-15); PHASE 1.4: K2a-ack ТОЛЬКО после РОВНО ОДНОГО глобального vpm.recover() + перепроверки (INV-21/INV-22); ни одного per-order/«профилактического» VPM-прохода; PHASE 1.5: recovery-сессия — РОВНО по девяти шагам §3.3.1 (остановка доставки; завершение только после допустимого исхода каждого незавершённого ордера; возобновление доставки только проверенных экземпляров; повтор в незавершённой сессии — негатив); PHASE 1.6: сессия — РОВНО по ДВЕНАДЦАТИ шагам §3.3.1 (проход авторизован РОВНО E2; при отсутствии E2 проход не выполняется ни при каких E4 — негатив; E4 остаётся EXECUTION_BLOCKED независимо от E2-запущенного технического replay; RECOVERED ≠ доказательство согласованности экземпляров; негатив: fill_applied/fill_voided для E4-ордера из глобального RECOVERED); **PHASE 1.7 (исправления 6.1/6.2): кардинальность — МАКСИМУМ ОДИН глобальный VPM-проход на сессию (РОВНО ОДИН при ≥1 E2; РОВНО НОЛЬ при отсутствии E2 независимо от E4; per-ордерный — негатив); per-rid EXG-результаты (EXG_RID_PASSED/EXG_RID_FAILED) фиксируются для КАЖДОГО затронутого rid; общий результат сессии SESSION_PASSED/SESSION_FAILED по §4.1; негатив: возобновление доставки экземпляра без его EXG_RID_PASSED; негатив: трактовка глобального RECOVERED как доказательства согласованности всех rid** | F-H |
 | GATE-7 | RESET: ни один old-epoch филл не применён после RESET (негативная серия); ни один VOIDED без СОВМЕСТНОГО Outcome-верификации (реестры И PJ — §6.2; PHASE 1.3); никакое безусловное VOIDED FILLED-ордеров (R §5.3; INV-18); окно RESET-пути M6a → Outcome 3 по умолчанию (ED-29) | G |
 | GATE-8 | Манифесты поставки пересчитаны; защита принятых файлов подтверждена diff-сверкой | каждая группа |
 
@@ -185,22 +216,26 @@ PriceEvidenceUnavailable / BarEvidence (frozen Mapping; ED-23):
 
 | Зависимость/блокер | Тип | Статус |
 |---|---|---|
-| Ратификация ED-1…ED-31 | блокер-старт | UNRESOLVED (U-1; профильные U-11…U-21) |
-| Recovery API precision + границы recovery-сессии (ED-31; PHASE 1.5) | блокер-групп F/G | UNRESOLVED (U-21; ED-31 [ПРЕДЛОЖЕНИЕ]; [ФАКТ]-основа verify-функций journal.py:161-195 пере-верифицирована на 102c9c39…) |
-| H5 singleton-run доказательства (TOBL-H5-1…9) | блокер-групп E-H | UNRESOLVED (U-2/U-16; гипотеза §5 E-документа; провал → B-2 BLOCKED) |
-| Окно исполнения (ED-27) | блокер-групп E | UNRESOLVED (U-17) |
-| PositionView handoff (ED-21) | блокер-групп E | UNRESOLVED (U-11) |
-| Recovery input-resolution (ED-22) | блокер-групп F | UNRESOLVED (U-12) |
-| RESET/K2 Outcome-протокол (ED-25) | блокер-групп G | UNRESOLVED (U-15) |
-| K2a-реконструкция ДО ack (ED-30) | блокер-групп F | UNRESOLVED (U-20); до ратификации НИ ОДНОГО ack в E2 (INV-21 — норма проекта с Outcome 3-фоллбэком) |
-| M6a recover()-альтернатива (ED-29 дополнен; TOBL-R1(b)) | опциональная альтернатива группы G | UNRESOLVED (U-19); умолчание Outcome 3 действует без ратификации |
-| BarEvidence (ED-23) / price-time (ED-24) | блокер-групп E | UNRESOLVED (U-13/U-14) |
-| Композиционный контракт мульти-инструментальности (ED-28) | блокер-групп E (мульти-инструментальные негативы) | UNRESOLVED (U-18); мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО] (Outcome B) |
-| Окно append-before-state RESET-пути VPM (ED-29) | блокер-групп G | UNRESOLVED (U-19); по умолчанию Outcome 3 действует без ратификации |
-| Принятые публичные API (VPM/Reader/Risk/Interpreter/validators) | готово [ФАКТ] | базлайн `9045939…` |
-| H7.4-фаза активации EXECUTION | отложенная зависимость (после приёмки H.7.5) | U-8 |
+| Ратификация ED-1…ED-31 | блокер-старт | **RESOLVED (PHASE 1.7)** — ратифицированы делегированным техническим решением владельца от 2026-12-05 (U-1 закрыт; профильные U-11…U-18/U-20/U-21 RESOLVED) |
+| Recovery API precision + границы recovery-сессии (ED-31; PHASE 1.5/1.6) | блокер-групп F/G | **RESOLVED (PHASE 1.7)** (U-21; ED-31 ратифицирован; [ФАКТ]-основа verify-функций journal.py:161-195) |
+| H5 singleton-run доказательства (TOBL-H5-1…9) | блокер-групп E-H | **UNRESOLVED (U-2)** — PHASE 1.7: гейт пере-собран (Pre-implementation proof без H7.5-движка + Post-implementation integration proof); тесты фактически НЕ выполнялись; ни один TOBL не PASSED; провал → B-2 BLOCKED |
+| Окно исполнения (ED-27) | блокер-групп E | **RESOLVED (PHASE 1.7)** (U-17) |
+| PositionView handoff (ED-21) | блокер-групп E | **RESOLVED (PHASE 1.7)** (U-11) |
+| Recovery input-resolution (ED-22) | блокер-групп F | **RESOLVED (PHASE 1.7)** (U-12) |
+| RESET/K2 Outcome-протокол (ED-25) | блокер-групп G | **RESOLVED (PHASE 1.7)** (U-15) |
+| K2a-реконструкция ДО ack (ED-30) | блокер-групп F | **RESOLVED (PHASE 1.7)** (U-20); INV-21 — действующая норма |
+| M6a recover()-альтернатива (ED-29 дополнен; TOBL-R1(b)) | опциональная альтернатива группы G | **DEFERRED за пределы v1 (PHASE 1.7)** — ED-29 ратифицирован в редакции умолчания: Outcome 3 — единственное поведение v1; ни re-delivery (TOBL-R1(a)), ни reconstruction (TOBL-R1(b)) НЕ разрешены в v1 (U-19 закрыт) |
+| BarEvidence (ED-23) / price-time (ED-24) | блокер-групп E | **RESOLVED (PHASE 1.7)** (U-13/U-14: ратифицирован EVENT_TIME_ABSENT_DECLARED — price_time=None; time_policy=EVENT_TIME_ABSENT_DECLARED; price_policy_version фиксирует выбор) |
+| Композиционный контракт мульти-инструментальности (ED-28) | блокер-групп E (мульти-инструментальные негативы) | **RESOLVED (PHASE 1.7)** (U-18: один instrument_id на rid; мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО]; multi-slot selector DEFERRED (U-9); >1 открытых слотов → fail-closed POSITION_VIEW_AMBIGUOUS) |
+| Окно append-before-state RESET-пути VPM (ED-29) | блокер-групп G | **RESOLVED (PHASE 1.7)** (U-19: Outcome 3 — единственное поведение v1; альтернативы DEFERRED) |
+| Skip vs cancel не-accepted событий (ED-6/U-4) | параметр v1 | **RESOLVED (PHASE 1.7)** — skip подтверждён; причина ELIGIBLE_BAR_NOT_PROCESSED удалена из CANCELLATION_REASONS (неиспользуемая) |
+| Provider retries (ED-8/U-5) | параметр v1 | **RESOLVED (PHASE 1.7)** — НОЛЬ повторных вызовов provider; явный отказ → отмена; неожиданное исключение → execution_evaluation_error + fail-closed |
+| Приостановка H6 (ED-17/U-6) | параметр v1 | **RESOLVED (PHASE 1.7)** — уже созданные ордера продолжают действовать; новых нет; VPM advance по принятым событиям продолжается |
+| execution_enabled / ExecutionConfig (ED-18/U-7) | параметр v1 | **RESOLVED (PHASE 1.7)** — обязательное поле immutable ExecutionConfig от composition root; умолчание False; никаких env-переменных/Telegram toggles/скрытого разрешения; смена config identity при непустом EJ запрещена |
+| Wall-clock expiry pending-ордеров (U-10) | параметр v1 | **DEFERRED (PHASE 1.7)** — вне v1; никаких системных часов в ядре |
+| Принятые публичные API (VPM/Reader/Risk/Interpreter/validators) | готово [ФАКТ] | базлайн `9045939…` (дерево принятых файлов идентично на `9d7bcaf…`) |
+| H7.4-фаза активации EXECUTION | отложенная зависимость (после приёмки H.7.5) | **DEFERRED — отдельная будущая фаза (PHASE 1.7 U-8 ратифицировано как отложенное)** |
 | H7.6 персистентность | отложенная (durable restart) | вне v1 |
-| Будущие owner-решения U-4…U-10/U-9/U-10 | параметры v1 | до соответствующих групп |
 
 ## 6. Трассируемая матрица (требование → документ/раздел → будущие тесты)
 
@@ -296,3 +331,17 @@ E-T19; 17→UT-G §7.1; 18→UT-G §7.2/E-T21; 19→UT-G §6.2; 20→DC-6;
 | B — порядок сессии РОВНО двенадцать шагов | R §3.3.1 (пере-писан: определение/двенадцать шагов/запреты/повторный проход/прерванная сессия); ARCH §9/§12.6 сц.32/36/37 (шаг-ссылки обновлены)/§12.7 сц.40-41/48-50/§13 INV-22/§15; BOUNDARIES §2.1; E §3.3/E-T28; ROADMAP группа F/GATE-5/GATE-6; OWNER ED-31(B) (дополнен)/U-21/§3.6 | UT-F; E-T27(d)-(e)/E-T28; GATE-5/§12.7; GATE-6 | U-21 (группа F); INV-22 — норма проекта с Outcome 3-фоллбэком |
 | C — смешанная сессия E2+E4 и RECOVERED ≠ доказательство согласованности | R §3.3.1 шаги 8-10/§3.3 п.1/§6.2 E4/§6.5/§7.5/§9 п.14; ARCH §9/§12.7 сц.44-47/§15 (Три уровня авторизации восстановления); BOUNDARIES §2.1; E §9 E-T28; OWNER ED-29 (уточнён)/ED-30/U-19/U-20/§3.6 | UT-F/UT-G; E-T28; GATE-6 (негатив: fill_applied/fill_voided для E4-ордера из глобального RECOVERED); ARCH §12.7 сц.44-47 | ED-29 умолчание действует без ратификации (U-19); RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED [ФАКТ manager.py:274-279] |
 | D — кросс-документная согласованность | все семь документов пакета (базлайн-ссылки → d7056498…; все формулировки E2/E4/vpm.recover()/recovery session/ED-29/TOBL-R1/RECOVERED/EXECUTION_BLOCKED сверены; «детекция E2/E4» → «детекция E2» в нормативных местах); SHA256_MANIFEST | GATE-5/§8; SAFETY | — (согласованность, не ратификация) |
+
+### 6.8. Корректировки PHASE 1.7 (§6-§10 задания PHASE 1.7 — OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
+
+| Корректировка | Раздел(ы) пакета | Будущие тесты | Статус |
+|---|---|---|---|
+| A — ратификация ED-1…ED-31 | OWNER §2 (все ED РАТИФИЦИРОВАНЫ)/§3 (U-статусы)/§3.7; все документы (заголовки/статус-блоки) | — | ратификация владельца (делегированное техническое решение 2026-12-05); реализация по-прежнему не стартует до аудита |
+| B — U-4…U-10 | OWNER §3 (U-4…U-10)/§3.7; L §4 (удаление ELIGIBLE_BAR_NOT_PROCESSED); P §1.3 (ноль retries); E §7 (ED-17); ARCH §2 (execution_enabled U-7); ARCH §4.7.7/§14 (multi-slot U-9/U-10) | UT-E/UT-G/UT-H (план) | RESOLVED/DEFERRED согласно ТЗ |
+| C — recovery cardinality (6.1) | R §3.3 п.1/§3.3 п.3/§3.3.1 (определение/кардинальность)/§6.7 шаг 3/§2 K2a/§2.1 M3a2; B §2.1; ROADMAP GATE-5/6; ARCH §12.6 сц.32/§12.7 сц.40/48/§13 INV-22/§15 | UT-F; E-T26/E-T27/E-T28 (негативы кардинальности) | норма пакета (устранено противоречие «РОВНО ОДИН vs ноль») |
+| D — E2/E4 + EXG per-rid (6.2) | R §4.1 (новый — EXG_RID_PASSED/EXG_RID_FAILED; SESSION_PASSED/SESSION_FAILED)/§6.2 E4/§6.5/§7.4/§7.5/§9 п.14; ROADMAP GATE-6; ARCH §12.7/§15 (глоссарий) | UT-F; E-T28 (расширен: негативы per-rid/session результата) | норма пакета |
+| E — reset_state (6.3) | B §3 (blueprint recover() без параметра); ROADMAP §2.2; R §7.3-контекст | UT-F (API-сигнатура) | удалено; внешний источник состояния НЕ вводится |
+| F — PositionTransition import (6.4) | B §1.2/§2.1; ROADMAP §2.2/§6.8/GATE-4; OWNER ED-19 | AST-гейт (сверка whitelist) | добавлено (ED-19 расширен) |
+| G — PositionView/multi-slot (6.5) | B §5 F-A1; L §5 Slot-примечание; E §1.4/§6.2; ARCH §4.7.7/§7/§12.5 сц.4/§13 INV-19/§14/§15 | UT-H/UT-E (негативы multi-slot) | ED-21/ED-28 ратифицированы; U-9 DEFERRED |
+| H — H5 TOBL без круговой зависимости (§7 ТЗ) | E §5.7.1 (Pre-implementation proof)/§5.7.2 (Post-implementation integration proof)/§5.7.3 (failure-semantics run(batch)-post-pass); ROADMAP GATE-2/§5; B §7 | E-T11/E-T22/E-T23 (разделены на pre/post) | гейт пере-собран; ни один TOBL не PASSED без фактического выполнения |
+| I — финальная междокументная сверка (§8 ТЗ) | все 8 документов; SHA256_MANIFEST (базлайн → 9d7bcaf…) | GATE-5; кросс-док проверка поставки | согласованность; исторические блоки сохранены |

@@ -1,131 +1,177 @@
-# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.6: E2/E4 RECOVERY SESSION
-# CONSISTENCY) - SHA256_MANIFEST
+# SAMSUNG V4 - STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL
+# ARCHITECTURE CONSISTENCY) - SHA256_MANIFEST
 # Checksums of the delivered H7.5 Virtual Execution Engine architecture
-# correction package (DOCUMENTATION ONLY / ARCHITECTURE ONLY - zero code,
+# ratification package (DOCUMENTATION ONLY / ARCHITECTURE ONLY - zero code,
 # zero tests).
 # Baseline: repository cristal-hub/Samsung-V4-CORE, branch main,
-# commit d705649842191d187741479df2d9073abca2784a (= owner integration of
-# the H7.5 PHASE 1.5 package; parent 102c9c39659b5a9c197fd68e402587b7babbefc5
-# = owner integration of PHASE 1.4; grandparent
-# 31b9932abf5e1eac323bdcef4d5aef84d8179340 = owner integration of PHASE 1.3).
-# Diff 102c9c39..d7056498 = exactly the 8 files of the PHASE 1.5 package
+# commit 9d7bcaf5157138501e4fa41b1310ea340427e7fc (= owner integration of
+# the H7.5 PHASE 1.6 package; parent d705649842191d187741479df2d9073abca2784a
+# = owner integration of PHASE 1.5; grandparent
+# 102c9c39659b5a9c197fd68e402587b7babbefc5 = owner integration of PHASE 1.4).
+# Diff d7056498..9d7bcaf = exactly the 8 files of the PHASE 1.6 package
 # (seven documents + SHA256_MANIFEST); no accepted file changed, therefore
-# every [UPSTREAM FACT] citation remains valid at d7056498 (re-verified for
-# manager.py/journal.py: recover() at manager.py:1315-1373 (no arguments,
-# GLOBAL replay of the whole journal; PositionStateError -> _instances={}
-# + UNRECOVERED fail-closed at :1345-1348; success -> RECOVERED +
-# position_recovery_completed per rid at :1349-1373), recovery_status
-# property at manager.py:274-279 (docstring: RECOVERY_CONSISTENCY_PASSED/
-# UNPROVEN - external gate resolution by glue, NOT a VPM status; the
-# completion-record payload states "RECOVERED != RECOVERY_CONSISTENCY_
-# PASSED"), verify_record at journal.py:161-172, verify_continuity (NO
-# arguments, whole-journal record_index continuity) at journal.py:186-195,
-# all_records/journal_for at journal.py:125-134, append-before-state
-# windows at manager.py:995-1008/1058-1068 (apply) and :1263-1309 (RESET),
-# is_applied/transition_for at manager.py:1675-1695).
+# every [UPSTREAM FACT] citation remains valid at 9d7bcaf (re-verified for
+# manager.py/journal.py: recover() at manager.py:1315-1373 (def recover(self)
+# -> None: no arguments, GLOBAL replay of the whole journal;
+# PositionStateError -> _instances={} + UNRECOVERED fail-closed at
+# :1345-1348; success -> RECOVERED + position_recovery_completed per rid at
+# :1349-1373), recovery_status property at manager.py:274-279 (RECOVERED !=
+# RECOVERY_CONSISTENCY_PASSED), verify_record at journal.py:161-172,
+# verify_continuity (NO arguments, whole-journal record_index continuity) at
+# journal.py:186-195, all_records/journal_for at journal.py:125-134,
+# append-before-state windows at manager.py:995-1008/1058-1068 (apply) and
+# :1263-1309 (RESET), is_applied/transition_for at manager.py:1675-1695,
+# PositionTransition public type at virtual_position/model.py:362-363
+# (exported at virtual_position/__init__.py:130/151).
 # Entries: SHA-256 of every delivered document of THIS package EXCEPT this
 # manifest itself; repository-relative paths; no missing entries, no
-# duplicates. Files unchanged by PHASE 1.6 (EXECUTION_PRICE_POLICY.md) are
-# not delivered and not listed: their PHASE 1.3 hashes remain authoritative.
-# All package dates: 2026-12-05. Historical dates inside cited source
-# evidence and in the PHASE 1.1-1.5 history blocks are preserved verbatim.
-# PHASE 1.6 corrections covered by this package (defect fixed: PHASE 1.5
-# said in RECOVERY 3.3.1 step 5 "detection of E2/E4 triggers exactly one
-# global vpm.recover()" while RECOVERY 6.2 row E4 says "reconstruction is
-# NOT performed by default; the ED-29 alternative requires owner
-# ratification" - the two rules could not both be normative):
-#   A - Separate E2 and E4 authorization (RECOVERY 3.3 role/3 p.3/3 p.5(iv)/
-#       3.3.1 steps 6-7/10; 6.2 column legend "PERMITTED" and row E3 ("E2/E4
-#       detection" corrected to "E2 detection") and row E4; 6.5; 7.4; 7.5;
-#       9 item 14; ARCHITECTURE header/9/12.5 case 23/12.7/13 INV-22/15;
-#       BOUNDARIES 2.1 recover() row + "what H7.5 does NOT do"; ROADMAP
-#       group F/GATE-5/GATE-6; OWNER ED-29 refined/U-19; E header/E-T28):
-#       the trigger of the EXACTLY ONE global VirtualPositionManager.recover()
-#       of a recovery session is EXACTLY E2 detection; E4-only detection
-#       does NOT trigger the pass - E4 remains Outcome 3 EXECUTION_BLOCKED
-#       by default (ED-29); vpm.recover() reconstruction for E4 is a
-#       PROPOSED alternative (ED-29 + TOBL-R1(b)) requiring explicit owner
-#       ratification and TOBL-R1 evidence - NOT approved by implication and
-#       NOT activated by an E2-triggered global pass; no automatic RESET
-#       reconstruction, no automatic ResetNotice re-delivery, no automatic
-#       VOIDED/fill_applied/RESET completion on ambiguity; fill_applied for
-#       E2 only after the complete E2 protocol succeeds (6.7); any
-#       failure/ambiguity -> EXECUTION_BLOCKED; no repeat apply, no private
-#       mutation, no fabricated acknowledgement
-#   B - Recovery session algorithm rewritten unambiguously (RECOVERY 3.3.1
-#       re-written: EXACTLY TWELVE normative steps, extended from the nine
-#       steps of PHASE 1.5 with their content preserved): stop delivery ->
-#       ExecutionEngine.recover() (own EJ) -> collect the full set of
-#       unresolved FILLED-without-ack operations -> inspect the COMPLETE
-#       PositionJournal (public read; verify_continuity() of the whole
-#       journal + verify_record() of found records) and classify E1-E6 ->
-#       identify E2 and E4 SEPARATELY (different authorization) -> if at
-#       least one E2 exists, exactly one global vpm.recover() -> if no E2
-#       exists, NO VPM recovery even if E4 exists -> recheck all E2 evidence
-#       using public VPM APIs and verified PJ records -> resolve E2 orders
-#       only after their individual full recheck passes -> E4 stays
-#       EXECUTION_BLOCKED independently of whether a global E2-triggered
-#       replay occurred -> EXG gate (RECOVERY 4) -> finish/resume delivery
-#       only for explicitly eligible instances; repeated global pass only
-#       on NEW E2 evidence after a COMPLETED session or by explicit owner
-#       decision (E4-only new evidence does NOT authorize a pass);
-#       FORBIDDEN: per-order VPM recovery, preventive recovery without E2,
-#       recovery "just because E4 exists", interpreting a successful pass
-#       (RECOVERED) as authorization of E4 outcomes/completion of E4 RESET/
-#       proof of per-instance consistency, automatic retry, new session
-#       before the previous one finished or fail-closed, silently
-#       converting E4 into a resolved state; interrupted session ends
-#       fail-closed (delivery NOT resumed for affected instances)
-#   C - Mixed E2+E4 recovery session (RECOVERY 3.3.1 steps 5-10; ARCHITECTURE
-#       12.7 cases 44-47 + glossary "Three authorization levels of
-#       recovery"; BOUNDARIES 2.1; OWNER 3.6; E E-T28): the global pass is
-#       physically global [FACT manager.py:1315-1373] - an E2-triggered
-#       pass TECHNICALLY replays records associated with E4 instances too;
-#       this technical replay is NOT owner authorization to resolve E4:
-#       exactly three levels are distinguished - (i) GLOBAL TECHNICAL
-#       REPLAY, (ii) PER-INSTANCE RECOVERY AUTHORIZATION (authorized by E2
-#       detection; for E4 only by a ratified ED-29), (iii) PER-ORDER OUTCOME
-#       AUTHORIZATION (only after the order's own complete recheck per
-#       6.7/6.4); recovery_status == RECOVERED is a VPM status, NOT a
-#       consistency gate and NOT a proof that every runtime_instance_id is
-#       consistent [FACT manager.py:274-279 docstring + completion payload
-#       "RECOVERED != RECOVERY_CONSISTENCY_PASSED"]; EXG gate (RECOVERY 4)
-#       remains mandatory; NO E4 order receives fill_applied/fill_voided/
-#       a completed RESET outcome merely because the global pass returned
-#       RECOVERED; E4 instances do NOT resume event delivery until ED-29
-#       is explicitly ratified
-#   D - Cross-document consistency sweep of the seven documents: every
-#       normative wording about E2/E4/vpm.recover()/recovery session/
-#       ED-29/TOBL-R1/RECOVERED/EXECUTION_BLOCKED checked; "E2/E4
-#       detection" corrected to "E2 detection" in all normative places
-#       (historical PHASE 1.1-1.5 audit-history blocks preserved verbatim
-#       and explicitly superseded by PHASE 1.6 blocks); baseline references
-#       updated to d7056498; eleven mandatory PHASE 1.6 scenarios added
-#       (ARCHITECTURE 12.7, cases 40-50, required format: initial evidence /
-#       whether VPM recovery is allowed / global or per-order / permitted
-#       journal writes / final order-instance state / whether event delivery
-#       may resume); E-T28 added (EVENT_ORDERING 9); ROADMAP 6.7 traceability
-#       added; OWNER matrix extended with section 3.6 (ED-29 refined - not
-#       approved by implication, not activated by an E2-triggered pass;
-#       ED-31(B) extended to twelve steps; U-19/U-21 extended; no owner
-#       decision is presented as approved)
-# PHASE 1.1/1.2/1.3/1.4/1.5 corrections remain covered (ED-21..ED-31;
-# TOBL-H5-1..9; TOBL-R1(a)/(b); U-2/U-11..U-21) and preserved: INV-21 (a
-# matching PJ transition is by itself insufficient for fill_applied);
-# INV-22 (two distinct recovery APIs and ONE global VPM pass per recovery
-# session - the pass is now triggered EXACTLY by E2); K2a seven mandatory
-# steps before fill_applied (6.7 - step 2 exact API unchanged); M6a Outcome
-# 3 remains the safe default for E4 (ED-29); TOBL-R1(b) RESET reconstruction
-# via VPM recover remains an alternative requiring separate ratification;
-# H5 singleton-run equivalence remains an unverified hard gate; H7.6 owns
-# durable persistence; no protected components changed.
+# duplicates. ALL EIGHT package documents are delivered (EXECUTION_PRICE_
+# POLICY.md is changed by PHASE 1.7 and therefore included; its PHASE 1.3
+# hash is superseded). All files LF-terminated. All package dates:
+# 2026-12-05 (PHASE 1.7 package date). Historical dates inside cited source
+# evidence and in the PHASE 1.1-1.6 history blocks are preserved verbatim.
+# PHASE 1.7 corrections covered by this package (all ED-1..ED-31 are
+# OWNER-RATIFIED by the owner-delegated technical decision of 2026-12-05;
+# original IDs and traceability preserved; U-1/U-4..U-8/U-11..U-18/U-20/U-21
+# RESOLVED; U-9/U-10 DEFERRED (ratified as deferred); U-2 remains an OPEN
+# gate):
+#   Ratification - OWNER_DECISION_MATRIX section 2 retitled OWNER-RATIFIED;
+#       section 3 U-table statuses updated; new section 3.7 PHASE 1.7
+#       summary; every document header carries a PHASE 1.7 status block;
+#       historical PHASE 1.1-1.6 blocks preserved verbatim as history and
+#       explicitly superseded by PHASE 1.7 where they said "not ratified /
+#       OWNER DECISION REQUIRED / until ratification"
+#   U-4..U-10 - U-4: skip policy for non-accepted events confirmed; the
+#       unused cancellation reason ELIGIBLE_BAR_NOT_PROCESSED REMOVED from
+#       the closed dictionary CANCELLATION_REASONS (ARCHITECTURE 8.2
+#       dictionary; LIFECYCLE 1.2/4 - the reason had no trigger anywhere);
+#       U-5: ZERO provider retries (PRICE 1.3 rewritten: exactly one
+#       provider call per eligible event; explicit refusal -> order
+#       cancelled without fallback; unexpected provider exception ->
+#       execution_evaluation_error + fail-closed; no automatic retry);
+#       U-6: existing orders keep working during H6 suspension, no new
+#       orders, VPM advance continues (EVENT_ORDERING 7 rewritten;
+#       frozen-fill alternative withdrawn); U-7: execution_enabled is a
+#       mandatory field of the immutable ExecutionConfig passed by the
+#       composition root, default False, no environment variables /
+#       Telegram toggles / hidden runtime permission, config identity
+#       change with non-empty EJ forbidden (ARCHITECTURE 2); U-8: H7.4
+#       EXECUTION activation is a separate future phase (DEFERRED);
+#       U-9: multi-slot selector DEFERRED - more than one open slot ->
+#       fail-closed POSITION_VIEW_AMBIGUOUS, no arbitrary slot selection;
+#       U-10: wall-clock expiry/timeouts DEFERRED (no system clock in core)
+#   6.1 Recovery cardinality - the PHASE 1.6 contradiction between the
+#       session definition ("unit of cardinality of EXACTLY ONE global
+#       vpm.recover()") and steps 6-7 of RECOVERY 3.3.1 (pass forbidden
+#       without E2) resolved in ALL documents: session cardinality is
+#       AT MOST ONE global VPM recover; EXACTLY ONE pass IF at least one
+#       E2 is found; ZERO passes if no E2 exists INDEPENDENTLY of any E4;
+#       per-order VPM recovery FORBIDDEN (RECOVERY 3.3 item 1 / 3.3.1
+#       definition + forbidden list / 3.2 3-bis / 6.7 step 3 / 2 row K2a /
+#       2.1 row M3a2 / 3.3 item 3 / 10.2; BOUNDARIES 2.1 recover() row +
+#       "what H7.5 does NOT do"; ROADMAP GATE-5/GATE-6; ARCHITECTURE 9 /
+#       12.6 case 32 / 12.7 / 13 INV-22 / 15 glossary)
+#   6.2 E2/E4 and cross-journal gate - three levels separated (global EJ/PJ
+#       integrity; global technical VPM replay; per-instance and per-order
+#       outcome resolution); NEW RECOVERY section 4.1 defines per-rid EXG
+#       results (EXG_RID_PASSED / EXG_RID_FAILED) and the overall recovery
+#       session result (SESSION_PASSED / SESSION_FAILED): full-journal EJ/PJ
+#       integrity error or failed global VPM recover blocks ALL affected
+#       instances; after a successful global replay EVERY
+#       runtime_instance_id passes its own check; E2 may be resolved only
+#       after the complete K2a; E4 stays blocked INDEPENDENTLY of RECOVERED
+#       (no fill_applied/fill_voided/completed RESET outcome; incomplete
+#       order/fill state preserved; execution_blocked recorded with reason;
+#       delivery NOT resumed); independent instances resume only after
+#       their own full EXG confirmation; global journal integrity remains
+#       mandatory for ALL; global RECOVERED is NOT treated as proof that
+#       all rid are consistent; no new journal kinds introduced (N-20)
+#   6.3 reset_state removal - the parameter reset_state REMOVED from the
+#       public API blueprint recover(*, reset_state: Mapping | None = None)
+#       in BOUNDARIES 3 and ROADMAP 2.2 (the parameter had no defined
+#       source, schema or contract anywhere); H7.5 ExecutionEngine.recover()
+#       restores EXACTLY its own ExecutionJournal; VPM RESET is reconciled
+#       only through the defined public APIs and protocols (RECOVERY 5-7);
+#       no external state source is introduced
+#   6.4 PositionTransition import - PositionTransition ADDED to the allowed
+#       public types of virtual_position/ (BOUNDARIES 1.2 import whitelist;
+#       ED-19 extended: BOUNDARIES 2.1 already listed it, confirm_fill_
+#       applied takes this type, EVENT_ORDERING 3.3 verifies its anchors;
+#       AST gate of the future implementation cross-checked against the
+#       whitelist; public fact: virtual_position/model.py:362-363, export
+#       virtual_position/__init__.py:130/151)
+#   6.5 PositionView / multi-slot - ED-21 and ED-28 agreed and ratified:
+#       at most one open slot per rid; if position_view reports more than
+#       one open slot the engine does NOT pick an arbitrary slot - fail-
+#       closed POSITION_VIEW_AMBIGUOUS / EXECUTION_BLOCKED until
+#       intervention; multi-slot selector NOT implemented in v1 (U-9
+#       DEFERRED) (BOUNDARIES 2.1/5 F-A1; LIFECYCLE 5 slot note; EVENT_
+#       ORDERING 1.4 verdict row A / 6.2 item 2; ARCHITECTURE 4.7.7 /
+#       7 / 13 INV-19 / 14 / 15 glossary)
+#   7 H5 TOBL gate rebuilt WITHOUT circular dependency (EVENT_ORDERING 5.7
+#       restructured): 5.7.1 Pre-implementation proof (H5 dispatch order/
+#       outcomes; H3 state_version/execution_trace; H6 align/build_input/
+#       DecisionResult; existing downstream journals; RESET, delivery
+#       failure, multi-instance, partial-prefix cases; VPM fill-before-
+#       advance/cancel-before-advance window in an INDEPENDENT test harness
+#       on public APIs; does NOT require the H7.5 VirtualExecutionEngine or
+#       its ExecutionJournal - TOBL-H5-4 and TOBL-H5-9 re-scoped
+#       accordingly) and 5.7.2 Post-implementation integration proof
+#       (TOBL-PI-1..4: the actual H7.5 ExecutionJournal; the actual VPM
+#       PositionJournal; the actual fill-before-advance; the actual
+#       RESET/recovery; actual equality with expected results); NO TOBL is
+#       marked PASSED without actually executed tests; singleton-run
+#       equivalence remains a hard gate if that mode is used; on failure H5
+#       is not changed and no unconfirmed fallback is switched on
+#       automatically; run(batch)-post-pass may remain an alternative design
+#       option but is NOT automatically proven - its failure semantics are
+#       explicitly defined in 5.7.3 (H5 has already processed the entire
+#       batch before the downstream post-pass, so it CANNOT be claimed that
+#       H3 stopped at the glue error event); if the mandatory H5 gate fails,
+#       the FILL/integration groups stay BLOCKED pending a separate owner
+#       decision (ROADMAP GATE-2; BOUNDARIES 7; OWNER U-2/B-2)
+#   ED-24 ratified (EVENT_TIME_ABSENT_DECLARED) - ExecutionPrice.price_time
+#       = None; ExecutionPrice.time_policy = EVENT_TIME_ABSENT_DECLARED;
+#       RuntimeEvent.event_time remains the original event label and is NOT
+#       treated as bar-open time, bar-close time or actual execution time;
+#       constructing missing timestamps is FORBIDDEN; price_time and
+#       time_policy are part of the ExecutionPrice identity;
+#       price_policy_version fixes this choice (PRICE 2.3 table rows /
+#       7.2 rewritten as the ratified choice / 7.3 historical consequence
+#       withdrawn; ARCHITECTURE 12.1 case 25 / 12.4 cases 9-10)
+#   ED-29 ratified in the default reading - for E4 in v1 ONLY Outcome 3
+#       EXECUTION_BLOCKED: NEITHER a re-delivered ResetNotice NOR a RESET
+#       reconstruction via VPM recover is allowed; BOTH alternatives are
+#       DEFERRED beyond v1 (RECOVERY 6.2 row E4 / 6.5 / 7.4 / 7.5 verdict /
+#       9 item 14 / 2.1 row M6a; ARCHITECTURE 12.5 cases 25-26 / 12.7 case
+#       50 DEFERRED; LIFECYCLE 2.2; OWNER U-19)
+#   8 Full cross-document sweep of all 8 documents: ED-1..ED-31; U-1..U-21;
+#       EVENT_TIME_ABSENT_DECLARED; PositionTransition import; reset_state;
+#       recovery cardinality; E2/E4/RECOVERED/EXECUTION_BLOCKED; EXG
+#       per-rid; TOBL-H5-1..9 (+ TOBL-PI-1..4); ED-17 suspension;
+#       execution_enabled; multi-slot; cancellation reasons; H7.4/H7.6
+#       boundaries. Historical PHASE 1.1-1.6 descriptions preserved as
+#       history with explicit PHASE 1.7 supersession notes. NO TOBL test
+#       was actually executed - nothing is claimed as PASSED. No protected
+#       component changed.
+# PHASE 1.1/1.2/1.3/1.4/1.5/1.6 corrections remain covered (ED-21..ED-31;
+# TOBL-H5-1..9; TOBL-R1(a)/(b) - both now DEFERRED beyond v1; U-2/U-11..
+# U-21) and preserved: INV-21 (a matching PJ transition is by itself
+# insufficient for fill_applied); INV-22 (two distinct recovery APIs; VPM
+# pass cardinality now AT MOST ONE per session, EXACTLY ONE iff >=1 E2, ZERO
+# otherwise); K2a seven mandatory steps before fill_applied (6.7 - step 2
+# exact API unchanged); M6a Outcome 3 is the ONLY v1 behavior for E4
+# (ED-29 ratified default); H5 singleton-run equivalence remains an
+# unverified hard gate; H7.6 owns durable persistence; no protected
+# components changed.
 # Protected files (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1,
 # H7.4 packages) are NOT included in this archive: the package contains
-# ONLY the seven changed documents of the SAMSUNG_V4_STAGE_H7_5/ directory.
-ca74428d482037215bf7bbe04959c3718210a1de484139cc183871e09a93f206  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/ARCHITECTURE_H7_5.md
-5f6f776df102bcee23ca5a32b0db9eec8864731edfc7d28e9731847fd06cda9e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/BOUNDARIES_AND_DEPENDENCIES.md
-5cd48ae15a3b8d6e02842a4f733ea6315de19392de67fff69f7050077344ce7b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EVENT_ORDERING_AND_VPM_INTEGRATION.md
-a5a9051390861f84c98192f26263e71bed15c1958530881bea6ec6a178d236fe  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
-e0b819c334face00030a47e6bdc0cf9c09087e65909071393b5ff189779f5577  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
-ba28e88ba8d47120bb3afdf12a6c97515acd1258245f85b5be2bad99b212c4a0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/RECOVERY_AND_RESET_PROTOCOL.md
-9c09b7e243543c7f5ad44aa16b765fb13160595e33399d868ec21630552e255b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/VIRTUAL_ORDER_LIFECYCLE.md
+# ONLY the eight changed documents of the SAMSUNG_V4_STAGE_H7_5/ directory.
+844e800f1db4e5654a302f15cd336ca69211b89779ebad4c072ff5a941d46576  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/ARCHITECTURE_H7_5.md
+e577a0d31066d55e30a8a5a52ceb87c32b474e3133d373ab3c0925c866931cc6  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/BOUNDARIES_AND_DEPENDENCIES.md
+4fd1985dd22c340bcc340b215527b8219a28c8d821c60f92f814bc2f15a8bc9b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EVENT_ORDERING_AND_VPM_INTEGRATION.md
+27222f253f1c3eccc88440df457984f551abbf5b72c330648346dbfbc03baa15  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/EXECUTION_PRICE_POLICY.md
+5b86762f5113a44b687a087ba980e810abb7ee117f11f3a3b26caf7ac1ae83ec  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION_ROADMAP.md
+5569e73b0b1ca1b2fdecbcdf62d3de3ebce21455b067f613b29fb53fc1dbf832  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/OWNER_DECISION_MATRIX.md
+36397e7ace376eaac2f8d4b96aecfb255abcd0c4d6e907015c89c5d2e6daf1b7  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/RECOVERY_AND_RESET_PROTOCOL.md
+177a0671a34cb9cf35c2e3de5d3f6112ee0231365a5fa7839c67b65c77b1d1e4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/VIRTUAL_ORDER_LIFECYCLE.md

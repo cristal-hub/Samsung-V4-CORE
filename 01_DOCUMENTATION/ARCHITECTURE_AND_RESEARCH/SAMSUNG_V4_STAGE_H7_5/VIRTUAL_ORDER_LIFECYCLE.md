@@ -1,11 +1,11 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.6: E2/E4 RECOVERY SESSION CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
 # VIRTUAL_ORDER_LIFECYCLE — ЗАКРЫТЫЙ КОНЕЧНЫЙ АВТОМАТ ОРДЕРА/ФИЛЛА
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `d705649842191d187741479df2d9073abca2784a` (main; родитель
-`102c9c39…` — интеграция PHASE 1.5; дед `102c9c39…` → `d7056498…` =
-только 8 файлов пакета PHASE 1.5; все [ФАКТ] действительны без
-переинспекции; ключевые [ФАКТ] пере-верифицированы на `d7056498…`).
+**Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**База:** `9d7bcaf5157138501e4fa41b1310ea340427e7fc` (main; родитель
+`d7056498…` — интеграция PHASE 1.6; дед `d7056498…` → `9d7bcaf…` =
+только 8 файлов пакета PHASE 1.6; все [ФАКТ] действительны без
+переинспекции; ключевые [ФАКТ] пере-верифицированы на `9d7bcaf…`).
 **Статус:** [ПРЕДЛОЖЕНИЕ/PROPOSED ED-3/ED-4/ED-5] — ратификация в ТЗ
 реализации H.7.5. Предложенный в задании v1-автомат принят за основу БЕЗ
 добавления состояний: `PENDING → FILLED → APPLIED` или
@@ -79,6 +79,22 @@ RECOVERED» (§2.2 дополнен); (в) порядок recovery-сессии 
 ДВЕНАДЦАТЬ шагов (R §3.3.1, расширен из девяти PHASE 1.5). Все
 ссылки [ФАКТ] — по базлайну `d7056498…`.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
+**PHASE 1.7 (OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY):
+ED-1…ED-31 ратифицированы владельцем (делегированное техническое
+решение от 2026-12-05). Правки настоящего документа: (U-4/ED-6) —
+skip-политика для не-accepted событий РАТИФИЦИРОВАНА; неиспользуемая
+причина отмены ELIGIBLE_BAR_NOT_PROCESSED УДАЛЕНА из закрытого словаря
+CANCELLATION_REASONS (§1.2/§4/ARCH §8.2) — после согласования она нигде
+не нужна: словарь ещё не реализован, удаление до реализации N-20-
+совместимо; (ED-3/ED-4/ED-5/ED-20/ED-21/ED-23/ED-25/ED-27/ED-28) —
+ратифицированы (автомат/дедуп/кардинальность/pre-flight/handoff/окно/
+«один instrument_id на rid»: >1 открытых слотов → fail-closed
+POSITION_VIEW_AMBIGUOUS, произвольный слот НЕ выбирается, multi-slot
+selector не входит в v1 — U-9 DEFERRED); (ED-29) — Outcome 3 —
+ЕДИНСТВЕННОЕ поведение v1 для E4 (альтернативы re-delivery/reconstruction
+[ОТЛОЖЕНО/DEFERRED] за пределы v1); (ED-30/ED-31) — ратифицированы;
+кардинальность recovery-сессии — МАКСИМУМ ОДИН глобальный VPM-проход
+(РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4).
 
 ---
 
@@ -98,7 +114,7 @@ RECOVERED» (§2.2 дополнен); (в) порядок recovery-сессии 
 | Из | В | Условие | Журнальная запись | Статус |
 |---|---|---|---|---|
 | PENDING | FILLED | наступило ОКНО исполнения (ED-27: следующее accepted-событие после S): событие квалифицирует; provider дал валидные доказательства цены; pre-flight пройден (ED-20) | `fill_created` | разрешён |
-| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / EXECUTION_WINDOW_EXPIRED [ПРЕДЛОЖЕНИЕ ED-27; ТОЛЬКО при ОТКРЫТОМ окне — см. примечание §4 PHASE 1.3] / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID / ELIGIBLE_BAR_NOT_PROCESSED); все cancel-ветки выполняются ДО advance window-события. **PHASE 1.3:** УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ даёт перехода в CANCELLED — см. строку ниже | `order_cancelled` | разрешён |
+| PENDING | CANCELLED | причина из CANCELLATION_REASONS (RESET / EXECUTION_WINDOW_EXPIRED [РАТИФИЦИРОВАНО ED-27 — PHASE 1.7; ТОЛЬКО при ОТКРЫТОМ окне — см. примечание §4 PHASE 1.3] / PRICE_EVIDENCE_UNAVAILABLE / PRICE_EVIDENCE_INVALID; **PHASE 1.7 (U-4): причина ELIGIBLE_BAR_NOT_PROCESSED УДАЛЕНА из словаря — skip-политика ED-6 ратифицирована, причина не имеет триггера**); все cancel-ветки выполняются ДО advance window-события. **PHASE 1.3:** УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ даёт перехода в CANCELLED — см. строку ниже | `order_cancelled` | разрешён |
 | PENDING | PENDING (заморожен; БЕЗ перехода в CANCELLED) | УЖЕ ЗАКРЫТОЕ окно обнаружено при разрешении ордера (confirmed_watermark(rid) != (S_O.epoch, S_O.state_version_after)): нарушение INV-17b — дефект протокола, НЕ штатное истечение; НЕТ fill, НЕТ ретроспективной отмены; append execution_blocked + execution_protocol_violation; исполнение экземпляра блокируется до разрешения владельца; ордер остаётся PENDING (доказательства сохранены) | `execution_blocked`; `execution_protocol_violation` | разрешён (fail-closed; E §3.1 шаг 2.0-б; E §8; ARCHITECTURE §12.5 сц.7; INV-20) |
 | FILLED | APPLIED | vpm.apply() успешен (state-changing transition); якоря верифицированы | `fill_applied` | разрешён |
 | FILLED | * | любой иной переход | — | ЗАПРЕЩЁН (см. §1.3 — особый случай fill_voided) |
@@ -181,10 +197,12 @@ PENDING — невозможно (создание филла = переход �
   E4-ордера на основании глобального прохода recovery-сессии
   (recovery_status == RECOVERED — статус replay-механики VPM, НЕ
   авторизация исхода; RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED [ФАКТ
-  manager.py:274-279]): E4-ордера остаются EXECUTION_BLOCKED до
-  ратификации ED-29; E2-запущенный глобальный проход смешанной
+  manager.py:274-279]): E4-ордера остаются EXECUTION_BLOCKED —
+  **PHASE 1.7: ED-29 ратифицирован в редакции умолчания — Outcome 3 —
+  ЕДИНСТВЕННОЕ поведение v1 для E4; альтернативы re-delivery/reconstruction
+  [ОТЛОЖЕНО/DEFERRED] за пределы v1; E2-запущенный глобальный проход смешанной
   сессии технически replay-ит E4-записи БЕЗ авторизации разрешения
-  E4 (R §3.3.1 шаг 10; §6.2 строка E4).
+  E4 (R §3.3.1 шаг 10; §6.2 строка E4; §4.1 per-rid EXG)**.
   Matching PJ-переход — необходимое, но НЕ достаточное условие ack.
 * Согласование двух гарантий — протокол двух журналов
   (`RECOVERY_AND_RESET_PROTOCOL.md` §1/§4).
@@ -215,21 +233,29 @@ replay'ем (PD-13-зеркало).
 | EXECUTION_WINDOW_EXPIRED | **[ПРЕДЛОЖЕНИЕ ED-27; скоуп сужен PHASE 1.3]** следующее accepted-событие после S НЕ квалифицирует как допустимый бар ордера (не-бар / чужой инструмент / чужая эпоха) — отмена ДО advance этого события (INV-17a). **ТОЛЬКО при ОТКРЫТОМ окне** (confirmed_watermark(rid) == (S_O.epoch, S_O.state_version_after) РОВНО): УЖЕ ЗАКРЫТОЕ окно (confirmed != S-якоря) НЕ является этим (или любым другим) основанием отмены — это дефект протокола (нарушение INV-17b): НЕТ отмены, НЕТ fill → execution_blocked + execution_protocol_violation, ордер заморожен PENDING, владелец (E §3.1 шаг 2.0-б/§8; INV-20; ARCH §12.5 сц.6-7) | движок | order_cancelled (штатное истечение) / execution_blocked (закрытое окно) | E §1.3/§3.1; P §2.2/§4 |
 | PRICE_EVIDENCE_UNAVAILABLE | provider не дал доказательств цены на допустимом баре (отказ/отсутствие) | движок | order_cancelled | P §5; §6.5 задания |
 | PRICE_EVIDENCE_INVALID | доказательства не прошли pre-flight (структура/provenance/причинность/элигибильность) | движок | order_cancelled | P §4-§5 |
-| ELIGIBLE_BAR_NOT_PROCESSED | допустимый бар не дал accepted-якоря (не-accepted исход), и владелец ратифицировал политику отмены (см. ниже) | движок | order_cancelled | P §4; ED-6 |
+
+**PHASE 1.7 (U-4, ратифицировано): причина ELIGIBLE_BAR_NOT_PROCESSED
+УДАЛЕНА из закрытого словаря CANCELLATION_REASONS.** Основание:
+после ратификации skip-политики ED-6 не-accepted события пропускаются,
+не потребляют окно и не отменяют ордер — причина не имеет ни одного
+триггера ни в одном протоколе пакета (неиспользуемый элемент закрытого
+словаря удалён ДО реализации — N-20-совместимо: словарь ещё не
+реализован, никакая запись с этой причиной не существует и не может
+существовать в v1).
 
 Свободный текст в машиночитаемых полях запрещён (N-20 [ФАКТ]);
 расширение словаря — только решение владельца.
 
 Политика «skip vs cancel» для не-accepted событий допустимого бара:
-[ПРЕДЛОЖЕНИЕ ED-6] — не-accepted событие (H3_REJECTED /
+**[РАТИФИЦИРОВАНО ED-6/U-4 — PHASE 1.7]** — не-accepted событие (H3_REJECTED /
 NO_INSTANCE_FOR_KEY / NO_ACTIVE_TARGET / AMBIGUOUS_TARGET) НЕ
 является допустимым баром (нет якоря состояния — цена невозможна),
 НЕ двигает watermark VPM (нечего подтверждать — PD-20 [ФАКТ]) и
 ПОЭТОМУ НЕ потребляет окно исполнения и НЕ триггерит отмену:
 следующее accepted-событие разрешает ордер (fill при квалификации,
 EXECUTION_WINDOW_EXPIRED-отмена при не-квалификации — ED-27).
-Вариант «отмена при первом же не-accepted баре» — альтернатива для
-владельца (ED-6); v1-рекомендация — skip (см. P §3.3).
+Альтернатива «отмена при первом же не-accepted баре» — СНЯТА
+ратификацией: skip — ЕДИНСТВЕННАЯ политика v1 (см. P §3.3).
 
 ## 5. Кардинальность v1 и её обоснование (ED-5)
 
@@ -289,18 +315,24 @@ Constraints (§6.3 задания):
   Это документированное различие журналов, а не потеря информации
   (ARCHITECTURE §12 сценарии 3/4; OWNER_DECISION_MATRIX ED-5).
 
-Slot-примечание (уточнено PHASE 1.3): DC-5 не несёт definition_sha256/
+Slot-примечание (уточнено PHASE 1.3; PHASE 1.7 — ED-21/ED-28 ратифицированы, U-9 DEFERRED): DC-5 не несёт definition_sha256/
 profile_hash [ФАКТ model.py:173-177] — точный 4-составной slot-ключ VPM
 [ФАКТ manager.py:228-260; DC-5 field list] движку невидим. Для v1
 эквивалент (rid) достаточен: при «≤1 outstanding на rid» и
-композиционном контракте ED-28 (один инструмент на rid [ПРЕДЛОЖЕНИЕ;
-ВОПРОС ВЛАДЕЛЬЦУ]) H.5 dispatch адресует РОВНО один активный слот на
+композиционном контракте ED-28 (один инструмент на rid
+**[РАТИФИЦИРОВАНО PHASE 1.7]**; мульти-инструментальный FILL в одном rid —
+[ЗАПРЕЩЁН]) H.5 dispatch адресует РОВНО один активный слот на
 rid [ФАКТ manager.py:1745-1748 «>1 открытых слотов — v1 view требует
-селектор»; позиция FLAT/единственный OPEN]. МУЛЬТИ-ИНСТРУМЕНТАЛЬНЫЙ
-FILL в рамках одного rid — [БЛОКИРОВАНО] при неизменяемом
+селектор»; позиция FLAT/единственный OPEN]. **PHASE 1.7 (6.5): при
+>1 открытых слотах движок НЕ выбирает произвольный слот — отказ
+POSITION_VIEW_AMBIGUOUS → order_not_created/EXECUTION_BLOCKED до
+вмешательства владельца; multi-slot selector НЕ реализуется в v1
+(U-9 DEFERRED).** МУЛЬТИ-ИНСТРУМЕНТАЛЬНЫЙ
+FILL в рамках одного rid — [ЗАПРЕЩЁН] при неизменяемом
 watermark-контракте (watermark — один на rid; слоты ≠ watermark'ы —
 E §1.4/§6.2); мульти-слотовость и мульти-инструментальность —
-отдельные решения владельца (вне v1; OPEN-7; ED-28).
+отдельные решения владельца (вне v1; OPEN-7; ED-28 ратифицирован —
+композиция rid).
 
 ## 6. Pre-flight: условия перехода PENDING→FILLED (ED-20)
 

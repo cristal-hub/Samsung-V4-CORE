@@ -1,11 +1,10 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.6: E2/E4 RECOVERY SESSION CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
 # OWNER_DECISION_MATRIX — МАТРИЦА РЕШЕНИЙ ВЛАДЕЛЬЦА H.7.5 (НАСЛЕДОВАННЫЕ + ED-1…ED-31)
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `d705649842191d187741479df2d9073abca2784a` (main; родитель
-`102c9c39…` — интеграция PHASE 1.5; дед `102c9c39…` → `d7056498…` =
-только 8 файлов пакета PHASE 1.5; ключевые [ФАКТ] пере-верифицированы
-на `d7056498…`).
+**Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**База:** `9d7bcaf5157138501e4fa41b1310ea340427e7fc` (main; родитель
+`d7056498…` — интеграция PHASE 1.6; дед `d7056498…` → `9d7bcaf…` =
+только 8 файлов пакета PHASE 1.6).
 **Правила:** §1 — ТОЛЬКО унаследованные РАТИФИЦИРОВАННЫЕ/принятые
 решения с точными источниками (не переоткрываются). §2 — НОВЫЕ
 предложения H.7.5 (ED-x), КАЖДОЕ со статусом PROPOSED: НИ ОДНО не
@@ -110,6 +109,52 @@ manager.py:274-279]); (в) **CORRECTION C — смешанная сессия E2
 RESET-исход «потому что проход вернул RECOVERED»; U-19/U-21
 дополнены; НИ ОДНОГО нового ED не введено (ни одно решение владельца
 не подаётся как одобренное; §3.6 — сводка PHASE 1.6).
+**PHASE 1.7 (OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY):
+РАТИФИКАЦИЯ.** Все ED-1…ED-31 РАТИФИЦИРОВАНЫ владельцем по
+делегированному владельцем техническому решению от 2026-12-05:
+исходные ID, формулировки и трассируемость СОХРАНЕНЫ; §2 пере-озаглавлен
+(«OWNER-RATIFIED»); исторические формулировки «PROPOSED/не ратифицировано»
+в тексте разделов и в блоках истории PHASE 1.1–1.6 сохранены как история
+и superseded настоящей фазой. Ратифицированные содержания ключевых ED:
+ED-6/ED-27 — окно исполнения и skip-политика; ED-7 — NEXT_BAR_OPEN
+(строго `bar["open"]` следующего квалифицирующего accepted BAR_CLOSED;
+price_source_policy=LATER_EVENT); ED-8 + U-5 — РОВНО ОДИН вызов price
+provider на допустимое событие, повторные попытки ЗАПРЕЩЕНЫ, явный
+отказ → отмена без fallback, неожиданное исключение →
+execution_evaluation_error + fail-closed; ED-19 расширен —
+`PositionTransition` добавлен в импорт-белый список (публичный метод
+confirm_fill_applied принимает этот тип; BOUNDARIES §2.1/§3);
+ED-21/ED-28 — позиционный handoff и «один instrument_id на rid»
+(мульти-инструментальный FILL в одном rid запрещён; multi-slot
+selector не входит в v1; >1 открытых слотов → fail-closed
+POSITION_VIEW_AMBIGUOUS); ED-24/U-14 — выбран EVENT_TIME_ABSENT_DECLARED:
+`ExecutionPrice.price_time = None`, `time_policy =
+EVENT_TIME_ABSENT_DECLARED`, `RuntimeEvent.event_time` остаётся
+исходной меткой события и НЕ трактуется как время открытия/закрытия
+бара или фактического исполнения; конструирование отсутствующих меток
+ЗАПРЕЩЕНО; `price_time`/`time_policy` входят в identity ExecutionPrice;
+`price_policy_version` фиксирует выбор; ED-29 — для E4 в v1 действует
+РОВНО Outcome 3 EXECUTION_BLOCKED: НИ re-delivery ResetNotice, НИ
+реконструкция RESET через VPM recover НЕ разрешены; ОБЕ альтернативы
+отложены за пределы v1; E2-запущенный глобальный replay E4 НЕ
+разрешает; ED-30 — K2a: РОВНО семь шагов до fill_applied, включая
+обязательную публичную VPM-реконструкцию при E2 и последующую полную
+перепроверку; ED-31 — точный API PositionJournal и формальный протокол
+recovery-сессии Phase 1.6 (двенадцать шагов). Решения U-4…U-10 (§5
+задания PHASE 1.7): U-4 — skip для не-accepted события подтверждён,
+неиспользуемая причина отмены ELIGIBLE_BAR_NOT_PROCESSED УДАЛЕНА из
+CANCELLATION_REASONS; U-5 — НОЛЬ повторных вызовов provider; U-6 —
+существующие ордера продолжают действовать во время H6 suspension,
+новые не создаются; U-7 — execution_enabled — обязательное поле
+immutable ExecutionConfig, передаваемой composition root, умолчание
+False, никаких environment variables/Telegram toggles/скрытого
+runtime-разрешения, смена config identity при непустом EJ запрещена;
+U-8 — H7.4 EXECUTION activation — отдельная будущая фаза; U-9 —
+multi-slot selector — DEFERRED (>1 открытых слотов → fail-closed,
+не произвольный выбор); U-10 — wall-clock expiry/timeouts pending —
+DEFERRED (никаких системных часов в ядре). Статусы U — §3 (обновлены).
+Финальная междокументная сверка §8 задания — выполнена (все 8
+документов; SHA256_MANIFEST пересчитан на базлайне `9d7bcaf…`).
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 
 ---
@@ -163,7 +208,15 @@ RESET-исход «потому что проход вернул RECOVERED»; U-
 | Требование к журналу H.7.5 | per-record record_sha256 + digest()/digest_for() как условие приёмки источника | [ФАКТ — зафиксировано в H7.4] | `DOWNSTREAM_INTEGRATION.md` §4 п.2 |
 | Открытый вопрос №8 (H7.4 §3) | требования per-record identity к журналу EXECUTION | ОТКРЫТ (для будущей фазы H7.4) | там же §3 |
 
-## 2. Предложения H.7.5 (ED-1…ED-31 — PROPOSED)
+## 2. Ратифицированные предложения H.7.5 (ED-1…ED-31 — OWNER-RATIFIED, PHASE 1.7)
+
+**Статус (PHASE 1.7):** КАЖДАЯ строка таблицы ниже — РАТИФИЦИРОВАНО
+владельцем (делегированное техническое решение от 2026-12-05);
+исходные ID/формулировки/трассируемость сохранены; колонки
+«Рекомендация/Последствия/Риск/Зависимости» сохранены как
+ратифицированную аргументацию. Исторический заголовок «Предложения
+H.7.5 (ED-1…ED-31 — PROPOSED)» и формулировки «принять/ратифицировать»
+внутри строк читаются как история процесса предложения (PHASE 1–1.6).
 
 | ID | Вопрос | Рекомендация | Последствия при принятии | Риск при отклонении | Зависимости |
 |---|---|---|---|---|---|
@@ -203,35 +256,52 @@ RESET-исход «потому что проход вернул RECOVERED»; U-
 
 | # | Позиция | Статус | Кто решает / когда |
 |---|---|---|---|
-| U-1 | Ратификация ED-1…ED-31 (РОВНО этот список — prerequisite ТЗ реализации H.7.5; PHASE 1.4: расширен с ED-1…ED-29 на ED-30; ED-29 дополнен; PHASE 1.5: расширен на ED-31) | UNRESOLVED | владелец, до ТЗ реализации |
-| U-2 | TOBL-H5-1…9 (эквивалентность singleton-run, вкл. PHASE 1.1 частичная доставка/replay и PHASE 1.2 окно ED-27) — гипотеза НЕ доказана | UNRESOLVED → при провале любого обязательства БЛОКИРУЕТ реализацию ([BLOCKED]) | доказывается интеграционными тестами группы E-T11/E-T22/E-T23 до старта остальных групп |
+| U-1 | Ратификация ED-1…ED-31 (РОВНО этот список — prerequisite ТЗ реализации H.7.5; PHASE 1.4: расширен с ED-1…ED-29 на ED-30; ED-29 дополнен; PHASE 1.5: расширен на ED-31) | **RESOLVED (PHASE 1.7)** — ED-1…ED-31 ратифицированы делегированным техническим решением владельца от 2026-12-05 (§0 PHASE 1.7-блок; §2 OWNER-RATIFIED) | — (закрыто ратификацией; реализация стартует отдельным ТЗ ПОСЛЕ аудита PHASE 1.7) |
+| U-2 | TOBL-H5-1…9 (эквивалентность singleton-run, вкл. PHASE 1.1 частичная доставка/replay и PHASE 1.2 окно ED-27) — гипотеза НЕ доказана | **UNRESOLVED — гейт остаётся ОТКРЫТЫМ (PHASE 1.7):** TOBL-H5-1…9 фактически НЕ выполнялись; гейт пере-собран без круговой зависимости — Pre-implementation proof (E §5.7.1; НЕ требует H7.5-движка/журнала) + Post-implementation integration proof (E §5.7.2; фактический EJ/PJ); ни один TOBL не помечается PASSED без реального выполнения тестов | доказывается интеграционными тестами группы E-T11/E-T22/E-T23 до старта остальных групп |
 | U-3 | price_time-вариант (ED-7) | ЗАМЕНЁН U-14 (PHASE 1.1: расширенная постановка — семантика метки + вариант; ED-24) | см. U-14 |
-| U-4 | skip-vs-cancel для не-accepted допустимого бара (ED-6 альтернатива) | UNRESOLVED | владелец |
-| U-5 | in-bar provider retry (ED-8) | UNRESOLVED (операционная политика) | владелец |
-| U-6 | Политика приостановки ED-17 | UNRESOLVED | владелец |
-| U-7 | Источник и форма конфигурации прогона (где живёт execution_enabled в run-config владельца) | UNRESOLVED (владельческая run-config вне контрактов пакета) | владелец |
-| U-8 | Активация слоя EXECUTION H7.4 (перечень EXECUTION-якорей per-kind таблицы) | UNRESOLVED — будущая ОТДЕЛЬНАЯ фаза H7.4 (наследованный открытый вопрос №8 H7.4 §3) | владелец после приёмки H.7.5 |
-| U-9 | Мульти-слотовость (слот-селектор view) | UNRESOLVED — вне v1 [ФАКТ]; [DEFERRED] для позиционного handoff (ARCH §4.7.8) | владелец |
-| U-10 | Экспирация/тайм-аут pending-ордеров (нет wall-clock домена) | UNRESOLVED — вне v1 | владелец |
-| U-11 (PHASE 1.1) | Ратификация ED-21 (PositionView handoff + freshness + новые причины POSITION_VIEW_* в закрытом словаре) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E (pre-flight) BLOCKED до ратификации | владелец, до ТЗ |
-| U-12 (PHASE 1.1) | Ратификация ED-22 (recovery input-resolution: Option A основной + Option B верификация) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы F (recovery) BLOCKED до ратификации | владелец, до ТЗ |
-| U-13 (PHASE 1.1) | Ратификация ED-23 (BarEvidence handoff; смена signature price_for) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E BLOCKED до ратификации | владелец, до ТЗ |
-| U-14 (PHASE 1.1) | Price-time semantics (ED-24): выбор EVENT_TIME_PROVIDED vs EVENT_TIME_ABSENT_DECLARED И содержательная семантика метки (момент доступности / intra-bar open / иное) — [OWNER DECISION REQUIRED]; ни один вариант не активируется до решения; **PHASE 1.2:** ED-7 скоуплен, price_time более не дублируется в ED-7; явное последствие нератификации — P §7.3 (fill-фаза нереализуема) | UNRESOLVED (заменяет U-3) | владелец, до ТЗ группы E |
-| U-15 (PHASE 1.1) | Ратификация ED-25 (RESET/K2 три исхода + late-ack ветки + INV-15) — [OWNER DECISION REQUIRED]; PHASE 1.2: R §5.3 пере-формулирован в согласии с ED-25 (безусловное «FILLED old-epoch → VOIDED» снято; раздельные состояния; INV-18) | UNRESOLVED; реализация группы G (RESET) BLOCKED до ратификации | владелец, до ТЗ |
-| U-16 (PHASE 1.1) | Ратификация ED-26 (TOBL-расширение жёсткого гейта; PHASE 1.2: TOBL-H5-9) | UNRESOLVED (входит в U-2-периметр) | владелец, до группы H |
-| U-17 (PHASE 1.2) | Ратификация ED-27 (окно исполнения; новая причина EXECUTION_WINDOW_EXPIRED в закрытом словаре CANCELLATION_REASONS — N-20-расширение; инварианты INV-17a/17b; объявление [БЛОКИРОВАНО] отложенного исполнения) — [OWNER DECISION REQUIRED] | UNRESOLVED; реализация группы E (fill-фаза) BLOCKED до ратификации | владелец, до ТЗ |
+| U-4 | skip-vs-cancel для не-accepted допустимого бара (ED-6 альтернатива) | **RESOLVED (PHASE 1.7)** — skip-политика подтверждена: не-accepted события пропускаются, не потребляют окно и не отменяют ордер; неиспользуемая причина отмены ELIGIBLE_BAR_NOT_PROCESSED УДАЛЕНА из CANCELLATION_REASONS (L §4; ARCH §8.2) | — |
+| U-5 | in-bar provider retry (ED-8) | **RESOLVED (PHASE 1.7)** — НОЛЬ повторных вызовов provider: РОВНО ОДИН вызов на допустимое событие; явный отказ → отмена ордера без fallback; неожиданное исключение → execution_evaluation_error + fail-closed; автоматического retry нет (P §1.3; ED-8 ратифицирован) | — |
+| U-6 | Политика приостановки ED-17 | **RESOLVED (PHASE 1.7)** — ED-17 ратифицирован: приостановка H6 запрещает новые решения и новые ордера, но уже созданные ордера продолжают действовать; VPM advance по принятым событиям продолжается; приостановка H6 ≠ неактивный lifecycle H3 (E §7) | — |
+| U-7 | Источник и форма конфигурации прогона (где живёт execution_enabled в run-config владельца) | **RESOLVED (PHASE 1.7)** — execution_enabled — ОБЯЗАТЕЛЬНОЕ поле immutable ExecutionConfig, передаваемой composition root; умолчание False; НИКАКИХ environment variables, Telegram toggles или скрытого runtime-разрешения; смена config identity при непустом EJ ЗАПРЕЩЕНА (ARCH §2; ED-18 ратифицирован) | — |
+| U-8 | Активация слоя EXECUTION H7.4 (перечень EXECUTION-якорей per-kind таблицы) | **RESOLVED — DEFERRED (PHASE 1.7)** — H7.4 EXECUTION activation — отдельная будущая фаза ПОСЛЕ приёмки H.7.5 (ED-14 ратифицирован; наследованный открытый вопрос №8 H7.4 §3 остаётся для той будущей фазы) | владелец после приёмки H.7.5 |
+| U-9 | Мульти-слотовость (слот-селектор view) | **RESOLVED — DEFERRED (PHASE 1.7)** — multi-slot selector НЕ входит в v1 (ратифицировано как отложенное); >1 открытых слотов на rid → fail-closed POSITION_VIEW_AMBIGUOUS/EXECUTION_BLOCKED — движок НЕ выбирает произвольный слот (ED-28; ARCH §4.7.7; L §5 Slot-примечание) | — (вне v1) |
+| U-10 | Экспирация/тайм-аут pending-ордеров (нет wall-clock домена) | **RESOLVED — DEFERRED (PHASE 1.7)** — wall-clock expiry/тайм-ауты pending-ордеров вне v1 (ратифицировано как отложенное); никаких системных часов в ядре (N-20; PD-14-зеркало) | — (вне v1) |
+| U-11 (PHASE 1.1) | Ратификация ED-21 (PositionView handoff + freshness + новые причины POSITION_VIEW_* в закрытом словаре) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-21 ратифицирован; причины POSITION_VIEW_* ратифицированы в составе ED-21 (ARCH §4.7.7) | — |
+| U-12 (PHASE 1.1) | Ратификация ED-22 (recovery input-resolution: Option A основной + Option B верификация) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-22 ратифицирован | — |
+| U-13 (PHASE 1.1) | Ратификация ED-23 (BarEvidence handoff; смена signature price_for) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-23 ратифицирован | — |
+| U-14 (PHASE 1.1) | Price-time semantics (ED-24): выбор EVENT_TIME_PROVIDED vs EVENT_TIME_ABSENT_DECLARED И содержательная семантика метки (момент доступности / intra-bar open / иное) — [OWNER DECISION REQUIRED]; ни один вариант не активируется до решения; **PHASE 1.2:** ED-7 скоуплен, price_time более не дублируется в ED-7; явное последствие нератификации — P §7.3 (fill-фаза нереализуема) | **RESOLVED (PHASE 1.7)** — ратифицирован вариант EVENT_TIME_ABSENT_DECLARED: price_time = None; time_policy = EVENT_TIME_ABSENT_DECLARED; RuntimeEvent.event_time остаётся исходной меткой события (НЕ время открытия/закрытия бара/исполнения); конструирование отсутствующих меток ЗАПРЕЩЕНО; price_time/time_policy — в identity; price_policy_version фиксирует выбор (P §7); прежнее последствие нератификации (fill-фаза нереализуема) СНЯТО | — |
+| U-15 (PHASE 1.1) | Ратификация ED-25 (RESET/K2 три исхода + late-ack ветки + INV-15) — [OWNER DECISION REQUIRED]; PHASE 1.2: R §5.3 пере-формулирован в согласии с ED-25 (безусловное «FILLED old-epoch → VOIDED» снято; раздельные состояния; INV-18) | **RESOLVED (PHASE 1.7)** — ED-25 ратифицирован | — |
+| U-16 (PHASE 1.1) | Ратификация ED-26 (TOBL-расширение жёсткого гейта; PHASE 1.2: TOBL-H5-9) | **RESOLVED (PHASE 1.7)** — ED-26 ратифицирован; сами доказательства остаются в периметре U-2 (фактическое выполнение тестов) | — |
+| U-17 (PHASE 1.2) | Ратификация ED-27 (окно исполнения; новая причина EXECUTION_WINDOW_EXPIRED в закрытом словаре CANCELLATION_REASONS — N-20-расширение; инварианты INV-17a/17b; объявление [БЛОКИРОВАНО] отложенного исполнения) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-27 ратифицирован: исполнение только на следующем accepted-событии; не-квалифицирующее следующее accepted-событие → cancel-before-advance при открытом окне; уже закрытое окно — EXECUTION_BLOCKED, не ретроспективная отмена | — |
 | B-1 | Изменение принятых пакетов/контрактов под нужды H.7.5 | BLOCKED постоянно (§4 задания PHASE 1) | не запрашивается; все потребности закрыты glue/composition |
 | B-2 (PHASE 1.1) | Провал любого TOBL-H5-1…9 (singleton-run не эквивалентен run(batch); PHASE 1.2: +TOBL-H5-9 окно) | [BLOCKED] — эскалация владельцу; интеграция возвращается на run(batch)-базлайн; изменение H5 как «автоматическое решение» запрещено | владелец, при провале гейта |
-| U-18 (PHASE 1.3) | Ратификация ED-28 (композиционный/изоляционный контракт «один инструмент на runtime_instance_id» — Outcome A; мульти-инструментальный FILL в одном rid [БЛОКИРОВАНО] — Outcome B; Outcome C не существует) — [OWNER DECISION REQUIRED]; НЕ выбирается молча | UNRESOLVED; мульти-инструментальная поддержка неопределена до решения; протокол v1 читается в скоупе «один инструмент на rid» как [ПРЕДЛОЖЕНИЕ] | владелец, до ТЗ |
-| U-19 (PHASE 1.3; дополнен PHASE 1.4; уточнён PHASE 1.6) | Ратификация ED-29 (окно append-before-state RESET-пути VPM: Outcome 3 по умолчанию; ДВЕ опциональные альтернативы: (i) re-delivery + TOBL-R1(a); (ii) reconstruction публичным vpm.recover() + TOBL-R1(b) — PHASE 1.4) — [OWNER DECISION REQUIRED] | UNRESOLVED; по умолчанию Outcome 3 EXECUTION_BLOCKED действует без ратификации любой альтернативы; PHASE 1.6: E2-запущенный глобальный проход смешанной recovery-сессии НЕ активирует ED-29 и НЕ разрешает E4 — технический replay НЕ является ратификацией (R §3.3.1 шаг 10; ED-29 уточнён) | владелец, до ТЗ группы G |
-| U-20 (PHASE 1.4; уточнён PHASE 1.5) | Ратификация ED-30 (K2a-реконструкция ДО ack: РОВНО семи-шаговая последовательность R §6.7 — шаг 2 уточнён PHASE 1.5 точным API: verify_continuity() всего PJ без аргументов + verify_record(record) найденных записей; РОВНО ОДИН глобальный VPM-проход на recovery-сессию — R §3.3/§3.3.1; инварианты INV-21/INV-22; повторные проходы — только по новым доказательствам/решению владельца; прерванный проход → E6 → Outcome 3) — [OWNER DECISION REQUIRED] | UNRESOLVED; до ратификации НИ ОДНОГО ack fill_applied в состоянии E2 (INV-21 — норма проекта с Outcome 3-фоллбэком); реализация группы F BLOCKED до ратификации | владелец, до ТЗ группы F |
-| U-21 (PHASE 1.5; дополнен PHASE 1.6) | Ратификация ED-31 (Recovery API precision and session boundaries: (A) точная семантика verify_continuity()/verify_record(record) [ФАКТ journal.py:161-195]; нормативная последовательность PJ-инспекции R §6.7 шаг 2; семь шагов K2a сохранены; (B) формальное определение recovery-сессии R §3.3.1 — девять шагов/запреты/повтор только после завершённой сессии или по решению владельца; PHASE 1.6: порядок расширен до РОВНО ДВЕНАДЦАТИ шагов — раздельная авторизация E2/E4 (см. §3.6); (C) E1 при неудачном VPM-recovery — только при полном независимом PJ-доказательстве, дефект PJ → E6 → Outcome 3) — [OWNER DECISION REQUIRED] | UNRESOLVED; INV-21/INV-22 сохраняются как норма проекта с Outcome 3-фоллбэком; Outcome 3/E6 fail-closed поведение действует без ратификации | владелец, до ТЗ группы F |
+| U-18 (PHASE 1.3) | Ратификация ED-28 (композиционный/изоляционный контракт «один инструмент на runtime_instance_id» — Outcome A; мульти-инструментальный FILL в одном rid [БЛОКИРОВАНО] — Outcome B; Outcome C не существует) — [OWNER DECISION REQUIRED]; НЕ выбирается молча | **RESOLVED (PHASE 1.7)** — ED-28 ратифицирован: один instrument_id на rid; мульти-инструментальный FILL внутри одного rid ЗАПРЕЩЁН; multi-slot selector НЕ входит в v1; >1 открытых слотов → fail-closed POSITION_VIEW_AMBIGUOUS (U-9 DEFERRED) | — |
+| U-19 (PHASE 1.3; дополнен PHASE 1.4; уточнён PHASE 1.6) | Ратификация ED-29 (окно append-before-state RESET-пути VPM: Outcome 3 по умолчанию; ДВЕ опциональные альтернативы: (i) re-delivery + TOBL-R1(a); (ii) reconstruction публичным vpm.recover() + TOBL-R1(b) — PHASE 1.4) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-29 ратифицирован в редакции умолчания: для E4 в v1 действует РОВНО Outcome 3 EXECUTION_BLOCKED; НИ re-delivery ResetNotice (TOBL-R1(a)), НИ реконструкция RESET через VPM recover (TOBL-R1(b)) НЕ разрешены — ОБЕ альтернативы [ОТЛОЖЕНО/DEFERRED] за пределы v1; E2-запущенный глобальный replay E4 НЕ разрешает (R §6.2 E4/§7.4/§7.5/§4.1; ARCH §12.7 сц.50 — DEFERRED) | — |
+| U-20 (PHASE 1.4; уточнён PHASE 1.5) | Ратификация ED-30 (K2a-реконструкция ДО ack: РОВНО семи-шаговая последовательность R §6.7 — шаг 2 уточнён PHASE 1.5 точным API: verify_continuity() всего PJ без аргументов + verify_record(record) найденных записей; РОВНО ОДИН глобальный VPM-проход на recovery-сессию — R §3.3/§3.3.1; инварианты INV-21/INV-22; повторные проходы — только по новым доказательствам/решению владельца; прерванный проход → E6 → Outcome 3) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-30 ратифицирован: K2a — РОВНО семь шагов до fill_applied, включая обязательную публичную VPM-реконструкцию при E2 и последующую полную перепроверку; PHASE 1.7 уточнение кардинальности: МАКСИМУМ ОДИН проход на сессию (РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2) | — |
+| U-21 (PHASE 1.5; дополнен PHASE 1.6) | Ратификация ED-31 (Recovery API precision and session boundaries: (A) точная семантика verify_continuity()/verify_record(record) [ФАКТ journal.py:161-195]; нормативная последовательность PJ-инспекции R §6.7 шаг 2; семь шагов K2a сохранены; (B) формальное определение recovery-сессии R §3.3.1 — девять шагов/запреты/повтор только после завершённой сессии или по решению владельца; PHASE 1.6: порядок расширен до РОВНО ДВЕНАДЦАТИ шагов — раздельная авторизация E2/E4 (см. §3.6); (C) E1 при неудачном VPM-recovery — только при полном независимом PJ-доказательстве, дефект PJ → E6 → Outcome 3) — [OWNER DECISION REQUIRED] | **RESOLVED (PHASE 1.7)** — ED-31 ратифицирован: точный API PositionJournal и формальный протокол recovery-сессии Phase 1.6; PHASE 1.7: кардинальность сессии уточнена — МАКСИМУМ ОДИН глобальный VPM-проход; РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4 (R §3.3 п.1/§3.3.1); EXG дополнен per-rid результатами (R §4.1) | — |
 
-**Явное отсутствие выдуманных ратификаций:** ни один ED не помечен
-approved/accepted; ссылки на [ФАКТ] — только на фактически принятые
-документы базлайна `d7056498…` (дерево принятых файлов идентично
-`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…`/`31b9932…`/`102c9c39…`;
-diff `102c9c39…` → `d7056498…` = только 8 файлов пакета PHASE 1.5).
+**Явное отсутствие выдуманных ратификаций (историческая формулировка PHASE 1–1.6; PHASE 1.7: superseded —** ратификации ED-1…ED-31 в §0-блоке PHASE 1.7 выполнены владельцем по делегированному техническому решению от 2026-12-05 и отражены в статусах выше; исторические блоки PHASE 1.1–1.6 сохранены как история процесса без изменений**).**
+Ссылки на [ФАКТ] — только на фактически принятые
+документы базлайна (дерево принятых файлов идентично
+`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…`/`31b9932…`/`102c9c39…`/
+`d7056498…`/`9d7bcaf…`; diff `d7056498…` → `9d7bcaf…` = только 8 файлов
+пакета PHASE 1.6).
+
+### 3.7. Сводка позиций PHASE 1.7 (§6-§10 задания PHASE 1.7 — решения/блокеры)
+
+| Позиция PHASE 1.7 | Решение владельца | ED/U | Статус |
+|---|---|---|---|
+| Ратификация всех решений ED-1…ED-31 | Все ED-1…ED-31 — OWNER-RATIFIED по делегированному владельцем техническому решению от 2026-12-05; исходные ID и трассируемость сохранены | U-1 | RESOLVED |
+| Recovery cardinality (исправление 6.1) | МАКСИМУМ ОДИН глобальный VPM recover за recovery-сессию; РОВНО ОДИН проход при ≥1 E2; НОЛЬ проходов при отсутствии E2 независимо от E4; per-order VPM recovery ЗАПРЕЩЁН — во всех документах (R §3.3 п.1/§3.3.1/§6.7; B §2.1; ROADMAP GATE-5/6; ARCH INV-22/§15) | ED-30/ED-31; INV-22 | RESOLVED (норма) |
+| E2/E4 и cross-journal gate (исправление 6.2) | Три уровня разведены (глобальная целостность EJ/PJ; глобальный технический VPM replay; per-instance/per-order разрешение исхода); per-rid EXG-результаты (EXG_RID_PASSED/EXG_RID_FAILED) и общий результат сессии (SESSION_PASSED/SESSION_FAILED) — R §4.1; глобальный RECOVERED НЕ доказательство согласованности всех rid; E4 не получает fill_applied/fill_voided/завершённый RESET, не возобновляет доставку; независимые экземпляры возобновляются только после собственного EXG_RID_PASSED | ED-29/ED-30/ED-31 | RESOLVED (норма) |
+| reset_state (исправление 6.3) | Параметр `reset_state` удалён из API blueprint (B §3; ROADMAP §2.2); H7.5 recover() восстанавливает РОВНО собственный EJ; VPM RESET — только через определённые публичные API/протоколы | ED-11/ED-31 | RESOLVED (норма) |
+| PositionTransition import (исправление 6.4) | Добавлен в разрешённые публичные типы `virtual_position/` (B §1.2; ED-19 расширен); AST-гейт — сверка с whitelist | ED-19 | RESOLVED (норма) |
+| PositionView/multi-slot (исправление 6.5) | ED-21/ED-28 согласованы: ≤1 открытый слот на rid; при >1 — движок не выбирает произвольный; отказ POSITION_VIEW_AMBIGUOUS/EXECUTION_BLOCKED; multi-slot selector не в v1 | ED-21/ED-28; U-9 | RESOLVED; U-9 DEFERRED |
+| H5 TOBL без круговой зависимости (§7 ТЗ) | TOBL-H5-1…9 разделены: Pre-implementation proof (H5 dispatch/H3 state_version/H6 align/существующие downstream журналы/RESET/delivery failure/multi-instance/partial-prefix + окно VPM fill-before-advance в независимом harness на публичных API — БЕЗ H7.5-движка и его EJ) и Post-implementation integration proof (фактический EJ/PJ/fill-before-advance/RESET/recovery/равенство); ни один TOBL не PASSED без реального выполнения; singleton-run equivalence — жёсткий гейт при использовании; run(batch)-post-pass — альтернативный вариант, не автоматически доказанный, с ЯВНОЙ failure-semantics (E §5.7.3); при провале H5 не меняется, неподтверждённый fallback не включается; FILL/integration-группы BLOCKED до отдельного решения владельца | ED-16/ED-26; U-2/B-2 | гейт пере-собран; U-2 ОТКРЫТ |
+| U-4…U-10 | U-4 RESOLVED (skip; ELIGIBLE_BAR_NOT_PROCESSED удалена); U-5 RESOLVED (ноль retries); U-6 RESOLVED (ордера продолжают при suspension H6); U-7 RESOLVED (execution_enabled в immutable ExecutionConfig от composition root; default False; без env/Telegram; смена identity при непустом EJ запрещена); U-8 DEFERRED (активация EXECUTION H7.4 — отдельная фаза); U-9 DEFERRED (multi-slot selector); U-10 DEFERRED (wall-clock) | U-4…U-10 | RESOLVED/DEFERRED |
+| price_time | EVENT_TIME_ABSENT_DECLARED: price_time=None; time_policy=EVENT_TIME_ABSENT_DECLARED; event_time остаётся исходной меткой; без фабрикации меток; price_time/time_policy в identity; price_policy_version фиксирует выбор | ED-24/U-14 | RESOLVED |
+| ED-29 (E4) | Outcome 3 EXECUTION_BLOCKED — единственное поведение v1; re-delivery и reconstruction через VPM recover — DEFERRED за пределы v1; E2-запущенный replay E4 не разрешает | ED-29/U-19 | RESOLVED |
+| H7.4/H7.6 границы | H7.4 EXECUTION активация — отдельная будущая фаза (U-8 DEFERRED); H7.6 — durable persistence (вне v1); H7.5 не пишет в Audit Ledger (ED-14) | U-8/ED-14 | RESOLVED/DEFERRED |
 
 ### 3.1. Сводка обязательных вопросов владельца (§10 задания PHASE 1.1)
 

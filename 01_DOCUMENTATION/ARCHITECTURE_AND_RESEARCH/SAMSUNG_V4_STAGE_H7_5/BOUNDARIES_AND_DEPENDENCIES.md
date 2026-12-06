@@ -1,13 +1,13 @@
-# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.6: E2/E4 RECOVERY SESSION CONSISTENCY)
+# SAMSUNG V4 — STAGE H.7.5 (PHASE 1.7: OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY)
 # BOUNDARIES_AND_DEPENDENCIES — КАРТА ЗАВИСИМОСТЕЙ, ПУБЛИЧНЫЕ API, ГРАНИЦЫ ВЛАДЕНИЯ
 
-**Дата:** 2026-12-05. ARCHITECTURE ONLY / DOCUMENTATION ONLY.
-**База:** `d705649842191d187741479df2d9073abca2784a` (main; родитель
-`102c9c39…` — интеграция PHASE 1.5). Все [ФАКТ] инспектированы по
-дереву этого коммита (дерево принятых файлов идентично
-`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…`/`31b9932…`/`102c9c39…`;
-diff `102c9c39…` → `d7056498…` = только 8 файлов пакета PHASE 1.5;
-ключевые [ФАКТ] пере-верифицированы на `d7056498…`).
+**Дата:** 2026-12-05 (пакет PHASE 1.7). ARCHITECTURE ONLY / DOCUMENTATION ONLY.
+**База:** `9d7bcaf5157138501e4fa41b1310ea340427e7fc` (main; родитель
+`d7056498…` — интеграция PHASE 1.6; дед `d7056498…` → `9d7bcaf…` =
+только 8 файлов пакета PHASE 1.6). Все [ФАКТ] инспектированы по
+дереву принятых файлов (дерево идентично
+`b111f384…`/`9045939…`/`44c1bf7…`/`d4c3f05…`/`31b9932…`/`102c9c39…`/
+`d7056498…`); ключевые [ФАКТ] пере-верифицированы на `9d7bcaf…`).
 Принятые пакеты и контракты не изменяются.
 **Метки (легенда пакета — полная в ARCHITECTURE_H7_5.md):** [ФАКТ] ≡ [UPSTREAM FACT]; [ПРЕДЛОЖЕНИЕ] ≡ [PROPOSED]; [ВОПРОС ВЛАДЕЛЬЦУ] ≡ [OWNER DECISION REQUIRED]; [БЛОКИРОВАНО] ≡ [BLOCKED]; [ОТЛОЖЕНО] ≡ [DEFERRED].
 **Статус:** фиксирует карту зависимостей, потребляемые публичные API,
@@ -66,6 +66,33 @@ EXG-гейт остаётся обязательным]; recover()-строка 
 «Чего H.7.5 НЕ делает с VPM» пере-формулированы accordingly;
 формальное определение сессии — РОВНО ДВЕНАДЦАТЬ шагов (R §3.3.1,
 расширен из девяти PHASE 1.5).
+**PHASE 1.7 (OWNER RATIFICATION & FINAL ARCHITECTURE CONSISTENCY):
+ратифицированы ED-1…ED-31 (делегированное техническое решение
+владельца от 2026-12-05; исходные ID/трассируемость сохранены) и
+решены U-4…U-10 (детали — OWNER_DECISION_MATRIX §3/§3.7).
+Обязательные правки настоящего документа: (6.3 reset_state) —
+параметр `reset_state` УДАЛЁН из blueprint `ExecutionEngine.recover()`
+§3 (не имел определённого источника/схемы/контракта; H7.5 recover()
+восстанавливает РОВНО собственный ExecutionJournal; VPM RESET
+сверяется только через определённые публичные API и протоколы —
+R §5-§7; внешний источник состояния НЕ вводится); (6.4 Import
+whitelist) — тип `PositionTransition` ДОБАВЛЕН в разрешённые
+публичные типы `virtual_position/` §1.2 (ED-19 расширен: §2.1 уже
+перечислял его; confirm_fill_applied принимает его; EVENT_ORDERING
+§3.3 проверяет его якоря; AST-гейт будущей реализации сверяется с
+§1.2/§2.1); (6.1 Recovery cardinality) — §2.1 recover()-строка:
+кардинальность сессии — МАКСИМУМ ОДИН глобальный проход; РОВНО ОДИН
+при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4; per-ордерный
+ЗАПРЕЩЁН (R §3.3 п.1/§3.3.1); (6.5 Multi-slot) — ED-28 ратифицирован:
+один instrument_id на rid; мульти-инструментальный FILL в одном rid —
+[БЛОКИРОВАНО]; при >1 открытых слотах движок НЕ выбирает произвольный
+слот — fail-closed POSITION_VIEW_AMBIGUOUS/EXECUTION_BLOCKED;
+multi-slot selector [ОТЛОЖЕНО/DEFERRED] (U-9); (§7 ТЗ) — H5 TOBL
+гейт пере-собран без круговой зависимости: Pre-implementation proof
+(НЕ требует H7.5-движка/журнала) и Post-implementation integration
+proof (фактические EJ/PJ) — E §5.7.1/§5.7.2. Исторические
+PHASE 1.1-1.6 блоки сохранены как история; противоречащие PHASE 1.7
+формулировки superseded.
 
 ---
 
@@ -118,7 +145,7 @@ H.3 RuntimeInstance ── H.5 dispatch (T-1) ── H.6 decide()
 | | `decision_stream/` — только ТИПЫ уведомлений (ResetNotice для on_reset) | DC-2 [ФАКТ] |
 | | `signal_interpretation/` — только ТИП SignalRecord (structural isinstance) | DC-5 [ФАКТ] |
 | | `risk_gate/` — только ТИП RiskVerdict (structural isinstance) | DC-6 [ФАКТ] |
-| | `virtual_position/` — ТОЛЬКО контрактные объекты/функции: `ExecutionPrice`, `MarketDataView`, `PositionOperationPolicy`, `validate_execution_price_causality`, `execution_price_sha256_of`, **PHASE 1.1 (ED-21): `PositionView`, `PortfolioView` (read-only типы view — ровно типы, НЕ manager)** | ED-19/ED-21; шов [ФАКТ DOWNSTREAM_INTEGRATION §4 H.7.3.4] |
+| | `virtual_position/` — ТОЛЬКО контрактные объекты/функции: `ExecutionPrice`, `MarketDataView`, `PositionOperationPolicy`, `validate_execution_price_causality`, `execution_price_sha256_of`, `PositionView`, `PortfolioView` (read-only типы view — ровно типы, НЕ manager), **PHASE 1.7 (ED-19 расширен): `PositionTransition` (тип перехода DC-7: метод `confirm_fill_applied` принимает этот тип — BOUNDARIES §3; EVENT_ORDERING §3.3 верифицирует его якоря; публичный факт: `virtual_position/model.py:362-363`, экспорт `virtual_position/__init__.py:130/151`)** | ED-19/ED-21 (ED-19 расширен PHASE 1.7); шов [ФАКТ DOWNSTREAM_INTEGRATION §4 H.7.3.4] |
 | | `decision_engine/` — ТОЛЬКО опосредованный bootstrap (прецедент `virtual_position/manager.py:63-69` [ФАКТ]) | прецедент bootstrap |
 | `virtual_execution/` НЕ импортирует | `runtime_orchestration/`, `virtual_position.manager` (класс VirtualPositionManager), `audit_ledger/`, `strategy_runtime/` напрямую | N-11-направление; ED-19 |
 
@@ -178,7 +205,7 @@ H.2 validators ──► H.3 strategy_runtime ──► H.5 runtime_orchestratio
 | `VirtualPositionManager.confirmed_watermark(rid)` / `applied_watermark(rid)` / `reset_version_anchor(rid)` / `epoch_floor(rid)` | проверки watermark'ов/якоря эпохи (кросс-журнальный гейт; staleness-правило ED-21) | `manager.py:1697-1719` |
 | `VirtualPositionManager.config_sha256` | [PHASE 1.1 ED-21] публичная сверка привязки разделяемой политики: == policy.position_config_sha256 | `manager.py:270-272` |
 | `VirtualPositionManager.recovery_status` | cross-recovery сверка статуса восстановления; **PHASE 1.4 (ED-30):** публичное условие допуска ack K2a — РОВНО RECOVERED после прохода (R §6.7 шаг 4); RECOVERED ≠ RECOVERY_CONSISTENCY_PASSED (EXG-гейт остаётся обязательным) | `manager.py:274-279` |
-| `VirtualPositionManager.recover()` | **PHASE 1.4 (Correction B; ED-30; R §3.3):** ЯВНЫЙ протокольный шаг GLUE в recovery-сессии — РОВНО ОДИН ГЛОБАЛЬНЫЙ проход (все rid/все переходы; без аргументов; НЕ per-order) при детекции E2 (**PHASE 1.6: детекция ТОЛЬКО E4 проход НЕ авторизует — E4 остаётся Outcome 3 по умолчанию, ED-29; E2-запущенный проход технически replay-ит и E4-записи БЕЗ авторизации разрешения E4 — R §3.3.1 шаги 6-7/10**); **PHASE 1.5: recovery-сессия формально определена R §3.3.1 (РОВНО ДВЕНАДЦАТЬ нормативных шагов от остановки доставки до возобновления — PHASE 1.6, расширен из девяти; запреты per-ордерного/«профилактического» прохода/автоповтора/новой сессии до завершения предыдущей; ED-31 [ПРЕДЛОЖЕНИЕ]);** детерминированный replay СОБСТВЕННОГО PositionJournal (state_registry/transition_map/slots; оба watermark'а + якорь НЕЗАВИСИМО [ФАКТ manager.py:1315-1373/1540-1669]); успех → RECOVERED + position_recovery_completed per rid [ФАКТ manager.py:1349-1373] — RECOVERED НЕ доказывает согласованность каждого экземпляра [ФАКТ manager.py:274-279: RECOVERY_CONSISTENCY_PASSED — внешняя резолюция гейта; EXG-гейт остаётся обязательным]; дефект журнала → UNRECOVERED fail-closed [ФАКТ manager.py:1345-1348]; повторы — только по новым E2-доказательствам/решению владельца (recovery-цикл запрещён — INV-22; E4-только доказательства НЕ авторизуют повтор — ED-29); движок H7.5 его НЕ вызывает (строка ниже); M6a-альтернатива — ТОЛЬКО после ратификации ED-29 + TOBL-R1(b), НЕ активируется E2-проходом (R §7.5) | `manager.py:1315-1373` |
+| `VirtualPositionManager.recover()` | **PHASE 1.4 (Correction B; ED-30 — РАТИФИЦИРОВАН PHASE 1.7):** ЯВНЫЙ протокольный шаг GLUE в recovery-сессии — **PHASE 1.7 (исправление 6.1): кардинальность — МАКСИМУМ ОДИН ГЛОБАЛЬНЫЙ проход на recovery-сессию; РОВНО ОДИН проход, ЕСЛИ обнаружен хотя бы один E2; РОВНО НОЛЬ проходов, если E2 отсутствует — НЕЗАВИСИМО от наличия E4; per-order/«профилактический» проход ЗАПРЕЩЁН (R §3.3 п.1/§3.3.1)** (все rid/все переходы; без аргументов [ФАКТ manager.py:1315-1373]); детекция ТОЛЬКО E4 проход НЕ авторизует — **E4 — Outcome 3 EXECUTION_BLOCKED ЕДИНСТВЕННОЕ поведение v1 (РАТИФИЦИРОВАНО ED-29 — PHASE 1.7: ни re-delivery ResetNotice, ни реконструкция RESET через VPM recover НЕ разрешены; обе альтернативы [ОТЛОЖЕНО/DEFERRED] за пределы v1)**; E2-запущенный проход технически replay-ит и E4-записи БЕЗ авторизации разрешения E4 — R §3.3.1 шаги 6-7/10); **PHASE 1.5: recovery-сессия формально определена R §3.3.1 (РОВНО ДВЕНАДЦАТЬ нормативных шагов от остановки доставки до возобновления — PHASE 1.6, расширен из девяти; запреты per-ордерного/«профилактического» прохода/автоповтора/новой сессии до завершения предыдущей; РАТИФИЦИРОВАНО ED-31 — PHASE 1.7);** детерминированный replay СОБСТВЕННОГО PositionJournal (state_registry/transition_map/slots; оба watermark'а + якорь НЕЗАВИСИМО [ФАКТ manager.py:1315-1373/1540-1669]); успех → RECOVERED + position_recovery_completed per rid [ФАКТ manager.py:1349-1373] — RECOVERED НЕ доказывает согласованность каждого экземпляра [ФАКТ manager.py:274-279: RECOVERY_CONSISTENCY_PASSED — внешняя резолюция гейта; EXG-гейт остаётся обязательным — PHASE 1.7: R §4.1 per-rid EXG-результаты (EXG_RID_PASSED/EXG_RID_FAILED) и общий результат сессии SESSION_PASSED/SESSION_FAILED]; дефект журнала → UNRECOVERED fail-closed [ФАКТ manager.py:1345-1348]; повторы — только по новым E2-доказательствам/решению владельца (recovery-цикл запрещён — INV-22; E4-только доказательства НЕ авторизуют повтор — ED-29); движок H7.5 его НЕ вызывает (строка ниже) | `manager.py:1315-1373` |
 | `PositionJournal` (через `vpm.journal`) — только glue читает all_records/digest | glue-сверки; H.7.5 сам PositionJournal НЕ открывает; **PHASE 1.3:** обязательный канал совместного доказательства применения/неприменения (реестры И PJ — шести-состояный протокол R §6.2; окно append-before-state VPM M3a2 [ФАКТ manager.py:995-1008/1058-1068]; INV-15 пере-формулирован); **PHASE 1.5 (точный API [ФАКТ journal.py:161-195]):** `verify_continuity()` —
 без аргументов, непрерывность record_index ВСЕГО журнала (выборка НЕ
 является объектом проверки непрерывности); `verify_record(record)` —
@@ -192,10 +219,9 @@ K2a-детекции ДО реконструкции: публичная выб�
 Чего H.7.5 НЕ делает с VPM: не конструирует, не вызывает
 `advance()/apply()/on_reset()/recover()` (это glue; **PHASE 1.4
 уточнение:** `VirtualPositionManager.recover()` вызывается glue
-ИСКЛЮЧИТЕЛЬНО как ЯВНЫЙ протокольный шаг recovery-сессии — РОВНО
-ОДИН глобальный проход при детекции E2 (R §3.3/§3.3.1; ED-30;
-**PHASE 1.6: детекция ТОЛЬКО E4 проход НЕ авторизует — Outcome 3 по
-умолчанию, ED-29; R §6.2 строка E4/§7.5**);
+ИСКЛЮЧИТЕЛЬНО как ЯВНЫЙ протокольный шаг recovery-сессии — **PHASE 1.7: МАКСИМУМ ОДИН глобальный проход на сессию; РОВНО ОДИН при ≥1 E2; НОЛЬ при отсутствии E2 независимо от E4 (R §3.3 п.1/§3.3.1; ED-30/ED-31 РАТИФИЦИРОВАНЫ PHASE 1.7)** (R §3.3/§3.3.1; ED-30;
+**PHASE 1.6/1.7: детекция ТОЛЬКО E4 проход НЕ авторизует — Outcome 3 по
+умолчанию — ЕДИНСТВЕННОЕ поведение v1, ED-29 РАТИФИЦИРОВАН PHASE 1.7; R §6.2 строка E4/§7.5**);
 движок H7.5 recover() НЕ вызывает НИ в какой форме — граница
 N-11/ED-19 сохранена: вызов выполняется glue-оркестратором, движок
 потребляет публичные read-результаты), не читает
@@ -285,9 +311,15 @@ class VirtualExecutionEngine:
     def verify_reset_consistency(self, rid: str) -> Mapping
     # шаг 5 RESET-протокола; несогласованность → EXECUTION_BLOCKED
 
-    def recover(self, *, reset_state: Mapping | None = None) -> None
+    def recover(self) -> None
     # replay СОБСТВЕННОГО ExecutionJournal; RECOVERY_ACK (ED-11);
     # PHASE 1.1: RESET-сверка несимметричных окон (R §7)
+    # PHASE 1.7 (исправление 6.3): параметр `reset_state` УДАЛЁН
+    # из blueprint — не имел определённого источника/схемы/контракта
+    # в остальных документах; H7.5 recover() восстанавливает РОВНО
+    # собственный ExecutionJournal; VPM RESET сверяется ТОЛЬКО через
+    # определённые публичные API и протоколы (R §5-§7); внешний
+    # источник состояния НЕ вводится (ED-11/ED-31 — РАТИФИЦИРОВАНЫ PHASE 1.7)
 
     def pending_orders(self, rid: str | None = None) -> tuple
     def order_for(self, rid: str, decision_sha256: str) -> VirtualOrder | None
@@ -345,7 +377,7 @@ H.3/H.5/H.6 [ФАКТ]; обмен — только через контракт�
 | N-9/N-12/N-14/N-15/N-20/N-21/N-22/N-23/S-1…S-12 | H.6.2 [ФАКТ] | сквозные конвенции безопасности |
 | F-1/F-2, PD-20-протокол, A+2-якорь | `EVENT_ORDERING_AND_FRESHNESS_PROTOCOL.md` [ФАКТ] | watermark-протокол не ослабляется |
 | H5 T-1/T-2/R-1/P-7/P-8 | `runtime_orchestration/event_loop.py` [ФАКТ] | batch-семантика и порядок не изменяются |
-| **F-A1 (PHASE 1.3): watermark VPM БЕЗ измерения инструмента | advance(rid, stream_epoch, state_version) — РОВНО три аргумента; confirmed/applied ключуются ТОЛЬКО rid [ФАКТ manager.py:432-433/1709-1719]; событие H3 несёт РОВНО ОДИН instrument_id [ФАКТ events.py:197-199] | окно ED-27 в скоупе rid; ≤1 outstanding-ордер на rid; мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО] (E §1.4; INV-19; ED-28 [ВОПРОС ВЛАДЕЛЬЦУ]) |
+| **F-A1 (PHASE 1.3): watermark VPM БЕЗ измерения инструмента | advance(rid, stream_epoch, state_version) — РОВНО три аргумента; confirmed/applied ключуются ТОЛЬКО rid [ФАКТ manager.py:432-433/1709-1719]; событие H3 несёт РОВНО ОДИН instrument_id [ФАКТ events.py:197-199] | окно ED-27 в скоупе rid; ≤1 outstanding-ордер на rid; мульти-инструментальный FILL в одном rid — [БЛОКИРОВАНО] (E §1.4; INV-19; **PHASE 1.7: ED-28 РАТИФИЦИРОВАН — один instrument_id на runtime_instance_id; multi-slot selector не входит в v1 (U-9 DEFERRED); >1 открытых слотов → fail-closed POSITION_VIEW_AMBIGUOUS/EXECUTION_BLOCKED — движок НЕ выбирает произвольный слот**) |
 
 ## 6. Запреты стыковки (сводка; проверяемо)
 
