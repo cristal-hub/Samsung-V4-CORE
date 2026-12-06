@@ -335,12 +335,14 @@ class TestCardinalityAndEligibility:
         result["decision_sha256"] = "7" * 64
         result["event_id"] = "ol-nomap"
         result["sequence_number"] = 3
-        result["state_version_after"] = 5
+        # CORRECTION C §2.3: state_version_after НЕ подменяется — сигнал
+        # обязан оставаться привязанным к подтверждённому watermark'у
+        # (S-якорь == confirmed); уникальность решения обеспечивается
+        # decision_sha256="7"*64 (дедуп-ключ)
         envelope_payload["instrument_id"] = "inst_nomap"
         envelope_payload["decision_sha256"] = "7" * 64
         envelope_payload["event_id"] = "ol-nomap"
         envelope_payload["sequence_number"] = 3
-        envelope_payload["state_version_after"] = 5
         envelope_payload["result"] = result
         signal = stack.interpreter.interpret(ds.DecisionEvent(
             **envelope_payload))

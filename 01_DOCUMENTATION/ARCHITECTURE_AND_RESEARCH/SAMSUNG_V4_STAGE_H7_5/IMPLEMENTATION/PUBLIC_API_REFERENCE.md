@@ -358,3 +358,27 @@ execution_price_sha256 → transition_sha256` (проверяется теста
 `test_fill_handoff.py::test_identity_chain_*`). VPM не знает
 fill_sha256/order_sha256 (DC-7 payload не содержит этих полей).
 processing_timestamp вне ВСЕХ identity-форм (V-9=B).
+
+
+## 10. Систематическая политика отказа Position View (CORRECTION C; ТЗ §4)
+
+Per-rid счётчик ПОСЛЕДОВАТЕЛЬНЫХ отказов чтения Position View ведёт
+ЕДИНСТВЕННО `ExecutionEngine`. Публичные методы (GROUP G):
+
+```
+note_position_view_success(rid)            # успешное чтение → counter[rid] = 0
+note_position_view_failure(rid, reason)    # отказ POSITION_VIEW_* → counter+1;
+                                           # counter >= 2 → execution_blocked(
+                                           # SYSTEMATIC_POSITION_VIEW_FAILURE)
+                                           # + карантин rid (INV-20) + glue halt
+view_read_failure_counts() -> Mapping      # read-only инспекция (аудит)
+```
+
+Контракт: reason — закрытый набор `POSITION_VIEW_REASONS` (N-20);
+ isolation per rid (отказ одного rid НЕ блокирует независимый rid);
+ сброс ТОЛЬКО успешным чтением между отказами; порог 2 = «систематический
+ отказ» §4.7.7 строка 5; НИКАКИХ retry/timeout/авто-восстановления (ТЗ §4.3);
+ карантин восстанавливается `recover()` из журнала и НЕ сбрасывается им;
+ выход из карантина — только вмешательство владельца.
+Инкремент из `record_risk_phase_view_failure` встроен (risk-фаза glue
+ вызова не требуется отдельно).

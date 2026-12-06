@@ -99,3 +99,43 @@ version, exit codes, даты) — CORRECTION_AUDIT_REPORT §7-§9.
 ## Удалено
 
 НИЧЕГО.
+
+
+---
+
+# CORRECTION C (2026-12-06; база `d1845d72cf5515fd4917e4dcac35c86addcb1442`)
+
+Узкая корректировка по ТЗ H7.5 PHASE 2 — CORRECTION C: строгая свежесть
+Position View / корректная классификация отказов / систематическая
+политика отказа источника + завершение проверки WindowEventAnchors и
+fill_evidence. Полное доказательство — `CORRECTION_C_AUDIT_REPORT.md`.
+H7.5 НЕ переписан; защищённые компоненты — НОЛЬ изменений; ни одного
+нового reason code (N-20).
+
+## Изменено (CORRECTION C)
+
+| Файл | Изменение |
+|---|---|
+| `virtual_execution/engine.py` | C-A: ТОЧНОЕ равенство `confirmed_watermark == (S.stream_epoch, S.state_version_after)` в `_capture_snapshot` (равенство НЕ заменяется `<=`; newer-version → STALE); `OPEN` fail-closed при обязательной привязке (§2.5); null-epoch → INVALID; envelope-валидация PositionView; C-A §2.4: RESET-якорная сверка capture↔использование в pre-flight (`_order_creation_view_snapshot`; anchor/reset_seen) — расхождение → `POSITION_VIEW_STALE`; C-B: `_safe_position_view` → типизированное `_read_view_typed` (UNAVAILABLE/AMBIGUOUS/INVALID по §3.1); pre-flight — РОВНО один набор чтений источника на шаг + структурные инварианты view; C-C: per-rid счётчик `note_position_view_success/note_position_view_failure` + `view_read_failure_counts`; инкремент из `record_risk_phase_view_failure`; порог 2 → `execution_blocked(SYSTEMATIC_POSITION_VIEW_FAILURE)` + карантин rid |
+| `virtual_execution/composition.py` | C-B: `position_view/portfolio_freshness` — нормативная таблица (`PositionInputError` → AMBIGUOUS; неожиданное исключение → UNAVAILABLE); C-A: rid-binding `PortfolioView.runtime_instance_id` → INVALID; ТОЧНОЕ равенство watermark↔S + OPEN fail-closed + null-epoch INVALID в `_open_positions_count`; C-C: счётчик перенесён в движок (публичные note-методы; локальный dict glue удалён); glue halt при карантине rid |
+| `virtual_execution/tests/test_position_view_fail_closed.py` | 1 тест выровнен под §3.1: неожиданное исключение (RuntimeError) → `POSITION_VIEW_UNAVAILABLE` |
+| `virtual_execution/tests/test_execution_config.py` | Сценарий 21: эмуляция cut через РЕАЛЬНЫЙ тип `PositionInputError` (ValueError по C-B = UNAVAILABLE, не AMBIGUOUS) |
+| `virtual_execution/tests/test_order_lifecycle.py` | PD-3 тест: убрана искусственная подмена `state_version_after=5` (нарушала точное равенство §2.3; уникальность через decision_sha256) |
+| `…/IMPLEMENTATION/PUBLIC_API_REFERENCE.md` | §3.8: счётчик систематического отказа (note-методы; view_read_failure_counts) |
+| `IMPLEMENTATION_REPORT.md` | раздел 0.1 «PHASE 2 — CORRECTION C» |
+| `SHA256_MANIFEST.txt` | пересчитан (CORRECTION C; +2 записи: test_correction_c.py, CORRECTION_C_AUDIT_REPORT.md) |
+
+## Добавлено (CORRECTION C)
+
+| Файл | Содержимое |
+|---|---|
+| `CORRECTION_C_AUDIT_REPORT.md` | 14 обязательных разделов ТЗ: baseline/изменённые файлы/fail-closed freshness/classification table/systematic policy/полный call graph/WindowEventAnchors/fill_evidence/Python 3.11.6 (BLOCKED + PowerShell)/тесты/регрессия/SHA-256/protected verification/ограничения |
+| `virtual_execution/tests/test_correction_c.py` | 32 теста: C-A §2.7 (11 сценариев — точное равенство PASS/STALE×3/OPEN fail-closed/reset-anchor/reset_seen/INVALID×2/no-order-no-fill/no-fake-context×6), C-B §3.3 (6), C-C §4.4 (7 — вкл. изоляцию rid и no-retry счётчик вызовов), §5 (2), §6 (2) |
+
+## Тесты (CORRECTION C)
+
+220 passed H7.5 (188 + 32); GATE-2 PRE 89 passed (harness не изменён);
+регрессия защищённых стадий раздельно: H2 159+1 skipped, H3 150, H5 85,
+H6 180, H7.0 62, H7.1 53, H7.2.5 93, H7.3.1 207 — все зелёные.
+Python 3.12.16 (3.11.6 в окружении GLM отсутствует — BLOCKED,
+PowerShell-команды владельцу выданы — CORRECTION_C_AUDIT_REPORT §9).

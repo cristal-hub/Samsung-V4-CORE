@@ -19,6 +19,9 @@ from __future__ import annotations
 import pytest
 
 import virtual_execution as ve
+from virtual_position import PositionInputError   # CORRECTION C: РЕАЛЬНЫЙ
+# cut производства view [ФАКТ manager.py:1747-1751] — нормативная
+# классификация §3.1 ТЗ Correction C
 from virtual_execution.errors import ExecutionInputError, ExecutionStateError
 from virtual_execution.engine import PositionStateSourceUnavailable
 from virtual_execution.composition import VpmPositionStateSource
@@ -243,7 +246,7 @@ class TestPolicyBindingAndCompositionContract:
             источник."""
 
             def _read_position_view(self, r):
-                raise ValueError(
+                raise PositionInputError(
                     f"position_view({r!r}): >1 открытых слотов — v1 view "
                     "требует селектор слота (эмуляция cut)")
 

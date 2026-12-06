@@ -339,10 +339,12 @@ class TestFailClosedOnReadFailures:
         assert factory.contexts == []
         failures = _view_failure_records(stack)
         assert len(failures) == 1
-        # единый v1-маппинг отказов view-производящих чтений (V1
-        # docstring; §4.7.7) → POSITION_VIEW_AMBIGUOUS
+        # CORRECTION C §3.1 (нормативная таблица): НЕОЖИДАННОЕ исключение
+        # источника (RuntimeError) → POSITION_VIEW_UNAVAILABLE («источник
+        # недоступен»; §4.7.7 строка 5); AMBIGUOUS зарезервирован РОВНО
+        # за PositionInputError (неоднозначный слот)
         assert failures[0]["payload"]["reason"] == \
-            "POSITION_VIEW_AMBIGUOUS"
+            "POSITION_VIEW_UNAVAILABLE"
         _assert_no_order_fill(stack)
 
 

@@ -29,6 +29,30 @@
 
 ---
 
+## 0.1. PHASE 2 — CORRECTION C (ДОПОЛНЕНИЕ 2026-12-06; повторный аудит)
+
+Отчёт дополнен корректирующей поставкой **CORRECTION C** (ТЗ H7.5
+PHASE 2 — CORRECTION C). Полное доказательство — отдельный документ
+`CORRECTION_C_AUDIT_REPORT.md` (14 обязательных разделов, включая
+полный call graph §7). Кратко:
+
+| Пункт ТЗ CORRECTION C | Статус |
+|---|---|
+| C-A: строгая свежесть Position View | ДА: ТОЧНОЕ равенство `confirmed_watermark == (S.stream_epoch, S.state_version_after)` в glue и движке (равенство НЕ заменяется `<=`; stale/newer-версия и неверная эпоха → `POSITION_VIEW_STALE`); `OPEN` fail-closed при обязательной привязке (§2.5); `stream_epoch=None` → INVALID; envelope/структура → INVALID; RESET-якорная сверка capture↔использование в pre-flight → STALE; новые поля в защищённый PositionView НЕ вводились |
+| C-B: классификация отказов | ДА: нормативная таблица §3.1 в glue и движке — `PositionInputError` → AMBIGUOUS; неожиданное исключение → UNAVAILABLE (исправлено излишне широкое Correction A маппирование); None → UNAVAILABLE; wrong type → INVALID; stale watermark → STALE; диагностика сохраняется (detail + `__cause__`); НИ ОДНОГО нового reason code (N-20) |
+| C-C: систематическая политика | ДА: per-rid счётчик в движке (публичные `note_position_view_success/note_position_view_failure`, `view_read_failure_counts`); порог 2 → `execution_blocked(SYSTEMATIC_POSITION_VIEW_FAILURE)` + карантин rid + halt; сброс успешным чтением; изоляция rid; recover() не сбрасывает карантин; НЕТ retry/timeout/авто-восстановления; один протокольный шаг — один вызов источника |
+| WindowEventAnchors | ОСТАВЛЕН (внутренний вспомогательный): полный OHLC — ТОЛЬКО через BarEvidence; provider отвергает anchor-only evidence (INVALID_STRUCTURE); causality/ordering публичными функциями; публичный контракт BarEvidence не подменён |
+| `on_reset(fill_evidence)` | ОСТАВЛЕН: 7/7 условий ТЗ выполнены (старая форма корректна — RK1 fail-closed; РОВНО протокол resolve_incomplete_fill; ED-29/E4 → Outcome 3; VPM API не менялся; семантика документирована и покрыта тестами) |
+| Call graph | ДА: полный audit call graph §7 отчёта-коррекции (отказ → reason → результат → журнал для каждого участка); альтернативных путей мимо строгой проверки НЕТ |
+| Python 3.11.6 | **BLOCKED** в окружении GLM (доступен 3.12.16; 3.11.6 отсутствует); результаты 3.12 НЕ выдаются за 3.11.6; готовые PowerShell-команды владельцу выданы (CORRECTION_C_AUDIT_REPORT §9) |
+| Тесты | **220 passed** H7.5 (188 + 32 новых CORRECTION C); GATE-2 PRE 89 passed (harness не изменён); 2 существующих теста выровнены под нормативную таблицу C-B |
+| Регрессия | 8 stage suites раздельными командами: H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53, H7.2.5 93, H7.3.1 207 — все зелёные |
+| Защищённые компоненты | НОЛЬ изменений (`git status` — только virtual_execution/, IMPLEMENTATION-документы, CORRECTION_C_AUDIT_REPORT.md) |
+
+База коррекции: HEAD `d1845d72cf5515fd4917e4dcac35c86addcb1442` (= интегрированная владельцем CORRECTION A; проверено fetch'ем — более новых коммитов нет). H7.5 НЕ переписан; поставка — для ПОВТОРНОГО аудита; H7.5 владельцем НЕ принимается; GATE-9 POST не заявлен пройденным.
+
+---
+
 ## 1. Базовая точка и фактический HEAD
 
 | Параметр | Значение |
