@@ -18,8 +18,8 @@ commit, выбранные варианты, обязательные огово
 
 | ID | Условие | Статус |
 |---|---|---|
-| EI-PRE-1 | Приёмка/финализация GATE-9 POST владельцем (после Correction A/B) | **ACCEPTED WITH EXPLICIT LIMITATION** — PI-2 cross-journal global ordering EJ↔PJ = NOT COVERED сохранено; приёмка GATE-9 НЕ превращает этот пробел в PASS и не доказывает глобальный порядок независимых журналов (OWNER_RATIFICATION_RECORD.md §3.1) |
-| EI-PRE-2 | Ратификация OD-1…OD-16 H7.4 (прецедент: H7.4 ODM §3 №1) | **RATIFIED** — OD-1…OD-12, OD-14…OD-16 = A; OD-13 = B; унаследованные ограничения раздела 2 матрицы H7.4 НЕ переоткрыты (OWNER_RATIFICATION_RECORD.md §3.1) |
+| EI-PRE-1 | Приёмка/финализация GATE-9 POST владельцем (после Correction A/B) | **ACCEPTED WITH EXPLICIT LIMITATION** — PI-2 cross-journal global ordering EJ↔PJ = NOT COVERED сохранено; приёмка GATE-9 НЕ превращает этот пробел в PASS и не доказывает глобальный порядок независимых журналов (OWNER_RATIFICATION_RECORD.md §1 (EI-PRE-1)) |
+| EI-PRE-2 | Ратификация OD-1…OD-16 H7.4 (прецедент: H7.4 ODM §3 №1) | **RATIFIED** — OD-1…OD-12, OD-14…OD-16 = A; OD-13 = B; унаследованные ограничения раздела 2 матрицы H7.4 НЕ переоткрыты (OWNER_RATIFICATION_RECORD.md §1 (EI-PRE-2)) |
 | EI-PRE-3 | Отдельное ТЗ на реализацию интеграции (после ратификации настоящего пакета) | **PENDING SEPARATE IMPLEMENTATION SPECIFICATION** — настоящее задание ТЗ на реализацию НЕ является; создание отдельного ТЗ — следующий допустимый шаг |
 
 ## 2. Матрица решений (RATIFIED — выбор владельца в колонке «Выбор владельца (RATIFIED)» для каждой строки)
@@ -71,7 +71,7 @@ commit, выбранные варианты, обязательные огово
 
 Ратификация ВЫПОЛНЕНА владельцем: выбор по каждой строке раздела 2
 зафиксирован в колонке «Выбор владельца (RATIFIED)» и продублирован дословно
-в OWNER_RATIFICATION_RECORD.md (вместе с обязательными оговорками §3.3
+в OWNER_RATIFICATION_RECORD.md (вместе с обязательными оговорками §4
 этого документа). EI-PRE-1 = ACCEPTED WITH EXPLICIT LIMITATION (PI-2 NOT
 COVERED сохранено); EI-PRE-2 = RATIFIED (OD-1…OD-16, унаследованные
 ограничения не переоткрыты); EI-PRE-3 = PENDING SEPARATE IMPLEMENTATION
