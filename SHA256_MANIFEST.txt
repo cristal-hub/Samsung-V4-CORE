@@ -1,10 +1,11 @@
-# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION F)
-# Дата: 2026-12-07. База CORRECTION F: d9d692adbc6e8c9d4fa9df10d93e8cc19fb05ed0 (main; = 4dc9f0d9 + применение CORRECTION E владельцем; промежуточный f1252f5 — тот же контент).
+# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (GATE-9 POST)
+# Дата: 2026-12-07. База GATE-9 POST: f7c85fb6402a61a37257c12c0e3a0b68ad70884d (main; = d9d692ad + применение CORRECTION F владельцем).
 # Формат: SHA-256  <путь относительно корня репозитория>.
-# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D/E/F — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
-# CORRECTION F: защита публичного RESET API и строгая проверка RESET-якорей — (1) ExecutionEngine.on_reset(): guard INV-20 карантина РОВНО после require-валидаций notice и ДО любых мутаций, до DC-2(б) и до обработки филлов: карантинный RID → контролируемый audit-only Mapping (skipped=True, reason=EXECUTION_BLOCKED_QUARANTINE, runtime_instance_id, reset_anchors); ни отмен PENDING, ни order_cancelled, ни reset_cancelled, ни очистки реестров; карантин не снимается; сигнатура прежняя; composition-glue (reset_skips) не изменён; (2) verify_reset_consistency(): все сравнения ТОЛЬКО после строгих проверок типов (никаких int()-преобразований; bool НЕ является int; строки не принимаются): reset_version_anchor None|int, epoch_floor int (None = необязательно), notice.stream_epoch_after int >= 1, notice.state_version_after None|int; типовой mismatch → действующий fail-closed путь _block_instance(PROTOCOL_VIOLATION, RESET_CONSISTENCY_MISMATCH) — некорректный якорь никогда не подтверждает RESET; семантика корректных значений сохранена; +2 записи (test_correction_f.py, CORRECTION_F_AUDIT_REPORT.md; 40 записей).
+# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D/E/F и GATE-9 POST — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
+# GATE-9 POST — финальное интеграционное закрытие: сквозной ENTRY->EXIT (fixture-стратегия, санкционирована ТЗ §3: реальный подкласс DecisionEngine с сохранением P-17 identity; всё downstream реально), TOBL-PI-1 (полная 8-категорийная эквивалентность batch_post_pass <-> interleaved; единственное исключение — processing_timestamp V-9=B), TOBL-PI-2 (causal order fill_created->fill_applied->transition->advance по реальным EJ+PJ+wm_trace в обоих режимах; ED-8-отмена окна без ретроактивного исполнения; отказ apply -> fail-closed halt), TOBL-PI-3 (RESET x2 режима + composition-bound RecoverySession: E2 — РОВНО ОДИН vpm.recover + K2a + продолжение run(); E4-only — РОВНО НОЛЬ recover, Outcome 3; ED-31(B) вторая сессия запрещена), TOBL-PI-4 (полная sha256-цепочка decision->order->fill->price->transition для КАЖДОГО филла; exactly-once; both modes), детерминизм/негативы (§8 ТЗ). +2 записи (test_gate9_post.py, GATE_9_POST_ACCEPTANCE_REPORT.md); 42 записи. Отчёт: 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/GATE_9_POST_ACCEPTANCE_REPORT.md.
 # Пересчёт: sha256sum -c SHA256_MANIFEST.txt (из корня репозитория после распаковки ZIP в корень).
-ee53d632b79c6d66c08978d9e47363df074ab63a36ed659cb36cfb6f505f1e1a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
+7fd5d3edcdc804a28d737dc4bc9d5b4cc51bce3be597beb2c0ad35b31ff2c337  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
+77682909fe89148c89ba3aeeb48b52515484665e5d5392953d1a896b98928fae  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/GATE_9_POST_ACCEPTANCE_REPORT.md
 a015f9bf8a0c2abf2ca467d9c7cddd759272be35b053e9f5b6e163e3e3934c93  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
 4d3511ac22daccb7fa5492aabdc6e1a5b179ca6ffd430dc07d0896a4e6fd5fd8  CORRECTION_AUDIT_REPORT.md
 1d19460a3e3c42c8294f62cfc476ba02437ef0aa8339cf938dceb9422e1c4ea0  CORRECTION_C_AUDIT_REPORT.md
@@ -31,7 +32,7 @@ cf979a6880e7763fa889f877f86886168dcb690c3c11474d9934ef873fcadad2  virtual_execut
 2f2b04af03db5ca213a705c699d40d03adc8d8d17954066cdc516ba100e19c64  virtual_execution/tests/test_correction_d.py
 be8f8841b4219ef63c763f22fec05f95dfba77276ad717316194e9086e567578  virtual_execution/tests/test_correction_e.py
 2ab06cf996cd3aeb927b628763a0b8c942646d5f16c77ac944eb32a1ebcc90a9  virtual_execution/tests/test_correction_f.py
-9ececc854ae5707c1fcc1102d72451a07813706d88dce8b71167a70a6513a555  virtual_execution/tests/test_engine_integration.py
+1129a4a3f68d094da08bc16921619b819846c688b5e2acc6a996d10f46dfedce  virtual_execution/tests/test_engine_integration.py
 0f61e79b40861d85153b0fb8c266508c5db808a4c7980451e7780c1def80a9ab  virtual_execution/tests/test_execution_config.py
 7e342998e912ad550acd8a0cb671613ddc20aa89a8edc9cbc5836d46f6996e05  virtual_execution/tests/test_execution_journal.py
 af85918e01334e671af67df273c7f14bdaa67d7960b0864b8c5307f7ce152c40  virtual_execution/tests/test_execution_price.py
@@ -39,6 +40,7 @@ af85918e01334e671af67df273c7f14bdaa67d7960b0864b8c5307f7ce152c40  virtual_execut
 4647d02e6e2134d6a9c572b77cb959beb2f2e4598aa147a463a6309a01ee7e84  virtual_execution/tests/test_fail_closed.py
 b4a43c7eb2eaf9a740da3f189b56888421eb602a124110495d633e717c748040  virtual_execution/tests/test_fill_handoff.py
 06f509eb0b7317f31152d9d1f28594678cf6067005fdebd9869cef17ac292934  virtual_execution/tests/test_foundation.py
+42f4fed2c4cdd5dbce1903ca9aa487d1916086864c6fd365efbaa4e73e4f38eb  virtual_execution/tests/test_gate9_post.py
 658645057d7b1f444539ec9f6a9ffad115a84ef9567385c318fcb2952353aa7c  virtual_execution/tests/test_order_lifecycle.py
 a0c8d534c7c788302729d8b9c99f75e4375af6f4395727bbf620bc5bdae03f4f  virtual_execution/tests/test_position_view_fail_closed.py
 5c62f8a5414a3067aff3839e703041dda999f4cd2720d8b328cf8332196345f1  virtual_execution/tests/test_recovery.py

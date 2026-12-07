@@ -1,9 +1,11 @@
 # virtual_execution/tests/test_engine_integration.py
 # SAMSUNG V4 — STAGE H.7.5 IMPLEMENTATION V1 — GROUP G: ENGINE
 # INTEGRATION + POST-IMPLEMENTATION PROOF BASIS (GATE-9 POST / TOBL-PI-1…4
-# — основа подготовлена; GATE-9 POST в этой поставке НЕ объявляется
-# пройденным: финальная интеграционная приёмка — отдельное решение
-# владельца, EVENT_ORDERING §5.7.2; ROADMAP GATE-9 POST).
+# — подготовительная основа. GATE-9 POST: полное интеграционное закрытие
+# (сквозной EXIT через fixture-стратегию; TOBL-PI-1…4 в полном объёме;
+# RESET/Recovery; детерминизм/негативы) — virtual_execution/tests/
+# test_gate9_post.py (см. GATE_9_POST_ACCEPTANCE_REPORT.md); финальное
+# решение о приёмке — за владельцем, EVENT_ORDERING §5.7.2).
 #
 # IMPLEMENTATION V1 / READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION
 # ONLY / NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.

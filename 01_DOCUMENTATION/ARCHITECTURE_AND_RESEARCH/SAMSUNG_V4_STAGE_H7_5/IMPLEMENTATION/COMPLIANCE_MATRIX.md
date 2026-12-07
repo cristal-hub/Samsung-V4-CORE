@@ -66,3 +66,22 @@
 * `resolve_incomplete_fill`, `bind_order_context`, `fill_for`,
   `incomplete_fills`, `blocked_runtime_instances`, `snapshot` —
   публичные примитивы GROUP F/G (R §3.3.1 шаг 3; ED-22; инспекция).
+
+
+---
+
+## GATE-9 POST — ЗАКРЫТИЕ TOBL-PI-1…4 (2026-12-07; база f7c85fb6)
+
+Финальное интеграционное закрытие — `virtual_execution/tests/
+test_gate9_post.py` (27 тестов; H7.5 suite 303 passed; полный отчёт —
+`GATE_9_POST_ACCEPTANCE_REPORT.md`). Замороженные компоненты не
+изменены. Статусы PI:
+
+| PI | Требование (E §5.7.2) | Доказательство (тест) | Статус |
+|---|---|---|---|
+| PI-1 | Эквивалентность batch_post_pass ↔ interleaved: EJ, fills, PJ, переходы VPM, identity bindings, wm_trace, итоговые позиции, статусы ордеров | TestGate9PI1ModeEquivalence::test_full_equivalence_across_modes[entry_corpus/entry_exit_corpus] (побитово, исключение — processing_timestamp V-9=B) | PASS |
+| PI-2 | Порядок fill_created→fill_applied→transition→advance; watermark до apply/после apply/после advance; signal/price/fill/transition-якоря; отсутствие ретроактивного исполнения; каузальные нарушения → fail-closed | TestGate9PI2CausalOrder (3 теста; реальные EJ+PJ+wm_trace, ОБА режима; ED-8-отмена окна; отказ apply → halt) | PASS |
+| PI-3 | RESET в обоих режимах (отмены ДО VPM RESET; pending не исполняются; якоря EE↔VPM; verify; идемпотентность; карантинный RID; независимые RID) + RecoverySession E2/E4 (РОВНО ОДИН recover при E2; НОЛЬ при E4-only; K2a; EXG; ED-31(B)) | TestGate9PI3Reset (3 теста × 2 режима) + TestGate9PI3Recovery (3 теста; composition-bound сессии; пост-сессионное продолжение) | PASS |
+| PI-4 | Сквозная цепочка decision→order→fill→price→transition по РЕАЛЬНЫМ журналам для КАЖДОГО применённого филла; exactly-once; без сирот/дубликатов | TestGate9PI4CrossJournalChain (2 теста; ENTRY+EXIT филлы; оба режима) | PASS |
+| EXIT | Сквозной ENTRY→EXIT (ТЗ §3 шаги 1-14; PD-5; PD-2/PD-18-зеркала; идемпотентность) | TestGate9ExitEndToEnd (4 теста; fixture-стратегия — санкционирована ТЗ §3; находка о upstream-недостижимости EXIT задокументирована в отчёте) | PASS (fixture-стратегия) / ARCH-FINDING (upstream) |
+| Детерминизм/негативы | ТЗ §8 | TestGate9DeterminismNegatives (6 тестов) | PASS |
