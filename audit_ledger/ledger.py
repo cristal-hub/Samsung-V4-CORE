@@ -628,10 +628,15 @@ class AuditLedger:
                 checked_at=checked_at, incident_kind=None)
         expected_digest = R.expected_layer_digest(layer, observed_payloads)
         if source_count != observed_count:
-            # MISMATCH_COUNT: источник содержит записи, не отражённые в
-            # chain (или счётчики разошлись); дайджесты фиксируются
-            # честно (ожидаемый — из наблюдённой последовательности,
-            # фактический — публичный digest источника).
+            # MISMATCH_COUNT: возникает ПОСЛЕ успешного доингеста, если
+            # source_count и observed_count расходятся; в частности,
+            # это может означать, что в chain присутствуют записи,
+            # отсутствующие в текущем источнике, либо что счётчики
+            # источника расходятся с фактическим содержимым (проверяемое
+            # условие — source_count != observed_count на L630).
+            # Дайджесты фиксируются честно (ожидаемый — из наблюдённой
+            # последовательности, фактический — публичный digest
+            # источника).
             actual_digest = self._source_digest(source,
                                                 runtime_instance_id)
             if actual_digest is None:
