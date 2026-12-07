@@ -2,15 +2,23 @@
 # INTEGRATION_AUDIT_REPORT — итоговый аудит архитектурной фазы
 
 **Дата:** 2026-12-07. ARCHITECTURE ONLY / DOCUMENTATION ONLY / NO CODE CHANGES.
-**База:** `3f7b407c4db3ca42b500051dce03b546838ff399` (main; = применение
-поставки PHASE 1 владельцем; diff 546c326..3f7b407c содержит ровно 11 файлов
-интеграционной папки, код audit_ledger/ и virtual_execution/ НЕ изменён —
-проверено git diff; все ссылки на строки кода перепроверены на этой базе).
+**База:** `18cdb2e16bbe5ebb16ad73cf5393f11ad77a8322` (main; = применение
+поставки CORRECTION A владельцем — diff 3f7b407c..18cdb2e содержит ровно 5
+изменённых файлов интеграционной папки, код audit_ledger/ и
+virtual_execution/ НЕ изменён — проверено git diff; ссылки на строки кода
+перепроверены на этой базе).
 **CORRECTION A:** добавлен раздел «CORRECTION A — RECONCILIATION SEMANTICS»
 (§5a) — пересогласование сценариев №3/№4/№9/№14/№15
 FAILURE_AND_RECOVERY_MATRIX с фактической последовательностью операций
 `reconcile()`/`observe_many()`; первоначальная трактовка содержала неточность
 о MISMATCH_COUNT при обычном пропуске доставки (исправлено, см. §5a).
+**CORRECTION B:** уточнена строка «source count mismatch» §5a.3: дефектная
+запись источника НЕ даёт MISMATCH_COUNT — структурный дефект или дефект хеша
+прерывает доингест исключением (AuditInputError либо
+ledger_integrity_violation + AuditEvaluationError), покидающим reconcile()
+без отчёта сверки; MISMATCH_COUNT — только расхождение счётчиков ПОСЛЕ
+успешного доингеста (дефицит источника). Согласовано со сценарием №9
+FAILURE_AND_RECOVERY_MATRIX (CORRECTION B).
 **Финальный статус: READY FOR OWNER REVIEW** (не ACCEPTED; BLOCKED не
 объявлен — архитектурных противоречий, блокирующих контракт, не обнаружено).
 
@@ -170,7 +178,7 @@ checked_at (`dictionaries.py:356-374`), проба A: 1→1 запись све�
 | late delivery (повторная доставка ранее пропущенной записи) | ингестируется как новая запись в момент доставки (дедуп по хешу пропускает уже стоящие); порядок chain = порядок доставки на момент доставки; при записи с меньшим record_index после большего — перманентный MISMATCH_DIGEST при следующих сверках | `ledger.py:456-461,479-488`; `reconcile.py:84-91` | PASS (пробы B/D) |
 | out-of-order delivery | валидация per-record пропускает; count может совпасть (7=7), digest расходится → MISMATCH_DIGEST + `ledger_digest_mismatch`; НЕ исправляется автоматически | `ledger.py:629,666-678` | PASS (проба H: доставка [2,1,0] → MISMATCH_DIGEST, повтор воспроизводит) |
 | duplicate delivery | no-op; возврат РОВНО ранее записанной AuditRecord; chain не растёт | `ledger.py:456-461` | PASS (проба D: те же объекты) |
-| source count mismatch | MISMATCH_COUNT + `ledger_completeness_violation`; возникает ТОЛЬКО если доингест не закрыл разрыв (дефицит источника / непринимаемые записи) | `ledger.py:616-654` | PASS (пробы B/C) |
+| source count mismatch (CORRECTION B) | MISMATCH_COUNT + `ledger_completeness_violation` — ТОЛЬКО после УСПЕШНОГО доингеста при расходящихся счётчиках: каждая запись источника тогда отражена в chain, поэтому расхождение = в chain есть записи, отсутствующие в источнике (дефицит источника — см. «missing source record»); дефектная запись источника НЕ даёт MISMATCH_COUNT: структурный дефект → `AuditInputError` (ноль эффектов), дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError` — доингест прерывается, исключение покидает `reconcile()` БЕЗ отчёта сверки (try/except в reconcile — только вокруг `_source_all_records` → SOURCE_UNAVAILABLE) | `ledger.py:610-620,630-654,579-581`; `421-422,424-426,436-455` | PASS (пробы B/C; CORRECTION B-проба: дефектные источники → исключения без отчёта) |
 | source digest mismatch | MISMATCH_DIGEST + `ledger_digest_mismatch` при равных счётчиках и разном порядке/содержимом; никакого «тихого исправления» ни в одну сторону | `ledger.py:629,655-678`; `reconcile.py:25-26` | PASS (пробы B/H) |
 | append-only chain behavior | перестановка/удаление AuditRecord отсутствуют в публичной поверхности; повтор reconcile с идентичным результатом — no-op (scope без checked_at) | `audit_ledger/journal.py:12-14`; `dictionaries.py:356-374` | PASS (пробы A/H) |
 | failure before append | структурный дефект → `AuditInputError`, НОЛЬ эффектов (в observe_many валидация ВСЕХ элементов до первого append); дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError`, запись не в chain, ключ дедупа свободен, корректный повтор легален | `model.py:443-454`; `ledger.py:421-422,436-455` | PASS (пробы E/F/G) |

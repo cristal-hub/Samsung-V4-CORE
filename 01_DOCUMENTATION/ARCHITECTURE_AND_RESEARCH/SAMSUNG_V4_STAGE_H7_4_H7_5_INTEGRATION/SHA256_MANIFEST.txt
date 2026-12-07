@@ -1,24 +1,32 @@
-# SHA256_MANIFEST — SAMSUNG V4 H7.4/H7.5 PHASE 1, CORRECTION A
-# (RECONCILIATION GAP & ORDERING RECOVERY DOCUMENTATION;
-# ARCHITECTURE ONLY; NO CODE CHANGES).
-# Base commit: 3f7b407c4db3ca42b500051dce03b546838ff399 (main).
+# SHA256_MANIFEST — SAMSUNG V4 H7.4/H7.5 PHASE 1, CORRECTION B
+# (SCENARIO 9 SEMANTICS FIX: a defective SOURCE record does NOT
+# produce MISMATCH_COUNT — a structural defect or a hash defect
+# aborts observe_many() with an exception (AuditInputError or
+# ledger_integrity_violation + AuditEvaluationError) that leaves
+# reconcile() without a reconciliation report; MISMATCH_COUNT
+# refers ONLY to source_count vs observed_count divergence AFTER
+# a successful catch-up stage. ARCHITECTURE ONLY; NO CODE
+# CHANGES).
+# Base commit: 18cdb2e16bbe5ebb16ad73cf5393f11ad77a8322 (main;
+# = owner-applied CORRECTION A delivery; audit_ledger/ and
+# virtual_execution/ identical to 3f7b407c — verified via git
+# diff).
 # Date: 2026-12-07. Files are repo-root relative; the package
 # unpacks into the folder shown per line.
-# Changed in CORRECTION A: FAILURE_AND_RECOVERY_MATRIX.md
-# (scenarios 3/4/5/9/14/15 + sections A.1-A.3),
-# T1_ORDERING_ANALYSIS.md (variant B failure modes + header),
-# INTEGRATION_ARCHITECTURE.md (glue obligation 2 + header),
-# INTEGRATION_AUDIT_REPORT.md (header + section 5a CORRECTION A
-# - RECONCILIATION SEMANTICS + composition row).
-# Unchanged vs PHASE 1 delivery: EXECUTION_LAYER_CONTRACT.md,
-# EXECUTION_RECORD_MAPPING.md, IDENTITY_AND_DIGEST_COMPATIBILITY.md,
-# GATE9_TO_INTEGRATION_GAP.md, OWNER_DECISION_MATRIX.md,
-# IMPLEMENTATION_ROADMAP.md.
+# Changed in CORRECTION B: FAILURE_AND_RECOVERY_MATRIX.md
+# (header, divergence constant, scenario 9 row, A.1 typo),
+# INTEGRATION_AUDIT_REPORT.md (header; 5a.3 row source count
+# mismatch). Unchanged vs CORRECTION A: the other 8 documents
+# (their hashes below still validate).
+# The CORRECTION B ZIP carries ONLY the changed documents and
+# this manifest; unchanged documents remain as delivered in
+# ..._PHASE_1_CORRECTION_A.zip.
 # Сам SHA256_MANIFEST.txt в манифест не входит
 # (самореферентность невозможна; прецедент корневого манифеста
 # репозитория).
 # Recompute: sha256sum -c SHA256_MANIFEST.txt (from repository
-# root after unpacking the ZIP into the root).
+# root after unpacking the CORRECTION A and CORRECTION B ZIPs
+# into the root).
 #
 # Status: READY FOR OWNER REVIEW (not ACCEPTED; no implementation
 # is authorized by this package).
@@ -28,10 +36,10 @@ d12542753981e7fb75e56f8295dc91a494deddc45f8e71c02706481c77ee858e  01_DOCUMENTATI
 c49446f44f7c7bc0855af682b8f497c807ca8029c9a29433faaf97dac54ceefa  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/EXECUTION_RECORD_MAPPING.md
 0cd93b879cc14d8f54d3d5f01e9fc58573006f0dd057be5d0ecd6bfacb086ab2  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/IDENTITY_AND_DIGEST_COMPATIBILITY.md
 0f14cb4fa520d24055e0b13fd3c186e4cce42185409cb76e2b5eac952932ecc4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/T1_ORDERING_ANALYSIS.md
-d6d3574e536b9fbba9cb2cad494b986aa313ad06db3bee3f9671db2acf35e02b  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/FAILURE_AND_RECOVERY_MATRIX.md
+964fd7b6f589c23238cb11c51b69509be87b1040d872a27d000515b287ee8f31  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/FAILURE_AND_RECOVERY_MATRIX.md
 8843fa0c1bb299472faa9ea71bbbac44b001a5fc05dd489530f029043a4d253d  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/GATE9_TO_INTEGRATION_GAP.md
 3c43253b8ca5da2d3ca7f6813ef01bebd3fba8ab10d2585ae7c13da50f992634  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/OWNER_DECISION_MATRIX.md
 c79c1de59785dfda83a122a1dd7eb5027f29dfd463cfbfdd5de33fcde871db0f  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/IMPLEMENTATION_ROADMAP.md
-654edd2b5f25674ae2527bd371ba7156ccd79f41f9679a5888cb07165ccaebdc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/INTEGRATION_AUDIT_REPORT.md
+f0a304315372cd3b3c06c84768a6905db085b05b433abfd3e3be00c5d1652f0f  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/INTEGRATION_AUDIT_REPORT.md
 #
 # 10 documents; this manifest itself is not listed.
