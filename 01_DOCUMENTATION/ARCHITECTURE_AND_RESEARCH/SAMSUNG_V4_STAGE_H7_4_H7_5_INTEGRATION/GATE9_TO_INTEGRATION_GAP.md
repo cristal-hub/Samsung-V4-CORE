@@ -1,11 +1,14 @@
 # SAMSUNG V4 — H7.4 / H7.5 PHASE 1
 # GATE9_TO_INTEGRATION_GAP — что доказано GATE-9 и что остаётся недоказанным
 
-**Дата:** 2026-12-07. ARCHITECTURE ONLY. **База:** `546c326…` (main).
+**Дата:** 2026-12-07. ARCHITECTURE ONLY. **База:** `f706678f…` (main; код
+поведенчески идентичен 546c326).
 **Источник статуса:** `…/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/GATE_9_POST_ACCEPTANCE_REPORT.md`
 (§11 CORRECTION A, §12 CORRECTION B; состояние на базе 546c326: 312 passed ×2,
-89 passed, защищённая регрессия 1105 passed; GATE-9 POST НЕ объявлен закрытым —
-READY FOR OWNER REVIEW после Correction B).
+89 passed, защищённая регрессия 1105 passed; GATE-9 POST принят владельцем
+С ЯВНЫМ ОГРАНИЧЕНИЕМ — EI-PRE-1: ACCEPTED WITH EXPLICIT LIMITATION, PI-2
+cross-journal global ordering EJ↔PJ = NOT COVERED сохранено дословно,
+OWNER_RATIFICATION_RECORD.md; новых тестовых результатов не создавалось).
 
 ---
 
@@ -44,7 +47,7 @@ Ledger'ом в нём НЕ нуждается — Ledger получает EJ к�
 | Гипотеза H5 singleton-run (T-1-порядок потока событий в production-glue) | NOT PROVEN — TOBL-гейты EVENT_ORDERING §5.7 не пройдены | для ингеста не требуется; любые БУДУЩИЕ утверждения «chain отражает порядок потока событий» — заблокированы до прохождения гейтов (T1_ORDERING_ANALYSIS §6.1) |
 | Глобальный порядок между РАЗНЫМИ экземплярами EJ/composition root | NOT PROVEN (общего witness нет) | доставка per-экземпляр в record_index-порядке; взаимный порядок — факт доставки (EI-T1b/T1d) |
 | Порядок wm_trace как межжурнальное свидетельство | НЕ журналируемый артефакт — witness ТОЛЬКО внутри прогона (композиция не пишет его в EJ) | не используется для доставки; диагностический инструмент |
-| Полная acceptance-приёмка GATE-9 POST владельцем | ожидает ратификации | интеграционная реализация не стартует до неё (ROADMAP) |
+| Полная acceptance-приёмка GATE-9 POST владельцем | ACCEPTED WITH EXPLICIT LIMITATION (EI-PRE-1; PI-2 NOT COVERED сохранено дословно) | ограничение PI-2 НЕ превращено в PASS; реализация не стартует до отдельного ТЗ (EI-PRE-3; ROADMAP) |
 
 ## 3. Дополнительные интеграционные доказательства для будущего H7.4/H7.5 acceptance gate (предложение — EI-GATE)
 

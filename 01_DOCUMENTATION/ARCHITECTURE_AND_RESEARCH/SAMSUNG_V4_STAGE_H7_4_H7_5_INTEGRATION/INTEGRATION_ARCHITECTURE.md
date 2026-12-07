@@ -2,12 +2,18 @@
 # INTEGRATION_ARCHITECTURE — целевая архитектура интеграции Audit Ledger (H7.4) и Virtual Execution Engine (H7.5)
 
 **Дата:** 2026-12-07. ARCHITECTURE ONLY / DOCUMENTATION ONLY / NO CODE CHANGES.
-**База:** `3f7b407c4db3ca42b500051dce03b546838ff399` (main; = применение
-поставки PHASE 1 владельцем; код audit_ledger/ и virtual_execution/ идентичен
-546c326 — diff пуст, проверено git diff).
+**База:** `f706678fe7d006c592c0790d58ddb75ed81be4df` (main; = применение
+поставок CORRECTION B/C владельцем; исполнимый код идентичен 546c326 —
+CORRECTION C изменила ТОЛЬКО комментарий `ledger.py`, AST проверен; ссылки
+на строки `ledger.py` актуализированы: строки ≥635 сдвинуты на +5).
 **CORRECTION A:** уточнено glue-обязательство №2 (полнота) — семантика
 доингеста reconcile (см. FAILURE_AND_RECOVERY_MATRIX, CORRECTION A.1).
-**Статус:** PROPOSED — READY FOR OWNER REVIEW. Ни одно решение настоящего пакета не принято за владельца; реализация не начинается до ратификации (см. OWNER_DECISION_MATRIX.md).
+**CORRECTION D:** семантика MISMATCH_COUNT в обязательстве №2 согласована с
+ратифицированным комментарием `ledger.py:631-639` (условие без единственной
+причины); границы ратифицированного EI-T1b (in-memory watermark) добавлены
+в обязательство №2.
+**Статус:** РАТИФИЦИРОВАНО владельцем (OWNER_RATIFICATION_RECORD.md);
+реализация не начинается до отдельного ТЗ (EI-PRE-3).
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY.
 
 ---
@@ -31,7 +37,7 @@ Execution) будет подключён к H7.4 Audit Ledger в будущем,
 
 | Компонент | Пакет | Роль в интеграции | Ключевые факты |
 |---|---|---|---|
-| H7.4 Audit Ledger | `audit_ledger/` | единственный писатель глобальной audit-chain; пассивный наблюдатель | `ledger.py:75-86` (AuditLedger — AL-1); observe/observe_many — `ledger.py:385-427`; дедуп `(layer, record_sha256)` — `ledger.py:456-461`; reconcile — `ledger.py:563-678`; audit_summary — `ledger.py:910-945` |
+| H7.4 Audit Ledger | `audit_ledger/` | единственный писатель глобальной audit-chain; пассивный наблюдатель | `ledger.py:75-86` (AuditLedger — AL-1); observe/observe_many — `ledger.py:385-427`; дедуп `(layer, record_sha256)` — `ledger.py:456-461`; reconcile — `ledger.py:563-683`; audit_summary — `ledger.py:910-945` |
 | H7.5 Virtual Execution | `virtual_execution/` | слой исполнения; источник будущих записей EXECUTION | ExecutionJournal — `journal.py:45-199`; движок — `engine.py` (единственный писатель журнала, append-before-state); composition root — `composition.py:372-439` |
 | ExecutionJournal | `virtual_execution/journal.py` | будущий ЧЕТВЁРТЫЙ+1 источник Audit Ledger | per-record `record_sha256` — `journal.py:92-100`; `digest()/digest_for()` — `journal.py:144-154`; API-протокол — `journal.py:110-140` |
 | glue-оркестрация владельца | ВНЕ пакетов (будущий код) | ЕДИНСТВЕННОЕ место встречи H7.4 и H7.5 | прецедент цикла — DOWNSTREAM_INTEGRATION §2 `…/SAMSUNG_V4_STAGE_H7_4/DOWNSTREAM_INTEGRATION.md:76-93` |
@@ -47,7 +53,7 @@ Execution) будет подключён к H7.4 Audit Ledger в будущем,
 - Следствие: интеграция возможна ТОЛЬКО через glue-слой владельца, без
   взаимных импортов. Это не предложение, а свойство принятой системы.
 
-## 3. Целевая архитектура (PROPOSED — после ратификации)
+## 3. Целевая архитектура (РАТИФИЦИРОВАНО — реализация после отдельного ТЗ EI-PRE-3)
 
 ```text
                  ┌───────────────────────── glue владельца (единственный контакт) ─────────────────────────┐
@@ -69,9 +75,17 @@ Execution) будет подключён к H7.4 Audit Ledger в будущем,
 2. **Полнота:** каждая запись EJ доставляется РОВНО один раз фактически
    (повторы легальны — дедуп `ledger.py:456-461`; CORRECTION A: пропуск
    ДОСТАВКИ закрывается доингестом сверки — RECONCILED при суффикс-пропуске,
-   MISMATCH_DIGEST перманентно при дыре в середине; MISMATCH_COUNT — только
-   при дефиците самого источника; `ledger.py:607-678`,
-   FAILURE_AND_RECOVERY_MATRIX CORRECTION A.1).
+   MISMATCH_DIGEST перманентно при дыре в середине; MISMATCH_COUNT — при
+   расхождении счётчиков ПОСЛЕ успешного доингеста, в частности при дефиците
+   источника; условие причину однозначно НЕ определяет — CORRECTION D,
+   семантика ратифицированного комментария `ledger.py:631-639`;
+   `ledger.py:607-683`, FAILURE_AND_RECOVERY_MATRIX CORRECTION A.1).
+   Восстановление после сбоя доставки glue: повторное чтение
+   `ExecutionJournal.all_records()` и повторная доставка безопасны (дедуп +
+   доингест `reconcile(ej)`); водяной знак glue — EI-T1b, РАТИФИЦИРОВАНО
+   Вариант A (in-memory watermark + replay/bulk recovery): знак хранится В
+   ПАМЯТИ glue и НЕ является долговременным хранилищем; восстановление после
+   перезапуска всего процесса, файловое хранение и persistence — H7.6.
 3. **processing_timestamp** — метка владельца (V-9=B), None допустим
    (`ledger.py:367-373`).
 4. **Только verbatim:** observe принимает ТОЛЬКО элементы
@@ -105,13 +119,14 @@ Glue доставляет её verbatim в `observe("EXECUTION", record)`. Ledge
 IDENTITY_AND_DIGEST_COMPATIBILITY.md §3.
 
 ### 5.2 Сверка
-`reconcile(ej)` (`ledger.py:563-678`): доингест хвоста через
+`reconcile(ej)` (`ledger.py:563-683`): доингест хвоста через
 `observe_many(layer, records)` → полнота (`count()` vs observed) → digest
 (`R.expected_layer_digest` — `reconcile.py:84-91` — против публичного
 `ej.digest()`). Для этого требуется закрытая атрибуция источника: имя класса
 `ExecutionJournal` отсутствует в `REAL_JOURNAL_CLASS_NAMES`
-(`reconcile.py:47-52`) — расширение реестра отдельная строка матрицы решений
-(«Не простое включение одной строкой» — ТЗ §4).
+(`reconcile.py:47-52`) — расширение реестра — ратифицированная строка матрицы
+решений (EI-12 = A: добавить `ExecutionJournal` в закрытый реестр;
+«Не простое включение одной строкой» — ТЗ §4).
 
 ### 5.3 RESET и recovery
 RESET в FILL-режиме наблюдается как обычные записи слоя (DOWNSTREAM §4 п.4):

@@ -1,8 +1,11 @@
 # SAMSUNG V4 — H7.4 / H7.5 PHASE 1
 # IDENTITY_AND_DIGEST_COMPATIBILITY — доказательство совместимости identity и digest
 
-**Дата:** 2026-12-07. ARCHITECTURE ONLY. **База:** `546c326…` (main).
-**Статус:** PROPOSED — READY FOR OWNER REVIEW. Ни одна формула не изменяется
+**Дата:** 2026-12-07. ARCHITECTURE ONLY. **База:** `f706678f…` (main; код
+поведенчески идентичен 546c326).
+**Статус:** РАТИФИЦИРОВАНО владельцем (OWNER_RATIFICATION_RECORD.md;
+EI-IDENT = A — сохранить существующие identity-композиции). Ни одна формула
+не изменяется
 (ТЗ §6 «Никаких изменений существующих hash-формул»); документ доказывает,
 что СУЩЕСТВУЮЩИЕ формулы совместимы без семантических правок.
 
@@ -88,7 +91,7 @@ digest-композиция `DIGEST_POSITION_SIX_FIELD` (`reconcile.py:74-81` ==
 - до массовой доставки glue-гигиена: `ej.verify_continuity()` (без аргументов,
   весь журнал — ED-31, `journal.py:182-192`) и `ej.verify_digest(baseline)`
   при наличии базлайна; Ledger сам этого не требует — это обязательства glue;
-- в reconcile полнота/digest уже покрыты (`ledger.py:620-678`): count
+- в reconcile полнота/digest уже покрыты (`ledger.py:620-683`): count
   (`count()/count_for(rid)`) и digest-сверка по композиции источника;
 - никаких проверок внутренних хешей H7.5 (order/fill/transition) Ledger'ом —
   вне зоны ответственности (см. вопрос 4).

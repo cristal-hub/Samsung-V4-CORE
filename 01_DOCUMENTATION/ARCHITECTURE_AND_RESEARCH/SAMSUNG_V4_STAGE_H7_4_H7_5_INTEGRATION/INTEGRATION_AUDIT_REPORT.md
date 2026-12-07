@@ -2,11 +2,12 @@
 # INTEGRATION_AUDIT_REPORT — итоговый аудит архитектурной фазы
 
 **Дата:** 2026-12-07. ARCHITECTURE ONLY / DOCUMENTATION ONLY / NO CODE CHANGES.
-**База:** `18cdb2e16bbe5ebb16ad73cf5393f11ad77a8322` (main; = применение
-поставки CORRECTION A владельцем — diff 3f7b407c..18cdb2e содержит ровно 5
-изменённых файлов интеграционной папки, код audit_ledger/ и
-virtual_execution/ НЕ изменён — проверено git diff; ссылки на строки кода
-перепроверены на этой базе).
+**База:** `f706678fe7d006c592c0790d58ddb75ed81be4df` (main; = применение
+поставок CORRECTION B/C владельцем — diff 18cdb2e..9fcd1008 содержит ровно 3
+файла поставки B, diff 9fcd1008..f706678 — только комментарий `ledger.py`
+(CORRECTION C); исполнимый код идентичен, AST проверен; ссылки на строки
+`ledger.py` актуализированы: блок комментария L631-639 сдвинул строки ≥635
+на +5).
 **CORRECTION A:** добавлен раздел «CORRECTION A — RECONCILIATION SEMANTICS»
 (§5a) — пересогласование сценариев №3/№4/№9/№14/№15
 FAILURE_AND_RECOVERY_MATRIX с фактической последовательностью операций
@@ -16,11 +17,21 @@ FAILURE_AND_RECOVERY_MATRIX с фактической последователь
 запись источника НЕ даёт MISMATCH_COUNT — структурный дефект или дефект хеша
 прерывает доингест исключением (AuditInputError либо
 ledger_integrity_violation + AuditEvaluationError), покидающим reconcile()
-без отчёта сверки; MISMATCH_COUNT — только расхождение счётчиков ПОСЛЕ
-успешного доингеста (дефицит источника). Согласовано со сценарием №9
+без отчёта сверки; MISMATCH_COUNT — расхождение счётчиков ПОСЛЕ
+успешного доингеста. Согласовано со сценарием №9
 FAILURE_AND_RECOVERY_MATRIX (CORRECTION B).
-**Финальный статус: READY FOR OWNER REVIEW** (не ACCEPTED; BLOCKED не
-объявлен — архитектурных противоречий, блокирующих контракт, не обнаружено).
+**CORRECTION D:** (а) семантика MISMATCH_COUNT согласована РОВНО с
+ратифицированным комментарием `ledger.py:631-639` — формулировки «только
+дефицит источника» устранены (§5a.1 п.1/п.3; строки «missing source record»
+и «source count mismatch» §5a.3); (б) все ссылки на строки `ledger.py`
+актуализированы (+5 после L634); (в) ратификация владельцем отражена
+(OWNER_RATIFICATION_RECORD.md: EI-PRE-1 — ACCEPTED WITH EXPLICIT LIMITATION,
+EI-PRE-2 — RATIFIED, EI-PRE-3 — PENDING SEPARATE IMPLEMENTATION
+SPECIFICATION).
+**Финальный статус: READY FOR FINAL ARCHITECTURE AUDIT** (ратификация
+выполнена владельцем; ACCEPTED для всей интеграции НЕ объявляется —
+финальный аудит пакета предстоит после загрузки поставки в репозиторий;
+реализация — только после отдельного ТЗ, EI-PRE-3).
 
 ---
 
@@ -134,7 +145,10 @@ RESET, recovery на базе 546c326 (проба сохранена вне ре
    Фактически `reconcile()` выполняет **доингест всех ещё не отражённых
    записей источника ДО сравнения счётчиков и digest** (`ledger.py:607-620`) —
    пропуск доставки закрывается сверкой (RECONCILED при суффикс-пропуске);
-   MISMATCH_COUNT возникает только при дефиците самого источника.
+   MISMATCH_COUNT — расхождение счётчиков ПОСЛЕ успешного доингеста
+   (`ledger.py:630`); дефицит источника — одна из возможных причин,
+   проверяемое условие причину однозначно не определяет (CORRECTION D —
+   семантика ратифицированного комментария `ledger.py:631-639`).
 2. Сценарий №5 заявлял «обработка независимых элементов продолжается» без
    уточнения границы: в пакете `observe_many` первый дефект хеша ПРЕРЫВАЕТ
    батч (записи до дефекта — факты, после — не ингестируются,
@@ -142,13 +156,16 @@ RESET, recovery на базе 546c326 (проба сохранена вне ре
 3. T1_ORDERING_ANALYSIS (вариант B, failure modes) содержал ту же
    неточность «пропуск → MISMATCH_COUNT/DIGEST»; исправлено: суффикс-пропуск →
    RECONCILED, дыра в середине → перманентный MISMATCH_DIGEST, MISMATCH_COUNT —
-   только дефицит источника. Добавлено следствие для EI-T1b: контракт
+   расхождение счётчиков после успешного доингеста (дефицит источника — одна
+   из возможных причин; условие причину однозначно не определяет —
+   CORRECTION D). Добавлено следствие для EI-T1b: контракт
    доставки обязан предписывать непрерывный суффикс в record_index-порядке.
 4. INTEGRATION_ARCHITECTURE glue-обязательство №2 уточнено в той же логике.
 
 ### 5a.2. Фактическая последовательность операций reconcile()
 
-`reconcile(source)` (`ledger.py:563-678`), актуальная база `3f7b407c…`:
+`reconcile(source)` (`ledger.py:563-683`), база `f706678f…` (поведение
+идентично 3f7b407c):
 (1) получение ВСЕХ записей источника — `_source_all_records` (L580);
 (2) при отказе источника — SOURCE_UNAVAILABLE ПОСЛЕ атрибуции, без подмены
 пустым набором (L581-605); (3) атрибуция слоя (L606); (4) **доингест** всех
@@ -156,9 +173,10 @@ RESET, recovery на базе 546c326 (проба сохранена вне ре
 (L607-610); (5) observed_count — из chain в порядке chain (L611-616);
 (6) source_count — из публичного count() источника (L620); (7) при
 несовпадении — MISMATCH_COUNT + `ledger_completeness_violation`, дайджесты
-фиксируются честно (L630-654); (8) при совпадении — сравнение
+фиксируются честно (L630-659; причина однозначно не определяется —
+CORRECTION D); (8) при совпадении — сравнение
 `expected_layer_digest` (по chain-порядку, `reconcile.py:84-91`) с публичным
-`source.digest()` (L657-678) → RECONCILED / MISMATCH_DIGEST. Повторный вызов
+`source.digest()` (L662-683) → RECONCILED / MISMATCH_DIGEST. Повторный вызов
 с идентичным содержанием результата — no-op: op_scope сверки не содержит
 checked_at (`dictionaries.py:356-374`), проба A: 1→1 запись сверки.
 
@@ -173,13 +191,13 @@ checked_at (`dictionaries.py:356-374`), проба A: 1→1 запись све�
 
 | Проверка | Фактическое поведение | Источник кода | Статус |
 |---|---|---|---|
-| missing source record (запись отсутствует в источнике) | доингесту нечего доингестировать; MISMATCH_COUNT + `ledger_completeness_violation`, персистентно при повторах; Ledger НЕ восстанавливает запись, которой нет в источнике | `ledger.py:620,630-654` | PASS (проба C: observed=7, source=2, статус на обоих вызовах) |
-| missing delivery (запись есть в источнике, glue не доставил; суффикс) | доингест ДО сравнений ингестирует недостающее; счётчики и digest сходятся; RECONCILED (не MISMATCH_COUNT) | `ledger.py:607-620,666-667` | PASS (проба A: RECONCILED observed=7 source=7) |
+| missing source record (запись отсутствует в источнике) | доингесту нечего доингестировать; MISMATCH_COUNT + `ledger_completeness_violation`, персистентно при повторах; Ledger НЕ восстанавливает запись, которой нет в источнике. ОДНА из возможных причин MISMATCH_COUNT — условие `source_count != observed_count` причину однозначно не определяет (CORRECTION D) | `ledger.py:620,630-659` | PASS (проба C: observed=7, source=2, статус на обоих вызовах) |
+| missing delivery (запись есть в источнике, glue не доставил; суффикс) | доингест ДО сравнений ингестирует недостающее; счётчики и digest сходятся; RECONCILED (не MISMATCH_COUNT) | `ledger.py:607-620,671-672` | PASS (проба A: RECONCILED observed=7 source=7) |
 | late delivery (повторная доставка ранее пропущенной записи) | ингестируется как новая запись в момент доставки (дедуп по хешу пропускает уже стоящие); порядок chain = порядок доставки на момент доставки; при записи с меньшим record_index после большего — перманентный MISMATCH_DIGEST при следующих сверках | `ledger.py:456-461,479-488`; `reconcile.py:84-91` | PASS (пробы B/D) |
-| out-of-order delivery | валидация per-record пропускает; count может совпасть (7=7), digest расходится → MISMATCH_DIGEST + `ledger_digest_mismatch`; НЕ исправляется автоматически | `ledger.py:629,666-678` | PASS (проба H: доставка [2,1,0] → MISMATCH_DIGEST, повтор воспроизводит) |
+| out-of-order delivery | валидация per-record пропускает; count может совпасть (7=7), digest расходится → MISMATCH_DIGEST + `ledger_digest_mismatch`; НЕ исправляется автоматически | `ledger.py:629,671-683` | PASS (проба H: доставка [2,1,0] → MISMATCH_DIGEST, повтор воспроизводит) |
 | duplicate delivery | no-op; возврат РОВНО ранее записанной AuditRecord; chain не растёт | `ledger.py:456-461` | PASS (проба D: те же объекты) |
-| source count mismatch (CORRECTION B) | MISMATCH_COUNT + `ledger_completeness_violation` — ТОЛЬКО после УСПЕШНОГО доингеста при расходящихся счётчиках: каждая запись источника тогда отражена в chain, поэтому расхождение = в chain есть записи, отсутствующие в источнике (дефицит источника — см. «missing source record»); дефектная запись источника НЕ даёт MISMATCH_COUNT: структурный дефект → `AuditInputError` (ноль эффектов), дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError` — доингест прерывается, исключение покидает `reconcile()` БЕЗ отчёта сверки (try/except в reconcile — только вокруг `_source_all_records` → SOURCE_UNAVAILABLE) | `ledger.py:610-620,630-654,579-581`; `421-422,424-426,436-455` | PASS (пробы B/C; CORRECTION B-проба: дефектные источники → исключения без отчёта) |
-| source digest mismatch | MISMATCH_DIGEST + `ledger_digest_mismatch` при равных счётчиках и разном порядке/содержимом; никакого «тихого исправления» ни в одну сторону | `ledger.py:629,655-678`; `reconcile.py:25-26` | PASS (пробы B/H) |
+| source count mismatch (CORRECTION B/D) | MISMATCH_COUNT + `ledger_completeness_violation` возникает ТОЛЬКО после УСПЕШНОГО доингеста, при расходящихся счётчиках (проверяемое условие — `ledger.py:630`); в частности, расхождение может означать, что в chain есть записи, отсутствующие в текущем источнике (см. «missing source record»), либо что счётчик источника расходится с фактическим содержимым; направление и причина по условию однозначно НЕ определяются (CORRECTION D — семантика РОВНО по ратифицированному комментарию `ledger.py:631-639`). Дефектная запись источника НЕ даёт MISMATCH_COUNT: структурный дефект → `AuditInputError` (ноль эффектов), дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError` — доингест прерывается, исключение покидает `reconcile()` БЕЗ отчёта сверки (try/except в reconcile — только вокруг `_source_all_records` → SOURCE_UNAVAILABLE) | `ledger.py:610-620,630-659,579-581`; `421-422,424-426,436-455` | PASS (пробы B/C; CORRECTION B-проба: дефектные источники → исключения без отчёта) |
+| source digest mismatch | MISMATCH_DIGEST + `ledger_digest_mismatch` при равных счётчиках и разном порядке/содержимом; никакого «тихого исправления» ни в одну сторону | `ledger.py:629,660-683`; `reconcile.py:25-26` | PASS (пробы B/H) |
 | append-only chain behavior | перестановка/удаление AuditRecord отсутствуют в публичной поверхности; повтор reconcile с идентичным результатом — no-op (scope без checked_at) | `audit_ledger/journal.py:12-14`; `dictionaries.py:356-374` | PASS (пробы A/H) |
 | failure before append | структурный дефект → `AuditInputError`, НОЛЬ эффектов (в observe_many валидация ВСЕХ элементов до первого append); дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError`, запись не в chain, ключ дедупа свободен, корректный повтор легален | `model.py:443-454`; `ledger.py:421-422,436-455` | PASS (пробы E/F/G) |
 | failure after append | завершённый append → повтор доставки no-op; окно «после `journal.append` (L479-484) до commit (L486-488)» непрерывно в процессе (нет отказоспособных операций — AL-TF-17); **смерть процесса в окне — NOT PROVEN** (fault-injection отсутствует); конструктивная защита — `recover()` из собственного AuditJournal; протокол сверения журнала/chain при старте glue — решение владельца (EI-Q4) | `ledger.py:479-488,211-218` | PASS (повтор) / NOT PROVEN (смерть процесса в окне) |
@@ -191,10 +209,15 @@ Ledger'ом записей, отсутствующих в источнике.
 
 ## 6. Открытые вопросы (сводка)
 
-Все — в OWNER_DECISION_MATRIX.md: ратификация EI-PRE-1..3; EI-1…EI-12
-(словари/ветки/реестр); EI-T1/T1b/T1c/T1d (порядок); EI-Q1/Q2/Q3/Q4
-(отказоустойчивость); EI-ACT (включение); EI-GATE (доказательства); EI-8
-(nested якоря). Технических блокеров для составления будущего ТЗ на
+Ратификация ВЫПОЛНЕНА владельцем (OWNER_RATIFICATION_RECORD.md): EI-PRE-1 =
+ACCEPTED WITH EXPLICIT LIMITATION (PI-2 NOT COVERED сохранено); EI-PRE-2 =
+RATIFIED (OD-1…OD-16); EI-1…EI-12 (словари/ветки/реестр); EI-T1/T1b/T1c/T1d
+(порядок); EI-Q1/Q2/Q3/Q4 (отказоустойчивость); EI-ACT (допустимость
+БУДУЩЕЙ поэтапной активации — НЕ разрешение включать EXECUTION сейчас);
+EI-GATE (доказательства); EI-8 (nested якоря отложены) — все строки выбраны,
+выбор по каждой строке в OWNER_DECISION_MATRIX.md §2. Остаётся открытым:
+EI-PRE-3 — отдельное ТЗ на реализацию (PENDING SEPARATE IMPLEMENTATION
+SPECIFICATION). Технических блокеров для составления будущего ТЗ на
 реализацию не обнаружено.
 
 ## 7. Состав поставки
@@ -208,10 +231,13 @@ Ledger'ом записей, отсутствующих в источнике.
 | T1_ORDERING_ANALYSIS.md | факты порядка, 3 варианта, рекомендация B+A, NOT PROVEN |
 | FAILURE_AND_RECOVERY_MATRIX.md | 15 сценариев на существующих API; CORRECTION A: ситуации A/B/C пропуска (№3/№9), порядок и append-only (№4), границы атомарности (№14/№15) |
 | GATE9_TO_INTEGRATION_GAP.md | доказано/не доказано, PI-2 caveat, EI-GATE |
-| OWNER_DECISION_MATRIX.md | 24 решения OWNER DECISION REQUIRED |
-| IMPLEMENTATION_ROADMAP.md | этапы 0-5 с гейтами |
+| OWNER_DECISION_MATRIX.md | 24 решения — РАТИФИЦИРОВАНЫ владельцем (выбор в каждой строке) |
+| IMPLEMENTATION_ROADMAP.md | этапы 0-5 с гейтами; этап 0 = RATIFIED — IMPLEMENTATION SPECIFICATION REQUIRED |
 | INTEGRATION_AUDIT_REPORT.md | настоящий документ |
-| SHA256_MANIFEST.txt | SHA-256 всех файлов пакета |
+| OWNER_RATIFICATION_RECORD.md | ратификация владельцем: EI-PRE-1/2/3, EI-1…EI-IDENT, обязательные оговорки |
+| SHA256_MANIFEST.txt | SHA-256 всех файлов пакета (11 документов) |
 
-**Финальный статус пакета: READY FOR OWNER REVIEW.** Ни одна часть рабочей
-системы не изменена; следующее действие — за владельцем.
+**Финальный статус пакета: READY FOR FINAL ARCHITECTURE AUDIT.** Ратификация
+выполнена владельцем (OWNER_RATIFICATION_RECORD.md); ни одна часть рабочей
+системы не изменена; EXECUTION не включён; следующее действие — финальный
+аудит пакета, затем отдельное ТЗ на реализацию (EI-PRE-3).
