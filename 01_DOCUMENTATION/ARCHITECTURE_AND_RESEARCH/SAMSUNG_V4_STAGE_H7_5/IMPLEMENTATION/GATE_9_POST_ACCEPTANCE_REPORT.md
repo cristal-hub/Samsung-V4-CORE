@@ -130,3 +130,59 @@
 | 15 | Документация без противоречий | **PASS** | COMPLIANCE_MATRIX дополнена; находка EXIT задокументирована (§2), не противоречит реализации/тестам |
 
 **ИТОГ: GATE-9 POST — все 15 критериев выполнены в доступной среде (Python 3.12.16; 3.11.6 — BLOCKED, честно). Статус поставки: «GATE-9 POST — READY FOR OWNER ACCEPTANCE: предлагается к приёмке». GATE-9 POST НЕ объявляется принятым: финальное решение — за владельцем после независимой проверки ZIP (ТЗ §11/§14). Режим READ ONLY / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY сохраняется.**
+
+
+---
+
+## 11. CORRECTION A (2026-12-07) — УСТРАНЕНИЕ НЕРАБОЧИХ ASSERTIONS, УСИЛЕНИЕ PI-2/PI-4
+
+**База:** `692ae15ea62ab5b19f81669d94e2ed7334431636` (origin/main; = `f7c85fb6` + применение поставки GATE-9 POST владельцем байт-в-байт — все 5 файлов совпали с коммитом). Production-код и защищённые компоненты не изменены.
+
+### 11.1 Устранённые дефекты поставки GATE-9 POST (по аудиту владельца)
+
+| Дефект | Место | Было | Стало |
+|---|---|---|---|
+| **A** | PI-2, `test_causal_order_both_modes_real_journals` | `assert trace.index({"placeholder": True}) if False else True` — всегда-PASS, ничего не проверял | удалён; вместо него: (а) соответствие КОНКРЕТНОГО `fill_sha256` записи `fill_created` и его ПОСЛЕДУЮЩЕГО подтверждения `fill_applied` по `record_index` внутри EJ (общий witness одного журнала) для КАЖДОГО филла; (б) привязка binding к РЕАЛЬНОМУ PJ-переходу того же решения; (в) порядок apply→advance в ЕДИНОМ пространстве `wm_trace` — верификатором `_apply_advance_order_defect` |
+| **B** | PI-4, `test_full_identity_chain_entry_and_exit` | `assert [...] == sorted(seen_fill_shas) or True` — всегда-PASS; сравнение порядка SHA с сортировкой не доказывало ничего | удалён; вместо него: число `fill_created` == ожидаемому числу Fill; SHA каждого Fill УНИКАЛЕН; каждый созданный Fill — ровно одно подтверждение; каждый `fill_applied` — ровно один реальный PJ-переход; сирот нет; ENTRY и EXIT проверяются отдельно (подцепочки по стороне ордера BUY/SELL) и вместе; полная цепочка — тест-онли верификатором `_fill_chain_defect` на РЕАЛЬНЫХ журналах |
+
+### 11.2 Дополнительно обнаруженный и устранённый структурный дефект поставки (раскрытие)
+
+При сборке предыдущей поставки правка `test_second_session_while_open_forbidden` (block-replace) случайно уничтожила заголовок §7 и класс `TestGate9PI4CrossJournalChain` — оба PI-4-теста были доставлены как методы `TestGate9PI3Recovery` (тесты ВЫПОЛНЯЛИСЬ и проходили, покрытие не терялось, но структура классов была искажена). В CORRECTION A заголовок §7 и класс восстановлены; ни одна проверка не удалена, покрытие не уменьшено (35 тестов против 27 — рост за счёт мутационных негативов).
+
+### 11.3 Негативные (мутационные) проверки — класс `TestGate9ChainDefectDetection` (ТЗ CORRECTION A §4)
+
+Каждый тест инъектирует РОВНО один дефект в плоскую копию РЕАЛЬНЫХ записей интеграционного прогона и требует РОВНО ожидаемый маркер дефекта; позитивный контроль — верификаторы принимают нетронутые журналы ОБОИХ режимов. Тесты проверяют именно дефектные случаи и РЕАЛЬНО падают при их наличии:
+
+| Тест | Инъекция | Ожидаемый маркер |
+|---|---|---|
+| `test_negative_duplicate_fill_created` | дубликат записи `fill_created` (тот же SHA, новый record_index) | `DUPLICATE_FILL_CREATED` (проверка уникальности SHA; счётчик ловит раньше — `FILL_COUNT: 3 != 2` — тоже валидно) |
+| `test_negative_missing_fill_applied` | удаление `fill_applied` | `FILL_CONFIRMATION_COUNT` (0 подтверждений) |
+| `test_negative_foreign_fill_reference` | `fill_applied` ссылается на несуществующий Fill | `FOREIGN_FILL_APPLIED` |
+| `test_negative_missing_pj_transition` | удаление записи PJ-перехода | `MISSING_PJ_TRANSITION` |
+| `test_negative_tampered_transition_sha` | подмена `transition_sha256` в PJ (запись хранится под другим SHA) | `TRANSITION_SHA_TAMPERED` (неотссыланный переход обнаружен в PJ) |
+| `test_negative_apply_after_advance` | нарушение порядка apply→advance (advance раньше apply того же события в wm_trace) | `APPLY_AFTER_ADVANCE` |
+| `test_negative_entry_ok_exit_chain_broken` | подмена price-SHA ТОЛЬКО в EXIT-binding | полная цепочка падает `PRICE_CHAIN_BROKEN`, при этом ENTRY-подцепочка на тех же данных проходит верификатор — дефект локализован в EXIT |
+
+Верификаторы — тест-онли (`_fill_chain_defect`, `_apply_advance_order_defect`), работают на публичных записях журналов; маркеры не всегда-PASS (позитивный контроль в `test_positive_real_journals_accepted_both_modes`).
+
+### 11.4 Самопроверка (ТЗ CORRECTION A §5)
+
+Поиск по `test_gate9_post.py`: `or True` / `if False` / `placeholder` / `assert True` / `== sorted(` — **ноль совпадений**. Оставшийся дизъюнктивный assert (applied_watermark «[1,3] либо [1,5]») заменён на привязку к стороне ордера (ENTRY→[1,3], EXIT→[1,5]) без «либо-либо». Ни одна существующая полноценная проверка не удалена, покрытие не уменьшено (35 ≥ 27).
+
+### 11.5 Статус PI-2 / PI-4 (честно)
+
+| PI | Статус | Основание |
+|---|---|---|
+| PI-2 | **PASS** (с явным NOT COVERED под-пунктом) | порядок fill_created→fill_applied доказан по `record_index` внутри EJ для каждого конкретного fill_sha256; apply→advance — по позициям в едином пространстве `wm_trace`; подтверждённые watermark до/после apply/advance; привязка binding к реальному PJ-переходу. **NOT COVERED (намеренно, не маскируется под PASS): порядок МЕЖДУ записями разных журналов (EJ против PJ) — независимые record_index-пространства без общего монотонного witness; каузальность glue-последовательности доказывается согласованием identity (binding == PJ-переход), а не индексами** |
+| PI-4 | **PASS** | полная цепочка decision→order→fill→price→transition для КАЖДОГО филла (ENTRY и EXIT отдельно и вместе) на реальных журналах обоих режимов; уникальность SHA; ровно-одно подтверждение; ровно-один PJ-переход; сироты/дубликаты отсутствуют; bindings побитово равны между режимами (`test_chain_holds_in_both_modes`) |
+
+### 11.6 Результаты CORRECTION A (среда GLM: Python 3.12.16; целевая 3.11.6 — BLOCKED в окружении GLM, владелец выполняет `py -3.11 -B`)
+
+| Команда (из корня) | Результат |
+|---|---|
+| `python -m pytest -q virtual_execution/tests` (×2, детерминизм) | **311 passed** (303 база CORRECTION A + 8 новых: 7 мутационных негативов + позитивный контроль) ×2 |
+| `python -m pytest -q verification/h7_5_gate2_pre/tests` | **89 passed** |
+| Защищённая регрессия (10 наборов; audit_ledger — `python -B`) | **1105 passed** (= база; ноль изменений защищённых компонентов) |
+| Самопроверка мёртвых assertions | 0 совпадений |
+
+GATE-9 POST по-прежнему НЕ объявляется закрытым самостоятельно: статус — READY FOR OWNER ACCEPTANCE (CORRECTION A). Финальное решение — за независимым аудитом владельца.

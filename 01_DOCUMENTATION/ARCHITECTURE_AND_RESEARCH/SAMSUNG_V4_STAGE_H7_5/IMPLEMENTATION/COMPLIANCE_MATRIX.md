@@ -85,3 +85,25 @@ test_gate9_post.py` (27 тестов; H7.5 suite 303 passed; полный отч
 | PI-4 | Сквозная цепочка decision→order→fill→price→transition по РЕАЛЬНЫМ журналам для КАЖДОГО применённого филла; exactly-once; без сирот/дубликатов | TestGate9PI4CrossJournalChain (2 теста; ENTRY+EXIT филлы; оба режима) | PASS |
 | EXIT | Сквозной ENTRY→EXIT (ТЗ §3 шаги 1-14; PD-5; PD-2/PD-18-зеркала; идемпотентность) | TestGate9ExitEndToEnd (4 теста; fixture-стратегия — санкционирована ТЗ §3; находка о upstream-недостижимости EXIT задокументирована в отчёте) | PASS (fixture-стратегия) / ARCH-FINDING (upstream) |
 | Детерминизм/негативы | ТЗ §8 | TestGate9DeterminismNegatives (6 тестов) | PASS |
+
+
+---
+
+## CORRECTION A — устранение нерабочих assertions PI-2/PI-4 (2026-12-07; база 692ae15)
+
+Аудит владельца выявил два всегда-PASS assertions в `test_gate9_post.py`
+(PI-2: placeholder-assert; PI-4: `or True`). Оба устранены: PI-2 — реальные
+проверки конкретных `fill_sha256` (fill_created→fill_applied по record_index
+внутри EJ) и порядок apply→advance по позициям единого пространства
+`wm_trace` (верификатор `_apply_advance_order_defect`); порядок МЕЖДУ
+журналами (EJ↔PJ) — **NOT COVERED** (нет общего witness — намеренно не
+утверждается). PI-4 — тест-онли верификатор `_fill_chain_defect` на реальных
+журналах обоих режимов: число/уникальность fill_created, ровно одно
+подтверждение, ровно один PJ-переход, сироты/дубликаты, ENTRY/EXIT отдельно
+(BUY/SELL) и вместе. Добавлены мутационные негативы
+(`TestGate9ChainDefectDetection`, 7 дефектов + позитивный контроль) —
+доказательство живости проверок. Раскрыто и исправлено: заголовок класса
+`TestGate9PI4CrossJournalChain` был утрачен при сборке предыдущей поставки
+(тесты выполнялись в классе PI3Recovery) — восстановлен, покрытие не
+уменьшено. Итог: H7.5 311 passed ×2, GATE-2 89, защищённая регрессия 1105.
+Статусы: PI-2 PASS (с NOT COVERED под-пунктом), PI-4 PASS.

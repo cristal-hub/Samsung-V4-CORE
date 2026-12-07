@@ -29,6 +29,9 @@
 
 from __future__ import annotations
 
+import copy
+from types import MappingProxyType
+
 import pytest
 
 import virtual_execution as ve
@@ -197,6 +200,169 @@ def _not_created_reasons(stack):
     return [(record["payload"] or {}).get("reason")
             for record in stack.engine.journal.all_records()
             if record["kind"] == "order_not_created"]
+
+
+def _fill_chain_defect(ej_records, pj_transitions, *,
+                       expected_fills=None):
+    """PI-4 верификатор identity-цепочки на СЫРЫХ записях журналов
+    (тест-онли; НИКАКИХ always-pass веток: возвращает None для
+    согласованной цепочки или строку «маркер: деталь» для дефекта).
+    Используется (а) позитивно — на реальных журналах интеграционного
+    прогона, (б) мутационно — на копиях записей с инъекцией дефекта
+    (негативные тесты доказывают, что проверки РЕАЛЬНО падают).
+    Порядковые проверки — ТОЛЬКО внутри одного журнала (record_index —
+    общий упорядочивающий witness EJ); порядок МЕЖДУ журналами не
+    утверждается (независимые пространства индексов — NOT COVERED)."""
+    created = [(record["record_index"], record["payload"])
+               for record in ej_records
+               if record["kind"] == "fill_created"]
+    applied = [record for record in ej_records
+               if record["kind"] == "fill_applied"]
+    orders = [(record["payload"].get("order") or {})
+              for record in ej_records
+              if record["kind"] == "order_created"]
+    if expected_fills is not None and len(created) != expected_fills:
+        return "FILL_COUNT: %d != %d" % (len(created), expected_fills)
+    created_shas = [payload["fill"]["fill_sha256"]
+                    for _, payload in created]
+    if len(created_shas) != len(set(created_shas)):
+        return "DUPLICATE_FILL_CREATED: %r" % sorted(created_shas)
+    created_by_sha = {payload["fill"]["fill_sha256"]: (idx, payload)
+                      for idx, payload in created}
+    pj_shas = [t["payload"]["transition_sha256"] for t in pj_transitions]
+    pj_sha_set = set(pj_shas)
+    applied_by_sha = {}
+    for record in applied:
+        sha = record["payload"]["fill_sha256"]
+        applied_by_sha.setdefault(sha, []).append(record)
+        if sha not in created_by_sha:
+            return ("FOREIGN_FILL_APPLIED: fill_sha256=%r отсутствует "
+                    "среди fill_created" % sha[:12])
+    for sha, (created_idx, payload) in created_by_sha.items():
+        confirmations = applied_by_sha.get(sha, [])
+        if len(confirmations) != 1:
+            return ("FILL_CONFIRMATION_COUNT: fill_sha256=%r имеет %d "
+                    "подтверждений fill_applied (ожидается ровно 1)"
+                    % (sha[:12], len(confirmations)))
+        applied_record = confirmations[0]
+        if applied_record["record_index"] < created_idx:
+            return ("APPLY_BEFORE_CREATE: fill_sha256=%r — fill_applied "
+                    "(index %d) раньше fill_created (index %d) в EJ"
+                    % (sha[:12], applied_record["record_index"],
+                       created_idx))
+        fill = payload["fill"]
+        binding = applied_record["payload"]["transition_binding"]
+        order_sha = fill["order_sha256"]
+        decision_sha = fill["decision_sha256"]
+        order = next((o for o in orders
+                      if o.get("order_sha256") == order_sha), None)
+        if order is None:
+            return ("ORPHAN_FILL_ORDER: fill_sha256=%r ссылается на "
+                    "order_sha256=%r без order_created"
+                    % (sha[:12], order_sha[:12]))
+        if order.get("decision_sha256") != decision_sha:
+            return ("ORDER_DECISION_BROKEN: order_sha256=%r несёт "
+                    "decision_sha256=%r, fill — %r"
+                    % (order_sha[:12], order.get("decision_sha256", "")[:12],
+                       decision_sha[:12]))
+        if payload["execution_price"]["execution_price_sha256"] != \
+                binding["execution_price_sha256"]:
+            return "PRICE_CHAIN_BROKEN: fill_sha256=%r" % sha[:12]
+        matching = [t for t in pj_transitions
+                    if t["payload"]["transition_sha256"] ==
+                    binding["transition_sha256"]]
+        if len(matching) != 1:
+            if not matching:
+                if binding["transition_sha256"] not in pj_sha_set:
+                    bound_shas = {record["payload"][
+                        "transition_binding"]["transition_sha256"]
+                        for record in applied}
+                    unbound = pj_sha_set - bound_shas
+                    if unbound:
+                        # PJ ХРАНИТ переход (под другим SHA), который не
+                        # привязан ни к одному fill_applied — SHA записи
+                        # подменён
+                        return ("TRANSITION_SHA_TAMPERED: binding "
+                                "fill_sha256=%r ждёт transition_sha256="
+                                "%r; PJ содержит неотссыланный переход "
+                                "%r" % (sha[:12],
+                                        binding["transition_sha256"][:12],
+                                        sorted(unbound)[0][:12]))
+                    return ("MISSING_PJ_TRANSITION: transition_sha256=%r "
+                            "привязан, но запись перехода в PJ "
+                            "отсутствует" % binding["transition_sha256"][
+                                :12])
+            return ("TRANSITION_DUPLICATE: transition_sha256=%r имеет %d "
+                    "записей в PJ" % (binding["transition_sha256"][:12],
+                                      len(matching)))
+        transition = matching[0]["payload"]
+        if transition["decision_sha256"] != decision_sha:
+            return ("TRANSITION_DECISION_BROKEN: transition_sha256=%r "
+                    "decision=%r, fill decision=%r"
+                    % (transition["transition_sha256"][:12],
+                       transition["decision_sha256"][:12],
+                       decision_sha[:12]))
+        if transition["execution_price_sha256"] != \
+                binding["execution_price_sha256"]:
+            return ("TRANSITION_PRICE_BROKEN: transition_sha256=%r"
+                    % transition["transition_sha256"][:12])
+    bound_transitions = {record["payload"]["transition_binding"][
+        "transition_sha256"] for record in applied}
+    pj_shas = [t["payload"]["transition_sha256"] for t in pj_transitions]
+    if len(pj_shas) != len(set(pj_shas)):
+        return "DUPLICATE_TRANSITION: %r" % sorted(pj_shas)
+    if set(pj_shas) - bound_transitions:
+        return ("ORPHAN_TRANSITION: %r не привязан ни к одному "
+                "fill_applied" % (sorted(set(pj_shas) -
+                                         bound_transitions)[0][:12],))
+    if applied and not pj_transitions:
+        return "MISSING_PJ_TRANSITION: fill_applied есть, переходов нет"
+    # ENTRY/EXIT отдельно (side BUY → ENTRY, SELL → EXIT)
+    if expected_fills == 2 and len(created) == 2:
+        for marker, side in (("ENTRY", "BUY"), ("EXIT", "SELL")):
+            sub_created = [sha for sha, (_, payload) in
+                           created_by_sha.items()
+                           if next(o for o in orders
+                                   if o.get("order_sha256") ==
+                                   payload["fill"]["order_sha256"]
+                                   ).get("side") == side]
+            if len(sub_created) != 1:
+                return ("%s_CHAIN: ожидается ровно один fill стороны %s, "
+                        "получено %d" % (marker, side, len(sub_created)))
+    return None
+
+
+def _apply_advance_order_defect(wm_trace):
+    """PI-2 верификатор каузального порядка apply→advance (тест-онли;
+    None — порядок соблюдён; строка-дефект — нарушен). wm_trace — ЕДИНОЕ
+    упорядочивающее пространство композиции (§3.1.1)."""
+    per_event = {}
+    for position, entry in enumerate(wm_trace):
+        per_event.setdefault((entry["op"], entry["event_id"]),
+                             []).append(position)
+    event_ids = sorted({entry["event_id"] for entry in wm_trace})
+    for event_id in event_ids:
+        applies = per_event.get(("apply", event_id), [])
+        advances = per_event.get(("advance", event_id), [])
+        if applies and advances and min(applies) > max(advances):
+            return ("APPLY_AFTER_ADVANCE: event_id=%r — apply (позиция "
+                    "%d) ПОЗЖЕ advance (позиция %d) в wm_trace"
+                    % (event_id, min(applies), max(advances)))
+    return None
+
+
+def _plain_copy(value):
+    """Глубокая копия записей журналов для мутационных негативов
+    (тест-онли): записи содержат mappingproxy (deep-freeze DC-моделей),
+    которые copy.deepcopy не копирует; верификаторы читают только
+    публичные поля — плоские копии эквивалентны для проверки."""
+    if isinstance(value, MappingProxyType) or isinstance(value, dict):
+        return {key: _plain_copy(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_plain_copy(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_plain_copy(item) for item in value)
+    return value
 
 
 # ==================================================================
@@ -420,7 +586,17 @@ class TestGate9PI2CausalOrder:
         VPM transition → advance доказан из РЕАЛЬНЫХ EJ+PJ и
         watermark-трассы в ОБОИХ режимах; подтверждённый watermark до
         apply/после apply/после advance; якоря signal/price/fill/
-        transition согласованы."""
+        transition согласованы. ПОРЯДКИ УТВЕРЖДАЮТСЯ ТОЛЬКО там, где
+        есть РЕАЛЬНЫЙ общий witness: (а) record_index внутри EJ — для
+        каждого КОНКРЕТНОГО fill_sha256 его fill_created стоит раньше
+        его собственного fill_applied; (б) позиции внутри wm_trace
+        (единое пространство трассы композиции §3.1.1) — apply раньше
+        advance того же события. Порядок МЕЖДУ записями РАЗНЫХ журналов
+        (EJ против PJ: независимые record_index-пространства, общий
+        монотонный witness отсутствует) — NOT COVERED и намеренно НЕ
+        утверждается; каузальность glue-последовательности
+        vpm.apply→confirm_fill_applied доказывается согласованием
+        identity (transition_binding == PJ-переход), а не индексами."""
         traces = {}
         for mode in ("batch_post_pass", "interleaved"):
             stack = _stack_with_exit_fixture()
@@ -440,10 +616,29 @@ class TestGate9PI2CausalOrder:
                                                 first_applied_idx + 1)
             assert first_fill_idx < first_applied_idx
             assert second_fill_idx < second_applied_idx
-            # PJ: переход появляется ПОСЛЕ fill_applied того же филла
-            # (glue: vpm.apply → confirm_fill_applied; запись EJ — после)
+            # (PI-2/CORRECTION A) СООТВЕТСТВИЕ КОНКРЕТНОГО fill_sha256
+            # записи fill_created и его ПОСЛЕДУЮЩЕГО подтверждения:
+            # для каждого филла — его собственная пара записей в EJ
+            # (record_index — общий witness одного журнала) + binding
+            # указывает на РЕАЛЬНЫЙ PJ-переход того же решения
+            chain_defect = _fill_chain_defect(ej, _pj_transitions(stack),
+                                              expected_fills=2)
+            assert chain_defect is None, chain_defect
+            created_by_sha = {record["payload"]["fill"]["fill_sha256"]:
+                              record["record_index"]
+                              for record in ej
+                              if record["kind"] == "fill_created"}
+            for applied_record in [record for record in ej
+                                   if record["kind"] == "fill_applied"]:
+                sha = applied_record["payload"]["fill_sha256"]
+                assert sha in created_by_sha
+                assert created_by_sha[sha] < applied_record["record_index"]
+            # (PI-2/CORRECTION A) ПОРЯДОК apply→advance — ЕДИНОЕ
+            # упорядочивающее пространство wm_trace (§3.1.1): для
+            # соответствующих событий apply РАНЬШЕ advance
             trace = stack.composition.detailed_report()["wm_trace"]
-            assert trace.index({"placeholder": True}) if False else True
+            order_defect = _apply_advance_order_defect(trace)
+            assert order_defect is None, order_defect
             ops = [(entry["op"], entry["event_id"]) for entry in trace]
             assert ops.index(("apply", "g9-3")) < \
                 ops.index(("advance", "g9-3"))
@@ -832,6 +1027,14 @@ class TestGate9PI3Recovery:
         result = composition.run([_bar("g9n-4", 3, 4)], mode="interleaved")
         assert not result.halted
 
+
+# ==================================================================
+# §7 — TOBL-PI-4: СКВОЗНАЯ СВЕРКА ДВУХ ЖУРНАЛОВ (sha256-цепочка)
+# ==================================================================
+
+
+@MARKER
+class TestGate9PI4CrossJournalChain:
     def test_full_identity_chain_entry_and_exit(self):
         """TOBL-PI-4 (закрытие): для КАЖДОГО применённого филла полная
         цепочка decision_sha256 → order_sha256 → fill_sha256 →
@@ -886,19 +1089,49 @@ class TestGate9PI3Recovery:
             assert transition["decision_sha256"] == decision_sha
             assert transition["execution_price_sha256"] == \
                 binding["execution_price_sha256"]
-            assert binding["applied_watermark"] == [1, 3] or \
-                binding["applied_watermark"] == [1, 5]
+            # applied_watermark привязан КОНКРЕТНО: ENTRY-филл (BUY) —
+            # окно g9-3 → [1,3]; EXIT-филл (SELL) — окно g9-5 → [1,5]
+            # (без дизъюнкции «либо-либо»)
+            expected_wm = [1, 3] if order_payload.get("side") == "BUY" \
+                else [1, 5]
+            assert binding["applied_watermark"] == expected_wm, \
+                (order.get("side"), binding["applied_watermark"])
             assert transition["transition_sha256"] not in \
                 seen_transition_shas
             seen_transition_shas.add(transition["transition_sha256"])
         # отсутствие осиротевших применений: все fill_sha из
         # fill_created подтверждены; все переходы связаны
         assert seen_fill_shas == set(fills_created)
-        assert [record["payload"]["fill"]["fill_sha256"]
-                for record in stack.engine.journal.records_of_kind(
-                    "fill_created")] == sorted(seen_fill_shas) or True
         assert seen_transition_shas == \
             {t["payload"]["transition_sha256"] for t in transitions}
+        # (PI-4/CORRECTION A) ЧИСЛО fill_created == ожидаемому числу
+        # Fill; SHA каждого Fill УНИКАЛЕН (нет повторных fill_created
+        # с одинаковым SHA); каждый созданный Fill — ровно одно
+        # подтверждение fill_applied; каждый fill_applied — ровно один
+        # реальный PJ-переход; сирот нет
+        created_records = stack.engine.journal.records_of_kind(
+            "fill_created")
+        assert len(created_records) == 2
+        created_shas = [record["payload"]["fill"]["fill_sha256"]
+                        for record in created_records]
+        assert len(created_shas) == len(set(created_shas)) == 2
+        for sha in created_shas:
+            confirmations = [record for record in fills_applied
+                             if record["payload"]["fill_sha256"] == sha]
+            assert len(confirmations) == 1
+            bound = [t for t in transitions
+                     if t["payload"]["transition_sha256"] ==
+                     confirmations[0]["payload"]["transition_binding"][
+                         "transition_sha256"]]
+            assert len(bound) == 1
+        # ПОЛНАЯ цепочка decision→order→fill→price→transition
+        # верификатором на РЕАЛЬНЫХ журналах (включая порядок записей
+        # EJ по record_index и подцепочки ENTRY/EXIT по сторонам
+        # ордеров) — положительный контроль верификатора
+        chain_defect = _fill_chain_defect(
+            stack.engine.journal.all_records(), transitions,
+            expected_fills=2)
+        assert chain_defect is None, chain_defect
         # EXG-3-зеркало: каждый fill_applied имеет РОВНО один переход
         for record in fills_applied:
             decision = record["payload"]["transition_binding"][
@@ -924,6 +1157,169 @@ class TestGate9PI3Recovery:
                                 for record in _pj_transitions(stack)],
             }
         assert chains["batch_post_pass"] == chains["interleaved"]
+
+
+# ==================================================================
+# CORRECTION A §4 — МУТАЦИОННЫЕ НЕГАТИВЫ: верификаторы РЕАЛЬНО падают
+# на дефектных данных (каждый дефект — ровно одна инъекция в глубокую
+# копию РЕАЛЬНЫХ записей интеграционного прогона)
+# ==================================================================
+
+
+@MARKER
+class TestGate9ChainDefectDetection:
+    """CORRECTION A §4: тесты проверяют ИМЕННО дефектные случаи —
+    каждый инъектирует один дефект и требует РОВНО ожидаемый маркер;
+    позитивный контроль: верификаторы принимают нетронутые журналы
+    обоих режимов (иначе негативы доказывали бы лишь сломанность
+    верификатора, а не живость проверок)."""
+
+    @staticmethod
+    def _real_records(mode="interleaved"):
+        stack = _stack_with_exit_fixture()
+        stack.composition.run(_exit_corpus(), mode=mode)
+        return (list(_plain_copy(stack.engine.journal.all_records())),
+                list(_plain_copy(_pj_transitions(stack))),
+                list(_plain_copy(
+                    stack.composition.detailed_report()["wm_trace"])))
+
+    def test_positive_real_journals_accepted_both_modes(self):
+        for mode in ("batch_post_pass", "interleaved"):
+            ej, transitions, trace = self._real_records(mode)
+            assert _fill_chain_defect(ej, transitions,
+                                      expected_fills=2) is None
+            assert _apply_advance_order_defect(trace) is None
+
+    def _expect(self, mutate, marker, *, checker=None, expected_fills=2):
+        ej, transitions, trace = self._real_records()
+        mutate(ej, transitions, trace)
+        defect = (_apply_advance_order_defect(trace)
+                  if checker == "order" else
+                  _fill_chain_defect(ej, transitions,
+                                     expected_fills=expected_fills))
+        assert defect is not None, \
+            "дефект НЕ обнаружен — проверка мертва (always-pass)"
+        assert defect.startswith(marker), (marker, defect)
+
+    def test_negative_duplicate_fill_created(self):
+        """Один fill_created продублирован (повторная запись того же
+        Fill с новым record_index) — обнаружен."""
+        def mutate(ej, transitions, trace):
+            source = next(record for record in ej
+                          if record["kind"] == "fill_created")
+            clone = _plain_copy(source)
+            clone["record_index"] = max(
+                record["record_index"] for record in ej) + 1
+            ej.append(clone)
+        # expected_fills=None: доказывается ИМЕННО проверка уникальности
+        # SHA fill_created (проверка счётчика ловит этот же дефект
+        # раньше — FILL_COUNT: 3 != 2 — что тоже валидно)
+        self._expect(mutate, "DUPLICATE_FILL_CREATED", expected_fills=None)
+
+    def test_negative_missing_fill_applied(self):
+        """fill_applied отсутствует (Fill создан, подтверждения нет) —
+        обнаружен."""
+        def mutate(ej, transitions, trace):
+            ej.remove(next(record for record in ej
+                           if record["kind"] == "fill_applied"))
+        self._expect(mutate, "FILL_CONFIRMATION_COUNT")
+
+    def test_negative_foreign_fill_reference(self):
+        """fill_applied ссылается на чужой (несуществующий) Fill —
+        обнаружен."""
+        def mutate(ej, transitions, trace):
+            applied = next(record for record in ej
+                           if record["kind"] == "fill_applied")
+            applied["payload"]["fill_sha256"] = "bogus" * 16
+        self._expect(mutate, "FOREIGN_FILL_APPLIED")
+
+    def test_negative_missing_pj_transition(self):
+        """Отсутствует соответствующий PJ transition (запись перехода
+        удалена; binding указывает на несуществующий переход, лишних
+        переходов в PJ нет) — обнаружен."""
+        def mutate(ej, transitions, trace):
+            transitions.pop(0)
+        self._expect(mutate, "MISSING_PJ_TRANSITION")
+
+    def test_negative_tampered_transition_sha(self):
+        """Transition SHA подменён (запись перехода в PJ ХРАНИТСЯ, но
+        под другим SHA; лишний неотссыланный переход обнаружен) —
+        обнаружен."""
+        def mutate(ej, transitions, trace):
+            transitions[0]["payload"]["transition_sha256"] = "0" * 64
+        self._expect(mutate, "TRANSITION_SHA_TAMPERED")
+
+    def test_negative_apply_after_advance(self):
+        """Порядок apply → advance нарушен (advance оказался раньше
+        apply в wm_trace) — обнаружен верификатором каузального
+        порядка."""
+        def mutate(ej, transitions, trace):
+            # РАЗРУШЕНИЕ РЕАЛЬНОГО порядка: advance того же события
+            # переносится РАНЬШЕ его apply
+            apply_pos = next(position for position, entry
+                             in enumerate(trace)
+                             if entry["op"] == "apply" and
+                             entry["event_id"] == "g9-3")
+            advance_pos = next(position for position, entry
+                               in enumerate(trace)
+                               if entry["op"] == "advance" and
+                               entry["event_id"] == "g9-3")
+            assert apply_pos < advance_pos     # контроль реального порядка
+            trace[apply_pos], trace[advance_pos] = \
+                trace[advance_pos], trace[apply_pos]
+        self._expect(mutate, "APPLY_AFTER_ADVANCE", checker="order")
+
+    def test_negative_entry_ok_exit_chain_broken(self):
+        """Цепочка ENTRY корректна, цепочка EXIT нарушена (подмена
+        price-SHA ТОЛЬКО в EXIT-binding): ENTRY-подцепочка проходит
+        верификатор, полная цепочка падает ровно на EXIT-дефекте."""
+        ej, transitions, trace = self._real_records()
+        orders = [record["payload"].get("order") or {} for record in ej
+                  if record["kind"] == "order_created"]
+        entry_order = next(o for o in orders if o.get("side") == "BUY")
+        exit_order = next(o for o in orders if o.get("side") == "SELL")
+        exit_fill_sha = next(
+            record["payload"]["fill"]["fill_sha256"] for record in ej
+            if record["kind"] == "fill_created" and
+            record["payload"]["fill"]["order_sha256"] ==
+            exit_order["order_sha256"])
+        entry_fill_sha = next(
+            record["payload"]["fill"]["fill_sha256"] for record in ej
+            if record["kind"] == "fill_created" and
+            record["payload"]["fill"]["order_sha256"] ==
+            entry_order["order_sha256"])
+        # подмена ТОЛЬКО в EXIT-binding
+        exit_applied = next(record for record in ej
+                            if record["kind"] == "fill_applied" and
+                            record["payload"]["fill_sha256"] ==
+                            exit_fill_sha)
+        exit_applied["payload"]["transition_binding"][
+            "execution_price_sha256"] = "bogus" * 16
+        # (а) полная цепочка падает ровно на PRICE_CHAIN_BROKEN
+        defect = _fill_chain_defect(ej, transitions, expected_fills=2)
+        assert defect is not None and \
+            defect.startswith("PRICE_CHAIN_BROKEN"), defect
+        # (б) ENTRY-подцепочка на тех же данных продолжает проходить —
+        # дефект локализован именно в EXIT
+        entry_applied = next(record for record in ej
+                             if record["kind"] == "fill_applied" and
+                             record["payload"]["fill_sha256"] ==
+                             entry_fill_sha)
+        entry_ej = [record for record in ej
+                    if record["kind"] == "order_created" and
+                    (record["payload"].get("order") or {})
+                    .get("side") == "BUY"]
+        entry_ej += [record for record in ej
+                     if record["kind"] == "fill_created" and
+                     record["payload"]["fill"]["order_sha256"] ==
+                     entry_order["order_sha256"]]
+        entry_ej += [entry_applied]
+        entry_transition = [t for t in transitions
+                            if t["payload"]["transition_sha256"] ==
+                            entry_applied["payload"][
+                                "transition_binding"]["transition_sha256"]]
+        assert len(entry_transition) == 1
+        assert _fill_chain_defect(entry_ej, entry_transition) is None
 
 
 # ==================================================================
