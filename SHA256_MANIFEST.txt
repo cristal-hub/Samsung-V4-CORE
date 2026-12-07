@@ -1,21 +1,22 @@
-# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION E)
-# Дата: 2026-12-06. База CORRECTION E: 4dc9f0d9e9c406e0ccbec50f2b2408a6d449f11b (main; = 1d499dc + применение CORRECTION D владельцем).
+# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION F)
+# Дата: 2026-12-07. База CORRECTION F: d9d692adbc6e8c9d4fa9df10d93e8cc19fb05ed0 (main; = 4dc9f0d9 + применение CORRECTION E владельцем; промежуточный f1252f5 — тот же контент).
 # Формат: SHA-256  <путь относительно корня репозитория>.
-# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D/E — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
-# CORRECTION E: единая строгая валидация Position View freshness во всех путях (НАСТОЯЩИЙ int, bool НЕ является int; числовые строки не принимаются; никакой int()-нормализации; reset_seen — обязательный настоящий bool; reset_version_anchor None | int; applied_watermark None | [int, int]; view.stream_epoch строгая форма в glue/capture/pre-flight; STRICT равенства ордерных/сигнальных эпох) + безопасный RESET карантинного RID (ранний audit-only skip РОВНО до шага 1 RESET-протокола; никакой частичный RESET; карантин сохранён; reset_skips(EXECUTION_BLOCKED_QUARANTINE); независимые RID продолжают работу; глобальный halt — РОВНО для настоящих нарушений целостности); +2 записи (test_correction_e.py, CORRECTION_E_AUDIT_REPORT.md; 38 записей).
+# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D/E/F — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
+# CORRECTION F: защита публичного RESET API и строгая проверка RESET-якорей — (1) ExecutionEngine.on_reset(): guard INV-20 карантина РОВНО после require-валидаций notice и ДО любых мутаций, до DC-2(б) и до обработки филлов: карантинный RID → контролируемый audit-only Mapping (skipped=True, reason=EXECUTION_BLOCKED_QUARANTINE, runtime_instance_id, reset_anchors); ни отмен PENDING, ни order_cancelled, ни reset_cancelled, ни очистки реестров; карантин не снимается; сигнатура прежняя; composition-glue (reset_skips) не изменён; (2) verify_reset_consistency(): все сравнения ТОЛЬКО после строгих проверок типов (никаких int()-преобразований; bool НЕ является int; строки не принимаются): reset_version_anchor None|int, epoch_floor int (None = необязательно), notice.stream_epoch_after int >= 1, notice.state_version_after None|int; типовой mismatch → действующий fail-closed путь _block_instance(PROTOCOL_VIOLATION, RESET_CONSISTENCY_MISMATCH) — некорректный якорь никогда не подтверждает RESET; семантика корректных значений сохранена; +2 записи (test_correction_f.py, CORRECTION_F_AUDIT_REPORT.md; 40 записей).
 # Пересчёт: sha256sum -c SHA256_MANIFEST.txt (из корня репозитория после распаковки ZIP в корень).
 ee53d632b79c6d66c08978d9e47363df074ab63a36ed659cb36cfb6f505f1e1a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
-7f121e6ccd5552715ae08c521a4eab8d251c3f196909031ae9284b8f15ca5594  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
+a015f9bf8a0c2abf2ca467d9c7cddd759272be35b053e9f5b6e163e3e3934c93  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
 4d3511ac22daccb7fa5492aabdc6e1a5b179ca6ffd430dc07d0896a4e6fd5fd8  CORRECTION_AUDIT_REPORT.md
 1d19460a3e3c42c8294f62cfc476ba02437ef0aa8339cf938dceb9422e1c4ea0  CORRECTION_C_AUDIT_REPORT.md
 b61433602ee90d87f6937a26ce5833d85d9ae37e482d54da4dd5497ab8a8cc22  CORRECTION_D_AUDIT_REPORT.md
 632b1139c206eebf64192aabfc09516c6f690efa0d8f5b0b00308aa8469cbee2  CORRECTION_E_AUDIT_REPORT.md
-deb5157c7c87299878430400284891650529cdbeb97b95edaa90e3059d9108e3  IMPLEMENTATION_CHANGELOG.md
-a3190d61a7c1246a4d1ed514862819808233e448bd5159113aa50cab430f92ac  IMPLEMENTATION_REPORT.md
+54a38ae72018d86f03776c605275e667ecd20c19cf3cc594a72c9cbb7ebf8379  CORRECTION_F_AUDIT_REPORT.md
+cfd269236534dcd4fa400e5b35ab2f85488679b258fb647513c667ea80a5bfcf  IMPLEMENTATION_CHANGELOG.md
+e4333f59f8facde40cc9c96fa5088178694a31b91d17ae911702b48526a9ee8e  IMPLEMENTATION_REPORT.md
 69d44ef5dd96fae40789a33d525f83bc29a825c25458891129865dda6b8eca6f  virtual_execution/__init__.py
 d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38  virtual_execution/composition.py
 740fadfcd25844d1212285e658bf5a699aadc23ae800f1ca5fe86f89e0bce4bb  virtual_execution/dictionaries.py
-9c52fcf1cb13b5fb78a9399b6403339e998bc4dddec056387a0782d18211caa2  virtual_execution/engine.py
+95fd19e28246795446fe6feb0ab43bfb86a0f494308dbe6725f29f756e124949  virtual_execution/engine.py
 19bfd9f20bae7c264936f1dd9ce0437ae16ef8b53459a80a98050b6148f7f285  virtual_execution/errors.py
 30a30712460a53378f0c7ba8c00b36a6a569fe33254fc95c9a6bfd1268562fb5  virtual_execution/identity.py
 bda06360c22cf9bfc64201fa245849de0c2aba0725a381fee3009660a6d2e6e9  virtual_execution/journal.py
@@ -29,6 +30,7 @@ cf979a6880e7763fa889f877f86886168dcb690c3c11474d9934ef873fcadad2  virtual_execut
 0575e1c1cc198607c2068bf14df03c1fb0ae2c7a0007c96a6cc3a07fa550e1f4  virtual_execution/tests/test_correction_c.py
 2f2b04af03db5ca213a705c699d40d03adc8d8d17954066cdc516ba100e19c64  virtual_execution/tests/test_correction_d.py
 be8f8841b4219ef63c763f22fec05f95dfba77276ad717316194e9086e567578  virtual_execution/tests/test_correction_e.py
+2ab06cf996cd3aeb927b628763a0b8c942646d5f16c77ac944eb32a1ebcc90a9  virtual_execution/tests/test_correction_f.py
 9ececc854ae5707c1fcc1102d72451a07813706d88dce8b71167a70a6513a555  virtual_execution/tests/test_engine_integration.py
 0f61e79b40861d85153b0fb8c266508c5db808a4c7980451e7780c1def80a9ab  virtual_execution/tests/test_execution_config.py
 7e342998e912ad550acd8a0cb671613ddc20aa89a8edc9cbc5836d46f6996e05  virtual_execution/tests/test_execution_journal.py

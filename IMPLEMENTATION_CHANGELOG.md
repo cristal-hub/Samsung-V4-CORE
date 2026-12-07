@@ -215,3 +215,39 @@ API VPM — НОЛЬ изменений.
 раздельно: H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53,
 H7.2.5 93, H7.3.1 207 — все зелёные, существующие тесты H7.5 НЕ
 изменялись. Python 3.12.16 (3.11.6 отсутствует — BLOCKED).
+
+
+---
+
+# CORRECTION F (2026-12-07; база `d9d692adbc6e8c9d4fa9df10d93e8cc19fb05ed0`)
+
+Узкая корректировка по ТЗ H7.5 PHASE 2 — CORRECTION F: защита
+публичного RESET API и строгая проверка RESET-якорей. Полное
+доказательство — `CORRECTION_F_AUDIT_REPORT.md`. H7.5 НЕ переписан;
+ED-1…ED-31, API VPM и контракты H2–H7.4 НЕ изменены; защищённые
+компоненты — НОЛЬ изменений; composition.py НЕ изменён (поведение
+Correction E сохранено).
+
+## Изменено (CORRECTION F)
+
+| Файл | Изменение |
+|---|---|
+| `virtual_execution/engine.py` | Дефект A: guard карантина в публичном `ExecutionEngine.on_reset()` РОВНО после require-валидаций notice и ДО любых мутаций, ДО DC-2(б) и ДО обработки филлов: rid в INV-20 карантине → контролируемый audit-only Mapping (`skipped=True`, `reason=EXECUTION_BLOCKED_QUARANTINE`, `runtime_instance_id`, `reset_anchors`); ни отмен PENDING, ни order_cancelled, ни reset_cancelled, ни очистки реестров; карантин не снимается; сигнатура прежняя. Дефект B: `verify_reset_consistency()` — все сравнения ТОЛЬКО после строгих проверок типов; удалены `int(epoch_floor) != int(notice_epoch_after)` и безформенное `reset_anchor != notice_version_after` (`True == 1`-конфузия устранена); строгие формы: anchor None\|int, epoch_floor int (None = необязательно), notice_epoch_after int >= 1, notice_version_after None\|int; типовой mismatch → ТОТ ЖЕ путь `_block_instance(PROTOCOL_VIOLATION, RESET_CONSISTENCY_MISMATCH)` — некорректный якорь никогда не подтверждает RESET; семантика корректных значений сохранена |
+| `…/IMPLEMENTATION/PUBLIC_API_REFERENCE.md` | Correction F примечание (движковый guard on_reset; строгие формы RESET-якорей verify) |
+| `IMPLEMENTATION_REPORT.md` | раздел 0.4 «PHASE 2 — CORRECTION F» |
+| `SHA256_MANIFEST.txt` | пересчитан (CORRECTION F; +2 записи: test_correction_f.py, CORRECTION_F_AUDIT_REPORT.md → 40 записей) |
+
+## Добавлено (CORRECTION F)
+
+| Файл | Содержимое |
+|---|---|
+| `CORRECTION_F_AUDIT_REPORT.md` | ТЗ §8: baseline/HEAD (d9d692ad; f1252f5 = тот же контент), изменённые файлы, доказательство защиты, результаты, классификация, ограничения |
+| `virtual_execution/tests/test_correction_f.py` | 15 тестов: A (прямой on_reset карантинного RID — audit-only, без мутаций), B (glue-сценарий E сохранён), C (строгие RESET-якоря: True/строки → типовой mismatch → block; корректные int и None → успех), D (идемпотентность, обычный RESET, настоящий halt) |
+
+## Тесты (CORRECTION F)
+
+276 passed H7.5 (261 + 15; существующие НЕ изменялись); GATE-2 PRE
+89 passed; детерминизм 276/276; регрессия защищённых стадий раздельно:
+H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53, H7.2.5 93,
+H7.3.1 207 — все зелёные. Python 3.12.16 (3.11.6 отсутствует —
+BLOCKED).

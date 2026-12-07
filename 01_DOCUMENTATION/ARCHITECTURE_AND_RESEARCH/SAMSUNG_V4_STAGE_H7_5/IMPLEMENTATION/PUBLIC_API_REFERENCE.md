@@ -403,3 +403,22 @@ INV-20-карантине — ранний audit-only skip РОВНО до ша�
 отчёта `reset_skips` с причиной EXECUTION_BLOCKED_QUARANTINE); независимые
 rid продолжают обработку; глобальный halt — РОВНО для настоящих нарушений
 целостности.
+
+**CORRECTION F (2026-12-07):** (1) публичный `ExecutionEngine.on_reset()`
+для RID в INV-20-карантине возвращает КОНТРОЛИРУЕМЫЙ audit-only Mapping
+РОВНО до любых мутаций, до поиска существующей RESET-сводки и до
+обработки филлов: `skipped=True`, `reason=EXECUTION_BLOCKED_QUARANTINE`,
+`runtime_instance_id`, `reset_anchors` (stream_epoch_after /
+state_version_after / trigger / event_id / sequence_number); ни отмен
+PENDING-ордеров, ни order_cancelled, ни reset_cancelled, ни очистки
+реестров; карантин не снимается; сигнатура метода прежняя (возврат
+Mapping — как штатная сводка); glue-путь (reset_skips) не изменён.
+(2) `verify_reset_consistency()`: ВСЕ сравнения только ПОСЛЕ строгих
+проверок типов (никаких int()-преобразований; bool НЕ является int;
+числовые строки не принимаются): reset_version_anchor — None | int;
+epoch_floor — int (None = поле необязательно в данном RESET-контексте);
+notice.stream_epoch_after — int >= 1; notice.state_version_after —
+None | int; некорректный тип → типовой mismatch (`*_type`) →
+действующий fail-closed путь `_block_instance(PROTOCOL_VIOLATION,
+RESET_CONSISTENCY_MISMATCH)` — некорректный якорь никогда не
+подтверждает RESET; семантика корректных значений сохранена.

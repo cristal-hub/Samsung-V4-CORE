@@ -2223,6 +2223,31 @@ class ExecutionEngine:
         require_non_empty_str(rid, "ResetNotice.runtime_instance_id")
         require_int(notice.stream_epoch_after,
                     "ResetNotice.stream_epoch_after", minimum=1)
+        # CORRECTION F (ТЗ §2; Дефект A): публичный on_reset для УЖЕ
+        # карантинного rid (INV-20 EXECUTION_BLOCKED quarantine,
+        # Correction D) — КОНТРОЛИРУЕМЫЙ audit-only РЕЗУЛЬТАТ РОВНО
+        # здесь, ДО любых мутаций, ДО поиска существующей RESET-сводки
+        # и ДО обработки филлов: ни отмен PENDING-ордеров, ни
+        # order_cancelled, ни reset_cancelled записи, ни очистки
+        # внутренних реестров; карантин НЕ снимается; восстановление
+        # или повторная обработка не запускаются. Публичная сигнатура
+        # метода НЕ изменена (возврат Mapping — как штатная сводка).
+        # Protocol-glue (composition._reset_protocol) отсекает
+        # карантин РАНЬШЕ (Correction E, reset_skips); этот guard
+        # защищает ПРЯМОЙ публичный вызов on_reset.
+        if rid in self._blocked_rids:
+            return {
+                "skipped": True,
+                "reason": "EXECUTION_BLOCKED_QUARANTINE",
+                "runtime_instance_id": rid,
+                "reset_anchors": {
+                    "stream_epoch_after": notice.stream_epoch_after,
+                    "state_version_after": notice.state_version_after,
+                    "trigger": notice.trigger,
+                    "event_id": notice.event_id,
+                    "sequence_number": notice.sequence_number,
+                },
+            }
 
         # DC-2(б): повтор notice → no-op (возврат существующей сводки)
         existing = self._existing_reset_summary(rid, notice)
@@ -2320,7 +2345,24 @@ class ExecutionEngine:
         """Шаг 5 RESET-протокола (R §5.1 шаг 5): публичные проверки —
         reset_version_anchor(rid) == notice.state_version_after;
         confirmed == OPEN; отсутствуют outstanding old-epoch ордера;
-        расхождение любой стороны → execution_blocked (шаг 6)."""
+        расхождение любой стороны → execution_blocked (шаг 6).
+
+        CORRECTION F (ТЗ §3; Дефект B): ВСЕ сравнения — только ПОСЛЕ
+        строгих проверок типов (никаких int()-преобразований, скрывающих
+        исходный тип; bool НЕ является int; числовые строки не
+        принимаются):
+          * reset_version_anchor — РОВНО None | НАСТОЯЩИЙ int;
+          * epoch_floor — НАСТОЯЩИЙ int (None = поле необязательно в
+            данном RESET-контексте — семантика сохранена);
+          * notice.stream_epoch_after (журнальная сводка) — обязательный
+            НАСТОЯЩИЙ int >= 1 (контракт ResetNotice);
+          * notice.state_version_after — РОВНО None | НАСТОЯЩИЙ int
+            (контракт ResetNotice);
+        некорректный тип/структура → типовой mismatch в списке → тот же
+        fail-closed путь `_block_instance(PROTOCOL_VIOLATION,
+        RESET_CONSISTENCY_MISMATCH)` — некорректный якорь НИКОГДА не
+        превращается в успешное подтверждение RESET. Для корректных
+        значений семантика проверок НЕ изменена."""
         self._require_operational()
         require_non_empty_str(rid, "rid")
         summary_record = None
@@ -2338,8 +2380,51 @@ class ExecutionEngine:
         notice_epoch_after = payload.get("stream_epoch_after")
         notice_version_after = payload.get("state_version_after")
         mismatches: list = []
+        # CORRECTION F (ТЗ §3 п.3/п.4): notice-якоря журнальной сводки —
+        # СТРОГАЯ форма ДО любых сравнений (повреждённая/подменённая
+        # сводка не превращается в успешное подтверждение RESET)
+        notice_epoch_ok = isinstance(notice_epoch_after, int) and \
+            not isinstance(notice_epoch_after, bool)
+        if not notice_epoch_ok:
+            mismatches.append({
+                "check": "notice_epoch_after_type",
+                "expected": "int >= 1 (контракт ResetNotice; bool "
+                            "НЕ является int)",
+                "actual": repr(notice_epoch_after),
+            })
+        elif notice_epoch_after < 1:
+            mismatches.append({
+                "check": "notice_epoch_after_type",
+                "expected": "int >= 1 (контракт ResetNotice)",
+                "actual": repr(notice_epoch_after),
+            })
+        notice_version_ok = notice_version_after is None or (
+            isinstance(notice_version_after, int)
+            and not isinstance(notice_version_after, bool))
+        if not notice_version_ok:
+            mismatches.append({
+                "check": "notice_version_after_type",
+                "expected": "None | int (контракт ResetNotice; bool "
+                            "НЕ является int)",
+                "actual": repr(notice_version_after),
+            })
         reset_anchor = self._state_source.reset_version_anchor(rid)
-        if reset_anchor != notice_version_after:
+        # CORRECTION F (ТЗ §3 п.1): reset_version_anchor — РОВНО None |
+        # НАСТОЯЩИЙ int (bool НЕ является int); сравнение ТОЛЬКО после
+        # проверки формы (раньше reset_anchor=True сравнивался с
+        # notice_version_after=1 как равный — True == 1 в Python —
+        # и некорректный якорь «подтверждал» RESET)
+        reset_anchor_ok = reset_anchor is None or (
+            isinstance(reset_anchor, int)
+            and not isinstance(reset_anchor, bool))
+        if not reset_anchor_ok:
+            mismatches.append({
+                "check": "reset_version_anchor_type",
+                "expected": "None | int (bool НЕ является int)",
+                "actual": repr(reset_anchor),
+            })
+        elif notice_version_ok and \
+                reset_anchor != notice_version_after:
             mismatches.append({
                 "check": "reset_version_anchor",
                 "expected": notice_version_after,
@@ -2353,8 +2438,24 @@ class ExecutionEngine:
                 "actual": list(confirmed),
             })
         epoch_floor = self._state_source.epoch_floor(rid)
-        if epoch_floor is not None and \
-                int(epoch_floor) != int(notice_epoch_after):
+        # CORRECTION F (ТЗ §3 п.2/п.5): epoch_floor — НАСТОЯЩИЙ int
+        # (bool/строки запрещены); никаких int()-преобразований;
+        # None = поле необязательно в данном RESET-контексте (семантика
+        # сохранена); сравнение только после проверки формы и только с
+        # валидным notice_epoch_after
+        epoch_floor_ok = epoch_floor is None or (
+            isinstance(epoch_floor, int)
+            and not isinstance(epoch_floor, bool))
+        if epoch_floor is not None and not epoch_floor_ok:
+            mismatches.append({
+                "check": "epoch_floor_type",
+                "expected": "int (bool/числовые строки запрещены; "
+                            "None = поле необязательно)",
+                "actual": repr(epoch_floor),
+            })
+        elif epoch_floor_ok and notice_epoch_ok and \
+                epoch_floor is not None and \
+                epoch_floor != notice_epoch_after:
             mismatches.append({
                 "check": "epoch_floor",
                 "expected": notice_epoch_after,
