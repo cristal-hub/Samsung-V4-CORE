@@ -2,9 +2,15 @@
 # INTEGRATION_AUDIT_REPORT — итоговый аудит архитектурной фазы
 
 **Дата:** 2026-12-07. ARCHITECTURE ONLY / DOCUMENTATION ONLY / NO CODE CHANGES.
-**База:** `546c326256b7f68c9e9f50c3dc94a29a62e1aef5` (main; = применение
-поставки Correction B владельцем — diff a4a219d..546c326 содержит ровно 4
-файла поставки Correction B, проверено git diff).
+**База:** `3f7b407c4db3ca42b500051dce03b546838ff399` (main; = применение
+поставки PHASE 1 владельцем; diff 546c326..3f7b407c содержит ровно 11 файлов
+интеграционной папки, код audit_ledger/ и virtual_execution/ НЕ изменён —
+проверено git diff; все ссылки на строки кода перепроверены на этой базе).
+**CORRECTION A:** добавлен раздел «CORRECTION A — RECONCILIATION SEMANTICS»
+(§5a) — пересогласование сценариев №3/№4/№9/№14/№15
+FAILURE_AND_RECOVERY_MATRIX с фактической последовательностью операций
+`reconcile()`/`observe_many()`; первоначальная трактовка содержала неточность
+о MISMATCH_COUNT при обычном пропуске доставки (исправлено, см. §5a).
 **Финальный статус: READY FOR OWNER REVIEW** (не ACCEPTED; BLOCKED не
 объявлен — архитектурных противоречий, блокирующих контракт, не обнаружено).
 
@@ -108,8 +114,72 @@ RESET, recovery на базе 546c326 (проба сохранена вне ре
 ## 5. Статические проверки поставки
 
 - `git status --porcelain` — только файлы новой папки (ничего вне её);
-- `git diff 546c326 -- . ':!01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION'` — пусто (код/тесты/принятые документы не тронуты);
+- `git diff 3f7b407c -- . ':!01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION'` — пусто (код/тесты/принятые документы не тронуты);
 - manifest пересчитан и сверяется `sha256sum -c`.
+
+## 5a. CORRECTION A — RECONCILIATION SEMANTICS
+
+### 5a.1. Что было неверно в первоначальной трактовке
+
+1. Сценарии №3/№9 FAILURE_AND_RECOVERY_MATRIX предполагали, что «обычный
+   пропуск одной записи при следующем reconciliation создаёт MISMATCH_COUNT».
+   Фактически `reconcile()` выполняет **доингест всех ещё не отражённых
+   записей источника ДО сравнения счётчиков и digest** (`ledger.py:607-620`) —
+   пропуск доставки закрывается сверкой (RECONCILED при суффикс-пропуске);
+   MISMATCH_COUNT возникает только при дефиците самого источника.
+2. Сценарий №5 заявлял «обработка независимых элементов продолжается» без
+   уточнения границы: в пакете `observe_many` первый дефект хеша ПРЕРЫВАЕТ
+   батч (записи до дефекта — факты, после — не ингестируются,
+   `ledger.py:424-426`).
+3. T1_ORDERING_ANALYSIS (вариант B, failure modes) содержал ту же
+   неточность «пропуск → MISMATCH_COUNT/DIGEST»; исправлено: суффикс-пропуск →
+   RECONCILED, дыра в середине → перманентный MISMATCH_DIGEST, MISMATCH_COUNT —
+   только дефицит источника. Добавлено следствие для EI-T1b: контракт
+   доставки обязан предписывать непрерывный суффикс в record_index-порядке.
+4. INTEGRATION_ARCHITECTURE glue-обязательство №2 уточнено в той же логике.
+
+### 5a.2. Фактическая последовательность операций reconcile()
+
+`reconcile(source)` (`ledger.py:563-678`), актуальная база `3f7b407c…`:
+(1) получение ВСЕХ записей источника — `_source_all_records` (L580);
+(2) при отказе источника — SOURCE_UNAVAILABLE ПОСЛЕ атрибуции, без подмены
+пустым набором (L581-605); (3) атрибуция слоя (L606); (4) **доингест** всех
+записей источника, не отражённых в chain, — `observe_many(layer, records)`
+(L607-610); (5) observed_count — из chain в порядке chain (L611-616);
+(6) source_count — из публичного count() источника (L620); (7) при
+несовпадении — MISMATCH_COUNT + `ledger_completeness_violation`, дайджесты
+фиксируются честно (L630-654); (8) при совпадении — сравнение
+`expected_layer_digest` (по chain-порядку, `reconcile.py:84-91`) с публичным
+`source.digest()` (L657-678) → RECONCILED / MISMATCH_DIGEST. Повторный вызов
+с идентичным содержанием результата — no-op: op_scope сверки не содержит
+checked_at (`dictionaries.py:356-374`), проба A: 1→1 запись сверки.
+
+### 5a.3. Таблица обязательных проверок
+
+Метод: чтение актуального кода + эмпирическая проба на РЕАЛЬНОМ кодовом пути
+(`AuditLedger` v1-политики + реальный `PositionJournal` H.7.3.1, 7 записей
+после реального прогона H7.5-стека; EXECUTION fail-closed в v1 — AL-TF-19,
+поэтому механизм доказан на ОБЩЕМ пути `reconcile()`/`observe_many()`,
+единым для всех слоёв; EXECUTION-специфичный end-to-end — NOT APPLICABLE до
+активации EI-ACT, покрывается EI-GATE).
+
+| Проверка | Фактическое поведение | Источник кода | Статус |
+|---|---|---|---|
+| missing source record (запись отсутствует в источнике) | доингесту нечего доингестировать; MISMATCH_COUNT + `ledger_completeness_violation`, персистентно при повторах; Ledger НЕ восстанавливает запись, которой нет в источнике | `ledger.py:620,630-654` | PASS (проба C: observed=7, source=2, статус на обоих вызовах) |
+| missing delivery (запись есть в источнике, glue не доставил; суффикс) | доингест ДО сравнений ингестирует недостающее; счётчики и digest сходятся; RECONCILED (не MISMATCH_COUNT) | `ledger.py:607-620,666-667` | PASS (проба A: RECONCILED observed=7 source=7) |
+| late delivery (повторная доставка ранее пропущенной записи) | ингестируется как новая запись в момент доставки (дедуп по хешу пропускает уже стоящие); порядок chain = порядок доставки на момент доставки; при записи с меньшим record_index после большего — перманентный MISMATCH_DIGEST при следующих сверках | `ledger.py:456-461,479-488`; `reconcile.py:84-91` | PASS (пробы B/D) |
+| out-of-order delivery | валидация per-record пропускает; count может совпасть (7=7), digest расходится → MISMATCH_DIGEST + `ledger_digest_mismatch`; НЕ исправляется автоматически | `ledger.py:629,666-678` | PASS (проба H: доставка [2,1,0] → MISMATCH_DIGEST, повтор воспроизводит) |
+| duplicate delivery | no-op; возврат РОВНО ранее записанной AuditRecord; chain не растёт | `ledger.py:456-461` | PASS (проба D: те же объекты) |
+| source count mismatch | MISMATCH_COUNT + `ledger_completeness_violation`; возникает ТОЛЬКО если доингест не закрыл разрыв (дефицит источника / непринимаемые записи) | `ledger.py:616-654` | PASS (пробы B/C) |
+| source digest mismatch | MISMATCH_DIGEST + `ledger_digest_mismatch` при равных счётчиках и разном порядке/содержимом; никакого «тихого исправления» ни в одну сторону | `ledger.py:629,655-678`; `reconcile.py:25-26` | PASS (пробы B/H) |
+| append-only chain behavior | перестановка/удаление AuditRecord отсутствуют в публичной поверхности; повтор reconcile с идентичным результатом — no-op (scope без checked_at) | `audit_ledger/journal.py:12-14`; `dictionaries.py:356-374` | PASS (пробы A/H) |
+| failure before append | структурный дефект → `AuditInputError`, НОЛЬ эффектов (в observe_many валидация ВСЕХ элементов до первого append); дефект хеша → `ledger_integrity_violation` + `AuditEvaluationError`, запись не в chain, ключ дедупа свободен, корректный повтор легален | `model.py:443-454`; `ledger.py:421-422,436-455` | PASS (пробы E/F/G) |
+| failure after append | завершённый append → повтор доставки no-op; окно «после `journal.append` (L479-484) до commit (L486-488)» непрерывно в процессе (нет отказоспособных операций — AL-TF-17); **смерть процесса в окне — NOT PROVEN** (fault-injection отсутствует); конструктивная защита — `recover()` из собственного AuditJournal; протокол сверения журнала/chain при старте glue — решение владельца (EI-Q4) | `ledger.py:479-488,211-218` | PASS (повтор) / NOT PROVEN (смерть процесса в окне) |
+
+Явно НЕ заявляется: атомарность между EJ и Audit Ledger (независимые
+append-only журналы; согласование — идемпотентная доставка + сверка);
+автоматическое исправление порядка (API не предоставляет); восстановление
+Ledger'ом записей, отсутствующих в источнике.
 
 ## 6. Открытые вопросы (сводка)
 
@@ -128,7 +198,7 @@ RESET, recovery на базе 546c326 (проба сохранена вне ре
 | EXECUTION_RECORD_MAPPING.md | 11 kind: payload, якоря, классификация |
 | IDENTITY_AND_DIGEST_COMPATIBILITY.md | формулы + совместимость + 5 ответов ТЗ §6 |
 | T1_ORDERING_ANALYSIS.md | факты порядка, 3 варианта, рекомендация B+A, NOT PROVEN |
-| FAILURE_AND_RECOVERY_MATRIX.md | 15 сценариев на существующих API |
+| FAILURE_AND_RECOVERY_MATRIX.md | 15 сценариев на существующих API; CORRECTION A: ситуации A/B/C пропуска (№3/№9), порядок и append-only (№4), границы атомарности (№14/№15) |
 | GATE9_TO_INTEGRATION_GAP.md | доказано/не доказано, PI-2 caveat, EI-GATE |
 | OWNER_DECISION_MATRIX.md | 24 решения OWNER DECISION REQUIRED |
 | IMPLEMENTATION_ROADMAP.md | этапы 0-5 с гейтами |

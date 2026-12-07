@@ -2,7 +2,11 @@
 # INTEGRATION_ARCHITECTURE — целевая архитектура интеграции Audit Ledger (H7.4) и Virtual Execution Engine (H7.5)
 
 **Дата:** 2026-12-07. ARCHITECTURE ONLY / DOCUMENTATION ONLY / NO CODE CHANGES.
-**База:** `546c326256b7f68c9e9f50c3dc94a29a62e1aef5` (main; = применение поставки Correction B владельцем).
+**База:** `3f7b407c4db3ca42b500051dce03b546838ff399` (main; = применение
+поставки PHASE 1 владельцем; код audit_ledger/ и virtual_execution/ идентичен
+546c326 — diff пуст, проверено git diff).
+**CORRECTION A:** уточнено glue-обязательство №2 (полнота) — семантика
+доингеста reconcile (см. FAILURE_AND_RECOVERY_MATRIX, CORRECTION A.1).
 **Статус:** PROPOSED — READY FOR OWNER REVIEW. Ни одно решение настоящего пакета не принято за владельца; реализация не начинается до ратификации (см. OWNER_DECISION_MATRIX.md).
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY.
 
@@ -63,8 +67,11 @@ Execution) будет подключён к H7.4 Audit Ledger в будущем,
    (`record_index`); порядок chain = порядок доставки. Анализ порядка —
    T1_ORDERING_ANALYSIS.md.
 2. **Полнота:** каждая запись EJ доставляется РОВНО один раз фактически
-   (повторы легальны — дедуп `ledger.py:456-461`; пропуск выявляет
-   reconcile — MISMATCH_COUNT/DIGEST, `ledger.py:630-678`).
+   (повторы легальны — дедуп `ledger.py:456-461`; CORRECTION A: пропуск
+   ДОСТАВКИ закрывается доингестом сверки — RECONCILED при суффикс-пропуске,
+   MISMATCH_DIGEST перманентно при дыре в середине; MISMATCH_COUNT — только
+   при дефиците самого источника; `ledger.py:607-678`,
+   FAILURE_AND_RECOVERY_MATRIX CORRECTION A.1).
 3. **processing_timestamp** — метка владельца (V-9=B), None допустим
    (`ledger.py:367-373`).
 4. **Только verbatim:** observe принимает ТОЛЬКО элементы
