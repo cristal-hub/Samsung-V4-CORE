@@ -392,3 +392,14 @@ order_creation_blocked). Сигнатуры НЕ изменены; наблюд�
 `blocked_runtime_instances()` /
 `detailed_report()["position_view_quarantines"]`. Глобальный `_halt`
 сохранён РОВНО для нарушений целостности композиции (ED-26).
+
+**CORRECTION E (2026-12-06):** (1) строгие формы всех обязательных
+freshness-якорей РОВНО одинаковы во всех путях (НАСТОЯЩИЙ int, bool НЕ
+является int; числовые строки не принимаются; никакой int()-нормализации;
+reset_seen — обязательный настоящий bool; reset_version_anchor — None |
+int; applied_watermark — None | [int, int]); (2) RESET для rid в
+INV-20-карантине — ранний audit-only skip РОВНО до шага 1 RESET-протокола
+(никакого частичного RESET; карантин сохранён; новое поле детального
+отчёта `reset_skips` с причиной EXECUTION_BLOCKED_QUARANTINE); независимые
+rid продолжают обработку; глобальный halt — РОВНО для настоящих нарушений
+целостности.

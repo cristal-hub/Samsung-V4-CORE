@@ -939,6 +939,19 @@ class ExecutionEngine:
             self.note_position_view_failure(rid, failure.reason,
                                             failure.detail)
             raise failure
+        if view.stream_epoch is not None and \
+                (isinstance(view.stream_epoch, bool)
+                 or not isinstance(view.stream_epoch, int)):
+            # CORRECTION E (ТЗ §3): view.stream_epoch — РОВНО НАСТОЯЩИЙ
+            # int (bool НЕ является int; числовые строки не принимаются)
+            failure = PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"view.stream_epoch {view.stream_epoch!r} вне "
+                "контрактной формы НАСТОЯЩЕГО int (bool НЕ является "
+                "int; числовые строки не принимаются) — CORRECTION E §3")
+            self.note_position_view_failure(rid, failure.reason,
+                                            failure.detail)
+            raise failure
         try:
             view_payload = jsonable_copy(view.as_dict())
         except Exception as error:
@@ -981,17 +994,31 @@ class ExecutionEngine:
                                             failure.detail)
             raise failure
         if isinstance(confirmed, (list, tuple)) and len(confirmed) == 2:
+            # CORRECTION E (ТЗ §3): компоненты confirmed — РОВНО
+            # НАСТОЯЩИЕ int (bool НЕ является int; числовые строки не
+            # принимаются); никакой int()-нормализации, скрывающей
+            # исходный тип ([True, 1] / ["1", "2"] → INVALID)
+            if any(isinstance(item, bool) or not isinstance(item, int)
+                   for item in confirmed):
+                failure = PositionStateSourceUnavailable(
+                    "POSITION_VIEW_INVALID",
+                    f"freshness.confirmed_watermark {confirmed!r}: "
+                    "компоненты обязаны быть НАСТОЯЩИМИ int (bool НЕ "
+                    "является int; числовые строки не принимаются) — "
+                    "CORRECTION E §3")
+                self.note_position_view_failure(rid, failure.reason,
+                                                failure.detail)
+                raise failure
             # CORRECTION C (§2.3): ТОЧНОЕ равенство утверждённого
             # watermark сигналу S — эпоха И версия (равенство НЕ
             # заменяется сравнением <=; более новая версия НЕ принимается
             # за эквивалентную старой; более старая отклоняется)
-            if (int(confirmed[0]), int(confirmed[1])) != \
-                    (int(signal.stream_epoch),
-                     int(signal.state_version_after)):
+            if (confirmed[0], confirmed[1]) != \
+                    (signal.stream_epoch, signal.state_version_after):
                 failure = PositionStateSourceUnavailable(
                     "POSITION_VIEW_STALE",
                     f"confirmed_watermark "
-                    f"{(int(confirmed[0]), int(confirmed[1]))!r} != "
+                    f"{(confirmed[0], confirmed[1])!r} != "
                     f"сигнальный якорь S "
                     f"({signal.stream_epoch}, "
                     f"{signal.state_version_after}) — точное равенство "
@@ -1000,8 +1027,7 @@ class ExecutionEngine:
                                                 failure.detail)
                 raise failure
             state_version_binding = {
-                "confirmed_watermark": [int(confirmed[0]),
-                                        int(confirmed[1])]}
+                "confirmed_watermark": [confirmed[0], confirmed[1]]}
         else:
             failure = PositionStateSourceUnavailable(
                 "POSITION_VIEW_INVALID",
@@ -1085,9 +1111,8 @@ class ExecutionEngine:
             runtime_instance_id=rid,
             instrument_id=signal.instrument_id,
             execution_run_id=signal.execution_run_id,
-            stream_epoch=int(view.stream_epoch
-                             if view.stream_epoch is not None
-                             else epoch_floor),
+            stream_epoch=view.stream_epoch
+            if view.stream_epoch is not None else epoch_floor,
             state_version_binding=state_version_binding,
             applied_watermark_binding=applied,
             reset_version_anchor=reset_anchor,
@@ -1747,6 +1772,52 @@ class ExecutionEngine:
                 decision_sha256=order.decision_sha256,
                 detail={"stage": "pre_flight",
                         "reason": "POSITION_VIEW_INVALID"},
+            )
+        # CORRECTION E (ТЗ §3): view.stream_epoch — обязательный
+        # НАСТОЯЩИЙ int (bool НЕ является int; числовые строки не
+        # принимаются) и РОВНО эпоха исходного ордера на pre-flight
+        # (единая строгая проверка с риск-фазой/созданием ордера — D-C/E-A)
+        view_epoch = view_payload.get("stream_epoch")
+        if view_epoch is None or isinstance(view_epoch, bool) \
+                or not isinstance(view_epoch, int):
+            self.note_position_view_failure(rid, "POSITION_VIEW_INVALID",
+                                            "view.stream_epoch "
+                                            f"{view_epoch!r} вне "
+                                            "контрактной формы int")
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": "POSITION_VIEW_INVALID",
+                "note": f"view.stream_epoch {view_epoch!r} отсутствует "
+                        "или вне контрактной формы НАСТОЯЩЕГО int (bool "
+                        "НЕ является int; числовые строки не "
+                        "принимаются) при обязательной привязке к эпохе "
+                        f"ордера {order.stream_epoch} — CORRECTION E §3",
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": "POSITION_VIEW_INVALID"},
+            )
+        if view_epoch != order.stream_epoch:
+            self.note_position_view_failure(rid, "POSITION_VIEW_STALE",
+                                            "view.stream_epoch != ордерная "
+                                            "эпоха на pre-flight")
+            self._evaluation_error(rid, "pre_flight", {
+                "reason": "POSITION_VIEW_STALE",
+                "view_epoch": view_epoch,
+                "order_epoch": order.stream_epoch,
+            })
+            return FillOutcome(
+                kind="EVALUATION_ERROR",
+                runtime_instance_id=rid,
+                order_sha256=order.order_sha256,
+                fill_sha256=None,
+                decision_sha256=order.decision_sha256,
+                detail={"stage": "pre_flight",
+                        "reason": "POSITION_VIEW_STALE"},
             )
         if order.signal_kind == "ENTRY_SIGNAL" and status == VP_OPEN:
             self._evaluation_error(rid, "pre_flight", {

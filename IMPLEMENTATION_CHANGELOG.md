@@ -178,3 +178,40 @@ H2–H7.4 НЕ изменены; защищённые компоненты — �
 H7.2.5 93, H7.3.1 207 — все зелёные. Python 3.12.16 (3.11.6
 отсутствует — BLOCKED; PowerShell-команды — CORRECTION_D_AUDIT_REPORT
 §8).
+
+
+---
+
+# CORRECTION E (2026-12-06; база `4dc9f0d9e9c406e0ccbec50f2b2408a6d449f11b`)
+
+Узкая корректировка по ТЗ H7.5 PHASE 2 — CORRECTION E: единая строгая
+валидация Position View freshness / запрет нестрогих преобразований
+watermark- и epoch-типов / безопасный RESET карантинного RID.
+Полное доказательство — `CORRECTION_E_AUDIT_REPORT.md`. H7.5 НЕ
+переписан; контракты H2–H7.4 НЕ изменены; защищённые компоненты и
+API VPM — НОЛЬ изменений.
+
+## Изменено (CORRECTION E)
+
+| Файл | Изменение |
+|---|---|
+| `virtual_execution/composition.py` | E-A: строгие helpers `_strict_epoch_value`/`_strict_wm_pair`/`_strict_reset_seen`/`_strict_reset_anchor` (НАСТОЯЩИЙ int, bool НЕ int; строки не принимаются; никакой int()-нормализации); `_open_positions_count` — компоненты confirmed строгие (int(True)==1-сокрытие устранено), view.stream_epoch строгая форма, равенства без int(), в риск-фазу добавлены reset_seen/reset_version_anchor/applied_watermark ДО Risk Gate. E-C: `_reset_protocol` — ранняя audit-only SKIP точка для карантинного rid РОВНО до шага 1 (никакого частичного RESET; reset_skips(EXECUTION_BLOCKED_QUARANTINE)); Outcome-3 halt документирован как НАСТОЯЩЕЕ глобальное нарушение |
+| `virtual_execution/engine.py` | E-A: `_capture_snapshot` — компоненты confirmed строгие, view.stream_epoch строгая форма, stream_epoch снапшота без int(); `_preflight_and_fill` — view_payload["stream_epoch"] обязательный НАСТОЯЩИЙ int + СТРОГОЕ равенство ордерной эпохе |
+| `…/IMPLEMENTATION/PUBLIC_API_REFERENCE.md` | Correction E примечание (reset_skips; поведение RESET карантинного rid) |
+| `IMPLEMENTATION_REPORT.md` | раздел 0.3 «PHASE 2 — CORRECTION E» |
+| `SHA256_MANIFEST.txt` | пересчитан (CORRECTION E; +2 записи: test_correction_e.py, CORRECTION_E_AUDIT_REPORT.md) |
+
+## Добавлено (CORRECTION E)
+
+| Файл | Содержимое |
+|---|---|
+| `CORRECTION_E_AUDIT_REPORT.md` | ТЗ §8: baseline/HEAD, изменённые файлы, доказательство защиты, результаты, классификация, ограничения |
+| `virtual_execution/tests/test_correction_e.py` | 21 тест: строгие типы п.1-11 (с проверкой отсутствия побочных действий) + п.12 FLAT/OPEN + 7 позиций E-C (RESET карантинного rid) |
+
+## Тесты (CORRECTION E)
+
+261 passed H7.5 (240 + 21); GATE-2 PRE 89 passed (harness не изменён);
+детерминизм — двойной прогон 261/261; регрессия защищённых стадий
+раздельно: H2 159+1sk, H3 150, H5 85, H6 180, H7.0 62, H7.1 53,
+H7.2.5 93, H7.3.1 207 — все зелёные, существующие тесты H7.5 НЕ
+изменялись. Python 3.12.16 (3.11.6 отсутствует — BLOCKED).

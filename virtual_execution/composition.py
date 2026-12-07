@@ -677,9 +677,49 @@ class ExecutionCompositionRoot:
         glue; шаг 5 verify; шаг 6 fail-closed. Отмена PENDING-ордеров —
         причиной RESET (НЕ EXECUTION_WINDOW_EXPIRED); fill-исходы —
         ТОЛЬКО через протокол трёх исходов с СОВМЕСТНЫМ доказательством
-        (собранным glue из публичных API)."""
+        (собранным glue из публичных API).
+
+        CORRECTION E (ТЗ §5): RESET для УЖЕ карантинного rid
+        (INV-20 EXECUTION_BLOCKED, локальный карантин Correction D) —
+        ЯВНЫЙ audit-only SKIP ВСЕГО протокола РОВНО здесь, ДО шага 1
+        (никакого частичного RESET): ни отмен ордеров, ни reset_cancelled
+        записи, ни apply_reset интерпретатора/gate, ни vpm.on_reset, ни
+        verify — состояние карантинного экземпляра НЕ изменяется,
+        карантин НЕ снимается (никакого reactivation), запись с причиной
+        EXECUTION_BLOCKED_QUARANTINE appended в отчёт и event-record.
+        Обоснование: (а) E-C — RESET карантинного rid не снимает
+        карантин, не ломает batch исключением, не вызывает глобальный
+        halt из-за факта локального карантина; (б) прежний код исполнял
+        полный протокол и halt'ил на post-on_reset проверке
+        Outcome-3-карантина — глобальная остановка РОВНО из-за факта
+        локального карантина (запрещено E-C); (в) skip ВСЕГО протокола
+        исключает молчаливый частичный RESET и автоснятие карантина.
+        Для НЕ-карантинных rid протокол исполняется полностью; глобальный
+        halt сохранён для НАСТОЯЩИХ глобальных нарушений (Outcome 3 при
+        resolve_incomplete_fill; consistency mismatch — R §5.3/шаг 6)."""
         engine = self._engine
         rid = notice.runtime_instance_id
+        if rid in engine.blocked_runtime_instances():
+            # CORRECTION E (ТЗ §5): карантинный rid — RESET не
+            # исполняется (audit-only; никакой мутации состояния;
+            # карантин сохраняется; снятие — только владелец)
+            skip = {
+                "runtime_instance_id": rid,
+                "event_id": notice.event_id,
+                "trigger": notice.trigger,
+                "stream_epoch_after": notice.stream_epoch_after,
+                "state_version_after": notice.state_version_after,
+                "reason": "EXECUTION_BLOCKED_QUARANTINE",
+                "note": "CORRECTION E: RESET-протокол не исполняется "
+                        "для rid в INV-20 EXECUTION_BLOCKED-карантине "
+                        "(локальный карантин Correction D): карантин "
+                        "сохранён, никакого частичного RESET, никакого "
+                        "автоматического восстановления исполнения; "
+                        "снятие карантина — только владелец",
+            }
+            self._report.setdefault("reset_skips", []).append(skip)
+            record["reset_skipped"] = dict(skip)
+            return
         evidence: dict = {}
         for fill in engine.incomplete_fills():
             if fill.runtime_instance_id != rid:
@@ -690,7 +730,12 @@ class ExecutionCompositionRoot:
         engine.on_reset(notice, fill_evidence=evidence or None)
         if rid in engine.blocked_runtime_instances():
             # Outcome 3 в составе RESET — владелец (R §5.3; RESET
-            # останавливается до вмешательства)
+            # останавливается до вмешательства). CORRECTION E: сюда
+            # попадают ТОЛЬКО rid, НЕ находившиеся в карантине ДО
+            # RESET-протокола (карантинные отсечены ранним skip) —
+            # это НАСТОЯЩЕЕ глобальное нарушение целостности
+            # (Outcome 3 при resolve_incomplete_fill), НЕ факт
+            # локального карантина Correction D.
             self._halt("RESET: Outcome 3 (EXECUTION_BLOCKED) при "
                        "разрешении незавершённых филлов — владелец")
             return
@@ -906,52 +951,58 @@ class ExecutionCompositionRoot:
                 "POSITION_VIEW_INVALID",
                 f"freshness.confirmed_watermark {confirmed!r} вне "
                 "контрактной формы (\"OPEN\" | [epoch, version])")
+        # CORRECTION E (ТЗ §3): компоненты confirmed — РОВНО НАСТОЯЩИЕ
+        # int (bool НЕ является int; числовые строки не принимаются);
+        # никакой int()-нормализации, скрывающей исходный тип
+        confirmed_pair = _strict_wm_pair(
+            confirmed, "freshness.confirmed_watermark")
         # CORRECTION C (ТЗ §2.3): ТОЧНОЕ равенство утверждённого
         # watermark сигналу S — эпоха И версия (равенство НЕ заменяется
         # сравнением <=; более новая версия НЕ принимается за
         # эквивалентную старой; более старая отклоняется)
-        if (int(confirmed[0]), int(confirmed[1])) != \
-                (int(signal.stream_epoch), int(signal.state_version_after)):
+        if confirmed_pair != \
+                (signal.stream_epoch, signal.state_version_after):
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
-                f"confirmed_watermark {(int(confirmed[0]), int(confirmed[1]))!r} "
+                f"confirmed_watermark {confirmed_pair!r} "
                 f"!= сигнальный якорь S "
                 f"({signal.stream_epoch}, {signal.state_version_after}) — "
                 "точное равенство версии и эпохи (CORRECTION C §2.3)")
         view_epoch = view.stream_epoch
-        if view_epoch is None:
-            # CORRECTION C (ТЗ §2.7 тест 9): stream_epoch=None при
-            # обязательной привязке к сигнальной эпохе → INVALID
-            # (никакой молчаливой подмены epoch_floor'ом)
-            raise PositionStateSourceUnavailable(
-                "POSITION_VIEW_INVALID",
-                f"view.stream_epoch is None при обязательной привязке к "
-                f"сигнальной эпохе {signal.stream_epoch} "
-                "(CORRECTION C §2.6)")
+        # CORRECTION E (ТЗ §3): view.stream_epoch — РОВНО НАСТОЯЩИЙ int
+        # (bool/строка/None → INVALID); CORRECTION C (ТЗ §2.7 тест 9):
+        # None при обязательной привязке — INVALID
+        _strict_epoch_value(view_epoch, "view.stream_epoch", required=True)
         epoch_floor = self._position_source.epoch_floor(rid)
-        # CORRECTION D (ТЗ §4): epoch_floor=None НЕ является допустимым
-        # пропуском проверки — отсутствующее обязательное поле привязки
-        # к сигнальной эпохе → INVALID (строгая форма int, не bool;
-        # никакой подмены); СТРОГОЕ равенство
+        # CORRECTION D (ТЗ §4) + CORRECTION E: epoch_floor=None НЕ является
+        # допустимым пропуском проверки — отсутствующее обязательное поле
+        # привязки к сигнальной эпохе → INVALID (строгая форма —
+        # НАСТОЯЩИЙ int, не bool); СТРОГОЕ равенство
         # view.stream_epoch == epoch_floor == сигнальная эпоха
-        if epoch_floor is None or isinstance(epoch_floor, bool) \
-                or not isinstance(epoch_floor, int):
-            raise PositionStateSourceUnavailable(
-                "POSITION_VIEW_INVALID",
-                f"epoch_floor({rid!r}) {epoch_floor!r} отсутствует или "
-                "вне контрактной формы int при обязательной привязке к "
-                f"сигнальной эпохе {signal.stream_epoch} "
-                "(CORRECTION D §4)")
-        if int(view_epoch) != int(epoch_floor):
+        _strict_epoch_value(epoch_floor, f"epoch_floor({rid!r})",
+                            required=True)
+        if view_epoch != epoch_floor:
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"view.stream_epoch {view_epoch} != epoch_floor "
                 f"{epoch_floor}")
-        if int(epoch_floor) != int(signal.stream_epoch):
+        if epoch_floor != signal.stream_epoch:
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"epoch_floor {epoch_floor} != сигнальная эпоха "
                 f"{signal.stream_epoch} (снимок другой эпохи)")
+        # CORRECTION E (ТЗ §3): RESET-якоря и applied_watermark
+        # проверяются в риск-фазе по контрактной форме ДО Risk Gate —
+        # снимок НЕ валиден только потому, что эпоха совпала;
+        # reset_seen — обязательный НАСТОЯЩИЙ bool; reset_version_anchor
+        # — None | НАСТОЯЩИЙ int; applied_watermark — None | [int, int]
+        applied = _strict_wm_pair(
+            self._position_source.applied_watermark(rid),
+            "applied_watermark")
+        _strict_reset_anchor(
+            self._position_source.reset_version_anchor(rid),
+            "reset_version_anchor")
+        _strict_reset_seen(freshness.get("reset_seen"))
         return confirmed_count
 
     def _position_view_failure(self, signal: SignalRecord,
@@ -1058,6 +1109,78 @@ def _wm(value) -> Optional[list]:
     if value is None:
         return None
     return [int(value[0]), int(value[1])]
+
+
+# --- CORRECTION E (ТЗ §3): СТРОГИЕ контрактные формы якорей freshness ---
+# Единая семантика для ВСЕХ путей чтения Position View (glue risk-фаза,
+# движок capture/pre-flight, window gate): НАСТОЯЩИЙ int (bool НЕ
+# является int), числовые строки НЕ принимаются, никакой
+# int()-нормализации, скрывающей исходный тип. Классификация (§5):
+# неверный тип/структура/обязательное поле → POSITION_VIEW_INVALID.
+
+
+def _strict_epoch_value(value, name: str, *, required: bool):
+    """Контрактная форма эпохи — НАСТОЯЩИЙ int (не bool, не строка);
+    None допустим ТОЛЬКО там, где якорь необязателен (required=False);
+    обязательный None → POSITION_VIEW_INVALID."""
+    if value is None:
+        if required:
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"{name} отсутствует при обязательной привязке к "
+                "сигнальной/ордерной эпохе (CORRECTION E §3)")
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы НАСТОЯЩЕГО int "
+            "(bool НЕ является int; числовые строки не принимаются) — "
+            "CORRECTION E §3")
+    return value
+
+
+def _strict_wm_pair(value, name: str) -> Optional[tuple]:
+    """Контрактная форма watermark — None либо РОВНО [epoch, version]
+    из двух НАСТОЯЩИХ int (bool-компоненты и числовые строки
+    отвергаются; никакой int()-нормализации)."""
+    if value is None:
+        return None
+    if not (isinstance(value, (list, tuple)) and len(value) == 2):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы [epoch, version]")
+    for component in value:
+        if isinstance(component, bool) or not isinstance(component, int):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"{name} {value!r}: компоненты обязаны быть НАСТОЯЩИМИ "
+                "int (bool НЕ является int; числовые строки не "
+                "принимаются) — CORRECTION E §3")
+    return (value[0], value[1])
+
+
+def _strict_reset_seen(value, name: str = "freshness.reset_seen") -> bool:
+    """reset_seen — ОБЯЗАТЕЛЬНЫЙ НАСТОЯЩИЙ bool; отсутствие ключа и
+    bool(value)-нормализация неизвестных значений запрещены."""
+    if not isinstance(value, bool):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} отсутствует или не НАСТОЯЩИЙ bool "
+            "(никакой bool(value)-нормализации) — CORRECTION E §3")
+    return value
+
+
+def _strict_reset_anchor(value, name: str) -> Optional[int]:
+    """reset_version_anchor — РОВНО None | НАСТОЯЩИЙ int (bool НЕ
+    является int)."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы (None | НАСТОЯЩИЙ "
+            "int; bool НЕ является int) — CORRECTION E §3")
+    return value
 
 
 def gather_joint_fill_evidence(vpm: Any, fill: VirtualFill, *,
