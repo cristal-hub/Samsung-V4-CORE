@@ -335,19 +335,52 @@ def _fill_chain_defect(ej_records, pj_transitions, *,
 def _apply_advance_order_defect(wm_trace):
     """PI-2 верификатор каузального порядка apply→advance (тест-онли;
     None — порядок соблюдён; строка-дефект — нарушен). wm_trace — ЕДИНОЕ
-    упорядочивающее пространство композиции (§3.1.1)."""
-    per_event = {}
+    упорядочивающее пространство композиции (§3.1.1); никаких
+    кросс-журнальных последовательностей EJ/PJ и никаких утверждений
+    между НЕЗАВИСИМЫМИ событиями. ФАКТИЧЕСКИЙ КОНТРАКТ (установлен по
+    реальным прогонам GATE-9: 8 записей на 6 событий g9-1…g9-6): на
+    каждое событие окна приходится НЕ БОЛЕЕ ОДНОГО apply и НЕ БОЛЕЕ
+    ОДНОГО advance (exactly-once исполнения, EXG-3); при наличии обеих
+    записей — строгий порядок: apply РАНЬШЕ advance ТОГО ЖЕ события.
+    Проверка ПО КОНКРЕТНЫМ связанным парам (event_id): ЛЮБОЙ apply,
+    выполненный после соответствующего advance, обнаруживается — в том
+    числе частичные нарушения, которые пропускала прежняя проверка
+    min(applies) > max(advances) (она ловила только полный разворот
+    всех пар события). Дубликаты записей на событии — нарушение
+    контракта (отдельный маркер)."""
+    applies = {}
+    advances = {}
     for position, entry in enumerate(wm_trace):
-        per_event.setdefault((entry["op"], entry["event_id"]),
-                             []).append(position)
-    event_ids = sorted({entry["event_id"] for entry in wm_trace})
-    for event_id in event_ids:
-        applies = per_event.get(("apply", event_id), [])
-        advances = per_event.get(("advance", event_id), [])
-        if applies and advances and min(applies) > max(advances):
+        if entry["op"] == "apply":
+            applies.setdefault(entry["event_id"], []).append(position)
+        elif entry["op"] == "advance":
+            advances.setdefault(entry["event_id"], []).append(position)
+        else:
+            return ("UNKNOWN_OP: запись %d wm_trace несёт op=%r вне "
+                    "контракта трассы (apply/advance)"
+                    % (position, entry["op"]))
+    for event_id, positions in applies.items():
+        if len(positions) != 1:
+            return ("APPLY_CONTRACT: event_id=%r — %d записей apply "
+                    "(контракт exactly-once: не более одной)"
+                    % (event_id, len(positions)))
+    for event_id, positions in advances.items():
+        if len(positions) != 1:
+            return ("ADVANCE_CONTRACT: event_id=%r — %d записей advance "
+                    "(контракт: не более одной на событие)"
+                    % (event_id, len(positions)))
+    for event_id, apply_positions in applies.items():
+        advance_positions = advances.get(event_id)
+        if not advance_positions:
+            # apply без advance того же события: порядок не утверждается
+            # (событие могло не наступить в пределах прогона) — вне
+            # объема данной проверки
+            continue
+        if apply_positions[0] > advance_positions[0]:
             return ("APPLY_AFTER_ADVANCE: event_id=%r — apply (позиция "
-                    "%d) ПОЗЖЕ advance (позиция %d) в wm_trace"
-                    % (event_id, min(applies), max(advances)))
+                    "%d) ПОЗЖЕ соответствующего advance (позиция %d) в "
+                    "wm_trace" % (event_id, apply_positions[0],
+                                  advance_positions[0]))
     return None
 
 
@@ -1095,7 +1128,7 @@ class TestGate9PI4CrossJournalChain:
             expected_wm = [1, 3] if order_payload.get("side") == "BUY" \
                 else [1, 5]
             assert binding["applied_watermark"] == expected_wm, \
-                (order.get("side"), binding["applied_watermark"])
+                (order_payload.get("side"), binding["applied_watermark"])
             assert transition["transition_sha256"] not in \
                 seen_transition_shas
             seen_transition_shas.add(transition["transition_sha256"])
@@ -1268,6 +1301,41 @@ class TestGate9ChainDefectDetection:
             trace[apply_pos], trace[advance_pos] = \
                 trace[advance_pos], trace[apply_pos]
         self._expect(mutate, "APPLY_AFTER_ADVANCE", checker="order")
+
+    def test_negative_partial_apply_after_advance(self):
+        """CORRECTION B regression: ЧАСТИЧНОЕ нарушение порядка — пара
+        g9-3 (ENTRY) корректна (apply раньше advance), пара g9-5 (EXIT)
+        нарушена (apply после СВОЕГО advance). Прежняя проверка
+        min(applies) > max(advances) этот случай ПРОПУСКАЛА (полного
+        разворота всех пар нет); строгий per-event верификатор обязан
+        обнаружить нарушение и указать РОВНО событие g9-5. Существующий
+        негатив полного разворота (test_negative_apply_after_advance)
+        сохранён без изменений."""
+        ej, transitions, trace = self._real_records()
+        apply_g95 = next(position for position, entry in enumerate(trace)
+                         if entry["op"] == "apply" and
+                         entry["event_id"] == "g9-5")
+        advance_g95 = next(position for position, entry in enumerate(trace)
+                           if entry["op"] == "advance" and
+                           entry["event_id"] == "g9-5")
+        assert apply_g95 < advance_g95     # контроль реального порядка
+        # инъекция: разворот ТОЛЬКО пары g9-5; пара g9-3 не тронута
+        trace[apply_g95], trace[advance_g95] = \
+            trace[advance_g95], trace[apply_g95]
+        defect = _apply_advance_order_defect(trace)
+        assert defect is not None, \
+            "частичное нарушение НЕ обнаружено — проверка мертва"
+        assert defect.startswith("APPLY_AFTER_ADVANCE"), defect
+        # нарушена РОВНО пара g9-5; корректная пара g9-3 не названа
+        assert "g9-5" in defect and "g9-3" not in defect, defect
+        # самоконтроль инъекции: нарушение ЧАСТИЧНОЕ — прежняя
+        # min/max-логика на этих же данных дефект НЕ находит
+        applies = [position for position, entry in enumerate(trace)
+                   if entry["op"] == "apply"]
+        advances = [position for position, entry in enumerate(trace)
+                    if entry["op"] == "advance"]
+        assert not (min(applies) > max(advances)), \
+            "инъекция должна быть частичным, а не полным нарушением"
 
     def test_negative_entry_ok_exit_chain_broken(self):
         """Цепочка ENTRY корректна, цепочка EXIT нарушена (подмена
