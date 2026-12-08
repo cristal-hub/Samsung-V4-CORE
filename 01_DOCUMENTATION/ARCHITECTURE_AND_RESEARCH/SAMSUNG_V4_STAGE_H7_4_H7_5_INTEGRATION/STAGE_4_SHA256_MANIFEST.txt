@@ -1,0 +1,38 @@
+# SAMSUNG V4 CORE — H7.4 / H7.5 INTEGRATION — STAGE 4
+# STAGE_4_SHA256_MANIFEST.txt — отдельный манифест поставки Stage 4
+# (FULL EI-GATE ACCEPTANCE PROOFS).
+#
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест Stage 4. Корневой SHA256_MANIFEST.txt
+# репозитория НЕ перезаписывается (он относится к другой принятой
+# поставке).
+#
+# Базовый commit поставки: df677132911610bcc8135b3ab1e8f93274a5eac3 (main).
+# Дата: 2026-12-08.
+#
+# ZIP распаковывается НЕПОСРЕДСТВЕННО в корень репозитория (без
+# wrapper-папки). Пути — относительно корня репозитория.
+# Сам файл манифеста (STAGE_4_SHA256_MANIFEST.txt) в перечень не входит
+# (хеш вычисляется после записи перечня).
+
+# --- отчёт и diff Stage 4 (папка интеграционной документации) ---
+6a97f1f1e4c60b7226b5f518042a8d0a6f33044234f4180cc9a0f5a01510a761  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_4_ACCEPTANCE_REPORT.md
+0538409da937775b9013b587535e407cb06e94ffcf1d502898332d95c8693cdd  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_4_DIFF.patch
+
+# --- тесты Stage 4 (единственное изменение дерева репозитория) ---
+# --- (существующие тесты Stage 3 НЕ изменялись) ---
+75648eded3d3e49900c95ee70c7176b536f53f5d31573acb6ed585cfeea497ed  execution_audit_glue/tests/test_EI_GATE_acceptance.py
+
+# --- контроль неизменности защищённых компонентов (справочно; файлы в
+# --- ZIP не входят — они НЕ изменялись и в поставку не включаются) ---
+# Все 186 защищённых файлов (production и тесты audit_ledger/,
+# virtual_execution/, execution_audit_glue/, а также virtual_position/,
+# risk_gate/, signal_interpretation/, decision_stream/,
+# decision_engine/, runtime_orchestration/ и корневой
+# SHA256_MANIFEST.txt) бит-в-бит идентичны базе df677132:
+#   git diff --stat HEAD -- audit_ledger/ virtual_execution/
+#     execution_audit_glue/  -> пусто;
+#   git status --porcelain   -> только новые файлы Stage 4;
+#   SHA-256-манифест до/после идентичен (186/186 OK; 0 missing,
+#   0 mismatched; см. STAGE_4_ACCEPTANCE_REPORT.md §9-§11, §16).
+# ZIP не содержит __pycache__/.pytest_cache; root SHA256_MANIFEST.txt
+# не менялся.
