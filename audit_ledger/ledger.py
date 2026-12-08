@@ -342,8 +342,16 @@ class AuditLedger:
 
     def _validate_observe_layer(self, layer: Any) -> str:
         """Закрытые границы layer (IDEMPOTENCY §2 №5/№6/№7):
-        unknown layer / EXECUTION в v1 / layer="LEDGER" / disabled-слой
-        → AuditInputError (fail-closed, не тихий пропуск)."""
+        unknown layer / layer="LEDGER" / disabled-слой → AuditInputError
+        (fail-closed, не тихий пропуск).
+
+        STAGE 1 EI-11: безусловная fail-closed ветка «layer EXECUTION:
+        резерв H.7.5» (база ledger.py:357-360) УДАЛЕНА. При действующей
+        v1-политике observe("EXECUTION", …) по-прежнему завершается
+        AuditInputError — через ОБЩИЙ disabled-layer контроль ниже
+        (EXECUTION отсутствует в V1_ENABLED_LAYERS); никаких обходов
+        disabled-layer контроля. Реальная доступность EXECUTION —
+        только с политикой v2 (Stage 2)."""
         if not isinstance(layer, str) or layer not in D.AUDIT_LAYERS:
             raise AuditInputError(
                 f"layer {layer!r} вне закрытого словаря AUDIT_LAYERS "
@@ -354,10 +362,6 @@ class AuditLedger:
                 "observe(\"LEDGER\") запрещён: LEDGER-записи создаются "
                 "ТОЛЬКО операциями самого Ledger'а (AL-TF-10; "
                 "корректировка PHASE 1.1 №4; generic-ingest отсутствует)")
-        if layer == D.LAYER_EXECUTION:
-            raise AuditInputError(
-                "layer EXECUTION: резерв H.7.5 — в v1 fail-closed "
-                "(DOWNSTREAM_INTEGRATION §4; AL-TF-19)")
         if layer not in self._policy.enabled_layers:
             raise AuditInputError(
                 f"layer {layer!r} выключен в enabled_layers конфигурации "

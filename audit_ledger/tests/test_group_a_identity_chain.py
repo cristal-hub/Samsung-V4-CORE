@@ -62,8 +62,10 @@ pytestmark = pytest.mark.infrastructure
 def test_A1_closed_dictionaries_exact_values():
     assert al.AUDIT_LAYERS == ("DECISION_STREAM", "SIGNAL", "RISK",
                                "POSITION", "EXECUTION", "LEDGER")
+    # STAGE 1 (OI-2, EI-1): EXECUTION добавлен пятым элементом
+    # SOURCE_LAYERS; порядок принятых слоёв сохранён.
     assert al.SOURCE_LAYERS == ("DECISION_STREAM", "SIGNAL", "RISK",
-                                "POSITION")
+                                "POSITION", "EXECUTION")
     assert al.DIGEST_ONLY_SOURCES == ("DECISION_JOURNAL",)
     assert al.LEDGER_RECORD_KINDS == (
         "ledger_reconciliation", "ledger_digest_mismatch",
@@ -101,7 +103,15 @@ def test_A2_per_layer_kinds_mirror_accepted_journals():
         "position_evaluation_error", "position_reset_observation",
         "protocol_violation", "position_recovery_completed")
     assert al.layer_record_kinds("LEDGER") == al.LEDGER_RECORD_KINDS
-    assert al.layer_record_kinds("EXECUTION") == ()
+    # STAGE 1 (OI-2, EI-3): kind-набор EXECUTION заполнен РОВНО 11 kind
+    # из EXECUTION_RECORD_KINDS (virtual_execution/dictionaries.py)
+    # дословно; побитовому равенству с H7.5 посвящён отдельный тест
+    # test_group_j_execution_schema.py::test_J2.
+    assert al.layer_record_kinds("EXECUTION") == (
+        "order_created", "fill_created", "fill_applied",
+        "order_cancelled", "reset_cancelled", "recovery_ack",
+        "order_not_created", "fill_voided", "execution_blocked",
+        "execution_protocol_violation", "execution_evaluation_error")
 
 
 # --- 2. RunIdentity (AL-1; PHASE 1.3 §10 fixture) ---------------------------
@@ -481,13 +491,34 @@ def test_A19_audit_record_field_validation_fail_closed(run_identity):
         dict(good, event_time=""),
         dict(good, prev_audit_sha256="f" * 63),
         dict(good, layer="LEDGER"),          # record_sha256 обязана None
-        dict(good, layer="EXECUTION"),       # слой зарезервирован H.7.5
     ]
     for kwargs in bad_cases:
         with pytest.raises(al.AuditInputError):
             al.AuditRecord(**kwargs)
     with pytest.raises(al.AuditStateError):
         al.AuditRecord(**dict(good, audit_sha256="a" * 64))
+    # STAGE 1 (OI-2, EI-9): старый кейс "dict(good, layer="EXECUTION")"
+    # (безусловный запрет конструктора) заменён на проверку успешного
+    # конструирования EXECUTION-записи с валидным hex64 record_sha256;
+    # fail-closed-негатив уровня observe остаётся на v1-границе
+    # (test_group_e_v1_independence.test_E2_execution_layer_fail_closed,
+    # без правок). record_kind — из закрытого kind-набора EXECUTION
+    # (EI-3); общее правило hex64 применимо как остальным слоям.
+    execution_record = al.AuditRecord(
+        audit_index=0, layer="EXECUTION", record_kind="order_created",
+        record_sha256="a" * 64, decision_sha256=None,
+        runtime_instance_id=RID, event_id=None, stream_epoch=None,
+        payload={"record_index": 0, "kind": "order_created"},
+        run_identity=run_identity.as_dict(), event_time=None,
+        processing_timestamp=None, prev_audit_sha256=GENESIS_10)
+    assert execution_record.layer == "EXECUTION"
+    assert execution_record.record_sha256 == "a" * 64
+    # не-hex64 record_sha256 для EXECUTION по-прежнему отклоняется
+    # (общая ветка hex64)
+    with pytest.raises(al.AuditInputError):
+        al.AuditRecord(
+            **dict(good, layer="EXECUTION", record_kind="order_created",
+                   record_sha256="0" * 63))
     # LEDGER-запись: record_sha256 РОВНО None (OD-3)
     ledger_record = al.AuditRecord(
         audit_index=0, layer="LEDGER", record_kind="ledger_chain_checkpoint",

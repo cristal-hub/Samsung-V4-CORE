@@ -44,11 +44,17 @@ from .errors import AuditInputError
 # Распознавание — по публичному имени типа (структурный факт, БЕЗ
 # импорта классов слоя — N-11/AL-16-граница импортов). Расширение
 # реестра (новый слой) — отдельное решение владельца (N-20).
+# STAGE 1 EI-12 (OWNER_RATIFICATION_RECORD §2: выбор A — добавить
+# ExecutionJournal в закрытый реестр): "ExecutionJournal" → слой
+# EXECUTION. Ратифицированный отказ от структурной атрибуции EXECUTION
+# ВНЕ реестра имён сохранён: fallback-путь по записям для EXECUTION
+# НЕ расширялся (см. infer_source_layer — OI-1, Вариант A).
 REAL_JOURNAL_CLASS_NAMES: Mapping[str, str] = MappingProxyType({
     "ReaderJournal": D.LAYER_DECISION_STREAM,
     "SignalJournal": D.LAYER_SIGNAL,
     "RiskJournal": D.LAYER_RISK,
     "PositionJournal": D.LAYER_POSITION,
+    "ExecutionJournal": D.LAYER_EXECUTION,
 })
 
 
@@ -144,6 +150,36 @@ def infer_source_layer(source: Any,
         # Согласованность семейства форм (грубая дефект конфигурации):
         # six-field имена требуют формы с source+event_time у всех
         # записей; four-field — без них.
+        if class_layer == D.LAYER_EXECUTION:
+            # STAGE 1 — OI-1 (Вариант A, принято решение владельца;
+            # исполнение ратифицированного EI-12): per-record проверка
+            # согласованности для слоя EXECUTION выполняется ПРЯМОЙ
+            # проверкой формы записи (kind ∈ LAYER_RECORD_KINDS[EXECUTION]
+            # + SIX_FIELD-конверт source+event_time) ВМЕСТО вызова
+            # _classify_record — который знает ТОЛЬКО kind-наборы
+            # DECISION_STREAM/POSITION/SIGNAL/RISK и для EXECUTION-записей
+            # возвращал бы None → AuditInputError на КАЖДОЙ записи.
+            # _classify_record НЕ расширяется; fallback-путь ниже НЕ
+            # расширяется → структурная атрибуция EXECUTION вне реестра
+            # имён остаётся невозможной (ратифицированный отказ EI-12
+            # сохранён дословно); поведение 4 принятых слоёв — побитово
+            # неизменно. Неизвестный класс с EXECUTION-kind-записями
+            # по-прежнему отклоняется (fail-closed).
+            execution_kinds = D.LAYER_RECORD_KINDS[D.LAYER_EXECUTION]
+            for record in records:
+                record_json = jsonable_copy(dict(record))
+                kind = record_json.get("kind")
+                six_field = ("source" in record_json and
+                             "event_time" in record_json)
+                if not isinstance(kind, str) or \
+                        kind not in execution_kinds or not six_field:
+                    raise AuditInputError(
+                        "запись источника "
+                        f"{type(source).__name__} не соответствует "
+                        f"структурному профилю слоя {class_layer} "
+                        f"(kind={record.get('kind')!r}) — дефект "
+                        "вызова; fail-closed")
+            return class_layer
         for record in records:
             classified = _classify_record(record)
             if classified is None:

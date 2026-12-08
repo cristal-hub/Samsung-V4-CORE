@@ -611,12 +611,13 @@ class AuditRecord:
                     "record_sha256 LEDGER-записи: РОВНО None (OD-3; "
                     "фиктивное значение запрещено — AUDIT_RECORD_MODEL "
                     f"§2/§9); получено {self.record_sha256!r}")
-        elif self.layer == D.LAYER_EXECUTION:
-            raise error(
-                "layer EXECUTION: слой зарезервирован H.7.5; в v1 "
-                "AuditRecord слоя EXECUTION не конструируется "
-                "(fail-closed — DOWNSTREAM_INTEGRATION §4)")
         elif not is_hex64(self.record_sha256):
+            # STAGE 1 EI-9: безусловная fail-closed ветка «layer
+            # EXECUTION: слой зарезервирован H.7.5» (база model.py:614-618)
+            # УДАЛЕНА — EXECUTION-записи проходят общее правило hex64
+            # record_sha256, как остальные слои-источники. Все прочие
+            # проверки сохранены без изменений; LEDGER-ветка выше —
+            # без изменений; v1-гейт политики (Stage 2) не затронут.
             raise error(
                 "record_sha256 слой-записи: ожидается верифицированный "
                 f"SHA-256 hexdigest; получено {self.record_sha256!r}")

@@ -49,12 +49,17 @@ AUDIT_LAYERS: tuple = (
 
 # Слои-ИСТОЧНИКИ (ингестируются observe(); layer=LEDGER создается ТОЛЬКО
 # операциями Ledger — observe("LEDGER") запрещён, AL-TF-10; EXECUTION —
-# резерв H.7.5, v1 fail-closed — AL-TF-19).
+# источник H.7.5: добавлен 5-м элементом по ратифицированному EI-1
+# (STAGE 1; EXECUTION_LAYER_CONTRACT §2.1); фактическая запись
+# observe("EXECUTION") под v1-политикой остаётся fail-closed через
+# общий disabled-layer контроль (EXECUTION отсутствует в
+# V1_ENABLED_LAYERS; доступен только с политикой v2 — Stage 2).
 SOURCE_LAYERS: tuple = (
     LAYER_DECISION_STREAM,
     LAYER_SIGNAL,
     LAYER_RISK,
     LAYER_POSITION,
+    LAYER_EXECUTION,
 )
 
 # --- DIGEST_ONLY_SOURCES — внешние источники digest-only сверки
@@ -206,12 +211,31 @@ POSITION_RECORD_KINDS: tuple = (
     "position_recovery_completed",
 )
 
+# EXECUTION (H.7.5; STAGE 1 EI-3): РОВНО 11 kind из закрытого словаря
+# EXECUTION_RECORD_KINDS (virtual_execution/dictionaries.py) ДОСЛОВНО —
+# без переименований и без дополнительных значений (N-20). Прямой импорт
+# virtual_execution в ядро H7.4 ЗАПРЕЩЁН (ED-19 — импорт-изоляция
+# обоюдная), поэтому набор фиксируется литералом; побитовому равенству
+# с EXECUTION_RECORD_KINDS посвящён отдельный тест Stage 1
+# (test_group_j_execution_schema.py::test_J2).
 LAYER_RECORD_KINDS: Mapping[str, tuple] = MappingProxyType({
     LAYER_DECISION_STREAM: DECISION_STREAM_RECORD_KINDS,
     LAYER_SIGNAL: SIGNAL_RECORD_KINDS,
     LAYER_RISK: RISK_RECORD_KINDS,
     LAYER_POSITION: POSITION_RECORD_KINDS,
-    LAYER_EXECUTION: (),
+    LAYER_EXECUTION: (
+        "order_created",
+        "fill_created",
+        "fill_applied",
+        "order_cancelled",
+        "reset_cancelled",
+        "recovery_ack",
+        "order_not_created",
+        "fill_voided",
+        "execution_blocked",
+        "execution_protocol_violation",
+        "execution_evaluation_error",
+    ),
     LAYER_LEDGER: LEDGER_RECORD_KINDS,
 })
 
@@ -293,15 +317,43 @@ ANCHOR_EXTRACTION: Mapping[tuple, Mapping[str, Optional[str]]] = \
          LEDGER_KIND_COMPLETENESS_VIOLATION): _ANCHOR_NONE,
         (LAYER_LEDGER, LEDGER_KIND_INTEGRITY_VIOLATION): _ANCHOR_NONE,
         (LAYER_LEDGER, LEDGER_KIND_CHAIN_CHECKPOINT): _ANCHOR_NONE,
+        # EXECUTION (H.7.5; STAGE 1 EI-7; EXECUTION_RECORD_MAPPING §1;
+        # IMPLEMENTATION_SPECIFICATION §4.2): только payload-ключи
+        # ВЕРХНЕГО уровня (ограничение extract_anchors); nested-path
+        # extraction НЕ вводится (EI-8 = B, отложено). Для 10 kind якоря
+        # на верхнем уровне отсутствуют → честный None (инвариант
+        # None ≠ 0; вложенные носители сохраняются verbatim ВНУТРИ
+        # payload chain). Для order_not_created decision_sha256 — на
+        # верхнем уровне в ОБОИХ вариантах (стандарт/risk-фаза);
+        # event_id/stream_epoch — только в risk-варианте; отсутствие
+        # ключа в конкретном варианте → None (.get(), без подмены).
+        (LAYER_EXECUTION, "order_created"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "fill_created"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "fill_applied"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "order_cancelled"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "reset_cancelled"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "recovery_ack"): _ANCHOR_NONE,
+        (LAYER_EXECUTION,
+         "order_not_created"): _ANCHOR_EVENT_EPOCH,
+        (LAYER_EXECUTION, "fill_voided"): _ANCHOR_NONE,
+        (LAYER_EXECUTION, "execution_blocked"): _ANCHOR_NONE,
+        (LAYER_EXECUTION,
+         "execution_protocol_violation"): _ANCHOR_NONE,
+        (LAYER_EXECUTION,
+         "execution_evaluation_error"): _ANCHOR_NONE,
     })
 
 # --- закрытые per-layer структурные профили записи слоя
 # --- (AUDIT_RECORD_MODEL §4 п.1; формы [ФАКТ] append() принятых
 # --- журналов) ------------------------------------------------------------
-# six-field family (DECISION_STREAM/POSITION — Reader/Position journal
-# формы: record_index, kind, source, runtime_instance_id, event_time,
-# payload, record_sha256, processing_timestamp); four-field family
-# (SIGNAL/RISK — Interpreter/Risk journal формы: БЕЗ source/event_time).
+# six-field family (DECISION_STREAM/POSITION/EXECUTION — Reader/
+# Position/Execution journal формы: record_index, kind, source,
+# runtime_instance_id, event_time, payload, record_sha256,
+# processing_timestamp); four-field family (SIGNAL/RISK — Interpreter/
+# Risk journal формы: БЕЗ source/event_time).
+# LAYER_EXECUTION — STAGE 1 EI-4: состав записи ExecutionJournal ==
+# SIX_FIELD_REQUIRED_FIELDS доказан (IDENTITY_AND_DIGEST_COMPATIBILITY
+# §2, §3.вопрос1).
 
 STRUCTURAL_PROFILE_SIX_FIELD = "SIX_FIELD"
 STRUCTURAL_PROFILE_FOUR_FIELD = "FOUR_FIELD"
@@ -311,6 +363,7 @@ LAYER_STRUCTURAL_PROFILE: Mapping[str, str] = MappingProxyType({
     LAYER_SIGNAL: STRUCTURAL_PROFILE_FOUR_FIELD,
     LAYER_RISK: STRUCTURAL_PROFILE_FOUR_FIELD,
     LAYER_POSITION: STRUCTURAL_PROFILE_SIX_FIELD,
+    LAYER_EXECUTION: STRUCTURAL_PROFILE_SIX_FIELD,
 })
 
 # --- закрытые контрактные композиции record_sha256 ИСТОЧНИКОВ
@@ -320,6 +373,9 @@ LAYER_STRUCTURAL_PROFILE: Mapping[str, str] = MappingProxyType({
 # runtime_instance_id, event_time, payload}) — payload VERBATIM;
 # four-field source: canonical_sha256({record_index, kind,
 # runtime_instance_id, payload}).
+# LAYER_EXECUTION — STAGE 1 EI-5: композиция EJ дословно совпадает с
+# SOURCE_SIX_FIELD (RECORD_IDENTITY_FIELDS virtual_execution/identity.py
+# == состав six-field; IDENTITY_AND_DIGEST_COMPATIBILITY §2).
 
 SOURCE_COMPOSITION_SIX_FIELD = "SOURCE_SIX_FIELD"
 SOURCE_COMPOSITION_FOUR_FIELD = "SOURCE_FOUR_FIELD"
@@ -329,6 +385,7 @@ LAYER_SOURCE_COMPOSITION: Mapping[str, str] = MappingProxyType({
     LAYER_SIGNAL: SOURCE_COMPOSITION_FOUR_FIELD,
     LAYER_RISK: SOURCE_COMPOSITION_FOUR_FIELD,
     LAYER_POSITION: SOURCE_COMPOSITION_SIX_FIELD,
+    LAYER_EXECUTION: SOURCE_COMPOSITION_SIX_FIELD,
 })
 
 # --- закрытые контрактные композиции digest() источников для reconcile
@@ -337,6 +394,10 @@ LAYER_SOURCE_COMPOSITION: Mapping[str, str] = MappingProxyType({
 # (record_sha256 ВХОДИТ, event_time ВХОДИТ) — Reader/Signal/Risk;
 # position six-field: ЯВНАЯ 6-полевая форма БЕЗ record_sha256
 # (event_time ВХОДИТ, payload VERBATIM) — Position.
+# LAYER_EXECUTION — STAGE 1 EI-6: digest EJ дословно совпадает с
+# DIGEST_POSITION_SIX_FIELD (record_identity_payload
+# virtual_execution/journal.py:144-148 == форма без record_sha256 и
+# processing_timestamp; IDENTITY_AND_DIGEST_COMPATIBILITY §2).
 
 DIGEST_COMPOSITION_FULL_MINUS_LABEL = "DIGEST_FULL_MINUS_LABEL"
 DIGEST_COMPOSITION_POSITION_SIX_FIELD = "DIGEST_POSITION_SIX_FIELD"
@@ -346,6 +407,7 @@ LAYER_DIGEST_COMPOSITION: Mapping[str, str] = MappingProxyType({
     LAYER_SIGNAL: DIGEST_COMPOSITION_FULL_MINUS_LABEL,
     LAYER_RISK: DIGEST_COMPOSITION_FULL_MINUS_LABEL,
     LAYER_POSITION: DIGEST_COMPOSITION_POSITION_SIX_FIELD,
+    LAYER_EXECUTION: DIGEST_COMPOSITION_POSITION_SIX_FIELD,
 })
 
 # --- закрытые per-kind op_scope формы LEDGER-операций
