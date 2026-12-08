@@ -1,95 +1,109 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
-# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0 CORRECTION D
-# (INDEPENDENT FAILURE DOMAIN FOR WITNESS STORAGE — ИСПРАВЛЕНИЕ
-#  АРХИТЕКТУРНОГО БЛОКЕРА, ВЫЯВЛЕННОГО АУДИТОМ CORRECTION C:
-#  НЕОДНОЗНАЧНОСТЬ РЕЖИМА F — ПРОСТОЕ РАЗМЕЩЕНИЕ WITNESS-КАТАЛОГА ВНЕ
-#  КОРНЯ H7.6 НЕДОСТАТОЧНО, ДВА КАТАЛОГА ОДНОГО ФИЗИЧЕСКОГО ДИСКА НЕ
-#  ОБРАЗУЮТ НЕЗАВИСИМЫЕ ДОМЕНЫ ОТКАЗА).
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
+# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0 CORRECTION E
+# (FINAL ERROR-CODE CONSISTENCY — WITNESS DOMAIN AVAILABILITY:
+#  УСТРАНЕНЫ ВСЕ ОСТАВШИЕСЯ ПРОТИВОРЕЧИЯ ДОКУМЕНТАЦИИ CORRECTION D
+#  ОТНОСИТЕЛЬНО КОДОВ ОШИБОК НЕДОСТУПНОСТИ WITNESS-ДОМЕНА: ЕДИНАЯ
+#  КЛАССИФИКАЦИЯ — H76-B-36 WITNESS_DOMAIN_INDEPENDENCE_UNPROVEN;
+#  H76-B-37 STORAGE_DOMAIN_UNAVAILABLE (недоступность домена целиком);
+#  H76-B-33 ACK_CHAIN_INVALID (повреждение/разрыв/ветвление цепочки
+#  ПРИ ДОСТУПНОМ хранилище); H76-B-31 ACK_STATE_UNPROVABLE (ТОЛЬКО
+#  Case B + строгая семантика режима N); H76-B-32
+#  ACK_CONFIRMATION_LOST (ТОЛЬКО Case C); недоступность домена НЕ
+#  смешивается с повреждением цепочки и с Case B ни в одном
+#  действующем положении).
 #
-# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0 Correction D.
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0 Correction E.
 # Корневой SHA256_MANIFEST.txt репозитория НЕ перезаписывается (он
 # относится к другой принятой поставке). История поставок сохранена:
 # Stage 0: git baseline 709343c83c2d15b8b32f6d68782ddbf61826cffb →
 # 0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46 (Correction A) →
 # 94ebe54a01ac925615109bf63cc147c4d0484bce (Correction B) →
-# 984995f4910ca7bd3fd9ba56a0a55d7556724fc2 (Correction C). Все
+# 984995f4910ca7bd3fd9ba56a0a55d7556724fc2 (Correction C) →
+# 1ce30304b1bea101bba8b118fe04d5ad4a5340eb (Correction D). Все
 # поставки H7.6 — documentation-only: production-код защищённых слоёв
 # не изменялся (зафиксировано в отчётах поставок; настоящий базовый
 # commit — см. ниже).
 #
-# Базовый commit Correction D: 1ce30304b1bea101bba8b118fe04d5ad4a5340eb
+# Базовый commit Correction E: 063bd544ad461e3c3f91228a484569f339f60897
 # Режим: DOCUMENTATION ONLY / ARCHITECTURE CORRECTION.
-# Изменены ТОЛЬКО файлы этого каталога (14 файлов, включая манифест).
-# ГЛАВНЫЕ КРИТЕРИИ Correction D выполнены:
-# (1) обязательные свойства режима F зафиксированы (H76-DV-14, гейт
-#     H76-C-16): основной storage и witness — в НЕЗАВИСИМЫХ доменах
-#     отказа (потеря одного домена не уничтожает оба набора
-#     доказательств); долговечность записи (fsync файла и каталога)
-#     проверяется ОТДЕЛЬНО для каждого домена; режим F не признаётся
-#     корректно настроенным без подтверждения независимости доменов
-#     владельцем (явные РАЗЛИЧНЫЕ идентификаторы доменов + аттестация
-#     в witness_config storage_format.json rev. D); отдельная проверка
-#     доступности обоих мест при инициализации и при каждом запуске;
-#     неизвестная конфигурация или сомнительная независимость → отказ
-#     конфигурации до запуска либо RECOVERY_BLOCKED (H76-B-36);
-#     недоступность домена → RECOVERY_BLOCKED (H76-B-37); путь
-#     каталога НЕ является доказательством независимости; авто-детект
-#     физических дисков НЕ выполняется;
-# (2) закрытое сравнение вариантов размещения A–E (STORAGE_DESIGN
-#     §3.10): разные каталоги одного диска и разные разделы одного
-#     диска — НЕ режим F; разные физические носители — канонический
-#     режим F v1; независимое резервное хранилище — допустимо при
-#     постоянной доступности; удалённое хранилище — только будущая
-#     отдельная архитектура (режим R), не включено в v1;
-# (3) disaster-серия X1–X12 (12 сценариев × 6 обязательных полей):
-#     отказ основного/witness/обоих дисков, потеря каталогов,
-#     повреждение ФС, перекрёстная доступность, неизвестная
-#     независимость, восстановление из резервных копий (вкл. устаревшую
-#     копию witness и две несогласованные копии) — каждый сценарий с
-#     однозначным fail-closed исходом либо строго верифицируемым
-#     владельческим путём; НИКАКОГО автоматического восстановления на
-#     неподтверждённых предположениях; резервные копии — не
-#     доказательства;
-# (4) bootstrap Correction C сохранён полностью (INITIALIZE_NEW —
-#     только владельческая процедура; RECOVER_EXISTING никогда не
-#     переинициализирует пустое хранилище; H76-B-34/35; witness-000000
-#     — инициализационное свидетельство; повторная инициализация —
-#     отдельное владельческое решение + архивация); уточнено:
-#     аттестация независимости witness-домена ОБЯЗАТЕЛЬНА уже при
-#     первичной инициализации + отдельные пробы каждого домена;
-# (5) унаследовано без изменений (ТЗ Correction D §7): PJ → EJ → AJ →
-#     METADATA → WITNESS_PREPARE → ACK_COMMIT; ACK — единственная
-#     точка подтверждения; Case A–F и строгий fallback; единый сегмент
-#     EJ и исходный порядок record_index; двусторонняя EJ/PJ-проверка;
-#     RESET_CLEARING и E2/E4; PI-2 NOT COVERED; H5 NOT PROVEN; запрет
-#     автоматической активации EXECUTION.
+# Изменены ТОЛЬКО файлы этого каталога: РОВНО 9 документов .md
+# (перечислены ниже) + настоящий манифест; РОВНО 4 документа проверены
+# и оставлены БЕЗ ИЗМЕНЕНИЙ — их хеши ИДЕНТИЧНЫ поставке Correction D:
+# RECOVERY_PROTOCOL.md (1782a2ba0563aeb86ec4c682ac413a549d0cc991e4978f5fb9ed0408a41713b7);
+# SNAPSHOT_AND_REPLAY_DESIGN.md
+# (880f4db736b821891c54b86028e694992e277bba51d0bce157d5db98e2f3b01d);
+# SCHEMA_VERSIONING_AND_MIGRATION.md
+# (17081942c3733c925de4f6b55090d4c0df73c27cf21ba611f3d7b83a1edc77aa);
+# JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
+# (ecb276769162451ced86570911b711d11e04fbc22ef71169ef699d591b159e7a).
+# ГЛАВНЫЕ КРИТЕРИИ Correction E выполнены:
+# (1) обязательные канонические правила (ТЗ Correction E §1) закреплены
+#     во всех действующих положениях: недоступность witness-домена
+#     целиком → H76-B-37 (НЕ H76-B-31); повреждение/разрыв/ветвление
+#     ack- или witness-цепочки при доступном хранилище → H76-B-33;
+#     Case B (witness G присутствует, ack G отсутствует; подтверждение
+#     недоказуемо, автоматический fallback запрещён) → H76-B-31;
+#     Case C (ack G существует, обязательная witness-связка отсутствует
+#     или не разрешается) → H76-B-32; неизвестная независимость доменов
+#     → H76-B-36;
+# (2) обязательные исправления (ТЗ Correction E §2): STORAGE_DESIGN
+#     §3.8 (таблица режимов N/F, строка потери witness-каталога —
+#     теперь H76-B-37) и §3.4/§6; SECURITY §8 п.5 (старое обобщённое
+#     утверждение «потеря witness-домена → H76-B-31» удалено);
+#     OPEN_DECISIONS R-H76-15 (раздельная классификация);
+#     CRASH_CONSISTENCY_MATRIX сценарий 17-е (недоступность домена —
+#     B-37; повреждённая/разорванная цепочка — B-33; Case B — B-31) и
+#     сводная строка 17; X2/X4/X6/X8/X11 проверены — соответствуют
+#     классификации, без изменений; RECOVERY_STATE_MACHINE
+#     (STORAGE_DISCOVERY — коды разведены); FAILURE_AND_CORRUPTION_MATRIX
+#     (словарь B-31/B-33 приведён к классификации);
+#     IMPLEMENTATION_ROADMAP R6 (словарь B-31…B-37 + негативные тесты);
+#     OVERVIEW (карта документов приведена к ревизии D/E);
+# (3) остальные документы Stage 0 (RECOVERY_PROTOCOL,
+#     JOURNAL_OWNERSHIP, SNAPSHOT_AND_REPLAY_DESIGN,
+#     SCHEMA_VERSIONING) проверены сквозным аудитом — остаточных
+#     противоречий классификации НЕ выявлено, оставлены без изменений;
+# (4) запреты ТЗ Correction E §3 соблюдены: архитектура независимых
+#     доменов Correction D НЕ изменена; порядок PJ → EJ → AJ →
+#     METADATA → WITNESS_PREPARE → ACK_COMMIT НЕ изменён; Case A–F и
+#     таблица DC-1…DC-16 НЕ изменены (кроме согласующих ссылок на
+#     коды); bootstrap, INITIALIZE_NEW, RECOVER_EXISTING,
+#     witness-000000 НЕ изменены; PI-2 NOT COVERED и H5 NOT PROVEN
+#     сохранены; EXECUTION не активируется; production-код,
+#     существующие тесты, защищённые пакеты и корневой манифест НЕ
+#     изменены; новые архитектурные решения НЕ добавляются, закрытые
+#     решения НЕ переоткрываются;
+# (5) исторические changelog-разделы (Correction A/B/C/D) НЕ
+#     переписаны задним числом; Correction E changelog добавлен
+#     отдельным разделом §0.4 ARCHITECTURE_AUDIT_REPORT.md.
 #
-# Дата: 2026-12-08.
+# Дата: 2026-12-09.
 #
-# ZIP (SAMSUNG_V4_H7_6_STAGE_0_CORRECTION_D.zip) распаковывается
+# ZIP (SAMSUNG_V4_H7_6_STAGE_0_CORRECTION_E.zip) распаковывается
 # НЕПОСРЕДСТВЕННО в корень репозитория (без wrapper-папки). Пути —
 # относительно корня репозитория. Сам файл манифеста
 # (SHA256_MANIFEST.txt) в перечень не входит (хеш вычисляется после
 # записи перечня).
 #
-# Состав: РОВНО 13 обновлённых документов Correction D. Ни один
-# существующий файл репозитория вне этого каталога не изменён.
+# Состав: РОВНО 13 документов Correction E (9 обновлённых + 4 без
+# изменений) + настоящий манифест. Ни один существующий файл
+# репозитория вне этого каталога не изменён.
 #
-8d293721f38b893063e7e6941bf456c326cd551efe76d8276da11f0c620980f5  H7_6_ARCHITECTURE_OVERVIEW.md
-366eb02e34471691fc3a84f979832b194dee917327b3cd383abc24dabbd0341e  STORAGE_DESIGN.md
+a956d6a782607c928d4bd9fa4b3afc761cc24421076bdb3fde715e53dc8fcb4a  H7_6_ARCHITECTURE_OVERVIEW.md
+96778dd92ffaca9870ba91e85f49421c57639aca57b73af1b50d850b5a28e5e0  STORAGE_DESIGN.md
 ecb276769162451ced86570911b711d11e04fbc22ef71169ef699d591b159e7a  JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
-8fd4ec7c97a74ea83665b6210999c9b3bafc08717b3645edcdf8446af38b8812  CRASH_CONSISTENCY_MATRIX.md
+71a1dfa6baac2d46f34daa62ea763254b450cfeb71dc9ac1b2fab09659414fad  CRASH_CONSISTENCY_MATRIX.md
 1782a2ba0563aeb86ec4c682ac413a549d0cc991e4978f5fb9ed0408a41713b7  RECOVERY_PROTOCOL.md
 880f4db736b821891c54b86028e694992e277bba51d0bce157d5db98e2f3b01d  SNAPSHOT_AND_REPLAY_DESIGN.md
 17081942c3733c925de4f6b55090d4c0df73c27cf21ba611f3d7b83a1edc77aa  SCHEMA_VERSIONING_AND_MIGRATION.md
-57ea6426c2dd6eee45da0e425eb685c3b37b782534d5fd1ee442a1223a572c20  FAILURE_AND_CORRUPTION_MATRIX.md
-34bcb38e56b03a822d709abc00ff1bcc60cdf0db32542f5b1cc6f9efff12b1a9  RECOVERY_STATE_MACHINE.md
-fc0be42564daa10f1773089cf4a99dc4d44538a8967309e4830d4bd51be4551a  SECURITY_AND_SAFETY_BOUNDARIES.md
-ddd5ecdead8a5fbc79cd45d55efd97e8bb5c57416a63e9d14f626265ad5da855  OPEN_DECISIONS_AND_RISKS.md
-7b434fea42460629de956bc79fea66a62f502692a148e5c89a563ffc693eeee2  IMPLEMENTATION_ROADMAP.md
-04148c197ae6cae0e5e07707b2973813096cdfb96141c284a9fd1077358e0b7e  ARCHITECTURE_AUDIT_REPORT.md
+d3120a5f3a152e90d5a07cce4c012481eaff9ed23100494ffd9450e6c444bf5f  FAILURE_AND_CORRUPTION_MATRIX.md
+9d5f7438bbdce5f4e98e4b8578ff7795a6b5dc363c5c9331db7c0784fe4c68a8  RECOVERY_STATE_MACHINE.md
+81b07566c7db55203d003ee5780a915fa9f854df686698a42cdf0f85d67655c6  SECURITY_AND_SAFETY_BOUNDARIES.md
+8bb13149d68877c544539d0c9028846a00ad68cb12dca68b9c432c4137d8dd21  OPEN_DECISIONS_AND_RISKS.md
+18f41fa6fedcbbb327d2f4a5ec7bce7e2db8e4e13117a9295a66243910e5916a  IMPLEMENTATION_ROADMAP.md
+29720ba0cf3aacb2057301019fda32d8a908adf335910e82cd919580e25913cc  ARCHITECTURE_AUDIT_REPORT.md
 
-# Итоговый статус: READY FOR H7.6 CORRECTION D AUDIT.
+# Итоговый статус: READY FOR H7.6 CORRECTION E AUDIT.
 # READY = готовность к независимому аудиту; НЕ разрешение на H7.6
 # implementation, НЕ разрешение на изменение production-кода и НЕ
 # разрешение на активацию EXECUTION.

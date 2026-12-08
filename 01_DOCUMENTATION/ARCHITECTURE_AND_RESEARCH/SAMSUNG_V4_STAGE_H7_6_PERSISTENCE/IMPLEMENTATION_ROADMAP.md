@@ -1,7 +1,13 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
 # IMPLEMENTATION_ROADMAP.md — ПОЭТАПНЫЙ ПЛАН БУДУЩЕЙ РЕАЛИЗАЦИИ H7.6
 # (БЕЗ НАЧАЛА РЕАЛИЗАЦИИ)
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — ДЕВЯТЬ раздельных этапов
+# (РЕВИЗИЯ Correction E — FINAL ERROR-CODE CONSISTENCY: R6 — словарь
+#  H76-B-* кодов движка восстановления доведён до B-31…B-37 (ранее
+#  устаревшее «B-31…B-35») и добавлены негативные тесты единой
+#  классификации (недоступность witness-домена → H76-B-37,
+#  повреждение цепочки → H76-B-33, Case B → H76-B-31 — не смешивать);
+#  НОВЫЕ ЭТАПЫ НЕ ВВОДЯТСЯ, ПЛАН РЕАЛИЗАЦИИ НЕ МЕНЯЕТСЯ. Correction D —
+#  ДЕВЯТЬ раздельных этапов
 #  R1-R9 сохранены; R1 дополнен владельческой аттестацией независимости
 #  доменов отказа (OD-H76-9/11 rev. D); R2 — абстракция двух доменов
 #  отказа и гейт H76-C-16; R4 — per-domain fsync и отдельные пробы
@@ -15,15 +21,16 @@
 #  Correction B — девять этапов по ТЗ §8; Correction A — унаследовано)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION E**
 (документ 12 из 14)
-**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+**Базовый commit:** `063bd544ad461e3c3f91228a484569f339f60897` (main;
+поставка Correction D — `1ce30304b1bea101bba8b118fe04d5ad4a5340eb`;
 поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
-**Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
-РЕАЛИЗАЦИЯ ЭТИХ СТАДИЙ НЕ НАЧИНАЕТСЯ В РАМКАХ CORRECTION D.
+**Дата:** 2026-12-09. **Статус:** ПРОЕКТ (не реализация).
+РЕАЛИЗАЦИЯ ЭТИХ СТАДИЙ НЕ НАЧИНАЕТСЯ В РАМКАХ CORRECTION E.
 
 ---
 
@@ -254,7 +261,10 @@ ACK-журнал; witness-цепочка; rev. Correction D: per-domain fsync и
 ## 6. R6 — RECOVERY ENGINE (машина состояний)
 
 * **Scope:** пакет H7.6: RecoveryEngine по RECOVERY_STATE_MACHINE
-  (10 состояний, словарь H76-B-* с кодами B-31…B-35, отчёт), slot
+  (10 состояний, словарь H76-B-* с кодами B-31…B-37 — rev. E: B-36
+  независимость доменов не подтверждена, B-37 witness-ДОМЕН недоступен
+  целиком; коды НЕ смешивать: Case B → B-31, повреждение/разрыв цепочки
+  → B-33, недоступность домена → B-37, отчёт), slot
   re-registration (OD-H76-2), config identity гейт, **определение
   подтверждённой границы (ACK-журнал с witness-связками +
   witness-цепочка + закрытая таблица D-C DC-1…DC-16, Case-семантика
@@ -282,6 +292,11 @@ ACK-журнал; witness-цепочка; rev. Correction D: per-domain fsync и
   доказательства → H76-B-31 (негатив); ack без metadata (DC-10) →
   H76-B-32; ack без witness (DC-3, Case C) → H76-B-32; witness без ack
   (DC-2, Case B) → H76-B-31 БЕЗ fallback (анти-тест блокера C-1);
+  **(rev. E — единая классификация, не смешивать):** witness-домен
+  недоступен при живом корне → H76-B-37 (гейт H76-C-16; детально — R8,
+  X2/X8) и НЕ H76-B-31 (анти-тест смешения кодов); повреждённая/
+  разорванная witness-цепочка при доступном домене → H76-B-33 и НЕ
+  H76-B-31;
   пустое хранилище при RECOVER_EXISTING (DC-15) → H76-B-34; пустой
   корень при witness-цепочке → H76-B-35; реконструкция AJ из EJ →
   отказ по построению.

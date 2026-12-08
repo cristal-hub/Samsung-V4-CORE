@@ -1,7 +1,12 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
 # FAILURE_AND_CORRUPTION_MATRIX.md — ПОВЕДЕНИЕ ПРИ ПОВРЕЖДЕНИЯХ,
 # ПОТЕРЯХ И НЕСОГЛАСОВАННОСТЯХ (13 ОБЯЗАТЕЛЬНЫХ КЛАССОВ)
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — два новых кода H76-B-36/37
+# (РЕВИЗИЯ Correction E — FINAL ERROR-CODE CONSISTENCY: словарь §1
+#  приведён к единой классификации — H76-B-31 БОЛЬШЕ НЕ покрывает
+#  недоступность witness-домена (выделено в H76-B-37); H76-B-31 —
+#  ТОЛЬКО Case B и строгая семантика режима N; H76-B-33 — повреждение/
+#  разрыв/ветвление цепочек ПРИ ДОСТУПНОМ хранилище (в DC-6 — только
+#  эта часть); Correction D — два новых кода H76-B-36/37
 #  (независимость доменов отказа режима F и недоступность домена —
 #  блокер D-1), новый класс 14 (доменные катастрофы — серия X1-X12);
 #  Correction C — два новых кода H76-B-34/35
@@ -13,14 +18,15 @@
 #  Correction B/C/D — унаследовано)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION E**
 (документ 8 из 14)
-**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+**Базовый commit:** `063bd544ad461e3c3f91228a484569f339f60897` (main;
+поставка Correction D — `1ce30304b1bea101bba8b118fe04d5ad4a5340eb`;
 поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
-**Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
+**Дата:** 2026-12-09. **Статус:** ПРОЕКТ (не реализация).
 
 ---
 
@@ -51,11 +57,18 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
    добавляет РОВНО два кода H76-B-36/37** (независимость доменов
    отказа режима F / недоступность домена — блокер D-1; H76-B-37
    уточняет применение H76-B-31 к недоступности witness-каталога);
+   **Correction E — финальная унификация:** разделение закреплено во
+   всём словаре — H76-B-37 — ТОЛЬКО недоступность witness-ДОМЕНА
+   целиком; H76-B-33 — ТОЛЬКО повреждение/разрыв/ветвление цепочек
+   ПРИ ДОСТУПНОМ хранилище; H76-B-31 — ТОЛЬКО Case B и строгая
+   семантика режима N; H76-B-32 — ТОЛЬКО Case C; H76-B-36 — ТОЛЬКО
+   неподтверждённая независимость доменов);
    существующие коды
    семантически не ослаблены).
 
 ## 1. СЛОВАРЬ ПРИЧИН БЛОКИРОВКИ (ПРОЕКТ; Correction B — +3 кода;
-Correction C — +2 кода, расширение B-32/B-33; Correction D — +2 кода)
+Correction C — +2 кода, расширение B-32/B-33; Correction D — +2 кода;
+Correction E — унификация применения B-31/33/37)
 
 ```
 H76-B-01 STORAGE_ROOT_INVALID            — корень отсутствует/не каталог
@@ -112,9 +125,13 @@ H76-B-29 SEGMENT_LOCAL_GEN_INVALID       — немонотонная нумер
 H76-B-30 DUPLICATE_RECORD_INDEX          — дублированный record_index
 H76-B-31 ACK_STATE_UNPROVABLE            — NEW Correction B: неподтверждённый хвост/поколение
                                            БЕЗ доказательства «никогда не подтверждён»
-                                           (witness-граница ≠ подтверждённой границе или
-                                            witness недоступен; отсутствие ack-записи —
-                                            НЕ доказательство)
+                                           (Case B — witness G присутствует, ack G отсутствует;
+                                            режим N — witness-доказательство отсутствует
+                                            по построению; отсутствие ack-записи —
+                                            НЕ доказательство). rev. E: НЕДОСТУПНОСТЬ
+                                            witness-ДОМЕНА целиком сюда НЕ входит —
+                                            выделена в H76-B-37 (Correction D/E); не
+                                            смешивать
 H76-B-32 ACK_CONFIRMATION_LOST           — NEW Correction B, расширено Correction C:
                                            ДОКАЗАННАЯ потеря подтверждённого объекта
                                            (ack/metadata/WITNESS-ЗАПИСЬ): ack-запись или
@@ -127,7 +144,12 @@ H76-B-33 ACK_CHAIN_INVALID               — NEW Correction B, расширен�
                                            (prev_witness_sha256), две ack/witness одного
                                            поколения, повреждение ack/witness записи,
                                            Case F — witness повреждён/разрыв/ветвление
-                                           (B6/B9/B10 → DC-12/DC-13/DC-6)
+                                           ПРИ ДОСТУПНОМ хранилище
+                                           (B6/B9/B10 → DC-12/DC-13/DC-6);
+                                           rev. E: DC-6 здесь — ТОЛЬКО в части
+                                           повреждения/разрыва/ветвления;
+                                           недоступность witness-ДОМЕНА целиком —
+                                           H76-B-37 (не смешивать)
 H76-B-34 EMPTY_STORE_HISTORY_UNPROVABLE  — NEW Correction C (блокер C-2):
                                            пустое хранилище (корень и witness-каталог пусты)
                                            при intent RECOVER_EXISTING — история неизвестна

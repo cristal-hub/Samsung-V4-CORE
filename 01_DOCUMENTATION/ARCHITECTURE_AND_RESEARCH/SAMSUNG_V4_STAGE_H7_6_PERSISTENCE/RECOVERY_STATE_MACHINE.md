@@ -1,6 +1,12 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
 # RECOVERY_STATE_MACHINE.md — МАШИНА СОСТОЯНИЙ ВОССТАНОВЛЕНИЯ
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — гейт независимости доменов
+# (РЕВИЗИЯ Correction E — FINAL ERROR-CODE CONSISTENCY: в STORAGE_DISCOVERY
+#  коды разрешения судьбы хвоста разведены по единой классификации —
+#  Case B → H76-B-31; Case C → H76-B-32; повреждение/разрыв цепочки →
+#  H76-B-33; недоступность witness-ДОМЕНА целиком → H76-B-37
+#  (отбирается гейтом H76-C-16 ДО содержательных проверок, НЕ H76-B-31);
+#  переходы, гейты и bootstrap НЕ менялись. Correction D — гейт
+#  независимости доменов
 #  отказа режима F H76-C-16 (конфигурация witness_config, владельческая
 #  аттестация, отдельная проверка доступности обоих мест, коды
 #  H76-B-36/37); Correction C — гейт инициализации H76-C-15
@@ -12,14 +18,15 @@
 #  серия Stage 0) — гейты H76-C-5a/5b/5c сохранены)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION E**
 (документ 9 из 14)
-**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+**Базовый commit:** `063bd544ad461e3c3f91228a484569f339f60897` (main;
+поставка Correction D — `1ce30304b1bea101bba8b118fe04d5ad4a5340eb`;
 поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
-**Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
+**Дата:** 2026-12-09. **Статус:** ПРОЕКТ (не реализация).
 
 ---
 
@@ -118,10 +125,16 @@ RESTRICTIONS (Correction C): intent RECOVER_EXISTING при пустом
   witness-связки); определение ПОДТВЕРЖДЁННОЙ ГРАНИЦЫ: наибольший G с
   целой metadata G И целой ack-записью G (вкл. witness-связку);
   разрешение судьбы хвоста по ЗАКРЫТОЙ ТАБЛИЦЕ D-C (Case-семантика
-  A–F): fallback ТОЛЬКО при доказательстве never-acked (Case A/E:
+  A–F; rev. E — коды РАЗДЕЛЬНЫЕ, не смешивать): fallback ТОЛЬКО при
+  доказательстве never-acked (Case A/E:
   witness-цепочка цела до G−1 и witness G отсутствует), witness G без
-  ack → Case B → RECOVERY_BLOCKED, ack G без witness G → Case C →
-  RECOVERY_BLOCKED (H76-B-31/32/33)**; построение отчёта discovery
+  ack → Case B → RECOVERY_BLOCKED (**H76-B-31**), ack G без witness G →
+  Case C → RECOVERY_BLOCKED (**H76-B-32**), повреждение/разрыв/ветвление
+  ack- или witness-цепочки при доступном хранилище → **H76-B-33**;
+  недоступность witness-ДОМЕНА целиком → **H76-B-37** (rev. E уточняет:
+  НЕ H76-B-31 — доменная недоступность, Case B и повреждение цепочки
+  не смешиваются; недоступность отбирается гейтом H76-C-16 ДО
+  содержательных проверок)**; построение отчёта discovery
   (включая перечень orphan-хвоста). Создание/удаление/переименование
   файлов ЗАПРЕЩЕНО. Порядок подтверждений — ТОЛЬКО по
   flush_generation и content-хеш цепочкам из содержимого; системное

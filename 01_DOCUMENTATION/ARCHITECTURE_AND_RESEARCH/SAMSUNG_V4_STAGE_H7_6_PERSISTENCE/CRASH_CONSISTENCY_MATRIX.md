@@ -1,10 +1,19 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
 # CRASH_CONSISTENCY_MATRIX.md — МАТРИЦА СОГЛАСОВАННОСТИ ПРИ АВАРИЙНОМ
 # ЗАВЕРШЕНИИ (19 ОБЯЗАТЕЛЬНЫХ СЦЕНАРИЕВ × 7 ПОЛЕЙ + СЕРИЯ A1–A10
 # CORRECTION B + ОБЯЗАТЕЛЬНАЯ СЕРИЯ W1–W9 CORRECTION C +
 # ОБЯЗАТЕЛЬНАЯ DISASTER-СЕРИЯ X1–X12 CORRECTION D — НЕЗАВИСИМЫЕ
 # ДОМЕНЫ ОТКАЗА WITNESS-ХРАНИЛИЩА)
-# (ПОЛНОСТЬЮ РЕВИЗИРОВАНА: Correction D — disaster-серия X1–X12 (отказы
+# (РЕВИЗИЯ Correction E — FINAL ERROR-CODE CONSISTENCY: РАЗДЕЛЬНАЯ
+#  КЛАССИФИКАЦИЯ КОДОВ В СЦЕНАРИИ 17-Е (DC-6) И СВОДНОЙ СТРОКЕ 17:
+#  недоступность witness-домена целиком → H76-B-37 (НЕ H76-B-31);
+#  повреждение/разрыв/ветвление ack- или witness-цепочки при доступном
+#  хранилище → H76-B-33; Case B → H76-B-31; Case C → H76-B-32;
+#  неизвестная независимость → H76-B-36; проверены коды и исходы
+#  X2/X4/X6/X8/X11 — соответствуют единой классификации; Case-семантика
+#  A–F, таблица DC-1…DC-16, bootstrap, порядок фаз и серия X1–X12 НЕ
+#  МЕНЯЛИСЬ (кроме согласующих ссылок на коды). ПОЛНОСТЬЮ РЕВИЗИРОВАНА:
+#  Correction D — disaster-серия X1–X12 (отказы
 #  доменов отказа основного/witness/обоих, потеря каталогов, повреждение
 #  ФС, перекрёстная доступность, неизвестная независимость носителей,
 #  восстановление из резервных копий); Correction C — шестифазный цикл
@@ -15,14 +24,15 @@
 #  acknowledgement — унаследовано; Correction A/D/E — унаследованы)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION E**
 (документ 4 из 14)
-**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+**Базовый commit:** `063bd544ad461e3c3f91228a484569f339f60897` (main;
+поставка Correction D — `1ce30304b1bea101bba8b118fe04d5ad4a5340eb`;
 поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
-**Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
+**Дата:** 2026-12-09. **Статус:** ПРОЕКТ (не реализация).
 
 ---
 
@@ -118,7 +128,9 @@ recovery status; код ошибки; разрешено ли владельче
   * Case E: ack G отсутствует, witness G отсутствует, есть артефакты
     G, witness-цепочка цела до G−1 → fallback допустим только при
     доказуемой непрерывности witness-цепочки и новом порядке записи;
-  * Case F: witness недоступен/повреждён/разрыв/ветвление → при
+  * Case F: witness недоступен (недоступность witness-ДОМЕНА целиком
+    → H76-B-37 — rev. E) / повреждён/разрыв/ветвление witness-цепочки
+    при доступном хранилище (→ H76-B-33) → при
     неподтверждённом хвосте — RECOVERY_BLOCKED.
 * **Атомарный write-once файл** (tempfile + fsync + os.replace +
   dir-fsync; для witness — fsync файла И каталога): файл либо
@@ -173,7 +185,7 @@ ack; ДМ(G) = мир границы G; WP = witness-запись WITNESS_PREPAR
 | 14 | Crash во время E2 recovery | RECOVERY_COMPLETE (идемпотентный перезапуск сессии) |
 | 15 | Crash при наличии E4 | RECOVERY_COMPLETE (E4 = сохранённый терминальный fail-closed исход) |
 | 16 | Повреждение одного сегмента (подтверждённого) | **RECOVERY_BLOCKED** |
-| 17 | Потеря metadata/ack/witness (все подслучаи закрытой таблицы D-C DC-1…DC-16) | RECOVERY_COMPLETE (ТОЛЬКО доказуемые DC-1/DC-5, режим F) или **RECOVERY_BLOCKED** (H76-B-31/32/33) |
+| 17 | Потеря metadata/ack/witness (все подслучаи закрытой таблицы D-C DC-1…DC-16) | RECOVERY_COMPLETE (ТОЛЬКО доказуемые DC-1/DC-5, режим F) или **RECOVERY_BLOCKED** (H76-B-31/32/33/37 — rev. E; также H76-B-16 (DC-7) и H76-B-34/35 (DC-15) по строке D-C) |
 | 18 | Конфликт sequence (дыра/ветвление/дубли) | **RECOVERY_BLOCKED** |
 | 19 | Повторный запуск после частичного восстановления | RECOVERY_COMPLETE или RECOVERY_BLOCKED (по фактическим причинам; идемпотентно) |
 | W1–W9 | Серия Correction C: окна WITNESS_PREPARE/ACK_COMMIT, утрата подтверждения, witness-аномалии, инициализация/потеря хранилища | см. §6 — каждый сценарий имеет однозначный fail-closed исход либо строго доказуемый fallback |
@@ -517,10 +529,18 @@ DC-1…DC-16 — JOURNAL_OWNERSHIP §6; ревизия Correction C)
   ack/witness (DC-13) / разрыв ack- или witness-цепочки / witness-
   границы расходятся с ack-границей (DC-14):**
   **RECOVERY_BLOCKED** (H76-B-33/31/32 по строке).
-* **17-е. Witness недоступен/каталог не читается (DC-6, режим F):**
-  **RECOVERY_BLOCKED** (H76-B-31/33) — верификация ack-цепочки
-  (связки witness_content_sha256) невозможна; владелец восстанавливает
-  каталог из резервной копии (OD-H76-9/11).
+* **17-е. Witness-ДОМЕН недоступен/каталог не читается (DC-6, режим F;
+  rev. E — раздельная классификация):**
+  **RECOVERY_BLOCKED (H76-B-37 STORAGE_DOMAIN_UNAVAILABLE)** —
+  верификация ack-цепочки (связки witness_content_sha256) невозможна,
+  подтверждённая граница неопределима; автоматическая деградация
+  режима ЗАПРЕЩЕНА; владелец восстанавливает witness-домен из резервной
+  копии (OD-H76-9/11; риск устаревшей копии — X11). Отдельно, НЕ
+  смешивать (rev. E): witness ПОВРЕЖДЁН/разрыв/ветвление witness- или
+  ack-цепочки при ДОСТУПНОМ хранилище → **H76-B-33** (DC-13/DC-12);
+  witness G присутствует при отсутствующем ack G → Case B →
+  **H76-B-31** (17-б). Прежний обобщённый код подслучая (H76-B-31/33)
+  уточнён: H76-B-31 остаётся ТОЛЬКО за Case B и режимом N.
 * **17-ж. Пустое хранилище (DC-15):** пустой корень + witness-цепочка
   → **RECOVERY_BLOCKED** (H76-B-35); пустой корень + пустой witness →
   **RECOVERY_BLOCKED** (H76-B-34) при intent RECOVER_EXISTING;
