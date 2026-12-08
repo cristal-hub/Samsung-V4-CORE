@@ -1,0 +1,41 @@
+# SAMSUNG V4 CORE — H7.4 / H7.5 INTEGRATION — STAGE 3
+# STAGE_3_SHA256_MANIFEST.txt — отдельный манифест поставки Stage 3
+# (EXTERNAL EXECUTION AUDIT GLUE).
+#
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест Stage 3. Корневой SHA256_MANIFEST.txt
+# репозитория НЕ перезаписывается (он относится к другой принятой
+# поставке).
+#
+# Базовый commit поставки: db780898080c7f576f5217923f1bdeb7bd456f01 (main).
+# Дата: 2026-12-08.
+#
+# ZIP распаковывается НЕПОСРЕДСТВЕННО в корень репозитория (без
+# wrapper-папки). Пути — относительно корня репозитория.
+# Сам файл манифеста (STAGE_3_SHA256_MANIFEST.txt) в перечень не входит
+# (хеш вычисляется после записи перечня).
+
+# --- отчёт Stage 3 (новая папка отчёта внутри integration documentation) ---
+a2c204ca9e431a6bad8c0edce5f18e3b1d873507c73146afb18516fa575f23b0  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_3_REPORT/STAGE_3_IMPLEMENTATION_REPORT.md
+9ecf5ef950ade60e17f70361d5f13752faf8d1844ad53b2bcfec000d2c32acbc  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_3_REPORT/STAGE_3_DIFF.patch
+
+# --- новый пакет execution_audit_glue/ (ТЗ §2.1; вне audit_ledger/ и
+# --- virtual_execution/; НИКАКИХ изменений принятых пакетов) ---
+a39146efd9169eee32e9208dfea6fbcccd7a388000a8ea4acf71ec524075a42e  execution_audit_glue/__init__.py
+317ab016d44afa1a3beeeba4ce8a32c27f2be22d00ca274ca79caad09a264edb  execution_audit_glue/coordinator.py
+be1d896a80e1debc56f5402f09da5dc8613d13be33db31fc67871d71724cdd78  execution_audit_glue/errors.py
+
+# --- тесты Stage 3 (существующие тесты НЕ изменялись) ---
+337aed1a8fa655a85efe475a37a5d3121fa4fe9de1ecea68b77666390e9372c0  execution_audit_glue/tests/conftest.py
+a9dc4932af4ac8cc62ba1d5fe255ee0491fe1dc3794fdae02fc15e2de381ae38  execution_audit_glue/tests/test_glue_stage3_delivery.py
+f28ef25e535bdb5465b62b4092ae13f396323e6e394b2894d404ac1a6b11b056  execution_audit_glue/tests/test_glue_stage3_failclosed.py
+
+# --- контроль неизменности H7.4 и H7.5 (справочно; файлы в ZIP не
+# --- входят — они НЕ изменялись и в поставку не включаются) ---
+# Все 53 файла audit_ledger/ и virtual_execution/ (исключая
+# __pycache__) бит-в-бит идентичны базе db780898:
+#   git diff --stat HEAD -- audit_ledger/ virtual_execution/  -> пусто;
+#   git status --porcelain  -> только новый пакет и папка отчёта;
+#   SHA-256-манифесты до/после идентичны (53/53 OK; см. отчёт §7).
+# Прочие запрещённые к изменению пакеты (virtual_position/, risk_gate/,
+# signal_interpretation/, decision_stream/, runtime_orchestration/,
+# decision_engine/) и корневой SHA256_MANIFEST.txt — без изменений.

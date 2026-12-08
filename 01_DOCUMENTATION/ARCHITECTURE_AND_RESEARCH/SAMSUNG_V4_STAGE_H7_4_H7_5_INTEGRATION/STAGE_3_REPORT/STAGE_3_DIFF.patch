@@ -1,0 +1,2590 @@
+diff --git a/01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_3_REPORT/STAGE_3_IMPLEMENTATION_REPORT.md b/01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_3_REPORT/STAGE_3_IMPLEMENTATION_REPORT.md
+new file mode 100644
+index 0000000..5c6b8f4
+--- /dev/null
++++ b/01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_3_REPORT/STAGE_3_IMPLEMENTATION_REPORT.md
+@@ -0,0 +1,576 @@
++# SAMSUNG V4 CORE — H7.4 / H7.5 INTEGRATION — STAGE 3
++# EXTERNAL EXECUTION AUDIT GLUE — ОТЧЁТ РЕАЛИЗАЦИИ
++# (STAGE 3 IMPLEMENTATION REPORT)
++
++**Проект:** SAMSUNG V4 CORE
++**Стадия:** Stage 3 — внешний glue-канал доставки ExecutionJournal (H7.5)
++→ AuditLedger (H7.4) под политикой `ap_v2_execution`
++**Базовый commit:** `db780898080c7f576f5217923f1bdeb7bd456f01` (main;
++родитель `ce944978…` — база Stage 2, дед `2f9bc449…` — база Stage 1;
++результаты Stage 1 и Stage 2 входят в базовый commit Stage 3 и
++считаются предварительно принятыми до окончательной приёмки всей
++интеграции владельцем).
++**Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
++NO LIVE ORDERS / NO REAL MONEY.
++**Дата:** 2026-12-08.
++**Среда исполнителя:** Linux x86_64, CPython **3.11.6**, pytest **9.2.0**
++(в среде владельца команды эквивалентны `py -3.11 -B -m pytest …`).
++
++**Главный принцип Stage 3 (ТЗ §1/§8):** glue СВЯЗЫВАЕТ два принятых
++слоя внешним безопасным координатором, НЕ изменяя ни один из них и НЕ
++создавая новых гарантий, которых архитектура пока не доказывает.
++Восемь полноценных EI-GATE доказательств — Stage 4; в Stage 3 они НЕ
++выполнялись и НЕ объявляются выполненными. EXECUTION в эксплуатации
++НЕ включается: glue доставляет записи ВИРТУАЛЬНОГО журнала исполнения
++в АУДИТ-цепочку; ни один вызов glue не инициирует и не влияет на
++исполнение (см. §8.3).
++
++---
++
++## 1. Состав работ (исполнено ровно по ТЗ Stage 3)
++
++| № ТЗ | Пункт | Статус |
++|---|---|---|
++| §1 | Отдельный glue-компонент вне H7.4/H7.5; только локальная интеграция и её собственные тесты; EI-GATE — Stage 4 | исполнено; контрактных изменений H7.4/H7.5 НЕТ (§7) |
++| §2.1 | Новый пакет `execution_audit_glue/` в корне репозитория: `__init__.py`, `coordinator.py`, `errors.py`, `tests/`; главный публичный компонент — `ExecutionAuditCoordinator`; не размещён внутри `audit_ledger/` или `virtual_execution/` | исполнено (§3) |
++| §2.2 | Направление зависимостей: ТОЛЬКО glue импортирует оба пакета; исключительно публичные API; H7.4↛H7.5, H7.5↛H7.4 | исполнено; AST-гейт №16 |
++| §2.3 | Источник — реальный ExecutionJournal; потребитель — заранее созданный v2-AuditLedger; glue не создаёт engine/торговые объекты; конструктор проверяет совместимость; подмена v1→v2 «незаметно» и авто-создание цепочки исключены | исполнено (§3.2; тесты №1/№2/№15) |
++| §2.4 | Протокол доставки: `all_records()` → `observe_many("EXECUTION", …)` → `reconcile(ej)` → проверка результата → только после успешной сверки обновление состояния; без собственной дедупликации; повторная доставка безопасна за счёт дедупа Ledger | исполнено (§3.4) |
++| §2.5 | In-memory watermark на один связанный экземпляр EJ; watermark НЕ источник истины; replay по неопределённому результату; без долговременной базы/файла состояния; восстановление после перезапуска не обещается (H7.6) | исполнено (§3.5; тесты №6a/№6b) |
++| §2.6 | Порядок/cadence: доставка владельцем после каждого run()/singleton/batch; повторный ручной вызов безопасен; glue не внутри ExecutionCompositionRoot; записи не сортируются (порядок record_index); кросс-журнальный порядок EJ↔PJ не доказывается | исполнено (тесты CAD1–CAD3, №12) |
++| §2.7 | Reconcile после каждой успешной порции; успешное состояние — ТОЛЬКО RECONCILED; без таймеров/фоновых потоков/wall-clock | исполнено (§3.4; тест №7; AST-гейт №17) |
++| §2.8 | Fail-closed и quarantine: останов доставки, состояние QUARANTINED, диагностическая причина, передача ошибки вызывающему коду, без авто-исправлений/авто-повторов; quarantine — только glue-канал, H7.5 не затрагивается; восстановления без владельца НЕТ | исполнено (§3.6; тесты №8–№10) |
++| §2.9 | Неатомарность: атомарная транзакция не заявляется; replay опирается на существующую дедупликацию | исполнено (§3.5; тест №6b) |
++| §3 | Разрешённые изменения: только новый пакет + его тесты + отдельная документация Stage 3 + отдельный manifest; запрещённые изменения (7 пакетов, корневой manifest, принятые документы) — НИ ОДНОГО | исполнено (§7) |
++| §4 | 17 обязательных сценариев на РЕАЛЬНЫХ verbatim-записях H7.5 | исполнено — 25 тестов (§4) |
++| §5 | Не входит: EI-GATE ×8; глобальная каузальность EJ/PJ; атомарность; persistence watermark; восстановление после полного перезапуска; изменение v2; боевая эксплуатация; оптимизация/изменение стратегии | ни один пункт не выполнен и не заявлен |
++| §6 | Проверочные команды (Python 3.11.6; раздельные прогоны; очистка `__pycache__`; `git diff --check`; SHA-256 H7.4/H7.5) | исполнено (§5–§7) |
++| §7 | Поставка: отчёт; `STAGE_3_SHA256_MANIFEST.txt`; полный diff; таблица тестов; описание состояний; описание replay/watermark; ограничения Stage 4/H7.6; ZIP без wrapper; без commit/push/PR | исполнено (§2, §4, §9–§11, §12) |
++| §8 | Итоговый статус | **READY FOR STAGE 3 AUDIT** |
++
++---
++
++## 2. Изменённые файлы (РОВНО разрешённый перечень; все — НОВЫЕ)
++
++| Файл | Тип | Строк | SHA-256 |
++|---|---|---|---|
++| `execution_audit_glue/__init__.py` | НОВЫЙ (публичный API пакета; bootstrap-прецедент audit_ledger) | 76 | `a39146efd9169eee32e9208dfea6fbcccd7a388000a8ea4acf71ec524075a42e` |
++| `execution_audit_glue/coordinator.py` | НОВЫЙ (ExecutionAuditCoordinator + DeliveryResult) | 398 | `317ab016d44afa1a3beeeba4ce8a32c27f2be22d00ca274ca79caad09a264edb` |
++| `execution_audit_glue/errors.py` | НОВЫЙ (закрытая модель ошибок glue) | 83 | `be1d896a80e1debc56f5402f09da5dc8613d13be33db31fc67871d71724cdd78` |
++| `execution_audit_glue/tests/conftest.py` | НОВЫЙ (bootstrap + фикстура реальных прогонов H7.5) | 421 | `337aed1a8fa655a85efe475a37a5d3121fa4fe9de1ecea68b77666390e9372c0` |
++| `execution_audit_glue/tests/test_glue_stage3_delivery.py` | НОВЫЙ (сценарии №1–№7, №11–№14 + cadence) | 488 | `a9dc4932af4ac8cc62ba1d5fe255ee0491fe1dc3794fdae02fc15e2de381ae38` |
++| `execution_audit_glue/tests/test_glue_stage3_failclosed.py` | НОВЫЙ (сценарии №8–№10, №15–№17) | 506 | `f28ef25e535bdb5465b62b4092ae13f396323e6e394b2894d404ac1a6b11b056` |
++| `STAGE_3_REPORT/STAGE_3_IMPLEMENTATION_REPORT.md` | НОВЫЙ (настоящий отчёт) | см. manifest | см. manifest |
++| `STAGE_3_REPORT/STAGE_3_DIFF.patch` | НОВЫЙ (полный diff поставки) | — | см. manifest |
++| `STAGE_3_REPORT/STAGE_3_SHA256_MANIFEST.txt` | НОВЫЙ (отдельный манифест Stage 3) | — | сам в перечень не входит |
++
++`git status --porcelain` на базовом commit `db780898…` = РОВНО
++`?? execution_audit_glue/` (+ добавленная папка отчёта
++`STAGE_3_REPORT/`). НИ ОДНОГО изменения вне нового пакета и папки
++отчёта: `audit_ledger/`, `virtual_execution/`, `virtual_position/`,
++`risk_gate/`, `signal_interpretation/`, `decision_stream/`,
++`runtime_orchestration/`, `decision_engine/`, корневой
++`SHA256_MANIFEST.txt`, принятые архитектурные документы и предыдущие
++отчёты — побитово без изменений (§7). `git diff --check` — пусто.
++Пакета H7.6 в репозитории нет — изменений H7.6 нет.
++
++---
++
++## 3. Точное содержание изменений
++
++### 3.1. Архитектура пакета (ТЗ §2.1/§2.2)
++
++`execution_audit_glue/` — отдельный пакет в корне репозитория:
++
++```
++execution_audit_glue/
++├── __init__.py      — публичный API: ExecutionAuditCoordinator,
++│                      DeliveryResult, константы протокола, ошибки;
++│                      import-порядок: audit_ledger РАНЬШЕ
++│                      virtual_execution (bootstrap H.2 выполняет
++│                      принятая сторона H7.4; собственных
++│                      манипуляций sys.path пакет НЕ выполняет)
++├── coordinator.py   — ExecutionAuditCoordinator (единственная
++│                      операция deliver()) + frozen DeliveryResult
++├── errors.py        — закрытая модель ошибок glue
++└── tests/           — conftest.py + 2 test-модуля (25 тестов)
++```
++
++Направление зависимостей (проверено AST-гейтом теста №16):
++`audit_ledger` не содержит ни одного импорта `virtual_execution`;
++`virtual_execution` не содержит ни одного импорта `audit_ledger`;
++импортируют оба пакета ТОЛЬКО модули `execution_audit_glue`. В
++координаторе используются ИСКЛЮЧИТЕЛЬНО публичные API:
++`virtual_execution.ExecutionJournal` (экспорт `__all__` H7.5),
++`audit_ledger.AuditLedger` / `AuditOperationPolicy` /
++`ReconciliationReport` (экспорт `__all__` H7.4),
++`audit_ledger.dictionaries` (`V2_ENABLED_LAYERS`, `STATUS_RECONCILED`,
++`RECOVERY_*` — ратифицированный доступ Stage 2, тест K3);
++`validators` — только косвенно, через принятые пакеты.
++
++### 3.2. Связывание и проверка совместимости (ТЗ §2.3)
++
++Конструктор `ExecutionAuditCoordinator(*, execution_journal, ledger)`
++получает УЖЕ созданные объекты и fail-closed проверяет:
++
++1. `execution_journal` — `isinstance` РЕАЛЬНОГО публичного класса
++   `virtual_execution.ExecutionJournal` (произвольные подмены,
++   duck-typing stub'ы и двойники с подменённым `__name__` класса
++   отклоняются — тест №15);
++2. `ledger` — `isinstance` РЕАЛЬНОГО публичного класса
++   `audit_ledger.AuditLedger`;
++3. политика Ledger'а — РОВНО `ap_v2_execution` + `V2_ENABLED_LAYERS` +
++   `verify_layer_record_sha256=True`: `ledger.config_sha256`
++   сравнивается с `audit_config_sha256` РЕФЕРЕНСНОЙ v2-политики,
++   собранной тем же публичным конструктором `AuditOperationPolicy`.
++   Детерминизм формулы N-22 доказан Stage 2 (тест K8): одинаковые
++   (версия, слои, verify) дают РОВНО одинаковый hash; v1/произвольные
++   метки/иные наборы/`verify=False` — РАЗНЫЙ. Равенство discriminирует
++   РОВНО v2-совместимость через публичный API — без изменения
++   `audit_ledger` и без дублирования формулы в glue. Подменить v1 на
++   v2 «незаметно» невозможно (тесты №2, №15);
++4. `ledger.recovery_status ∈ {RECOVERED_EMPTY, RECOVERED}` —
++   UNRECOVERED-гейт H7.4 обязан быть снят владельцем ДО связывания;
++   glue `recover()` САМ НЕ вызывает и новую цепочку НЕ создаёт.
++
++Glue не создаёт H7.5 engine, не создаёт торговые объекты, не включает
++исполнение, не встраивается в `ExecutionCompositionRoot` (AST-гейт
++запрещённых вызовов — тест №17).
++
++### 3.3. Публичная поверхность координатора
++
++| Элемент | Тип | Семантика |
++|---|---|---|
++| `deliver()` | метод | единственная операция протокола доставки (§3.4); повторные вызовы безопасны (ТЗ §2.6) |
++| `state` | property (read-only) | РОВНО `READY` \| `QUARANTINED` (§9) |
++| `watermark` | property (read-only) | in-memory watermark (стартово −1; НЕ источник истины) |
++| `quarantine_reason` | property (read-only) | диагностическая причина карантина или None |
++| `last_reconcile_status` | property (read-only) | статус последней УСПЕШНОЙ сверки (`RECONCILED` или None) |
++| `execution_journal`, `ledger` | properties (read-only) | связанные РЕАЛЬНЫЕ объекты (диагностика владельца) |
++| `DeliveryResult` | frozen dataclass | `delivered_records`, `journal_count`, `watermark_after`, `reconcile_status` (РОВНО `RECONCILED`), `reconcile_report` (verbatim `ReconciliationReport` H7.4), `state` |
++
++Модель ошибок glue (`errors.py`, закрытая иерархия, корень
++`ExecutionAuditGlueError`): `GlueCompatibilityError` (отказ
++связывания), `GlueStateError` (доставка в QUARANTINED),
++`GlueProtocolError` (нарушение протокола, выявленное glue),
++`GlueReconcileStatusError` (сверка вернула статус ≠ RECONCILED).
++Исключения публичных API H7.4/H7.5 (`AuditInputError`,
++`AuditEvaluationError`, `AuditStateError`, …) НЕ оборачиваются и НЕ
++подменяются — распространяются к вызывающему коду КАК ЕСТЬ (ТЗ §2.8
++«передать ошибку вызывающему коду»).
++
++### 3.4. Протокол доставки (ТЗ §2.4/§2.7; IMPLEMENTATION_SPECIFICATION §6)
++
++`deliver()` — ровно ратифицированный протокол, без собственных
++реализаций дедупликации и без собственных правил содержимого записей:
++
++1. `records = execution_journal.all_records()` — ЕДИНСТВЕННЫЙ источник
++   истины, fresh-чтение при КАЖДОМ вызове; glue не кеширует записи;
++2. структурная проверка glue: форма ответа (Sequence of Mapping; None
++   НЕ трактуется как пустой журнал) и непрерывность `record_index`
++   0..n-1 — доставляется ТОЛЬКО непрерывный суффикс; дыра/смещение →
++   GlueProtocolError ДО первого append (предотвращение перманентного
++   MISMATCH_DIGEST — CORRECTION A.1 A'; EI-T1);
++3. суффикс (`record_index > watermark`) передаётся VERBATIM, без
++   переупаковки/фильтрации/сортировки, В ПОРЯДКЕ `all_records()`:
++   `ledger.observe_many("EXECUTION", suffix)` (включая `recovery_ack`
++   с `rid=None`; порядок суффикса == порядок `record_index` == порядок
++   chain — T-1/EI-T1d);
++4. `report = ledger.reconcile(execution_journal)` — после КАЖДОЙ (в т.ч.
++   пустой) порции; доингест хвоста и полнота — принятый механизм H7.4,
++   НЕ glue;
++5. `report.status` обязан быть РОВНО `RECONCILED` (ТЗ §2.7); любой
++   иной статус (`MISMATCH_DIGEST` / `MISMATCH_COUNT` /
++   `SOURCE_UNAVAILABLE`) — проблема целостности канала → quarantine +
++   GlueReconcileStatusError без интерпретации причины и без
++   «автоматического лечения»;
++6. ТОЛЬКО после успешной сверки: `watermark = len(records) − 1`
++   (после RECONCILED chain отражает РОВНО полный журнал:
++   `source_count == observed_count == len(records)`); пустой журнал →
++   watermark остаётся −1.
++
++Таймеров, фоновых потоков, wall-clock и повторов по расписанию НЕТ
++(AST-гейты: запрещённые импорты `threading`/`asyncio`/`sched`/
++`datetime`/`time`/`random` — тест №17).
++
++### 3.5. Watermark и replay (ТЗ §2.5/§2.9)
++
++- watermark — in-memory переменная экземпляра координатора, РОВНО ОДНА
++  на связанный экземпляр ExecutionJournal, стартово −1;
++- watermark НЕ источник истины: источник — `all_records()`, который
++  glue перечитывает при каждом `deliver()`; watermark двигается ТОЛЬКО
++  после подтверждённой успешной сверки; при любой ошибке watermark НЕ
++  двигается;
++- повторная доставка уже наблюдавшихся записей безопасна благодаря
++  СУЩЕСТВУЮЩЕЙ дедупликации H7.4 `(layer, record_sha256)` → no-op
++  (возврат РОВНО ранее записанной AuditRecord; chain не растёт) —
++  собственная реализация дедупликации в glue ОТСУТСТВУЕТ;
++- неопределённый результат доставки (Ledger успел принять часть
++  записей, glue получил ошибку до обновления watermark) закрывается
++  повторной доставкой: повторное чтение `all_records()` + суффикс от
++  несдвинутого watermark; дедуп «съедает» уже принятые записи —
++  exactly-once семантика chain доказана тестом №6b (hash-дефект копии
++  в середине пакета → инцидент H7.4 → replay РЕАЛЬНОГО журнала →
++  последовательность chain РОВНО (r0, r1, r2) без дублей, RECONCILED);
++- перезапуск процесса → watermark потерян → полная повторная доставка
++  при первом `deliver()` нового координатора над той же парой (EJ,
++  Ledger) — дедуп делает её no-op (тест №6a);
++- никакой долговременной базы, файла состояния или manifest НЕТ;
++  восстановление после перезапуска НЕ обещается (H7.6);
++- атомарная транзакция EJ↔Ledger НЕ заявляется и видимость атомарности
++  НЕ создаётся (§2.9); согласование — идемпотентная доставка + сверка.
++
++### 3.6. Fail-closed и quarantine (ТЗ §2.8)
++
++При ЛЮБОЙ ошибке структурной проверки (форма ответа, непрерывность
++`record_index`), доставки (`observe_many`) или сверки (`reconcile`,
++статус ≠ RECONCILED), а также при отказе `all_records()`:
++
++1. дальнейшая доставка через ДАННЫЙ экземпляр прекращается —
++   состояние РОВНО `QUARANTINED` (терминальное для экземпляра);
++2. диагностическая причина сохраняется (`quarantine_reason` — строка с
++   типом/сообщением ошибки или статусом и честными дайджестами/
++   счётчиками);
++3. ошибка передаётся вызывающему коду: исключения H7.4/H7.5 — КАК ЕСТЬ
++   (`raise` без обёртывания), собственные — GlueProtocolError /
++   GlueReconcileStatusError;
++4. НЕТ: авто-исправления журнала, изменения записей источника,
++   авто-повторов, автоматического восстановления/снятия карантина;
++5. quarantine касается ТОЛЬКО glue-канала: H7.5 и его движок не
++   затрагиваются (glue не вызывает ни одной мутирующей операции H7.5 —
++   тест №17); состояние связанного Ledger'а не откатывается
++   (записи-факты, принятые до ошибки, остаются валидными фактами
++   chain);
++6. восстановление канала — ТОЛЬКО отдельное действие владельца после
++   диагностики: новый экземпляр координатора над той же парой (EJ,
++   Ledger); автоматической процедуры снятия карантина НЕ существует
++   (тест №10 фиксирует и запрет доставки карантинного экземпляра, и
++   владельческий путь восстановления новым экземпляром).
++
++---
++
++## 4. Тесты Stage 3 (ТЗ §4: 17 обязательных сценариев) и результаты
++
++Источники записей: РЕАЛЬНЫЕ verbatim-записи ExecutionJournal из
++РЕАЛЬНЫХ прогонов движка H7.5 — фикстура `h75_corpus`
++(`execution_audit_glue/tests/conftest.py`) на задокументированных
++тест-механизмах H7.5 (H75Stack/composition.run в обоих режимах
++драйвера; публичный `record_risk_phase_view_failure`; настоящий свежий
++RiskGate для ED-4; документированная реинъекция `journal._records` —
++прецедент `virtual_execution/tests/test_recovery.py:141`; публичный
++`recover()`). Синтетические записи, имитирующие реальные журналы, НЕ
++создавались; негативные тесты используют КОНТРОЛИРУЕМЫЕ копии записей
++(изменение kind/payload/record_index копии) только для проверки
++отказов. Фикстура BTW-гейтом требует РОВНО все 11 kind — при недоборе
++реальных записей соответствующие доказательства фиксировались бы
++BLOCKED/NOT RUN.
++
++| Тест (файл::имя) | Сценарий ТЗ §4 | Результат |
++|---|---|---|
++| test_glue_stage3_delivery::test_T01_binding_accepts_real_ej_and_v2_ledger | №1 | **PASSED** |
++| test_glue_stage3_delivery::test_T01b_v2_compatibility_check_is_exact | №1/§2.3 | **PASSED** |
++| test_glue_stage3_delivery::test_T02_binding_rejects_v1_ledger | №2 | **PASSED** |
++| test_glue_stage3_delivery::test_T03_real_records_delivered_verbatim | №3 | **PASSED** |
++| test_glue_stage3_delivery::test_T04_all_11_kinds_pass_delivery | №4 | **PASSED** |
++| test_glue_stage3_delivery::test_T05_repeated_delivery_no_duplicates | №5 | **PASSED** |
++| test_glue_stage3_delivery::test_T06a_replay_after_restart_safe | №6 | **PASSED** |
++| test_glue_stage3_delivery::test_T06b_replay_after_partial_acceptance_safe | №6/§2.9 | **PASSED** |
++| test_glue_stage3_delivery::test_T07_full_reconcile_reconciled | №7 | **PASSED** |
++| test_glue_stage3_delivery::test_T11_source_journal_unchanged | №11 | **PASSED** |
++| test_glue_stage3_delivery::test_T12_no_sorting_original_order_preserved | №12 | **PASSED** |
++| test_glue_stage3_delivery::test_T13_repeated_reconcile_chain_intact | №13 | **PASSED** |
++| test_glue_stage3_delivery::test_T14_empty_journal_handled | №14 | **PASSED** |
++| test_glue_stage3_delivery::test_CAD1_interleaved_singleton_delivery_after_each_run | §2.6 interleaved | **PASSED** |
++| test_glue_stage3_delivery::test_CAD2_batch_post_pass_delivery_after_batch | §2.6 batch | **PASSED** |
++| test_glue_stage3_delivery::test_CAD3_repeated_manual_delivery_safe | §2.6 повтор | **PASSED** |
++| test_glue_stage3_failclosed::test_T08_digest_mismatch_quarantines | №8 | **PASSED** |
++| test_glue_stage3_failclosed::test_T09a_structural_defect_quarantines | №9 | **PASSED** |
++| test_glue_stage3_failclosed::test_T09b_index_discontinuity_quarantines | №9 | **PASSED** |
++| test_glue_stage3_failclosed::test_T09c_source_response_form_quarantines | №9 | **PASSED** |
++| test_glue_stage3_failclosed::test_T10_delivery_forbidden_after_quarantine | №10 | **PASSED** |
++| test_glue_stage3_failclosed::test_T15_no_binding_with_substituted_source_or_ledger | №15 | **PASSED** |
++| test_glue_stage3_failclosed::test_T16_no_direct_dependencies_between_h74_h75 | №16 | **PASSED** |
++| test_glue_stage3_failclosed::test_T17_no_automatic_execution_no_live_api | №17 | **PASSED** |
++| test_glue_stage3_failclosed::test_T17b_glue_state_machine_closed_and_manual | §2.6/§2.7/§2.8 | **PASSED** |
++
++**Итого: 25/25 PASSED, 0 FAILED, 0 SKIPPED, 0 BLOCKED.** Каждый из
++17 обязательных сценариев покрыт минимум одним тестом (№9 — тремя
++путями: дефект копии записи, дыра record_index, форма ответа
++источника; №6 — двумя путями: потеря watermark при перезапуске и
++частичное принятие до ошибки). BLOCKED/NOT RUN-пунктов НЕТ.
++
++Ключевые содержательные результаты (кроме статусов):
++- **№3/№4**: каждая из 11 kind закрытого словаря
++  `EXECUTION_RECORD_KINDS` H7.5 проходит полную glue-доставку
++  (observe_many → reconcile RECONCILED → verify VERIFIED) на пяти
++  РЕАЛЬНЫХ журналах прогонов; payload AuditRecord — бит-в-бит
++  verbatim; `recovery_ack` (rid=None) доставлен с сохранением
++  None-семантики;
++- **№5/№13**: повторные `deliver()` и повторные reconcile — НОЛЬ роста
++  chain (дедуп H7.4 + no-op реестра LEDGER-операций OD-15);
++- **№6b**: после hash-дефекта копии в середине пакета (Ledger принял
++  r0, watermark не двинут, инцидент `ledger_integrity_violation`
++  зафиксирован H7.4) replay РЕАЛЬНОГО журнала через новый координатор
++  даёт РОВНО (r0, r1, r2) в chain — дедупликация обеспечивает
++  exactly-once без какой-либо атомарности (§2.9);
++- **№8**: MISMATCH_DIGEST при равных счётчиках (повреждение канала
++  цепочкой в обращённом порядке из РЕАЛЬНЫХ записей) →
++  GlueReconcileStatusError + QUARANTINED с честными дайджестами в
++  причине; EJ не изменён;
++- **№10**: три подряд `deliver()` карантинного экземпляра →
++  GlueStateError, состояние/причина стабильны, Ledger и EJ не
++  изменяются; восстановление — новый экземпляр (действие владельца);
++- **№12**: порядок EXECUTION-записей chain == порядок `all_records()`
++  EJ бит-в-бит (по record_sha256 и kind); корпус фикстуры ЕСТЕСТВЕННО
++  неупорядочен по kind (гейт «корпус обязан быть неупорядочен»
++  исключает вырожденный тест);
++- **№16/№17**: AST-гейты по всем модулям ядер H7.4/H7.5 (обоюдное
++  отсутствие импортов — ED-19) и по всем производственным модулям
++  glue (разрешённые import-корни; запрет сети/брокеров/persistence/
++  времени/потоков; запрет вызовов run/apply/recover/halt/append/
++  ордеров); негатив-инъекции обнаруживаются теми же гейтами.
++
++---
++
++## 5. Среда и команды запуска
++
++| Параметр | Значение |
++|---|---|
++| Python | **3.11.6** (CPython 3.11.6 — целевая версия ТЗ §6; отдельный venv) |
++| pytest | **9.2.0** |
++| Платформа | Linux x86_64 (среда исполнителя; в среде владельца эквивалент `py -3.11 …`) |
++| Флаги | `-B` (без .pyc) + `-p no:cacheprovider` (без .pytest_cache) |
++
++Команды (из корня репозитория; каждая — НЕЗАВИСИМЫЙ процесс; весь
++репозиторий одной pytest-командой НЕ запускался — известные
++межмодульные конфликты импортов):
++
++```
++python3.11 -B -m pytest -p no:cacheprovider execution_audit_glue/tests/ -q
++python3.11 -B -m pytest -p no:cacheprovider audit_ledger/tests/ -q
++python3.11 -B -m pytest -p no:cacheprovider virtual_execution/tests/ -q
++python3.11 -B -m pytest -p no:cacheprovider virtual_position/tests -q
++python3.11 -B -m pytest -p no:cacheprovider risk_gate/tests -q
++python3.11 -B -m pytest -p no:cacheprovider signal_interpretation/tests -q
++python3.11 -B -m pytest -p no:cacheprovider decision_stream/tests -q
++python3.11 -B -m pytest -p no:cacheprovider runtime_orchestration/tests -q
++python3.11 -B -m pytest -p no:cacheprovider decision_engine/tests -q
++python3.11 -B -m pytest -p no:cacheprovider audit_ledger/tests/test_group_j_execution_schema.py -q
++python3.11 -B -m pytest -p no:cacheprovider audit_ledger/tests/test_group_k_policy_v2.py -q
++```
++
++---
++
++## 6. Результаты прогонов (фактические; exit code каждого прогона = 0)
++
++| Suite (§6 ТЗ) | passed | failed | skipped | Примечание |
++|---|---|---|---|---|
++| `execution_audit_glue/tests` (НОВЫЙ) | **25** | 0 | 0 | T01–T17b + CAD1–CAD3; §4 ТЗ |
++| └ отдельный прогон Stage 1-гейта | **15** | 0 | 0 | `test_group_j_execution_schema.py` (J1–J15) |
++| └ отдельный прогон Stage 2-гейта | **14** | 0 | 0 | `test_group_k_policy_v2.py` (K1–K14) |
++| `audit_ledger/tests` (14 test-файлов) | **145** | 0 | 0 | H7.4 НЕ изменён; suite без изменений (включая J и K) |
++| `virtual_execution/tests` | **312** | 0 | 0 | H7.5 НЕ изменён; suite без изменений |
++| `virtual_position/tests` | **207** | 0 | 0 | защищённая регрессия |
++| `risk_gate/tests` | **93** | 0 | 0 | защищённая регрессия |
++| `signal_interpretation/tests` | **53** | 0 | 0 | защищённая регрессия |
++| `decision_stream/tests` | **62** | 0 | 0 | защищённая регрессия |
++| `runtime_orchestration/tests` | **85** | 0 | 0 | защищённая регрессия |
++| `decision_engine/tests` | **180** | 0 | 0 | защищённая регрессия |
++| **Итого (без двойного счёта J/K)** | **1162** | 0 | 0 | 25 + 145 + 312 + 207 + 93 + 53 + 62 + 85 + 180 |
++
++Результаты каждого нового теста — таблица раздела 4. Ни один статус
++не объявлен без реального выполнения. Пост-проверки §6 ТЗ — см. §7.
++
++---
++
++## 7. Доказательства неизменности принятых слоёв и чистоты поставки
++
++1. **SHA-256 H7.4/H7.5 до/после (ТЗ §6):** все файлы `audit_ledger/`
++   и `virtual_execution/` (53 файла, исключая `__pycache__`)
++   поименованы и хешированы ДО начала изменений (база `db780898…`) и
++   ПОСЛЕ завершения всех работ: побитовая идентичность — **53/53 OK**
++   (`sha256sum`-манифесты до/после идентичны; манифест-файл контроля
++   сохранён в материалах исполнителя). Прочие запрещённые к
++   изменению пакеты (`virtual_position/`, `risk_gate/`,
++   `signal_interpretation/`, `decision_stream/`,
++   `runtime_orchestration/`, `decision_engine/`) — без изменений по
++   `git status --porcelain`.
++2. **`git status --porcelain`** на базовом commit `db780898…` = РОВНО
++   `?? execution_audit_glue/` (+ `STAGE_3_REPORT/`): ни одного
++   изменённого/удалённого файла принятых поставок; корневой
++   `SHA256_MANIFEST.txt` НЕ перезаписывался; принятые архитектурные
++   документы и предыдущие отчёты (в т.ч. STAGE_1_REPORT/,
++   STAGE_2_REPORT/) — без изменений.
++3. **`git diff --check`** — пусто.
++4. **`__pycache__` / `.pytest_cache`** — отсутствуют в репозитории
++   после прогонов (флаги `-B` + `-p no:cacheprovider`; проверено
++   `find` по всем деревьям; в ZIP не включаются).
++5. **AST-гейты изоляции (тест №16):** `audit_ledger/**` — 0 импортов
++   `virtual_execution`; `virtual_execution/**` — 0 импортов
++   `audit_ledger` (скан по всем .py ядрам обоих пакетов; тесты
++   пакетов не сканируются — запрет действует на ядра).
++
++---
++
++## 8. Совместимость и границы активации
++
++### 8.1. v1/v2-совместимость (наследие Stage 2 — не тронуто)
++
++- v1-семантика H7.4 не изменилась: glue связывается ТОЛЬКО с
++  РОВНО `ap_v2_execution` + `V2_ENABLED_LAYERS`; v1-Ledger и любая
++  иная метка отклоняются на связывании (тесты №2/№15) — ДО любых
++  операций доставки, с НУЛЁМ побочных эффектов;
++- glue не вводит третьей политики, не меняет формулу
++  `audit_config_sha256` и не добавляет новых имён экспорта в принятые
++  пакеты; референсная v2-политика собирается публичным конструктором
++  `AuditOperationPolicy` (без дублирования формулы N-22).
++
++### 8.2. Изоляция старых цепочек
++
++- glue не создаёт AuditLedger и не привязывается к непустой чужой
++  цепочке молча: совместимость pre-existing chain с источником
++  доказывает первая сверка — любое расхождение (записи chain, которых
++  нет в источнике; иной порядок) → MISMATCH_*/QUARANTINED (fail-closed);
++- повторный ручной вызов доставки и рестарт-канал над той же парой
++  (EJ, Ledger) легальны и не создают ни дублей, ни новой цепочки
++  (тесты №5/№6a/CAD3).
++
++### 8.3. EXECUTION не включён в эксплуатацию; live API нет
++
++- glue доставляет записи ВИРТУАЛЬНОГО ExecutionJournal в АУДИТ-цепочку
++  (audit-наблюдение); ни один путь glue не инициирует исполнение:
++  AST-гейт №17 запрещает вызовы `run`/`fill_outstanding_orders`/
++  `resolve_incomplete_fill`/`process_allowed_decision`/`apply`/
++  `on_reset`/`recover`/halt-resume-примитивов/ордерных операций во
++  ВСЕХ производственных модулях glue;
++- запрещены импорты сети/брокеров (`socket`/`ssl`/`urllib`/`http`/
++  `requests`/`ccxt`/`alpaca`/`ibapi`/`binance`/…), процессов,
++  файловой персистентности, времени/случайности (тест №17);
++- режимные маркеры (`VIRTUAL EXECUTION ONLY`, `NO LIVE ORDERS`)
++  присутствуют в каждом производственном модуле glue;
++- никаких торговых вычислений, оптимизации стратегии и изменения
++  параметров — glue не содержит ни одного такого пути.
++
++---
++
++## 9. Все состояния координатора (ТЗ §7)
++
++Закрытый словарь состояний — РОВНО два значения (`STATE_READY` /
++`STATE_QUARANTINED`); третьих состояний НЕТ (никакого «частичного
++карантина» и никакого «авто-восстановления»):
++
++| Состояние | Переходы | Доступные операции | Семантика |
++|---|---|---|---|
++| `READY` | стартовое после успешного связывания; сохраняется после каждой успешной `deliver()` | `deliver()`; read-only диагностика | канал доставляет; watermark — индекс последней успешно сверенной порции; `quarantine_reason` = None; `last_reconcile_status` = `RECONCILED` после первой успешной сверки, до этого None |
++| `QUARANTINED` | из `READY` при ЛЮБОЙ ошибке структурной проверки/доставки/сверки (терминальное для экземпляра) | НЕТ доставки (`deliver()` → `GlueStateError`); read-only диагностика | канал остановлен; `quarantine_reason` содержит диагностическую причину (тип/сообщение ошибки или статус сверки с честными дайджестами/счётчиками); Ledger/EJ не изменяются отказами доставки; восстановление — ТОЛЬКО отдельное действие владельца после диагностики (новый экземпляр координатора над той же парой (EJ, Ledger)); автоматического снятия карантина НЕ существует |
++
++Инвариант перехода: `READY → QUARANTINED` возможен в любой момент
++доставки; обратных переходов НЕТ. Состояние не зависит от времени
++(никаких таймеров) — только от фактов операций.
++
++---
++
++## 10. Протокол replay и watermark (ТЗ §2.5/§2.6/§2.7/§2.9 — сводка)
++
++1. **watermark** — in-memory, per-экземпляр координатора, стартово −1;
++   НЕ источник истины (источник — `all_records()`, перечитывается при
++   каждом `deliver()`); НЕ журналируется, НЕ персистентен; glue не
++   создаёт файла состояния/manifest/базы.
++2. **Обновление watermark** — ТОЛЬКО после `deliver()`, завершившегося
++   РОВНО `RECONCILED`: watermark := len(records) − 1 (индекс последней
++   записи журнала; −1 для пустого журнала). При любой ошибке watermark
++   НЕ двигается.
++3. **Порция доставки** — непрерывный суффикс `record_index > watermark`
++   в порядке `all_records()`, VERBATIM; сортировка/фильтрация/
++   переупаковка запрещены; `recovery_ack` (rid=None) доставляется.
++4. **Reconcile cadence** — после КАЖДОЙ порции (включая пустую):
++   `ledger.reconcile(execution_journal)`; РОВНО `RECONCILED` —
++   единственное успешное состояние; любой иной статус — QUARANTINED +
++   GlueReconcileStatusError.
++5. **Replay при неопределённом результате** — неопределённый исход
++   (ошибка после частичного принятия Ledger'ом) не отличим glue от
++   чистого отказа; защита — идемпотентность: повторное чтение
++   `all_records()` и повторная доставка суффикса от несдвинутого
++   watermark; существующая дедупликация H7.4 `(layer, record_sha256)`
++   делает повтор no-op (exactly-once chain — тест №6b); НИКАКИХ
++   повторных исполнений операций движка H7.5 (glue не вызывает
++   `fill_outstanding_orders`/`apply`/`on_reset`/`recover` — тест №17).
++6. **Replay после перезапуска процесса** — watermark потерян; первый
++   `deliver()` нового координатора над той же парой (EJ, Ledger)
++   доставляет весь журнал повторно; дедуп «съедает» повторы; результат
++   — RECONCILED, НОЛЬ роста chain (тест №6a). Долговременное
++   восстановление НЕ обещается — H7.6.
++7. **Cadence владельца (ТЗ §2.6)** — glue не самодеятелен: доставку
++   вызывает внешний владелец после завершения каждого `run()`
++   (interleaved — после каждого singleton `run([event])`;
++   batch_post_pass — после завершения batch); повторный ручной вызов
++   разрешён и безопасен; glue не встроен в `ExecutionCompositionRoot`;
++   порядок между независимыми EJ/PJ не доказывается (PI-2 NOT COVERED
++   — сохранён дословно).
++
++---
++
++## 11. Ограничения, остающиеся для Stage 4 и H7.6 (честно, дословно)
++
++**Stage 4 (восемь EI-GATE доказательств — НЕ выполнены в Stage 3 и не
++объявлены выполненными):**
++
++1. Доставка = журнал (полнота/порядок) на случайном реальном прогоне
++   entry+exit в обоих режимах драйвера;
++2. Дефект хеша — полный acceptance-сценарий с контролируемой инъекцией;
++3. Порядок-негатив (перемешанная доставка → воспроизводимый
++   MISMATCH_DIGEST);
++4. Idempotent restart (повторы observe_many/reconcile как
++   acceptance-доказательство);
++5. RESET-сквозняк (полный RESET-прогон через glue);
++6. Recovery-сквозняк (recovery-прогон H7.5 через glue);
++7. Границы изоляции (v1-негативы, fallback-классификатор,
++   бит-сравнение формул принятых слоёв);
++8. Гипотеза H5 — пункт НЕ ЗАЯВЛЯЕТСЯ до прохождения TOBL-гейтов
++   (формулировки порядка — только «порядок доставки», EI-T1d).
++
++Локальные тесты Stage 3 доказательную силу EI-GATE не имеют и ни один
++пункт не заменяют (CORRECTION A2).
++
++**Архитектурные ограничения, сохраняющиеся после Stage 3:**
++
++- PI-2 cross-journal global ordering EJ↔PJ = NOT COVERED дословно;
++  watermark — per-экземпляр; взаимный порядок в chain = факт доставки;
++- атомарность между ExecutionJournal и AuditLedger ОТСУТСТВУЕТ и не
++  заявляется; смерть процесса в окне «после journal.append, до commit»
++  Ledger — NOT PROVEN (fault-injection доказательств нет; сценарий
++  15(в)); линия защиты — recover() из СОБСТВЕННОГО AuditJournal
++  (действие владельца);
++- in-memory watermark — НЕ долговременное хранилище; полный
++  process-restart recovery (протокол сверения журнала/chain при
++  старте, персистентность watermark) — H7.6;
++- один координатор связан с РОВНО одним экземпляром ExecutionJournal;
++  reconcile — whole-layer сверка принятого H7.4 протокола; агрегация
++  нескольких EJ на один Ledger (per-rid сверка/мультиканал) — за
++  границами Stage 3 и должна быть решена владельцем отдельно, если
++  потребуется;
++- восстановление после QUARANTINED — только владельческое (новый
++  экземпляр координатора после диагностики); авто-снятия нет;
++- EXECUTION остаётся аудируемым слоём: боевая эксплуатация, live
++  orders и real money — ЗАПРЕЩЕНЫ (не входит ни в Stage 3, ни в
++  последующие EI-GATE пункты).
++
++---
++
++## 12. Итоговый статус
++
++**READY FOR STAGE 3 AUDIT**
++
++Основания: (а) РОВНО разрешённый состав изменений — новый пакет
++`execution_audit_glue/` (6 файлов, 1972 строки) + папка отчёта
++Stage 3; (б) H7.4/H7.5 побитово не изменены (53/53 SHA-256 до/после);
++(в) 25/25 новых тестов PASSED на РЕАЛЬНЫХ verbatim-записях H7.5,
++17/17 обязательных сценариев ТЗ §4 покрыты; (г) вся защищённая
++регрессионная матрица зелёная (1162 passed / 0 failed / 0 skipped);
++(д) `git diff --check` пуст; `__pycache__` отсутствует; корневой
++manifest не перезаписан; (е) EI-GATE (Stage 4) не выполнялся и не
++объявляется выполненным; интеграция НЕ объявляется окончательно
++принятой.
++
++Не писать ACCEPTED. Не заявлять, что Stage 4 пройден. Не заявлять,
++что интеграция окончательно принята.
+diff --git a/execution_audit_glue/__init__.py b/execution_audit_glue/__init__.py
+new file mode 100644
+index 0000000..280a400
+--- /dev/null
++++ b/execution_audit_glue/__init__.py
+@@ -0,0 +1,76 @@
++# execution_audit_glue/__init__.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — EXTERNAL EXECUTION
++# AUDIT GLUE — публичный API пакета (прецедент экспорта дословно через
++# __init__.py: audit_ledger/__init__.py, virtual_execution/__init__.py).
++#
++# IMPLEMENTATION V1 / READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION
++# ONLY / NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.
++#
++# НАЗНАЧЕНИЕ (ТЗ Stage 3 §1/§2): внешний координационный слой,
++# доставляющий записи РЕАЛЬНОГО ExecutionJournal из H7.5 в AuditLedger
++# H7.4 под политикой ap_v2_execution. Отдельный glue-компонент: НЕ
++# часть H7.4, НЕ часть H7.5, контракты принятых модулей не изменяет
++# (audit_ledger/ и virtual_execution/ — НОЛЬ изменений; см. отчёт
++# Stage 3 и SHA-256 сверку H7.4/H7.5). Восемь полноценных EI-GATE
++# доказательств относятся к Stage 4 и здесь НЕ выполняются.
++#
++# НАПРАВЛЕНИЕ ЗАВИСИМОСТЕЙ (ТЗ §2.2): ТОЛЬКО внешний glue имеет право
++# импортировать ОБА пакета; H7.4 не импортирует H7.5, H7.5 не
++# импортирует H7.4 (ED-19; тест №16 проверяет это AST-гейтом);
++# используются ИСКЛЮЧИТЕЛЬНО публичные API обоих пакетов.
++#
++# IMPORT-ПОРЯДОК: audit_ledger импортируется ПЕРВЫМ — bootstrap
++# принятой базы H.2 (validators) выполняется стороной H7.4
++# (audit_ledger/__init__._bootstrap_validators_path; production-
++# прецедент). Собственных манипуляций sys.path пакет НЕ выполняет.
++#
++# ГРАНИЦЫ (ТЗ §5; IMPLEMENTATION_SPECIFICATION §6.3): без сети, без
++# брокеров, без live-ордеров, без реальных денег; без таймеров,
++# фоновых потоков и wall-clock; без persistence и долговременного
++# watermark (H7.6); glue не вызывает ни одной мутирующей операции
++# H7.5 (движок/composition не управляются glue) и не встраивается в
++# ExecutionCompositionRoot; cadence доставки — решение внешнего
++# владельца (после каждого run()/singleton-run()/batch, повторные
++# ручные вызовы безопасны).
++
++from __future__ import annotations
++
++import audit_ledger  # noqa: F401  (bootstrap H.2 + публичный API H7.4)
++
++from execution_audit_glue.errors import (          # noqa: E402
++    ExecutionAuditGlueError,
++    GlueCompatibilityError,
++    GlueStateError,
++    GlueProtocolError,
++    GlueReconcileStatusError,
++)
++from execution_audit_glue.coordinator import (     # noqa: E402
++    V2_POLICY_LABEL,
++    STATE_READY,
++    STATE_QUARANTINED,
++    INITIAL_WATERMARK,
++    DELIVERY_LAYER,
++    DeliveryResult,
++    ExecutionAuditCoordinator,
++)
++
++__version__ = "1.0.0"
++
++__all__ = [
++    "__version__",
++    # координатор (главный публичный компонент — ТЗ §2.1)
++    "ExecutionAuditCoordinator",
++    "DeliveryResult",
++    # константы протокола
++    "V2_POLICY_LABEL",
++    "STATE_READY",
++    "STATE_QUARANTINED",
++    "INITIAL_WATERMARK",
++    "DELIVERY_LAYER",
++    # закрытая модель ошибок glue (ошибки H7.4/H7.5 не подменяются)
++    "ExecutionAuditGlueError",
++    "GlueCompatibilityError",
++    "GlueStateError",
++    "GlueProtocolError",
++    "GlueReconcileStatusError",
++]
+diff --git a/execution_audit_glue/coordinator.py b/execution_audit_glue/coordinator.py
+new file mode 100644
+index 0000000..22afdd2
+--- /dev/null
++++ b/execution_audit_glue/coordinator.py
+@@ -0,0 +1,398 @@
++# execution_audit_glue/coordinator.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — EXTERNAL EXECUTION
++# AUDIT GLUE. ExecutionAuditCoordinator — внешний координационный слой,
++# доставляющий записи РЕАЛЬНОГО ExecutionJournal (H7.5) в заранее
++# созданный AuditLedger (H7.4) под политикой ap_v2_execution.
++#
++# IMPLEMENTATION V1 / READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION
++# ONLY / NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.
++#
++# ГЛАВНЫЙ ПРИНЦИП (ТЗ Stage 3 §1/§8): glue СВЯЗЫВАЕТ два принятых слоя
++# внешним безопасным координатором, НЕ изменяя ни один из них и НЕ
++# создавая новых гарантий, которых архитектура пока не доказывает.
++# Glue — отдельный пакет ВНЕ audit_ledger/ и virtual_execution/
++# (ТЗ §2.1); ЕДИНСТВЕННЫЙ компонент, которому разрешено импортировать
++# ОБА пакета (ТЗ §2.2; ED-19 между ядрами сохраняется — см. тест №16).
++#
++# РАТИФИЦИРОВАННЫЙ ПРОТОКОЛ (ТЗ §2.4–§2.9; IMPLEMENTATION_SPECIFICATION
++# §6 «Glue protocol»; OWNER_RATIFICATION_RECORD §3 EI-T1=D/EI-T1b=A/
++# EI-T1d=A/EI-Q1=A/EI-Q2=A/EI-Q4=A):
++#   шаг 1  records = execution_journal.all_records() — ЕДИНСТВЕННЫЙ
++#          источник истины; glue НЕ кеширует записи и НЕ хранит
++#          собственную копию журнала;
++#   шаг 2  структурная проверка glue: форма ответа (Sequence of
++#          Mapping) и непрерывность record_index 0..n-1 (доставляется
++#          ТОЛЬКО непрерывный суффикс в порядке all_records(); дыра —
++#          НЕ доставлять вовсе);
++#   шаг 3  суффикс (record_index > watermark) передаётся VERBATIM, без
++#          переупаковки/фильтрации/сортировки, в порядке all_records():
++#          ledger.observe_many("EXECUTION", suffix);
++#   шаг 4  report = ledger.reconcile(execution_journal) — после КАЖДОЙ
++#          (в т.ч. пустой) порции; успешное состояние — ТОЛЬКО
++#          RECONCILED (ТЗ §2.7);
++#   шаг 5  ТОЛЬКО после успешной сверки обновляется внутреннее
++#          состояние координатора (watermark = record_index последней
++#          записи журнала) — ТЗ §2.4 п.5.
++#
++# WATERMARK (ТЗ §2.5): in-memory, ОДИН на связанный экземпляр EJ,
++# стартово −1; НЕ источник истины (источник — all_records()); при
++# неопределённом результате доставки watermark НЕ двигается, повторное
++# чтение all_records() и повторная доставка опираются на СУЩЕСТВУЮЩУЮ
++# дедупликацию Ledger (layer, record_sha256) — повторы безопасны.
++# Никакой долговременной базы/файла состояния/manifest; восстановление
++# после перезапуска процесса НЕ обещается (H7.6).
++#
++# FAIL-CLOSED И QUARANTINE (ТЗ §2.8): при ЛЮБОЙ ошибке структурной
++# проверки, доставки или сверки координатор: прекращает доставку через
++# данный экземпляр (состояние QUARANTINED), сохраняет диагностическую
++# причину, передаёт ошибку вызывающему коду (исключения H7.4/H7.5 —
++# КАК ЕСТЬ, без обёртывания; собственные ошибки glue — errors.py),
++# не исправляет журнал, не меняет записи источника, не повторяет
++# доставку автоматически, не запускает восстановление. Quarantine
++# касается ТОЛЬКО glue-канала: состояние H7.5 и сам движок не
++# затрагиваются (glue не вызывает НИ ОДНОЙ мутирующей операции H7.5 —
++# тест №17). Восстановление канала — отдельное действие владельца
++# после диагностики (новый экземпляр координатора); автоматической
++# процедуры снятия quarantine НЕТ.
++#
++# НЕАТОМАРНОСТЬ (ТЗ §2.9): атомарная транзакция EJ↔Ledger НЕ
++# заявляется. Если Ledger принял часть записей, а glue получил ошибку
++# до обновления watermark, повторная доставка (новым вызовом/новым
++# экземпляром после владельческого разбора) безопасно опирается на
++# дедупликацию Ledger; видимость атомарности не создаётся.
++#
++# IMPORT-ПОРЯДОК (production-прецедент audit_ledger/__init__):
++# audit_ledger импортируется РАНЬШЕ virtual_execution — bootstrap H.2
++# (validators) выполняется принятой стороной H7.4 (audit_ledger/
++# __init__._bootstrap_validators_path); собственный sys.path-glue
++# пакет НЕ добавляет.
++#
++# Только stdlib + публичные API принятых пакетов H7.4/H7.5.
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import Mapping, Optional, Sequence, Tuple
++
++import audit_ledger as al
++from audit_ledger import dictionaries as al_dicts
++from virtual_execution import ExecutionJournal
++
++from .errors import (
++    GlueCompatibilityError,
++    GlueProtocolError,
++    GlueReconcileStatusError,
++    GlueStateError,
++)
++
++# OI-4 (Stage 2) — РОВНО одна зарезервированная метка политики v2.
++V2_POLICY_LABEL = "ap_v2_execution"
++
++# Состояния координатора (закрытый словарь Stage 3; описание всех
++# состояний — STAGE_3_IMPLEMENTATION_REPORT.md §6).
++STATE_READY = "READY"
++STATE_QUARANTINED = "QUARANTINED"
++
++# In-memory watermark: стартовое значение и «пустой журнал» (все
++# индексы 0-based, поэтому последний индекс == count-1 == -1 при
++# пустом журнале).
++INITIAL_WATERMARK = -1
++
++# Слой-потребитель (закрытый словарь AUDIT_LAYERS H7.4; атрибуция
++# источника — РЕАЛЬНОЕ имя класса ExecutionJournal в реестре
++# audit_ledger/reconcile.py — Stage 1 EI-12).
++DELIVERY_LAYER = al.LAYER_EXECUTION
++
++# Форма ответа all_records(): контрактная форма входа observe_many
++# (PUBLIC_API §4; ledger._source_all_records — тот же fail-closed
++# допуск «None НЕ трактуется как пустой журнал»).
++_FORM_FORBIDDEN_SCALARS = (str, bytes, Mapping)
++
++
++@dataclass(frozen=True)
++class DeliveryResult:
++    """Итог ОДНОЙ успешной порции доставки (read-only отчёт glue).
++
++    reconcile_report — verbatim ReconciliationReport H7.4 (публичный
++    тип); reconcile_status — РОВНО "RECONCILED" (доставка возвращается
++    ТОЛЬКО после успешной сверки — ТЗ §2.4 п.5/§2.7); delivered_records
++    — длина доставленного суффикса (0 — повторная/пустая порция);
++    journal_count — len(all_records()) на момент чтения;
++    watermark_after — record_index последней записи журнала
++    (count-1; −1 при пустом журнале); state — состояние координатора
++    (РОВНО STATE_READY для успешного результата)."""
++
++    delivered_records: int
++    journal_count: int
++    watermark_after: int
++    reconcile_status: str
++    reconcile_report: al.ReconciliationReport
++    state: str
++
++
++class ExecutionAuditCoordinator:
++    """Внешний координатор доставки ExecutionJournal (H7.5) →
++    AuditLedger (H7.4, ap_v2_execution).
++
++    ХАРАКТЕРИСТИКА: glue НЕ создаёт H7.5 engine, НЕ создаёт торговые
++    объекты, НЕ включает исполнение (ТЗ §2.3); конструктор получает
++    УЖЕ созданные объекты и проверяет их совместимость; подмена v1→v2
++    «незаметно» и автоматическое создание новой цепочки исключены.
++    Один координатор связан с ОДНИМ экземпляром ExecutionJournal и
++    ОДНИМ AuditLedger; watermark — per-экземпляр (ТЗ §2.5); никакой
++    кросс-журнальной упорядоченности EJ↔PJ glue не заявляет
++    (PI-2 NOT COVERED — IMPLEMENTATION_SPECIFICATION §6.4).
++
++    СОВМЕСТИМОСТЬ (fail-closed, GlueCompatibilityError):
++      1. execution_journal — isinstance РЕАЛЬНОГО публичного класса
++         virtual_execution.ExecutionJournal (произвольные подмены/
++         duck-typing двойники отклоняются — ТЗ §4 №15);
++      2. ledger — isinstance РЕАЛЬНОГО публичного класса
++         audit_ledger.AuditLedger;
++      3. политика Ledger'а — РОВНО ap_v2_execution с набором
++         V2_ENABLED_LAYERS и verify_layer_record_sha256=True:
++         ledger.config_sha256 == audit_config_sha256 РЕФЕРЕНСНОЙ v2-
++         политики, собранной тем же публичным конструктором
++         AuditOperationPolicy (детерминизм формулы N-22 доказан
++         Stage 2, тест K8: РОВНО одинаковый hash для одинаковых
++         (версия, слои, verify) и РАЗНЫЙ для v1/иных меток/наборов/флага
++         — равенство discriminирует РОВНО v2-совместимость через
++         публичный API, без изменения audit_ledger и без дублирования
++         формулы в glue);
++      4. ledger.recovery_status ∈ {RECOVERED_EMPTY, RECOVERED} —
++         UNRECOVERED-гейт H7.4 обязан быть снят владельцем ДО
++         связывания (PD-13-зеркало; glue не вызывает recover() сам).
++
++    ДЕЛЬТА ПУБЛИЧНОЙ ПОВЕРХНОСТИ: deliver() — единственная операция;
++    свойства state/watermark/quarantine_reason/last_reconcile_status/
++    execution_journal/ledger — read-only диагностика владельца.
++    Никаких таймеров, фоновых потоков, wall-clock и сети (ТЗ §2.7)."""
++
++    def __init__(self, *, execution_journal: ExecutionJournal,
++                 ledger: al.AuditLedger) -> None:
++        if not isinstance(execution_journal, ExecutionJournal):
++            raise GlueCompatibilityError(
++                "execution_journal: ожидается РЕАЛЬНЫЙ "
++                "virtual_execution.ExecutionJournal (публичный класс "
++                "H7.5; произвольные подмены источника отклоняются — "
++                f"ТЗ Stage 3 §4 №15); получено "
++                f"{type(execution_journal).__name__}")
++        if not isinstance(ledger, al.AuditLedger):
++            raise GlueCompatibilityError(
++                "ledger: ожидается РЕАЛЬНЫЙ audit_ledger.AuditLedger "
++                "(публичный класс H7.4); получено "
++                f"{type(ledger).__name__}")
++        reference_policy = al.AuditOperationPolicy(
++            audit_policy_version=V2_POLICY_LABEL,
++            enabled_layers=al_dicts.V2_ENABLED_LAYERS)
++        if ledger.config_sha256 != reference_policy.audit_config_sha256:
++            raise GlueCompatibilityError(
++                "ledger: политика не РОВНО ap_v2_execution + "
++                "V2_ENABLED_LAYERS + verify_layer_record_sha256=True "
++                "(audit_config_sha256 не совпадает с референсной v2-"
++                "политикой, собранной публичным конструктором "
++                "AuditOperationPolicy; v1/иные метки и наборы "
++                "отклоняются — ТЗ Stage 3 §2.3, §4 №2; подмена v1 на v2 "
++                "«незаметно» невозможна)")
++        if ledger.recovery_status not in (
++                al_dicts.RECOVERY_RECOVERED_EMPTY,
++                al_dicts.RECOVERY_RECOVERED):
++            raise GlueCompatibilityError(
++                f"ledger: recovery_status="
++                f"{ledger.recovery_status!r} — операции записи "
++                "недоступны до recover() (PD-13-зеркало); свяжите "
++                "координатор с готовым Ledger'ом (recover() — "
++                "действие владельца; glue recover() НЕ вызывает)")
++        self._execution_journal = execution_journal
++        self._ledger = ledger
++        self._state: str = STATE_READY
++        self._watermark: int = INITIAL_WATERMARK
++        self._quarantine_reason: Optional[str] = None
++        self._last_reconcile_status: Optional[str] = None
++
++    # --- read-only диагностика владельца -------------------------------------
++
++    @property
++    def execution_journal(self) -> ExecutionJournal:
++        """Связанный РЕАЛЬНЫЙ ExecutionJournal (read-only ссылка)."""
++        return self._execution_journal
++
++    @property
++    def ledger(self) -> al.AuditLedger:
++        """Связанный РЕАЛЬНЫЙ AuditLedger (read-only ссылка)."""
++        return self._ledger
++
++    @property
++    def state(self) -> str:
++        """РОВНО READY | QUARANTINED (закрытый словарь состояний)."""
++        return self._state
++
++    @property
++    def watermark(self) -> int:
++        """In-memory watermark: record_index последней УСПЕШНО
++        свереной порции (стартово −1; НЕ источник истины — ТЗ §2.5)."""
++        return self._watermark
++
++    @property
++    def quarantine_reason(self) -> Optional[str]:
++        """Диагностическая причина quarantine (None, если не
++        карантин; причина сохраняется на всё время жизни экземпляра)."""
++        return self._quarantine_reason
++
++    @property
++    def last_reconcile_status(self) -> Optional[str]:
++        """Статус последней УСПЕШНОЙ сверки (РОВНО RECONCILED или
++        None, если успешных доставок ещё не было)."""
++        return self._last_reconcile_status
++
++    # --- протокол доставки (единственная операция; ТЗ §2.4) -------------------
++
++    def deliver(self) -> DeliveryResult:
++        """Одна порция доставки по ратифицированному протоколу §2.4:
++        all_records() → структурная проверка glue → observe_many
++        суффикса (verbatim, порядок all_records()) → reconcile(ej) →
++        проверка РОВНО RECONCILED → и только затем watermark.
++
++        Повторный вызов разрешён и безопасен (ТЗ §2.6): пустой суффикс
++        → observe_many не вызывается; повтор reconcile с идентичным
++        результатом — no-op реестра LEDGER-операций H7.4 (OD-15).
++
++        Fail-closed (ТЗ §2.8): ЛЮБАЯ ошибка структурной проверки,
++        доставки или сверки → QUARANTINED (терминально для данного
++        экземпляра), диагностическая причина сохранена, ошибка передана
++        вызывающему коду; watermark при этом НЕ двигается; никакой
++        авто-коррекции источника и никаких авто-повторов. Исключения
++        публичных API H7.4/H7.5 распространяются КАК ЕСТЬ."""
++        if self._state == STATE_QUARANTINED:
++            raise GlueStateError(
++                "доставка запрещена: координатор в состоянии "
++                "QUARANTINED (дальнейшая доставка через ЭТОТ экземпляр "
++                "не выполняется — ТЗ Stage 3 §2.8, §4 №10); причина: "
++                f"{self._quarantine_reason!r}; восстановление канала — "
++                "отдельное действие владельца после диагностики "
++                "(новый экземпляр координатора)")
++        # Шаг 1: ЕДИНСТВЕННЫЙ источник истины — fresh all_records()
++        # (glue НЕ кеширует записи; повторное чтение легально всегда).
++        try:
++            records = self._execution_journal.all_records()
++        except Exception as exc:
++            self._quarantine(
++                "источник ExecutionJournal отказал в all_records(): "
++                f"{type(exc).__name__}: {exc}")
++            raise
++        if records is None or \
++                isinstance(records, _FORM_FORBIDDEN_SCALARS) or \
++                not isinstance(records, Sequence):
++            reason = (
++                "структурная проверка glue: all_records() вернул "
++                f"{type(records).__name__} вместо контрактной формы "
++                "(Sequence of Mapping; None НЕ трактуется как пустой "
++                "журнал — fail-closed) — доставка НЕ выполнялась")
++            self._quarantine(reason)
++            raise GlueProtocolError(reason)
++        records = tuple(records)
++        # Шаг 2: структурная проверка glue — непрерывность record_index
++        # 0..n-1 (доставляется ТОЛЬКО непрерывный суффикс в порядке
++        # all_records(); дыра/смещение в середине → перманентный
++        # MISMATCH_DIGEST при последующей сверке, поэтому доставлять
++        # ТАКУЮ порцию запрещено вовсе — CORRECTION A.1 A';
++        # EI-T1). Проверка — только чтение verbatim-записей.
++        for position, record in enumerate(records):
++            if not isinstance(record, Mapping):
++                reason = (
++                    "структурная проверка glue: all_records()["
++                    f"{position}] не является Mapping — контрактная "
++                    "форма нарушена; доставка НЕ выполнялась")
++                self._quarantine(reason)
++                raise GlueProtocolError(reason)
++            index = record.get("record_index")
++            if isinstance(index, bool) or not isinstance(index, int) \
++                    or index != position:
++                reason = (
++                    "структурная проверка glue: record_index журнала "
++                    f"не непрерывен 0..n-1 (позиция {position}: "
++                    f"record_index={index!r}) — доставляется ТОЛЬКО "
++                    "непрерывный суффикс в порядке all_records() "
++                    "(EI-T1; CORRECTION A.1 A'); доставка НЕ "
++                    "выполнялась")
++                self._quarantine(reason)
++                raise GlueProtocolError(reason)
++        # Шаг 3: суффикс (record_index > watermark) — VERBATIM, без
++        # переупаковки/фильтрации/сортировки (обязательство glue №4):
++        # элементы — РОВНО объекты all_records(); позиционный срез
++        # легален, т.к. непрерывность уже проверена выше. Пустой
++        # суффикс (повторная/пустая порция) — observe_many не
++        # вызывается; дедупликация Ledger'а страхует повторную
++        # доставку (ТЗ §2.4/§2.9).
++        suffix: Tuple[Mapping, ...] = tuple(
++            records[self._watermark + 1:])
++        if suffix:
++            try:
++                self._ledger.observe_many(DELIVERY_LAYER, suffix)
++            except Exception as exc:
++                self._quarantine(
++                    "доставка observe_many(\"EXECUTION\") не удалась: "
++                    f"{type(exc).__name__}: {exc} (ошибка публичного "
++                    "API H7.4 передана как есть; watermark НЕ "
++                    "двинут; неопределённый результат доставки "
++                    "закрывается повторной доставкой через "
++                    "существующую дедупликацию — ТЗ §2.5/§2.9)")
++                raise
++        # Шаг 4: сверка после КАЖДОЙ (в т.ч. пустой) порции (ТЗ §2.7).
++        try:
++            report = self._ledger.reconcile(self._execution_journal)
++        except Exception as exc:
++            self._quarantine(
++                "сверка reconcile(execution_journal) не удалась: "
++                f"{type(exc).__name__}: {exc} (ошибка публичного "
++                "API H7.4 передана как есть; watermark НЕ двинут)")
++            raise
++        if report.status != al_dicts.STATUS_RECONCILED:
++            reason = (
++                "сверка вернула статус "
++                f"{report.status!r} вместо РОВНО RECONCILED — "
++                "проблема целостности интеграционного канала (ТЗ "
++                f"§2.7; expected_digest={report.expected_digest!r}, "
++                f"actual_digest={report.actual_digest!r}, "
++                f"observed_count={report.observed_count!r}, "
++                f"source_count={report.source_count!r}); никакой "
++                "интерпретации причины и никакого авто-лечения")
++            self._quarantine(reason)
++            raise GlueReconcileStatusError(reason)
++        # Шаг 5: ТОЛЬКО после успешной сверки обновляется внутреннее
++        # состояние (ТЗ §2.4 п.5). После RECONCILED chain отражает
++        # РОВНО полный журнал (source_count == observed_count ==
++        # len(records); доингест H7.4 закрыл любой хвост), поэтому
++        # watermark = record_index последней записи = len(records)-1
++        # (−1 при пустом журнале — INITIAL_WATERMARK без изменений).
++        self._watermark = len(records) - 1
++        self._last_reconcile_status = report.status
++        return DeliveryResult(
++            delivered_records=len(suffix),
++            journal_count=len(records),
++            watermark_after=self._watermark,
++            reconcile_status=report.status,
++            reconcile_report=report,
++            state=self._state,
++        )
++
++    # --- внутреннее -------------------------------------------------------------
++
++    def _quarantine(self, reason: str) -> None:
++        """Перевод канала в QUARANTINED (ТЗ §2.8): остановка доставки,
++        сохранение диагностической причины. БЕЗ изменения источника,
++        БЕЗ исправлений журнала, БЕЗ авто-повторов, БЕЗ снятия
++        карантина; H7.5 не затрагивается."""
++        self._state = STATE_QUARANTINED
++        self._quarantine_reason = reason
++
++
++__all__ = [
++    "V2_POLICY_LABEL",
++    "STATE_READY",
++    "STATE_QUARANTINED",
++    "INITIAL_WATERMARK",
++    "DELIVERY_LAYER",
++    "DeliveryResult",
++    "ExecutionAuditCoordinator",
++]
+diff --git a/execution_audit_glue/errors.py b/execution_audit_glue/errors.py
+new file mode 100644
+index 0000000..732dca2
+--- /dev/null
++++ b/execution_audit_glue/errors.py
+@@ -0,0 +1,83 @@
++# execution_audit_glue/errors.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — EXTERNAL EXECUTION
++# AUDIT GLUE. Модель ошибок glue-канала (прецедент закрытых иерархий
++# ошибок принятых пакетов: audit_ledger/errors.py,
++# virtual_execution/errors.py).
++#
++# IMPLEMENTATION V1 / READ ONLY / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
++# NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.
++#
++# Glue — НЕ часть H7.4 и НЕ часть H7.5: собственные имена ошибок не
++# пересекаются с ошибками принятых пакетов и НИКОГДА не подменяют их.
++# Исключения, возникшие ВНУТРИ публичных API H7.4/H7.5 при доставке,
++# распространяются к вызывающему коду КАК ЕСТЬ (fail-closed
++# прозрачность: glue ничего не маскирует и не оборачивает — ТЗ Stage 3
++# §2.8 «передать ошибку вызывающему коду»). Собственные ошибки glue —
++# ТОЛЬКО для фактов, принадлежащих самому glue-каналу: отказ связывания
++# (совместимость объектов), доставка в запрещённом состоянии,
++# нарушение протокола доставки, выявленное самим glue, и статус сверки,
++# отличный от RECONCILED (проблема целостности канала — ТЗ §2.7).
++#
++# Только stdlib.
++
++from __future__ import annotations
++
++__all__ = [
++    "ExecutionAuditGlueError",
++    "GlueCompatibilityError",
++    "GlueStateError",
++    "GlueProtocolError",
++    "GlueReconcileStatusError",
++]
++
++
++class ExecutionAuditGlueError(Exception):
++    """Базовая ошибка внешнего execution-audit glue-канала (Stage 3).
++
++    Не является ошибкой H7.4 (audit_ledger.*) или H7.5
++    (virtual_execution.*): те распространяются к вызывающему коду без
++    изменений. Все собственные ошибки glue наследуются отсюда — один
++    закрытый корень для except-дисциплины владельца."""
++
++
++class GlueCompatibilityError(ExecutionAuditGlueError):
++    """Отказ связывания координатора с источником/потребителем
++    (конструктор, fail-closed, НОЛЬ побочных эффектов):
++      * источник — НЕ реальный ExecutionJournal H7.5 (публичный класс;
++        произвольные подмены/stub'ы/двойники отклоняются — ТЗ §4 №15);
++      * потребитель — НЕ реальный AuditLedger H7.4 (публичный класс);
++      * политика Ledger'а не РОВНО ap_v2_execution + V2_ENABLED_LAYERS
++        (v1 или любая иная конфигурация — ТЗ §4 №2; подмена v1→v2
++        «незаметно» невозможна — ТЗ §2.3);
++      * Ledger не готов к операциям записи (UNRECOVERED)."""
++
++
++class GlueStateError(ExecutionAuditGlueError):
++    """Операция доставки вызвана в состоянии координатора, которое её
++    запрещает (QUARANTINED — дальнейшая доставка через ЭТОТ экземпляр
++    запрещена; ТЗ §4 №10). Восстановление канала — отдельное действие
++    владельца после диагностики (новый экземпляр координатора);
++    автоматической процедуры снятия quarantine НЕ существует."""
++
++
++class GlueProtocolError(ExecutionAuditGlueError):
++    """Нарушение протокола доставки, выявленное САМИМ glue (ТЗ §2.8,
++    структурная проверка координатора):
++      * ответ all_records() источника не соответствует контрактной
++        форме (None / не-Sequence / не-Mapping элементы);
++      * record_index наблюдаемого журнала не непрерывен 0..n-1 —
++        доставляется ТОЛЬКО непрерывный суффикс в порядке record_index
++        (CORRECTION A.1 A'; дыра/смещение в середине → перманентный
++        MISMATCH_DIGEST, поэтому доставка НЕ выполняется вовсе).
++    Состояние координатора: QUARANTINED. Исходные записи источника не
++    изменяются; никаких авто-повторов и авто-исправлений."""
++
++
++class GlueReconcileStatusError(ExecutionAuditGlueError):
++    """Сверка AuditLedger.reconcile(execution_journal) вернула статус,
++    ОТЛИЧНЫЙ от РОВНО RECONCILED (ТЗ §2.7: любой иной статус —
++    проблема целостности интеграционного канала): MISMATCH_DIGEST /
++    MISMATCH_COUNT / SOURCE_UNAVAILABLE. Состояние координатора:
++    QUARANTINED. Никакой интерпретации причины и никакого
++    «автоматического лечения» ни в одну сторону (ратифицированный
++    комментарий ledger.py:631-639; CORRECTION B/D)."""
+diff --git a/execution_audit_glue/tests/conftest.py b/execution_audit_glue/tests/conftest.py
+new file mode 100644
+index 0000000..a382f8f
+--- /dev/null
++++ b/execution_audit_glue/tests/conftest.py
+@@ -0,0 +1,421 @@
++# execution_audit_glue/tests/conftest.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — тестовый bootstrap и
++# фикстуры glue-тестов (прецедент conftest принятых пакетов:
++# virtual_execution/tests/conftest.py, audit_ledger/tests/conftest.py).
++#
++# IMPLEMENTATION V1 / READ ONLY / RESEARCH ONLY / VIRTUAL EXECUTION
++# ONLY / NO LIVE ORDERS / NO BROKER EXECUTION / NO REAL MONEY.
++#
++# РОЛЬ: детерминированный bootstrap sys.path (корень репозитория ->
++# H7.4/H7.5 и принятые слои; интегрированная база H.2 -> validators;
++# поставка H.3 -> strategy_runtime/runtime_test_blocks; каталог тестов
++# H7.5 -> пакет stack — СУЩЕСТВУЮЩИЙ тестовый механизм H7.5,
++# используется КАК ЕСТЬ, только чтение).
++#
++# ИСТОЧНИК ЗАПИСЕЙ: РЕАЛЬНЫЕ verbatim-записи ExecutionJournal из
++# реальных прогонов движка H7.5 (публичные API; composition.run /
++# engine через H75Stack — задокументированный тестовый механизм
++# H7.5). Никаких синтетических записей, имитирующих реальные журналы
++# (ТЗ Stage 3 §4). Негативные тесты получают дефектные объекты
++# ТОЛЬКО через контролируемые копии (изменение копии записи /
++# документированный механизм реинъекции journal._records — прецедент
++# virtual_execution/tests/test_recovery.py:141 _reinject_engine) и не
++# подменяют реальные успешные сценарии.
++#
++# Только stdlib; никаких сетевых/файловых операций вне репозитория;
++# окружение не читается; никакой случайности и системного времени.
++
++from __future__ import annotations
++
++import copy
++import os
++import sys
++
++import pytest
++
++_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
++_GLUE_ROOT = os.path.dirname(_THIS_DIR)               # execution_audit_glue/
++_REPO_ROOT = os.path.dirname(_GLUE_ROOT)              # корень репозитория
++
++_H2_ROOT = os.path.join(_REPO_ROOT,
++                        "Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED")
++_H3_ROOT = os.path.join(_REPO_ROOT, "Samsung_V4_STAGE_H3",
++                        "SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME")
++_VE_TESTS_DIR = os.path.join(_REPO_ROOT, "virtual_execution", "tests")
++
++# --- fail-closed: наличие принятых поставок (прецедент conftest H7.5)
++if not os.path.isfile(os.path.join(_H2_ROOT, "strategy_definitions",
++                                   "model.py")):
++    raise pytest.UsageError(
++        "STAGE 3 GLUE TESTS: не найдена интегрированная база H.2 "
++        f"({_H2_ROOT}) — тесты запускаются ТОЛЬКО из корня репозитория "
++        "Samsung-V4-CORE.")
++if not os.path.isfile(os.path.join(_H3_ROOT, "strategy_runtime",
++                                   "__init__.py")) or not os.path.isfile(
++        os.path.join(_H3_ROOT, "runtime_test_blocks", "__init__.py")):
++    raise pytest.UsageError(
++        "STAGE 3 GLUE TESTS: не найдена поставка H.3 "
++        f"({_H3_ROOT}) — тесты запускаются ТОЛЬКО из корня репозитория "
++        "Samsung-V4-CORE.")
++
++for _path in (_REPO_ROOT, _H2_ROOT, _H3_ROOT, _VE_TESTS_DIR, _THIS_DIR):
++    if os.path.isdir(_path) and _path not in sys.path:
++        sys.path.insert(0, _path)
++
++# Принятые пакеты (публичные API; порядок import — прецедент
++# audit_ledger -> bootstrap H.2 -> остальные слои)
++import audit_ledger  # noqa: F401,E402
++import virtual_execution as ve  # noqa: E402
++from audit_ledger import dictionaries as al_dicts  # noqa: E402
++from validators.immutability import jsonable_copy  # noqa: E402
++
++import risk_gate as rg  # noqa: E402
++from virtual_execution.composition import (  # noqa: E402
++    gather_joint_fill_evidence,
++)
++from virtual_execution.journal import ExecutionJournal  # noqa: E402
++from virtual_execution.validation import reconstruct_signal  # noqa: E402
++from virtual_execution.pricing import BarEvidence  # noqa: E402
++
++from stack import H75Stack, INSTRUMENT_X, make_bar_event, \
++    make_reset_event  # noqa: E402  (существующий тестовый механизм H7.5)
++
++import execution_audit_glue as eag  # noqa: E402
++
++
++def pytest_configure(config):
++    config.addinivalue_line(
++        "markers",
++        "stage3_glue: внешние glue-тесты Stage 3 (NOT_A_PROFITABLE_"
++        "STRATEGY; READ ONLY; VIRTUAL EXECUTION ONLY)")
++
++
++# --- константы RunIdentity (форма AL-1; детерминированные значения ---
++# --- фикстурной формы PHASE 1.3 §10 — прецедент conftest H7.4) -------
++
++RUN_ID = "run_stage3_glue"
++GLUE_RID_X = "rti_h75_r3g_x"
++
++
++def make_run_identity(*, execution_run_id: str = RUN_ID):
++    """RunIdentity полного состава AL-1 (детерминированные hex64-
++    константы фикстурной формы; валидируется конструктором H7.4)."""
++    return audit_ledger.RunIdentity(
++        execution_run_id=execution_run_id,
++        strategy_id="stage3_glue_strategy",
++        strategy_version="1.0.0",
++        definition_sha256="a" * 64,
++        profile_id="stage3_glue_profile",
++        profile_version="1.0.0",
++        profile_hash="b" * 64,
++        config_hash="c" * 64,
++        passport_sha256="d" * 64,
++        block_catalog_sha256="e" * 64,
++        assembler_version="1.0.0",
++        data_source_id="stage3_glue_dataset_v1",
++    )
++
++
++@pytest.fixture()
++def run_identity():
++    return make_run_identity()
++
++
++@pytest.fixture()
++def v2_policy():
++    """Политика v2 (OI-4; Stage 2): РОВНО ap_v2_execution +
++    V2_ENABLED_LAYERS через публичный конструктор."""
++    return audit_ledger.AuditOperationPolicy(
++        audit_policy_version=eag.V2_POLICY_LABEL,
++        enabled_layers=al_dicts.V2_ENABLED_LAYERS)
++
++
++@pytest.fixture()
++def v2_ledger(run_identity, v2_policy):
++    """Заранее созданный AuditLedger H7.4 под политикой v2 (RECOVERED_
++    EMPTY — готов к операциям записи; glue Ledger НЕ создаёт)."""
++    return audit_ledger.AuditLedger(run_identity=run_identity,
++                                    policy=v2_policy)
++
++
++# --- контролируемый provider-дабл (прецедент _RaisingPriceProvider ----
++# --- Stage 1; форсирует РЕАЛЬНУЮ ветку ED-8/U-5 движка H7.5; записи ---
++# --- создаёт сам движок) ----------------------------------------------
++
++class _RaisingPriceProvider:
++    def price_for(self, *, order, bar_evidence):
++        raise RuntimeError("controlled provider failure (stage3 glue)")
++
++
++# --- корпус реальных прогонов H7.5 (единственный источник verbatim) ----
++
++def _bar(event_id, seq, minute, *, run_id="run_x", open_=None):
++    value = open_ if open_ is not None else 100.0 + seq
++    return make_bar_event(event_id, INSTRUMENT_X, run_id, seq,
++                          f"2026-12-01T10:{minute:02d}:00Z", 1,
++                          {"open": value, "high": value + 1.0,
++                           "low": value - 1.0, "close": value + 0.5,
++                           "volume": 10.0 + seq})
++
++
++def _corpus():
++    """Детерминированный корпус (прецедент Stage 1 / test_engine_
++    integration): b0 NO_SIGNAL, b1 ENTRY, b2 fill-before-advance,
++    b3 ENTRY@OPEN → order_not_created (стандарт), b4-хвост."""
++    return [_bar("s3-b0", 1, 1), _bar("s3-b1", 2, 2), _bar("s3-b2", 3, 3),
++            _bar("s3-b3", 4, 4), _bar("s3-b4", 5, 5)]
++
++
++def _evidence_for(event, state_version_after):
++    return BarEvidence(
++        event_id=event.event_id, event_type="BAR_CLOSED",
++        instrument_id=event.instrument_id,
++        execution_run_id=event.execution_run_id,
++        stream_epoch=event.stream_epoch,
++        sequence_number=event.sequence_number,
++        event_time=event.event_time, source=event.source,
++        state_version_after=state_version_after,
++        bar=dict(event.payload["bar"]))
++
++
++@pytest.fixture(scope="session")
++def h75_corpus():
++    """РЕАЛЬНЫЕ verbatim-записи ExecutionJournal всех 11 kind и
++    РЕАЛЬНЫЕ журналы реальных прогонов H7.5 (механизм фикстуры —
++    РОВНО принятый механизм Stage 1 test_group_j_execution_schema:
++    реальные прогоны через публичные API; H7.5 не изменяется).
++    Собирается ОДИН раз на pytest-сессию (детерминированные сценарии).
++
++    Сценарии:
++      1. entry + отказ b3 → order_created, fill_created, fill_applied,
++         order_not_created (стандартный вариант);
++      2. RESET → order_cancelled(RESET), reset_cancelled;
++      3. K1-gap + Outcome 2 → fill_voided;
++      4. отказ provider'а (ED-8/U-5) → execution_evaluation_error,
++         execution_blocked;
++      5. recovery_ack: реинъекция РЕАЛЬНЫХ записей СОБСТВЕННОГО журнала
++         (документированный тест-механизм H7.5 _reinject_engine) +
++         публичный recover();
++      6. risk-фаза (публичный record_risk_phase_view_failure) →
++         order_not_created (risk-вариант; попадает в journal стека 1);
++      7. ED-4 conflicting request (настоящий свежий RiskGate) →
++         execution_protocol_violation (journal стека 1)."""
++    records_by_kind: dict = {}
++    journals: dict = {}
++
++    # 1. entry-стек (после сценариев 6-7 несёт 5 distinct kind)
++    stack_entry = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                           execution_enabled=True)
++    result = stack_entry.composition.run(_corpus(), mode="interleaved")
++    assert not result.halted
++    assert result.orders_created == 1 and result.fills_applied == 1
++    for record in stack_entry.engine.journal.all_records():
++        records_by_kind.setdefault(record["kind"], record)
++    journals["entry"] = stack_entry.engine.journal
++
++    # 2. RESET-протокол
++    stack_reset = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                           execution_enabled=True)
++    rid_reset = stack_reset.primary_rid()
++    stack_reset.composition.run([_bar("r3-b0", 1, 1), _bar("r3-b1", 2, 2)],
++                                mode="interleaved")
++    reset_event = make_reset_event("r3-reset", INSTRUMENT_X, "run_x", 3,
++                                   "2026-12-01T10:03:00Z", stream_epoch=1)
++    reset_result = stack_reset.composition.run([reset_event],
++                                               mode="interleaved")
++    assert reset_result.resets == (rid_reset,)
++    for record in stack_reset.engine.journal.all_records():
++        records_by_kind.setdefault(record["kind"], record)
++    journals["reset"] = stack_reset.engine.journal
++
++    # 3. K1-gap (fill_created без apply) → fill_voided (Outcome 2)
++    stack_void = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                          execution_enabled=True)
++    rid_void = stack_void.primary_rid()
++    stack_void.composition.run([_bar("r4-b0", 1, 1), _bar("r4-b1", 2, 2)],
++                               mode="interleaved")
++    apply_outcome = stack_void.engine.fill_outstanding_orders(
++        rid_void, _evidence_for(_bar("r4-b2", 3, 3), 4),
++        stack_void.price_provider)[0]
++    assert apply_outcome.kind == "APPLY_OBLIGATION"
++    fill = stack_void.engine.incomplete_fills()[0]
++    joint = {fill.fill_sha256: gather_joint_fill_evidence(stack_void.vpm,
++                                                          fill)}
++    voided = stack_void.engine.resolve_incomplete_fill(
++        fill.fill_sha256, joint_evidence=joint[fill.fill_sha256])
++    assert voided["kind"] == "fill_voided"
++    for record in stack_void.engine.journal.all_records():
++        records_by_kind.setdefault(record["kind"], record)
++    journals["void"] = stack_void.engine.journal
++
++    # 4. отказ provider'а → execution_evaluation_error + execution_blocked
++    stack_fail = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                          execution_enabled=True)
++    rid_fail = stack_fail.primary_rid()
++    stack_fail.composition.run([_bar("r5-b0", 1, 1), _bar("r5-b1", 2, 2)],
++                               mode="interleaved")
++    fail_outcomes = stack_fail.engine.fill_outstanding_orders(
++        rid_fail, _evidence_for(_bar("r5-b2", 3, 3), 4),
++        _RaisingPriceProvider())
++    assert fail_outcomes[-1].kind == "EVALUATION_ERROR"
++    for record in stack_fail.engine.journal.all_records():
++        records_by_kind.setdefault(record["kind"], record)
++    journals["fail"] = stack_fail.engine.journal
++
++    # 5. recovery_ack: реинъекция РЕАЛЬНЫХ записей СОБСТВЕННОГО журнала
++    #    стека 1 (до сценариев 6-7) + публичный recover() движка
++    #    (документированный тест-механизм H7.5 — _reinject_engine;
++    #    append-only verbatim-копии).
++    recovery_journal = ExecutionJournal()
++    for record in journals["entry"].all_records():
++        recovery_journal._records.append(record)
++    recovery_engine = ve.ExecutionEngine(
++        policy=stack_entry.position_policy,
++        config=stack_entry.execution_config,
++        state_source=ve.VpmPositionStateSource(stack_entry.vpm),
++        journal=recovery_journal)
++    assert recovery_engine.recovery_status == "UNRECOVERED"
++    recovery_engine.recover()
++    journals["recovery"] = recovery_journal
++    for record in recovery_journal.all_records():
++        records_by_kind.setdefault(record["kind"], record)
++
++    # 6. order_not_created — risk-вариант (публичный метод движка стека 1)
++    report = stack_entry.composition.detailed_report()
++    entry_payloads = [entry["signal"] for entry in report["signals"]
++                      if entry.get("signal", {}).get("signal_kind")
++                      == "ENTRY_SIGNAL"]
++    risk_signal = reconstruct_signal(
++        [entry for entry in entry_payloads
++         if entry.get("event_id") == "s3-b3"][0])
++    risk_record = stack_entry.engine.record_risk_phase_view_failure(
++        risk_signal, "POSITION_VIEW_STALE",
++        "stage3 glue: controlled view read failure")
++    assert risk_record["kind"] == "order_not_created"
++    records_by_kind.setdefault("order_not_created", risk_record)
++
++    # 7. ED-4 conflicting request → execution_protocol_violation
++    #    (РОВНО документированный тест-механизм H7.5
++    #    test_order_lifecycle.test_conflicting_request_loud_failure —
++    #    второй вердикт строится НАСТОЯЩИМ свежим RiskGate).
++    first_entry = reconstruct_signal(entry_payloads[0])
++    fresh_gate = rg.RiskGate()
++    fresh_gate.set_profile(first_entry.runtime_instance_id,
++                           stack_entry.risk_profile)
++    context = stack_entry.composition._risk_context_factory({
++        "risk_context_version": "risk_context_v1",
++        "context_id": "ctx_stage3_conflict_variant",
++        "runtime_instance_id": first_entry.runtime_instance_id,
++        "execution_run_id": first_entry.execution_run_id,
++        "instrument_id": first_entry.instrument_id,
++        "stream_epoch": first_entry.stream_epoch,
++        "state_version": first_entry.state_version_after,
++        "state_sha256": None,
++        "provided_sections": ("PORTFOLIO_POSITIONS",),
++        "active_positions_count": 1,
++        "instrument_positions_count": 1,
++        "instrument_exposure": None,
++        "total_exposure": None,
++        "period_pnl": None,
++        "consecutive_losses": None,
++    })
++    verdict_variant = fresh_gate.check(first_entry, context)
++    try:
++        stack_entry.engine.process_allowed_decision(first_entry,
++                                                    verdict_variant)
++    except ve.ExecutionStateError:
++        pass  # громкий отказ — ожидаемая РЕАЛЬНАЯ ветка движка (ED-4)
++    violations = [record for record
++                  in journals["entry"].all_records()
++                  if record["kind"] == "execution_protocol_violation"]
++    assert violations
++    records_by_kind.setdefault("execution_protocol_violation",
++                               violations[0])
++
++    missing = [kind for kind in ve.EXECUTION_RECORD_KINDS
++               if kind not in records_by_kind]
++    assert not missing, (
++        f"BTW BLOCKED-проверка целостности фикстуры: реальные записи "
++        f"не получены для kind {missing} — соответствующие "
++        f"доказательства фиксировались бы NOT RUN")
++    return {
++        "records_by_kind": records_by_kind,
++        "journals": journals,
++        "kinds": tuple(ve.EXECUTION_RECORD_KINDS),
++    }
++
++
++# --- вспомогательные фабрики glue-тестов ---------------------------------
++
++@pytest.fixture()
++def tampered_fill_created(h75_corpus):
++    """КОНТРОЛИРУЕМАЯ дефектная копия РЕАЛЬНОЙ fill_created-записи
++    void-журнала (ТОЛЬКО негативный тест №6b/№9: «негативные тесты
++    могут изменять копии записей для проверки отказов»): payload-копия
++    помечается дополнительным ключом; record_sha256 НЕ пересчитывается
++    — дефект фиксируется СУЩЕСТВУЮЩИМ пересчётом H7.4 (hash-дефект —
++    LEDGER-инцидент + AuditEvaluationError; синтетика не создаётся)."""
++    real = [record for record
++            in h75_corpus["journals"]["void"].all_records()
++            if record["kind"] == "fill_created"][0]
++    return tampered_copy(
++        real,
++        field_path=("payload", "stage3_negative_tamper"),
++        value=True)
++
++
++def fresh_v2_ledger():
++    """Новый RECOVERED_EMPTY AuditLedger v2 с детерминированной
++    RunIdentity (независимая цепочка для каждого (EJ, Ledger)-пары)."""
++    return audit_ledger.AuditLedger(run_identity=make_run_identity(),
++                                    policy=audit_ledger
++                                    .AuditOperationPolicy(
++                                        audit_policy_version=eag
++                                        .V2_POLICY_LABEL,
++                                        enabled_layers=al_dicts
++                                        .V2_ENABLED_LAYERS))
++
++
++def make_binding(journal):
++    """(EJ, Ledger, Coordinator) с РЕАЛЬНЫМ журналом и свежим v2-
++    Ledger'ом — рабочая тройка glue-канала."""
++    ledger = fresh_v2_ledger()
++    coordinator = eag.ExecutionAuditCoordinator(execution_journal=journal,
++                                                ledger=ledger)
++    return journal, ledger, coordinator
++
++
++def journal_snapshot(journal):
++    """Полный read-only снимок состояния РЕАЛЬНОГО EJ (для честного
++    доказательства «источник не изменён»: глубоко-замороженная копия
++    verbatim-записей + count + digest)."""
++    records = journal.all_records()
++    return {
++        "count": journal.count(),
++        "digest": journal.digest(),
++        "records": jsonable_copy([dict(record) for record in records]),
++        "record_indexes": [record.get("record_index")
++                           for record in records],
++    }
++
++
++def tampered_copy(record, *, field_path, value):
++    """КОНТРОЛИРУЕМАЯ дефектная копия verbatim-записи (ТОЛЬКО для
++    негативных тестов ТЗ §4: «негативные тесты могут изменять копии
++    записей для проверки отказов»): deep-copy + изменение поля
++    (field_path — кортеж ключей), record_sha256 НЕ пересчитывается —
++    дефект фиксируется СУЩЕСТВУЮЩИМ пересчётом H7.4 (никакой
++    синтетики успешных сценариев; успешные доставки используют
++    ТОЛЬКО реальные записи)."""
++    defective = copy.deepcopy(jsonable_copy(dict(record)))
++    target = defective
++    for key in field_path[:-1]:
++        target = target[key]
++    target[field_path[-1]] = value
++    return defective
++
++
++def chain_execution_records(ledger):
++    """EXECUTION-записи chain (AuditRecord) в порядке audit_index."""
++    return [record for record in ledger.audit_records()
++            if record.layer == "EXECUTION"]
+diff --git a/execution_audit_glue/tests/test_glue_stage3_delivery.py b/execution_audit_glue/tests/test_glue_stage3_delivery.py
+new file mode 100644
+index 0000000..9dd272c
+--- /dev/null
++++ b/execution_audit_glue/tests/test_glue_stage3_delivery.py
+@@ -0,0 +1,488 @@
++# execution_audit_glue/tests/test_glue_stage3_delivery.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — GLUE DELIVERY
++# (ТЗ Stage 3 §4: обязательные сценарии №1-№7, №11-№14 + cadence §2.6 (CAD)).
++#
++# ONLY_FOR_DECISION_INFRASTRUCTURE_PROOF / NOT_A_PROFITABLE_STRATEGY /
++# READ_ONLY / RESEARCH_ONLY / VIRTUAL_EXECUTION_ONLY.
++#
++# ИСТОЧНИКИ: РЕАЛЬНЫЕ verbatim-записи ExecutionJournal из реальных
++# прогонов движка H7.5 (фикстура h75_corpus — задокументированные
++# тестовые механизмы H7.5: H75Stack/composition.run/engine/публичный
++# recover/_reinject; НИКАКИХ синтетических журналов в успешных
++# сценариях). Потребитель — заранее созданный AuditLedger H7.4 под
++# РОВНО ap_v2_execution (Stage 2). Glue не создаёт engine, не создаёт
++# торговые объекты, не включает исполнение, не вызывает ни одной
++# мутирующей операции H7.5 (негатив-гейты — test_glue_stage3_failclosed).
++#
++# Соответствие сценариев ТЗ §4 (номерация ТЗ → тесты):
++#   №1  test_T01_binding_accepts_real_ej_and_v2_ledger
++#   №2  test_T02_binding_rejects_v1_ledger
++#   №3  test_T03_real_records_delivered_verbatim
++#   №4  test_T04_all_11_kinds_pass_delivery
++#   №5  test_T05_repeated_delivery_no_duplicates
++#   №6  test_T06a_replay_after_restart_safe /
++#       test_T06b_replay_after_partial_acceptance_safe
++#   №7  test_T07_full_reconcile_reconciled
++#   №11 test_T11_source_journal_unchanged
++#   №12 test_T12_no_sorting_original_order_preserved
++#   №13 test_T13_repeated_reconcile_chain_intact
++#   №14 test_T14_empty_journal_handled
++#   cadence §2.6 (CAD):
++#       test_CAD1_interleaved_singleton_delivery_after_each_run
++#       test_CAD2_batch_post_pass_delivery_after_batch
++#       test_CAD3_repeated_manual_delivery_safe
++
++from __future__ import annotations
++
++import pytest
++
++import audit_ledger as al
++from audit_ledger import dictionaries as al_dicts
++import virtual_execution as ve
++
++import execution_audit_glue as eag
++from execution_audit_glue import (
++    ExecutionAuditCoordinator,
++    GlueCompatibilityError,
++    STATE_READY,
++    STATE_QUARANTINED,
++)
++
++from conftest import (
++    _corpus,
++    chain_execution_records,
++    journal_snapshot,
++    make_binding,
++    make_run_identity,
++)
++from stack import H75Stack, INSTRUMENT_X
++
++pytestmark = pytest.mark.stage3_glue
++
++# Журналы реальных прогонов (фикстура h75_corpus, см. conftest):
++#   entry    — entry-прогон + risk-фаза + ED-4 протокол-нарушение;
++#   reset    — RESET-протокол; void — K1-gap; fail — отказ provider'а;
++#   recovery — реинъекция СВОБОДНОГО журнала entry + recovery_ack.
++
++
++# --- №1: связывание с совместимыми РЕАЛЬНЫМИ объектами -----------------------
++
++def test_T01_binding_accepts_real_ej_and_v2_ledger(h75_corpus):
++    """ТЗ §4 №1 + §2.3: координатор принимает совместимые РЕАЛЬНЫЕ
++    объекты ExecutionJournal (isinstance публичного класса H7.5) и
++    v2-Ledger (isinstance публичного класса H7.4, политика РОВНО
++    ap_v2_execution, RECOVERED_EMPTY); состояние РОВНО READY; watermark
++    стартово −1; свойство quarantine_reason — None; glue НИЧЕГО не
++    записал при связывании (chain пуста, EJ не изменён)."""
++    journal = h75_corpus["journals"]["recovery"]
++    snapshot = journal_snapshot(journal)
++    _, ledger, coordinator = make_binding(journal)
++    assert isinstance(coordinator, ExecutionAuditCoordinator)
++    assert coordinator.state == STATE_READY
++    assert coordinator.state == "READY"
++    assert coordinator.watermark == -1
++    assert coordinator.quarantine_reason is None
++    assert coordinator.last_reconcile_status is None
++    assert coordinator.execution_journal is journal
++    assert coordinator.ledger is ledger
++    # связывание — НОЛЬ побочных эффектов
++    assert ledger.audit_count() == 0
++    assert ledger.recovery_status == "RECOVERED_EMPTY"
++    assert journal_snapshot(journal) == snapshot
++
++
++def test_T01b_v2_compatibility_check_is_exact(h75_corpus):
++    """ТЗ §2.3 («нельзя незаметно подменять v1 на v2»): референсная
++    v2-совместимость определяется РОВНО конфигурацией
++    ap_v2_execution + V2_ENABLED_LAYERS + verify=True; РОВНО та же
++    конфигурация в Mapping-форме (публичный from_mapping-путь H7.4)
++    связывается с координатором; v1-конфигурация в Mapping-форме
++    отклоняется (детально — №2/№15)."""
++    journal = h75_corpus["journals"]["void"]
++    v2_mapping = al.AuditOperationPolicy(
++        audit_policy_version=eag.V2_POLICY_LABEL,
++        enabled_layers=al_dicts.V2_ENABLED_LAYERS).as_dict()
++    ledger_from_mapping = al.AuditLedger(
++        run_identity=make_run_identity(), policy=v2_mapping)
++    coordinator = eag.ExecutionAuditCoordinator(
++        execution_journal=journal, ledger=ledger_from_mapping)
++    assert coordinator.state == STATE_READY
++    # v1 в Mapping-форме — отклоняется (та же граница, другой путь
++    # конструирования политики)
++    v1_mapping = al.AuditOperationPolicy(
++        audit_policy_version="ap_v1_demo",
++        enabled_layers=al.V1_ENABLED_LAYERS).as_dict()
++    v1_from_mapping = al.AuditLedger(run_identity=make_run_identity(),
++                                     policy=v1_mapping)
++    with pytest.raises(GlueCompatibilityError):
++        eag.ExecutionAuditCoordinator(execution_journal=journal,
++                                      ledger=v1_from_mapping)
++
++
++# --- №2: координатор отклоняет v1 Ledger -------------------------------------
++
++def test_T02_binding_rejects_v1_ledger(h75_corpus):
++    """ТЗ §4 №2 + §2.3: v1-Ledger (прошлая конфигурация V1_ENABLED_
++    LAYERS) отклоняется; произвольная пользовательская метка с v1-
++    набором отклоняется так же; GlueCompatibilityError; НОЛЬ побочных
++    эффектов у отклонённого Ledger'а."""
++    journal = h75_corpus["journals"]["entry"]
++    for label in ("ap_v1_demo", "custom_owner_label_xyz"):
++        v1_policy = al.AuditOperationPolicy(
++            audit_policy_version=label,
++            enabled_layers=al.V1_ENABLED_LAYERS)
++        v1_ledger = al.AuditLedger(run_identity=make_run_identity(),
++                                   policy=v1_policy)
++        with pytest.raises(GlueCompatibilityError):
++            ExecutionAuditCoordinator(execution_journal=journal,
++                                      ledger=v1_ledger)
++        # НОЛЬ побочных эффектов: ledger не затронут отказом связывания
++        assert v1_ledger.audit_count() == 0
++        assert v1_ledger.recovery_status == "RECOVERED_EMPTY"
++        assert v1_ledger.observed_count("EXECUTION") == 0
++
++
++# --- №3: реальные записи доставляются в H7.4 ---------------------------------
++
++def test_T03_real_records_delivered_verbatim(h75_corpus):
++    """ТЗ §4 №3: РЕАЛЬНЫЕ записи H7.5 доставляются в H7.4; каждой
++    записи EJ соответствует РОВНО одна EXECUTION-AuditRecord chain с
++    РОВНО тем же record_sha256 и VERBATIM payload (бит-в-бит);
++    recovery_ack (rid=None) доставлен с сохранением None-семантики;
++    reconcile — RECONCILED; verify_chain — VERIFIED."""
++    journal = h75_corpus["journals"]["recovery"]
++    records = journal.all_records()
++    assert records, "реальный журнал прогона обязан содержать записи"
++    _, ledger, coordinator = make_binding(journal)
++    result = coordinator.deliver()
++    assert result.state == STATE_READY
++    assert result.reconcile_status == "RECONCILED"
++    assert result.delivered_records == len(records)
++    assert result.journal_count == len(records)
++    assert result.watermark_after == len(records) - 1
++    chain = chain_execution_records(ledger)
++    assert len(chain) == len(records)
++    for audit_record, source_record in zip(chain, records):
++        assert audit_record.layer == "EXECUTION"
++        assert audit_record.record_sha256 == source_record[
++            "record_sha256"]
++        assert dict(audit_record.payload) == dict(source_record)
++    acks = [record for record in chain
++            if record.record_kind == "recovery_ack"]
++    assert acks and all(record.runtime_instance_id is None
++                        for record in acks)
++    assert ledger.observed_count("EXECUTION") == len(records)
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- №4: все 11 kind проходят доставку ----------------------------------------
++
++def test_T04_all_11_kinds_pass_delivery(h75_corpus):
++    """ТЗ §4 №4: ВСЕ 11 kind закрытого словаря EXECUTION_RECORD_KINDS
++    проходят полную доставку glue (observe_many → reconcile RECONCILED
++    → verify VERIFIED) на РЕАЛЬНЫХ журналах реальных прогонов: пять
++    независимых (EJ, Ledger)-пар; объединение доставленных kind — РОВНО
++    полный словарь H7.5; ни одна доставка не Quarantined."""
++    delivered_kinds = set()
++    for name in ("entry", "reset", "void", "fail", "recovery"):
++        journal = h75_corpus["journals"][name]
++        records = journal.all_records()
++        _, ledger, coordinator = make_binding(journal)
++        result = coordinator.deliver()
++        assert result.reconcile_status == "RECONCILED"
++        assert coordinator.state == STATE_READY
++        assert result.delivered_records == len(records)
++        assert ledger.verify_chain().status == "VERIFIED"
++        chain = chain_execution_records(ledger)
++        assert len(chain) == len(records)
++        for audit_record, source_record in zip(chain, records):
++            assert audit_record.record_sha256 == source_record[
++                "record_sha256"]
++            delivered_kinds.add(audit_record.record_kind)
++    assert delivered_kinds == set(ve.EXECUTION_RECORD_KINDS)
++    assert len(delivered_kinds) == 11
++
++
++# --- №5: повторная доставка не создаёт дубликатов ------------------------------
++
++def test_T05_repeated_delivery_no_duplicates(h75_corpus):
++    """ТЗ §4 №5 + §2.6 («повторный ручной вызов доставки разрешён и
++    должен быть безопасен»): второй deliver() доставляет пустой
++    суффикс; дедупликация H7.4 (layer, record_sha256) не даёт ни
++    одного дубликата: chain не растёт, observed_count не меняется,
++    сверка RECONCILED, verify VERIFIED; watermark не откатывается."""
++    journal = h75_corpus["journals"]["entry"]
++    _, ledger, coordinator = make_binding(journal)
++    first = coordinator.deliver()
++    count_after_first = ledger.audit_count()
++    observed_after_first = ledger.observed_count("EXECUTION")
++    assert first.delivered_records == journal.count()
++    second = coordinator.deliver()
++    assert second.delivered_records == 0
++    assert second.reconcile_status == "RECONCILED"
++    assert second.watermark_after == first.watermark_after
++    assert ledger.audit_count() == count_after_first
++    assert ledger.observed_count("EXECUTION") == observed_after_first
++    assert journal.count() == first.journal_count
++    assert ledger.verify_chain().status == "VERIFIED"
++    # третий вызов — та же безопасность (долгоживущий канал)
++    third = coordinator.deliver()
++    assert third.delivered_records == 0
++    assert ledger.audit_count() == count_after_first
++    assert coordinator.state == STATE_READY
++
++
++# --- №6: повторная доставка после неопределённого результата -------------------
++
++def test_T06a_replay_after_restart_safe(h75_corpus):
++    """ТЗ §4 №6 + §2.5 (watermark — НЕ источник истины; перезапуск
++    процесса → watermark потерян → полная повторная доставка, дедуп
++    съедает повторы): свежий координатор над ТОЙ ЖЕ парой (EJ, Ledger)
++    после «потери» watermark пере-доставляет весь журнал; chain НЕ
++    растёт (РОВНО те же AuditRecord — дедуп), сверка RECONCILED,
++    verify VERIFIED; никакой долговременной базы glue не создаёт."""
++    journal = h75_corpus["journals"]["fail"]
++    _, ledger, first = make_binding(journal)
++    first_result = first.deliver()
++    assert first_result.reconcile_status == "RECONCILED"
++    count_before = ledger.audit_count()
++    observed_before = ledger.observed_count("EXECUTION")
++    chain_before = ledger.audit_records()
++    # «перезапуск»: новый экземпляр координатора, watermark потерян
++    second = ExecutionAuditCoordinator(execution_journal=journal,
++                                       ledger=ledger)
++    assert second.watermark == -1
++    replay = second.deliver()
++    assert replay.delivered_records == journal.count()
++    assert replay.reconcile_status == "RECONCILED"
++    assert second.watermark == journal.count() - 1
++    assert ledger.audit_count() == count_before
++    assert ledger.observed_count("EXECUTION") == observed_before
++    assert ledger.audit_records() == chain_before
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++def test_T06b_replay_after_partial_acceptance_safe(
++        h75_corpus, tampered_fill_created):
++    """ТЗ §4 №6 + §2.9 (НЕ-атомарность): Ledger успел принять часть
++    записей (r0), glue получил ошибку ДО обновления watermark
++    (hash-дефект копии r1* → LEDGER-инцидент + AuditEvaluationError,
++    батч прерван, r2 не доставлен, координатор QUARANTINED); повторная
++    доставка РЕАЛЬНОГО журнала (r0, r1, r2) через новый координатор
++    опирается на существующую дедупликацию: r0 — РОВНО один раз (дубль
++    НЕ создаётся), r1/r2 — приняты; reconcile RECONCILED; chain
++    EXECUTION-последовательность РОВНО (r0, r1, r2); verify VERIFIED.
++    Негативная копия r1* используется ТОЛЬКО для отказа; успешный
++    сценарий — только реальные записи."""
++    real_records = h75_corpus["journals"]["void"].all_records()
++    assert len(real_records) == 3
++    r0, r1, r2 = real_records
++    # дефектный журнал: КОНТРОЛИРУЕМАЯ копия r1 с изменённым payload
++    defective_journal = ve.ExecutionJournal()
++    defective_journal._records.extend(
++        [r0, tampered_fill_created, r2])  # документированный тест-
++    # механизм H7.5 (_reinject; virtual_execution/tests/test_recovery.py:141)
++    _, ledger, first = make_binding(defective_journal)
++    with pytest.raises(al.AuditEvaluationError):
++        first.deliver()
++    assert first.state == STATE_QUARANTINED
++    assert first.quarantine_reason is not None
++    # неопределённый результат: r0 принят, watermark НЕ двинут
++    assert ledger.observed_count("EXECUTION") == 1
++    assert first.watermark == -1
++    # повторная доставка РЕАЛЬНОГО журнала (исправленный источник —
++    # зона H7.5) через новый координатор, тот же Ledger
++    real_journal = ve.ExecutionJournal()
++    real_journal._records.extend([r0, r1, r2])
++    second = ExecutionAuditCoordinator(execution_journal=real_journal,
++                                       ledger=ledger)
++    result = second.deliver()
++    assert result.reconcile_status == "RECONCILED"
++    assert ledger.observed_count("EXECUTION") == 3
++    chain = chain_execution_records(ledger)
++    assert [record.record_sha256 for record in chain] == [
++        r0["record_sha256"], r1["record_sha256"], r2["record_sha256"]]
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- №7: полная сверка RECONCILED -----------------------------------------------
++
++def test_T07_full_reconcile_reconciled(h75_corpus):
++    """ТЗ §4 №7 + §2.7: полная сверка ledger.reconcile(ej) возвращает
++    РОВНО RECONCILED; счётчики и digest согласованы с РЕАЛЬНЫМ
++    журналом; повторная сверка (deliver/ledger.reconcile) — тот же
++    РОВНО RECONCILED; glue не модифицирует отчёт сверки."""
++    journal = h75_corpus["journals"]["reset"]
++    records = journal.all_records()
++    _, ledger, coordinator = make_binding(journal)
++    result = coordinator.deliver()
++    assert result.reconcile_status == "RECONCILED"
++    report = result.reconcile_report
++    assert isinstance(report, al.ReconciliationReport)
++    assert report.layer == "EXECUTION"
++    assert report.status == "RECONCILED"
++    assert report.observed_count == len(records)
++    assert report.source_count == len(records)
++    assert report.expected_digest == journal.digest()
++    assert report.actual_digest == journal.digest()
++    direct = ledger.reconcile(journal)
++    assert direct.status == "RECONCILED"
++    assert direct.observed_count == len(records)
++    assert direct.source_count == len(records)
++    again = coordinator.deliver()
++    assert again.reconcile_status == "RECONCILED"
++
++
++# --- №11: источник не изменяется -------------------------------------------------
++
++def test_T11_source_journal_unchanged(h75_corpus):
++    """ТЗ §4 №11 + §2.8 («не менять записи источника»): состояние
++    РЕАЛЬНОГО ExecutionJournal (verbatim-записи бит-в-бит, count,
++    digest, record_index-последовательность) идентично до/после
++    доставки и повторных доставок; glue не имеет канала записи в EJ."""
++    journal = h75_corpus["journals"]["entry"]
++    before = journal_snapshot(journal)
++    _, ledger, coordinator = make_binding(journal)
++    coordinator.deliver()
++    coordinator.deliver()
++    assert journal_snapshot(journal) == before
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- №12: glue не сортирует записи ------------------------------------------------
++
++def test_T12_no_sorting_original_order_preserved(h75_corpus):
++    """ТЗ §4 №12 + §2.6 («не сортировать записи самостоятельно;
++    сохранять порядок record_index»; EI-T1d T-1-порядок): порядок
++    EXECUTION-записей chain РОВНО порядок all_records() доставленного
++    EJ (бит-в-бит по record_sha256 и kind); корпус ЕСТЕСТВЕННО
++    неупорядочен по kind (доказательство «нет сортировки»
++    содержательно: сортировка изменила бы порядок)."""
++    journal = h75_corpus["journals"]["entry"]
++    records = journal.all_records()
++    kinds = [record["kind"] for record in records]
++    assert kinds != sorted(kinds), (
++        "корпус фикстуры обязан быть ЕСТЕСТВЕННО неупорядочен по kind, "
++        "иначе тест не доказывает отсутствие сортировки")
++    _, ledger, coordinator = make_binding(journal)
++    coordinator.deliver()
++    chain = chain_execution_records(ledger)
++    assert [record.record_sha256 for record in chain] == [
++        record["record_sha256"] for record in records]
++    assert [record.record_kind for record in chain] == kinds
++    assert [record["record_index"] for record in records] == \
++        list(range(len(records)))
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- №13: повторная сверка не нарушает цепочку -------------------------------------
++
++def test_T13_repeated_reconcile_chain_intact(h75_corpus):
++    """ТЗ §4 №13: повторные reconcile (через повторный deliver() и
++    прямой ledger.reconcile) НЕ нарушают chain: РОВНО идентичный
++    результат сверки — no-op реестра LEDGER-операций (OD-15; chain не
++    растёт), verify_chain VERIFIED после каждого вызова."""
++    journal = h75_corpus["journals"]["fail"]
++    _, ledger, coordinator = make_binding(journal)
++    coordinator.deliver()
++    count_after_delivery = ledger.audit_count()
++    for _ in range(3):
++        assert coordinator.deliver().reconcile_status == "RECONCILED"
++        assert ledger.reconcile(journal).status == "RECONCILED"
++        assert ledger.audit_count() == count_after_delivery
++        assert ledger.verify_chain().status == "VERIFIED"
++    assert coordinator.state == STATE_READY
++
++
++# --- №14: отсутствие записей ---------------------------------------------------------
++
++def test_T14_empty_journal_handled():
++    """ТЗ §4 №14: пустой РЕАЛЬНЫЙ ExecutionJournal обрабатывается
++    корректно: deliver() → RECONCILED (0==0), delivered 0, watermark
++    остаётся −1; в chain появляется ТОЛЬКО факт сверки
++    (ledger_reconciliation); повторная доставка — та же безопасность;
++    verify VERIFIED."""
++    journal = ve.ExecutionJournal()
++    _, ledger, coordinator = make_binding(journal)
++    result = coordinator.deliver()
++    assert result.delivered_records == 0
++    assert result.journal_count == 0
++    assert result.watermark_after == -1
++    assert result.reconcile_status == "RECONCILED"
++    assert ledger.audit_count() == 1
++    assert ledger.observed_count("EXECUTION") == 0
++    assert ledger.audit_records()[0].record_kind == \
++        "ledger_reconciliation"
++    repeat = coordinator.deliver()
++    assert repeat.delivered_records == 0
++    assert repeat.reconcile_status == "RECONCILED"
++    assert ledger.audit_count() == 1
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- cadence §2.6 -------------------------------------------------------------------
++
++def test_CAD1_interleaved_singleton_delivery_after_each_run():
++    """ТЗ §2.6 (interleaved): владелец вызывает доставку после каждого
++    завершённого singleton-вызова run([event]); каждая порция —
++    RECONCILED; watermark растёт ровно до count-1; пустая порция
++    (событие без записей EJ) обрабатывается; итоговая
++    EXECUTION-последовательность chain РОВНО all_records() EJ; glue не
++    вызывает run() сам (движком владеет внешний владелец)."""
++    stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                     execution_enabled=True)
++    _, ledger, coordinator = make_binding(stack.engine.journal)
++    results = []
++    for index, event in enumerate(_corpus()):
++        outcome = stack.composition.run([event], mode="interleaved")
++        assert not outcome.halted
++        results.append(coordinator.deliver())
++        assert results[-1].reconcile_status == "RECONCILED"
++        assert results[-1].journal_count == stack.engine.journal.count()
++        assert results[-1].watermark_after == \
++            stack.engine.journal.count() - 1
++    records = stack.engine.journal.all_records()
++    chain = chain_execution_records(ledger)
++    assert [record.record_sha256 for record in chain] == [
++        record["record_sha256"] for record in records]
++    assert sum(result.delivered_records
++               for result in results) == len(records)
++    assert ledger.verify_chain().status == "VERIFIED"
++    # повторный ручной вызов после cadence — безопасен (ТЗ §2.6)
++    assert coordinator.deliver().reconcile_status == "RECONCILED"
++
++
++def test_CAD2_batch_post_pass_delivery_after_batch():
++    """ТЗ §2.6 (batch_post_pass): доставка вызывается после
++    завершения batch; одна порция доставляет весь batch-журнал;
++    RECONCILED; порядок chain == порядок all_records() (T-1)."""
++    stack = H75Stack(layout=[(INSTRUMENT_X, "run_x")],
++                     execution_enabled=True)
++    _, ledger, coordinator = make_binding(stack.engine.journal)
++    outcome = stack.composition.run(_corpus(), mode="batch_post_pass")
++    assert not outcome.halted
++    result = coordinator.deliver()
++    assert result.reconcile_status == "RECONCILED"
++    records = stack.engine.journal.all_records()
++    assert result.delivered_records == len(records)
++    chain = chain_execution_records(ledger)
++    assert [record.record_sha256 for record in chain] == [
++        record["record_sha256"] for record in records]
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++def test_CAD3_repeated_manual_delivery_safe(h75_corpus):
++    """ТЗ §2.6 (повторный ручной вызов) + §2.7 (reconcile после КАЖДОЙ
++    порции): многократные deliver() над уже полностью доставленным
++    журналом — РОВНО RECONCILED, НОЛЬ роста chain, состояние READY."""
++    journal = h75_corpus["journals"]["void"]
++    _, ledger, coordinator = make_binding(journal)
++    coordinator.deliver()
++    count = ledger.audit_count()
++    for _ in range(3):
++        result = coordinator.deliver()
++        assert result.reconcile_status == "RECONCILED"
++        assert result.delivered_records == 0
++        assert ledger.audit_count() == count
++    assert coordinator.state == STATE_READY
++    assert ledger.verify_chain().status == "VERIFIED"
+diff --git a/execution_audit_glue/tests/test_glue_stage3_failclosed.py b/execution_audit_glue/tests/test_glue_stage3_failclosed.py
+new file mode 100644
+index 0000000..a997a7b
+--- /dev/null
++++ b/execution_audit_glue/tests/test_glue_stage3_failclosed.py
+@@ -0,0 +1,506 @@
++# execution_audit_glue/tests/test_glue_stage3_failclosed.py
++# SAMSUNG V4 — H7.4/H7.5 INTEGRATION — STAGE 3 — GLUE FAIL-CLOSED,
++# QUARANTINE И ГРАНИЦЫ ИЗОЛЯЦИИ
++# (ТЗ Stage 3 §4: обязательные сценарии №8-№10, №15-№17).
++#
++# ONLY_FOR_DECISION_INFRASTRUCTURE_PROOF / NOT_A_PROFITABLE_STRATEGY /
++# READ_ONLY / RESEARCH_ONLY / VIRTUAL_EXECUTION_ONLY.
++#
++# Негативные тесты используют КОНТРОЛИРУЕМЫЕ копии/двойники ТОЛЬКО для
++# проверки отказов (ТЗ §4: «негативные тесты могут изменять копии
++# записей для проверки отказов, но не должны подменять реальные
++# успешные сценарии») и задокументированные тест-механизмы H7.5
++# (_reinject — virtual_execution/tests/test_recovery.py:141;
++# unit-даблы provider — прецедент Stage 1). Успешные сценарии —
++# в test_glue_stage3_delivery.py на РЕАЛЬНЫХ журналах.
++#
++# Соответствие сценариев ТЗ §4 (номерация ТЗ → тесты):
++#   №8  test_T08_digest_mismatch_quarantines
++#   №9  test_T09a_structural_defect_quarantines /
++#       test_T09b_index_discontinuity_quarantines /
++#       test_T09c_source_response_form_quarantines
++#   №10 test_T10_delivery_forbidden_after_quarantine
++#   №15 test_T15_no_binding_with_substituted_source_or_ledger
++#   №16 test_T16_no_direct_dependencies_between_h74_h75
++#   №17 test_T17_no_automatic_execution_no_live_api
++
++from __future__ import annotations
++
++import ast
++import os
++
++import pytest
++
++import audit_ledger as al
++from audit_ledger import dictionaries as al_dicts
++import virtual_execution as ve
++
++import execution_audit_glue as eag
++from execution_audit_glue import (
++    ExecutionAuditCoordinator,
++    GlueCompatibilityError,
++    GlueProtocolError,
++    GlueReconcileStatusError,
++    GlueStateError,
++    STATE_QUARANTINED,
++    STATE_READY,
++)
++
++from conftest import (
++    fresh_v2_ledger,
++    journal_snapshot,
++    make_binding,
++    make_run_identity,
++    tampered_copy,
++)
++
++pytestmark = pytest.mark.stage3_glue
++
++_GLUE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++_REPO_ROOT = os.path.dirname(_GLUE_ROOT)
++
++# Производственные модули glue (без tests/) — закрытый перечень ТЗ §2.1
++GLUE_CORE_MODULES = ("__init__", "coordinator", "errors")
++
++
++# --- №8: несовпадение digest → quarantine -------------------------------------
++
++def test_T08_digest_mismatch_quarantines(h75_corpus):
++    """ТЗ §4 №8 + §2.7: несовпадение digest → РОВНО GlueReconcileStatusError,
++    координатор QUARANTINED, диагностическая причина содержит статус
++    MISMATCH_DIGEST и честные дайджесты; EJ не изменён. Сценарий
++    имитирует повреждение ЦЕЛОСТНОСТИ КАНАЛА (chain предварительно
++    наполнена РЕАЛЬНЫМИ записями того же EJ в обращённом порядке —
++    порядок chain ≠ порядок record_index): счётчики равны, digest —
++    НЕТ (append-only chain не переставляется — CORRECTION A.1 A')."""
++    journal = h75_corpus["journals"]["fail"]
++    records = journal.all_records()
++    ledger = fresh_v2_ledger()
++    # повреждение канала ДО связывания: реальные записи в обратном
++    # порядке (негативная подготовка состояния chain; НИКАКИХ
++    # синтетических записей)
++    ledger.observe_many("EXECUTION", tuple(reversed(records)))
++    coordinator = ExecutionAuditCoordinator(execution_journal=journal,
++                                            ledger=ledger)
++    with pytest.raises(GlueReconcileStatusError):
++        coordinator.deliver()
++    assert coordinator.state == STATE_QUARANTINED
++    reason = coordinator.quarantine_reason
++    assert reason is not None
++    assert "MISMATCH_DIGEST" in reason
++    assert "RECONCILED" in reason
++    # диагностическая причина содержит честные дайджесты (≠ друг другу)
++    assert journal.digest() in reason
++    # EJ не изменён (glue не «чинит» источник)
++    assert [record["record_sha256"] for record
++            in journal.all_records()] == [
++        record["record_sha256"] for record in records]
++    # повторная доставка через карантинный экземпляр запрещена (№10)
++    with pytest.raises(GlueStateError):
++        coordinator.deliver()
++    # chain (как была построена) остаётся валидной — glue не трогает
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++# --- №9: ошибки структурной проверки → quarantine -------------------------------
++
++def test_T09a_structural_defect_quarantines(h75_corpus):
++    """ТЗ §4 №9 + §2.8: ошибка структурной проверки при доставке
++    (kind КОПИИ записи вне закрытого набора → AuditInputError H7.4) —
++    координатор QUARANTINED, НОЛЬ записей в chain (observe_many
++    валидирует ВСЕ элементы ДО первого append — ноль эффектов),
++    ошибка передана вызывающему коду КАК ЕСТЬ, watermark не двинут,
++    источник не изменён. (Hash-дефект копии — отдельный путь
++    AuditEvaluationError — покрыт тестом №6b.)"""
++    real_records = h75_corpus["journals"]["void"].all_records()
++    defective_kind_record = tampered_copy(
++        real_records[1], field_path=("kind",),
++        value="kind_not_in_closed_set")
++    defective = ve.ExecutionJournal()
++    defective._records.extend(
++        [real_records[0], defective_kind_record, real_records[2]])
++    _, ledger, coordinator = make_binding(defective)
++    with pytest.raises(al.AuditInputError):
++        coordinator.deliver()
++    assert coordinator.state == STATE_QUARANTINED
++    assert coordinator.quarantine_reason is not None
++    assert ledger.audit_count() == 0
++    assert ledger.observed_count("EXECUTION") == 0
++    assert coordinator.watermark == -1
++    assert [record["record_sha256"] for record
++            in defective.all_records()] == [
++        record["record_sha256"] for record in real_records]
++    assert ledger.verify_chain().status == "VERIFIED"
++
++
++def test_T09b_index_discontinuity_quarantines(h75_corpus):
++    """ТЗ §4 №9 (структурная проверка САМОГО glue; EI-T1; CORRECTION
++    A.1 A'): record_index копии записи смещён (дыра в середине) →
++    GlueProtocolError ДО первого append; доставляется ТОЛЬКО
++    непрерывный суффикс, поэтому порция НЕ доставляется вовсе; chain
++    не содержит EXECUTION-записей; reconcile НЕ вызывался (нет
++    ledger_reconciliation); координатор QUARANTINED."""
++    real_records = h75_corpus["journals"]["void"].all_records()
++    shifted = tampered_copy(real_records[2],
++                            field_path=("record_index",), value=9)
++    defective = ve.ExecutionJournal()
++    defective._records.extend(
++        [real_records[0], real_records[1], shifted])
++    _, ledger, coordinator = make_binding(defective)
++    with pytest.raises(GlueProtocolError) as exc_info:
++        coordinator.deliver()
++    message = str(exc_info.value)
++    assert "record_index" in message
++    assert coordinator.state == STATE_QUARANTINED
++    assert coordinator.quarantine_reason is not None
++    assert ledger.audit_count() == 0
++    assert ledger.observed_count("EXECUTION") == 0
++    assert coordinator.watermark == -1
++
++
++def test_T09c_source_response_form_quarantines(h75_corpus):
++    """ТЗ §4 №9 (форма ответа all_records()): контрактная форма
++    Sequence of Mapping нарушена контролируемым двойником РЕАЛЬНОГО
++    класса (None вместо последовательности — None НЕ трактуется как
++    пустой журнал; отказ вызова — ошибка передаётся КАК ЕСТЬ) →
++    GlueProtocolError/исходная ошибка + QUARANTINED + НОЛЬ эффектов."""
++    journal = h75_corpus["journals"]["reset"]
++    _, ledger, _ = make_binding(journal)
++
++    class _DefectiveRead(ve.ExecutionJournal):
++        """Контролируемый двойник РЕАЛЬНОГО класса ТОЛЬКО для отказа
++        чтения (isinstance H7.5 сохранён; успешные сценарии не
++        подменяются)."""
++
++        def all_records(self):
++            return None
++
++    coordinator = ExecutionAuditCoordinator(
++        execution_journal=_DefectiveRead(), ledger=ledger)
++    with pytest.raises(GlueProtocolError):
++        coordinator.deliver()
++    assert coordinator.state == STATE_QUARANTINED
++    assert "None" in coordinator.quarantine_reason
++    assert ledger.audit_count() == 0
++
++    class _RaisingRead(ve.ExecutionJournal):
++        def all_records(self):
++            raise RuntimeError("controlled source failure (stage3)")
++
++    ledger2 = fresh_v2_ledger()
++    coordinator2 = ExecutionAuditCoordinator(
++        execution_journal=_RaisingRead(), ledger=ledger2)
++    with pytest.raises(RuntimeError):
++        coordinator2.deliver()
++    assert coordinator2.state == STATE_QUARANTINED
++    assert "RuntimeError" in coordinator2.quarantine_reason
++    assert ledger2.audit_count() == 0
++
++
++# --- №10: после quarantine дальнейшая доставка запрещена ------------------------
++
++def test_T10_delivery_forbidden_after_quarantine(h75_corpus):
++    """ТЗ §4 №10 + §2.8: после QUARANTINED доставка через ЭТОТ
++    экземпляр запрещена (GlueStateError при КАЖДОМ deliver()); состояние
++    и диагностическая причина устойчивы; EJ и Ledger не изменяются
++    отказами доставки; автоматического снятия карантина НЕ существует
++    (glue не предоставляет такой операции)."""
++    journal = h75_corpus["journals"]["void"]
++    ledger = fresh_v2_ledger()
++    # карантин через digest-несовпадение (повреждение канала)
++    records = journal.all_records()
++    ledger.observe_many("EXECUTION", tuple(reversed(records)))
++    coordinator = ExecutionAuditCoordinator(execution_journal=journal,
++                                            ledger=ledger)
++    with pytest.raises(GlueReconcileStatusError):
++        coordinator.deliver()
++    snapshot_ledger = ledger.audit_count()
++    snapshot_journal = journal_snapshot(journal)
++    reason = coordinator.quarantine_reason
++    for _ in range(3):
++        with pytest.raises(GlueStateError) as exc_info:
++            coordinator.deliver()
++        assert "QUARANTINED" in str(exc_info.value)
++        assert coordinator.state == STATE_QUARANTINED
++        assert coordinator.quarantine_reason == reason
++        assert ledger.audit_count() == snapshot_ledger
++        assert journal_snapshot(journal) == snapshot_journal
++    # способ восстановления канала — отдельное действие владельца:
++    # НОВЫЙ экземпляр координатора после диагностики (авто-снятия нет)
++    resumed = ExecutionAuditCoordinator(execution_journal=journal,
++                                        ledger=ledger)
++    assert resumed.state == STATE_READY
++    assert resumed.quarantine_reason is None
++
++
++# --- №15: нельзя связать с произвольной подменой источника/Ledger ----------------
++
++def test_T15_no_binding_with_substituted_source_or_ledger(h75_corpus):
++    """ТЗ §4 №15 + §2.3: координатор отклоняет произвольные подмены:
++    duck-typing stub источника; двойник с именем класса «ExecutionJournal»
++    без публичного класса H7.5; не-Ledger объекты; v1-Ledger;
++    custom-метка; UNRECOVERED Ledger; None. Связывание возможно ТОЛЬКО
++    с РЕАЛЬНЫМ ExecutionJournal (isinstance) и РЕАЛЬНЫМ готовым
++    v2-AuditLedger."""
++    journal = h75_corpus["journals"]["entry"]
++
++    class _DuckSource:
++        """Duck-typing подмена источника (не ExecutionJournal)."""
++
++        def all_records(self):
++            return ()
++
++    class _NameSpoof:
++        """Подмена ПО ИМЕНИ класса (проверка координатора строже:
++        isinstance публичного класса H7.5)."""
++
++        def __init__(self):
++            self.__class__.__name__ = "ExecutionJournal"
++
++        def all_records(self):
++            return ()
++
++    v2_ledger = fresh_v2_ledger()
++    v1_ledger = al.AuditLedger(
++        run_identity=make_run_identity(),
++        policy=al.AuditOperationPolicy(
++            audit_policy_version="ap_v1_demo",
++            enabled_layers=al.V1_ENABLED_LAYERS))
++    v2_unrecovered_source = fresh_v2_ledger()
++    v2_unrecovered_source.observe(
++        "EXECUTION", h75_corpus["records_by_kind"]["order_created"])
++    restarted = al.AuditLedger(
++        run_identity=make_run_identity(),
++        policy=al.AuditOperationPolicy(
++            audit_policy_version=eag.V2_POLICY_LABEL,
++            enabled_layers=al_dicts.V2_ENABLED_LAYERS),
++        journal=v2_unrecovered_source.journal)
++    assert restarted.recovery_status == "UNRECOVERED"
++    not_a_ledger = al.AuditOperationPolicy(
++        audit_policy_version=eag.V2_POLICY_LABEL,
++        enabled_layers=al_dicts.V2_ENABLED_LAYERS)
++
++    rejected = [
++        # подмены источника (Ledger корректный)
++        dict(execution_journal=None, ledger=v2_ledger),
++        dict(execution_journal=_DuckSource(), ledger=v2_ledger),
++        dict(execution_journal=_NameSpoof(), ledger=v2_ledger),
++        dict(execution_journal=journal.all_records(), ledger=v2_ledger),
++        dict(execution_journal=42, ledger=v2_ledger),
++        # подмены Ledger'а (источник корректный)
++        dict(execution_journal=journal, ledger=None),
++        dict(execution_journal=journal, ledger=v1_ledger),
++        dict(execution_journal=journal, ledger=restarted),
++        dict(execution_journal=journal, ledger=not_a_ledger),
++        dict(execution_journal=journal,
++             ledger={"audit_policy_version": eag.V2_POLICY_LABEL}),
++        dict(execution_journal=journal, ledger=42),
++        # двойные подмены
++        dict(execution_journal=None, ledger=None),
++    ]
++    for kwargs in rejected:
++        with pytest.raises(GlueCompatibilityError):
++            ExecutionAuditCoordinator(**kwargs)
++    # РЕАЛЬНАЯ пара — связывается (негатив-гейт подтверждён позитивом)
++    ok = ExecutionAuditCoordinator(execution_journal=journal,
++                                   ledger=v2_ledger)
++    assert ok.state == STATE_READY
++
++
++# --- №16: нет прямых зависимостей между H7.4 и H7.5 -------------------------------
++
++def _module_import_roots(tree_or_source, *, from_source=False):
++    """AST: корни import-высказываний модуля (Import / ImportFrom)."""
++    if from_source:
++        tree = ast.parse(tree_or_source)
++    else:
++        with open(tree_or_source, "r", encoding="utf-8") as handle:
++            tree = ast.parse(handle.read())
++    roots = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                roots.add(alias.name.split(".")[0])
++        elif isinstance(node, ast.ImportFrom):
++            if node.level > 0:
++                roots.add("<relative>")
++            else:
++                roots.add((node.module or "").split(".")[0])
++    return roots
++
++
++def _module_import_roots_file(path):
++    return _module_import_roots(path)
++
++
++def _module_calls(tree_or_source, *, from_source=False):
++    """AST: имена вызываемых функций/методов (Call → Name/Attribute)."""
++    if from_source:
++        tree = ast.parse(tree_or_source)
++    else:
++        with open(tree_or_source, "r", encoding="utf-8") as handle:
++            tree = ast.parse(handle.read())
++    calls = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Call):
++            func = node.func
++            if isinstance(func, ast.Name):
++                calls.add(func.id)
++            elif isinstance(func, ast.Attribute):
++                calls.add(func.attr)
++    return calls
++
++
++def _scan_forbidden_imports(package_dir, forbidden, *, skip_tests=True):
++    """AST-скан запрещённых import-корней по всем .py модулям пакета
++    (прецедент test_fail_closed.py::test_engine_does_not_touch_audit_
++    ledger; тесты пакетов не сканируются — запрет действует на ЯДРА)."""
++    violations = []
++    for current, dirnames, filenames in os.walk(package_dir):
++        if skip_tests and "tests" in dirnames:
++            dirnames.remove("tests")
++        for filename in filenames:
++            if not filename.endswith(".py"):
++                continue
++            path = os.path.join(current, filename)
++            for root in _module_import_roots_file(path):
++                if root in forbidden:
++                    violations.append(
++                        (os.path.relpath(path, _REPO_ROOT), root))
++    return violations
++
++
++def test_T16_no_direct_dependencies_between_h74_h75(h75_corpus):
++    """ТЗ §4 №16 + §2.2: H7.4 НЕ импортирует H7.5 и H7.5 НЕ импортирует
++    H7.4 (ED-19 — импорт-изоляция обоюдная; glue — единственное место
++    встречи). AST-гейт по ВСЕМ модулям ядер обоих пакетов + негатив-
++    инъекция (нарушение в контролируемом AST обнаруживается тем же
++    гейтом — чтение из строки, БЕЗ записи в дерево репозитория). Glue
++    при этом РОВНО тот компонент, который импортирует оба пакета
++    (позитив: публичные классы связаны только через
++    execution_audit_glue)."""
++    h74_dir = os.path.join(_REPO_ROOT, "audit_ledger")
++    h75_dir = os.path.join(_REPO_ROOT, "virtual_execution")
++    # направление A: audit_ledger → virtual_execution ЗАПРЕЩЁН
++    assert _scan_forbidden_imports(
++        h74_dir, {"virtual_execution"}) == []
++    # направление B: virtual_execution → audit_ledger ЗАПРЕЩЁН
++    assert _scan_forbidden_imports(
++        h75_dir, {"audit_ledger"}) == []
++    # негатив-инъекция (строковый AST): гейт обнаруживает нарушение
++    assert _module_import_roots(
++        "import virtual_execution  # violation", from_source=True) == \
++        {"virtual_execution"}
++    assert _module_import_roots(
++        "from audit_ledger import AuditLedger  # violation",
++        from_source=True) == {"audit_ledger"}
++    assert _module_import_roots(
++        "import audit_ledger as al\nimport virtual_execution as ve",
++        from_source=True) == {"audit_ledger", "virtual_execution"}
++    # glue — ЕДИНСТВЕННОЕ место встречи: координатор держит РЕАЛЬНЫЙ
++    # класс H7.5 и РЕАЛЬНЫЙ класс H7.4 одновременно (публичные API)
++    coordinator = ExecutionAuditCoordinator(
++        execution_journal=h75_corpus["journals"]["void"],
++        ledger=fresh_v2_ledger())
++    assert isinstance(coordinator.execution_journal, ve.ExecutionJournal)
++    assert isinstance(coordinator.ledger, al.AuditLedger)
++
++
++# --- №17: нет автоматического включения исполнения и нет live API -----------------
++
++# Запрещённые import-корни в glue (сеть/брокеры/live/persistence/время/
++# потоки/случайность/окружение — прецедент FORBIDDEN_IMPORTS_STRICT
++# audit_ledger/tests/test_group_g_boundaries_ast.py)
++FORBIDDEN_GLUE_IMPORTS = (
++    "socket", "ssl", "urllib", "http", "ftplib", "telnetlib", "smtplib",
++    "asyncio", "requests", "websocket", "websockets", "httpx",
++    "ccxt", "alpaca", "ibapi", "binance", "broker",
++    "subprocess", "pickle", "shutil", "sqlite3", "zipfile", "tarfile",
++    "threading", "multiprocessing", "sched", "asyncio",
++    "datetime", "time", "random", "secrets", "uuid",
++    "os", "io", "pathlib", "glob", "env", "dotenv",
++    "runtime_orchestration", "strategy_runtime",
++)
++
++# Запрещённые ВЫЗОВЫ в glue: ни одной мутирующей операции H7.5, ни
++# одного запуска исполнения, ни одного halt/resume-примитива
++# (ТЗ §2.3/§2.8; glue НЕ встраивается в ExecutionCompositionRoot)
++FORBIDDEN_GLUE_CALLS = (
++    "run", "fill_outstanding_orders", "resolve_incomplete_fill",
++    "process_allowed_decision", "apply", "on_reset", "recover",
++    "resume_delivery_after_owner_review", "record_risk_phase_view_"
++    "failure", "append", "halt", "checkpoint", "clear", "reset",
++    "execute", "submit", "place_order", "cancel_order",
++)
++
++# Разрешённые import-корни glue (публичные API + stdlib без эффектов)
++ALLOWED_GLUE_IMPORTS = {
++    "__future__", "dataclasses", "typing", "types",
++    "audit_ledger", "virtual_execution", "execution_audit_glue",
++    "<relative>",
++}
++
++
++def _module_calls_file(path):
++    return _module_calls(path)
++
++
++def test_T17_no_automatic_execution_no_live_api():
++    """ТЗ §4 №17 + §2.3/§2.8: glue НЕ включает исполнение
++    автоматически: в производственных модулях glue (i) РОВНО
++    разрешённые import-корни (публичные API H7.4/H7.5 + stdlib без
++    эффектов), (ii) НЕТ запрещённых import-корней (сеть/брокеры/
++    persistence/время/потоки), (iii) НЕТ вызовов мутирующих операций
++    H7.5 и запуска исполнения (run/apply/recover/halt/ордера),
++    (iv) режимные маркеры присутствуют; негатив-инъекция (строковый
++    AST, БЕЗ записи в репозиторий) обнаруживается тем же гейтом."""
++    for module in GLUE_CORE_MODULES:
++        path = os.path.join(_GLUE_ROOT, f"{module}.py")
++        roots = _module_import_roots_file(path)
++        forbidden_here = [root for root in roots
++                          if root in FORBIDDEN_GLUE_IMPORTS]
++        assert not forbidden_here, (module, forbidden_here)
++        outside = [root for root in roots
++                   if root not in ALLOWED_GLUE_IMPORTS]
++        assert not outside, (module, outside)
++        calls = _module_calls_file(path)
++        forbidden_calls = sorted(
++            call for call in calls if call in FORBIDDEN_GLUE_CALLS)
++        assert not forbidden_calls, (module, forbidden_calls)
++        with open(path, "r", encoding="utf-8") as handle:
++            source = handle.read()
++        assert "VIRTUAL EXECUTION" in source
++        assert "NO LIVE ORDERS" in source
++    # негатив-инъекция (строковый AST): гейты обнаруживают нарушение
++    poisoned_source = (
++        "import socket\n"
++        "import audit_ledger\n"
++        "def broken(source):\n"
++        "    source.composition.run([])\n"
++        "    return source.append({})\n")
++    roots = _module_import_roots(poisoned_source, from_source=True)
++    assert "socket" in roots
++    assert roots - ALLOWED_GLUE_IMPORTS
++    calls = _module_calls(poisoned_source, from_source=True)
++    assert "run" in calls and "append" in calls
++
++
++def test_T17b_glue_state_machine_closed_and_manual(h75_corpus):
++    """ТЗ §2.6/§2.7/§2.8 (дополнительный поведенческий гейт): glue не
++    содержит таймеров/фоновых работ — доставка происходит РОВНО при
++    вызове владельцем; между deliver() координатор ничего не делает:
++    состояние/watermark стабильны во времени сами по себе; сверка —
++    РОВНО по факту каждой порции (последний статус RECONCILED)."""
++    journal = h75_corpus["journals"]["entry"]
++    _, ledger, coordinator = make_binding(journal)
++    assert coordinator.last_reconcile_status is None
++    assert coordinator.watermark == -1
++    first = coordinator.deliver()
++    assert first.reconcile_status == "RECONCILED"
++    assert coordinator.last_reconcile_status == "RECONCILED"
++    # «сам по себе» ничего не меняется (нет фоновых процессов glue)
++    assert coordinator.state == STATE_READY
++    assert coordinator.watermark == first.watermark_after
++    assert coordinator.quarantine_reason is None
++    assert ledger.audit_count() > 0
++    assert ledger.verify_chain().status == "VERIFIED"
