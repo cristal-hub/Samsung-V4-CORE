@@ -1,15 +1,18 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION B
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION C
 # SCHEMA_VERSIONING_AND_MIGRATION.md — ВЕРСИОНИРОВАНИЕ ФОРМАТА
 # ХРАНИЛИЩА И ПРАВИЛА МИГРАЦИЙ
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction B — новые классы артефактов
-#  (ack-запись, witness-запись), словарь flush_phase {EJ, PJ, AJ},
-#  версия 1 переопределена ревизией B; Correction A — унаследовано)
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction C — модель цикла
+#  WITNESS_PREPARE → ACK_COMMIT, связка witness_content_sha256 в ack,
+#  независимая witness-цепочка (prev_witness_sha256) с
+#  инициализационной записью witness-000000, версия 1 переопределена
+#  ревизией C; Correction B — ack-запись/witness-запись, словарь
+#  flush_phase {EJ, PJ, AJ}; Correction A — унаследовано)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION B**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION C**
 (документ 7 из 14)
-**Базовый commit:** `94ebe54a01ac925615109bf63cc147c4d0484bce` (main;
-production-код идентичен `0d29299f`/`709343c`)
+**Базовый commit:** `984995f4910ca7bd3fd9ba56a0a55d7556724fc2` (main;
+поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 **Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
@@ -20,11 +23,11 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 
 | Поле | Где | Начало | Что определяет |
 |---|---|---|---|
-| `storage_schema_version` | `storage_format.json` | 1 (rev. B) | раскладка каталогов, набор журналов, шестифазная модель цикла (`flush_cycle_phases` = PJ, EJ, AJ, METADATA, ACK, WITNESS), словарь `segment_flush_phase_enum` = {EJ, PJ, AJ}, флаги ack_journal_enabled/witness_mode |
+| `storage_schema_version` | `storage_format.json` | 1 (rev. C) | раскладка каталогов, набор журналов, шестифазная модель цикла (`flush_cycle_phases` = PJ, EJ, AJ, METADATA, WITNESS_PREPARE, ACK_COMMIT — rev. C), словарь `segment_flush_phase_enum` = {EJ, PJ, AJ}, флаги ack_journal_enabled/witness_mode |
 | `segment_schema_version` | каждый сегмент | 1 (rev. B) | форма огибающей сегмента (поля §3.2 STORAGE_DESIGN, включая `flush_phase` ∈ {EJ, PJ, AJ} — Correction B), определение `segment_digest`/`prev_segment_digest` |
 | `meta_schema_version` | metadata-манифест | 1 (rev. B) | форма манифеста (JOURNAL_OWNERSHIP §5.1, включая `prev_metadata_sha256`, per-journal `segments`; БЕЗ `segments_by_phase` — Correction B) |
-| `ack_schema_version` | ack-запись ACK-журнала | 1 (NEW — Correction B) | форма ack-записи (JOURNAL_OWNERSHIP §5.3: `ack_index`, `flush_generation`, `metadata_content_sha256`, `confirmed_boundary`, `prev_ack_sha256`) |
-| `witness_schema_version` | witness-запись (режим F) | 1 (NEW — Correction B) | форма witness-записи (JOURNAL_OWNERSHIP §5.4: `flush_generation`, `ack_content_sha256`) |
+| `ack_schema_version` | ack-запись ACK-журнала | 1 (rev. C) | форма ack-записи (JOURNAL_OWNERSHIP §5.3: `ack_index`, `flush_generation`, `metadata_content_sha256`, **`witness_content_sha256` — NEW rev. C**, `confirmed_boundary`, `prev_ack_sha256`) |
+| `witness_schema_version` | witness-запись (режим F) | 1 (rev. C) | форма witness-записи WITNESS_PREPARE (JOURNAL_OWNERSHIP §5.4: `record_type`, `flush_generation`, `metadata_content_sha256`, `confirmed_boundary`, `prev_witness_sha256` — rev. C; `ack_content_sha256` ревизии B УДАЛЕН — witness предшествует ack) и инициализационной записи witness-000000 (§5.5: `record_type` = INIT, `flush_generation` = 0, сентинелы) |
 | `snapshot_schema_version` | снимок VPM | 1 | форма снимка (SNAPSHOT §2.2) |
 
 Версии — целые, монотонные. Внутри одной версии формат НЕ меняется
@@ -36,15 +39,18 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 (Correction B), фазовая классификация prefix/suffix Correction A
 УДАЛЕНА.
 
-**Примечание Correction B:** документы Correction A использовали
+**Примечание Correction B/C:** документы Correction A использовали
 `flush_phases` = {EJ_PREFIX, PJ, EJ_SUFFIX, AJ, METADATA_ACK}. Ревизия
-B вводит `flush_cycle_phases` + `segment_flush_phase_enum` и классы
-METADATA/ACK/WITNESS. Поскольку реализация НЕ начиналась (все стадии —
-ПРОЕКТ), это изменение формата ЗАФИКСИРОВАНО как базовое определение
-версии 1 rev. B; исходные формулировки сохранены в поставках Stage 0/
-Correction A (git-история; ZIP-поставки) и в CHANGELOG
-(ARCHITECTURE_AUDIT_REPORT §0/§0.1). Смешение фазовой модели Correction A
-(prefix/suffix-сегменты) и модели rev. B в одном хранилище → BLOCKED
+B вводила `flush_cycle_phases` = {PJ, EJ, AJ, METADATA, ACK, WITNESS}.
+Ревизия C изменяет порядок хвостовых фаз (WITNESS_PREPARE — пятая,
+ACK_COMMIT — шестая: блокер C-1) и формы ack/witness-записей. Поскольку
+реализация НЕ начиналась (все стадии — ПРОЕКТ), это изменение формата
+ЗАФИКСИРОВАНО как базовое определение версии 1 rev. C; исходные
+формулировки сохранены в поставках Stage 0/Correction A/Correction B
+(git-история; ZIP-поставки) и в CHANGELOG
+(ARCHITECTURE_AUDIT_REPORT §0/§0.1/§0.2). Смешение фазовых моделей
+Correction A (prefix/suffix-сегменты), Correction B ({…, ACK, WITNESS})
+и rev. C ({…, WITNESS_PREPARE, ACK_COMMIT}) в одном хранилище → BLOCKED
 (SCHEMA_VERSION_CONFLICT) — см. §3.
 
 ## 2. ОБНАРУЖЕНИЕ НЕИЗВЕСТНОЙ ВЕРСИИ
@@ -60,13 +66,21 @@ Correction A (git-история; ZIP-поставки) и в CHANGELOG
    каждая в `SUPPORTED_INPUT_VERSIONS` (§4); иначе BLOCKED;
 4. версия metadata НИЖЕ версии сегментов в пределах одного
    flush_generation → BLOCKED (SCHEMA_VERSION_CONFLICT);
-5. **(Correction B)** сегмент с `flush_phase` вне закрытого словаря
-   {EJ, PJ, AJ} или несогласованной с journal_id → BLOCKED
+5. **(Correction B, rev. C)** сегмент с `flush_phase` вне закрытого
+   словаря {EJ, PJ, AJ} или несогласованной с journal_id → BLOCKED
    (SEGMENT_STRUCTURAL_INVALID); ack-запись/witness-запись неизвестной
    или нецелой версии → BLOCKED (H76-B-33/SCHEMA_VERSION_UNSUPPORTED);
-6. **(Correction B)** наличие сегментов класса EJ_PREFIX/EJ_SUFFIX
-   (артефакты модели Correction A) в хранилище версии 1 rev. B →
-   BLOCKED (SCHEMA_VERSION_CONFLICT) — модели несовместимы.
+6. **(Correction B/C)** наличие сегментов класса EJ_PREFIX/EJ_SUFFIX
+   (артефакты модели Correction A) в хранилище версии 1 rev. C →
+   BLOCKED (SCHEMA_VERSION_CONFLICT) — модели несовместимы;
+7. **(Correction C)** наличие ack-записей ревизии B (без
+   `witness_content_sha256`) или witness-записей ревизии B (с
+   `ack_content_sha256` вместо `prev_witness_sha256`) в хранилище
+   версии 1 rev. C → BLOCKED (SCHEMA_VERSION_CONFLICT) — модель
+   ACK → WITNESS ревизии B несовместима с моделью
+   WITNESS_PREPARE → ACK_COMMIT; отсутствие инициализационной записи
+   witness-000000 в режиме F (witness-цепочка начинается с witness-000001)
+   → BLOCKED (H76-B-33 — разрыв witness-цепочки от якоря).
 
 Проверка выполняется РАНЬШЕ любых содержательных проверок
 (FORMAT_VALIDATION предшествует INTEGRITY_VALIDATION).
@@ -82,15 +96,19 @@ Correction A (git-история; ZIP-поставки) и в CHANGELOG
   которым сегмент относится (определение segment_digest зафиксировано
   per segment_schema_version).
 * Понижение версии хранилища (запись в более старый формат) ЗАПРЕЩЕНО.
-* **(Correction B)** если когда-либо будет ратифицирована фазовая модель
-  Correction A (prefix/suffix) как отдельная версия — она обязана
+* **(Correction B/C)** если когда-либо будет ратифицирована фазовая
+  модель Correction A (prefix/suffix) как отдельная версия — она обязана
   читаться через ЯВНО объявленный список входных версий; смешение
-  моделей rev. A и rev. B в одном хранилище → BLOCKED
+  моделей rev. A, rev. B и rev. C в одном хранилище → BLOCKED
   (SCHEMA_VERSION_CONFLICT). **ВНИМАНИЕ (Correction B): модель rev. A
   НЕ может читаться «как есть» ревизией B без конвертации** —
   реконструкция исходного порядка EJ из prefix/suffix-конкатенации
-  запрещена (перестановка); конвертация возможна ТОЛЬКО владельческой
-  миграцией (§4) с полной верификацией источника.
+  запрещена (перестановка). **ВНИМАНИЕ (Correction C): модель rev. B
+  (ACK → WITNESS) НЕ может читаться «как есть» ревизией C без
+  конвертации** — семантика fallback ревизии B (witness-доказательство
+  после ack) несовместима с Case-семантикой rev. C; конвертация
+  возможна ТОЛЬКО владельческой миграцией (§4) с полной верификацией
+  источника и записью инцидента.
 
 ## 4. ПРАВИЛА МИГРАЦИЙ (ТЗ §4.6)
 
@@ -122,6 +140,14 @@ Correction A (git-история; ZIP-поставки) и в CHANGELOG
    `record_index` (единственный авторитетный порядок) с непрерывностью
    0..n−1; (в) создать НОВЫЕ сегменты/ack-журнал, не перезаписывая
    старые; (г) быть владельческой операцией с инцидент-записью.
+8. **(Correction C)** миграция к rev. C из модели rev. B (если
+   когда-либо потребуется) обязана: (а) верифицировать источник
+   полностью (включая witness-следы ревизии B); (б) создать НОВЫЕ
+   witness-цепочку (с witness-000000) и ack-журнал rev. C, не
+   перезаписывая старые артефакты; (в) быть владельческой операцией с
+   инцидент-записью; (г) НЕ реконструировать «утраченные» ack/witness
+   постфактум — неподтверждённые хвосты ревизии B классифицируются по
+   правилам rev. C (fail-closed по умолчанию).
 
 ## 5. МАТРИЦА «ВЕРСИЯ → ПОВЕДЕНИЕ»
 
@@ -135,8 +161,10 @@ Correction A (git-история; ZIP-поставки) и в CHANGELOG
 | storage_format.json версии выше | RECOVERY_BLOCKED (SCHEMA_VERSION_UNSUPPORTED) |
 | поле версии отсутствует/повреждено | RECOVERY_BLOCKED (STORAGE_FORMAT_INVALID) |
 | `flush_phase` неизвестен/несогласован (Correction B: вне {EJ, PJ, AJ}) | RECOVERY_BLOCKED (SEGMENT_STRUCTURAL_INVALID) |
-| ack/witness запись неизвестной версии (Correction B) | RECOVERY_BLOCKED (SCHEMA_VERSION_UNSUPPORTED / H76-B-33) |
-| артефакты модели Correction A (prefix/suffix) в хранилище rev. B (Correction B) | RECOVERY_BLOCKED (SCHEMA_VERSION_CONFLICT) |
+| ack/witness запись неизвестной версии (Correction B/C) | RECOVERY_BLOCKED (SCHEMA_VERSION_UNSUPPORTED / H76-B-33) |
+| артефакты модели Correction A (prefix/suffix) в хранилище rev. B/C (Correction B) | RECOVERY_BLOCKED (SCHEMA_VERSION_CONFLICT) |
+| артефакты модели Correction B (ack без witness_content_sha256 / witness с ack_content_sha256; фазы {…, ACK, WITNESS}) в хранилище rev. C (Correction C) | RECOVERY_BLOCKED (SCHEMA_VERSION_CONFLICT) |
+| witness-цепочка без инициализационной записи witness-000000 в режиме F (Correction C) | RECOVERY_BLOCKED (H76-B-33 — разрыв witness-цепочки от якоря) |
 
 ## 6. ЭВОЛЮЦИЯ ФОРМАТА — ОЖИДАЕМЫЕ СЦЕНАРИИ (ПРОЕКТНЫЕ)
 
@@ -144,8 +172,9 @@ Correction A (git-история; ZIP-поставки) и в CHANGELOG
 |---|---|
 | добавление опционального поля metadata | в v1 принято СТРОГОЕ правило: любое изменение формы = новая версия (никаких «опциональных расширений» без смены версии) |
 | добавление нового durable-журнала (напр., upstream) | новая storage_schema_version + журнал добавляется в journal_ids/flush_cycle_phases; старые сегменты не трогаются |
-| **(Correction B)** добавление witness-режима R (внеузловой anchor) | новая storage_schema_version; witness_schema_version новый; режим N/F остаётся поддерживаемым входом |
-| изменение формы ack-записи | новая ack_schema_version; старые ack-записи остаются verbatim; ACK-цепочка верифицируется по правилам своих версий |
+| **(Correction B/C)** добавление witness-режима R (внеузловой anchor) | новая storage_schema_version; witness_schema_version новый; режим N/F остаётся поддерживаемым входом |
+| **(Correction C)** переключение witness-режима N ↔ F на существующем хранилище | НЕ поддерживается автоматически (режим фиксируется при инициализации, write-once storage_format.json); переход — владельческая миграция с инцидент-записью (OD-H76-9/11) |
+| изменение формы ack-записи / witness-записи | новая ack_schema_version / witness_schema_version; старые записи остаются verbatim; цепочки верифицируются по правилам своих версий (mixing rev. B и rev. C форм в одном хранилище — SCHEMA_VERSION_CONFLICT) |
 | изменение определения segment_digest (крайне нежелательно) | новая segment_schema_version; old segment_digest остаётся валидным для своих сегментов |
 | смена корня/раскладки (в т.ч. перенос witness-каталога) | новая storage_schema_version; физический перенос — владельческая операция с верификацией |
 
