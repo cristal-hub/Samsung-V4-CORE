@@ -1,0 +1,31 @@
+# SAMSUNG V4 CORE — H7.4 / H7.5 INTEGRATION — STAGE 2
+# SHA256_MANIFEST_STAGE_2.txt — отдельный манифест поставки Stage 2
+# (POLICY V2, ap_v2_execution).
+#
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест Stage 2. Корневой SHA256_MANIFEST.txt
+# репозитория НЕ перезаписывается (он относится к другой принятой
+# поставке).
+#
+# Базовый commit поставки: ce94497837acc0bcf955d7059f0e224783bf70e2 (main).
+# Дата: 2026-12-08.
+#
+# ZIP распаковывается НЕПОСРЕДСТВЕННО в корень репозитория (без
+# wrapper-папки). Пути — относительно корня репозитория.
+# Сам файл манифеста (SHA256_MANIFEST_STAGE_2.txt) в перечень не входит
+# (хеш вычисляется после записи перечня).
+
+# --- отчёт Stage 2 (новая папка отчёта внутри integration documentation) ---
+666cd1887e530899b66fa97aea506ef3858b95cef9656ecbf0e4645414345c09  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_2_REPORT/STAGE_2_IMPLEMENTATION_REPORT.md
+2e7d670dd36320314c94dd2cb3dd35ceda309f90f687a60d9896885fa3e7c933  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_4_H7_5_INTEGRATION/STAGE_2_REPORT/STAGE_2_DIFF.patch
+
+# --- изменённые производственные файлы (2 разрешённых ТЗ) ---
+7f457ab5852685b04d1fc1cce45649d1a7fc19178eb70d37f00fcae2801e52d8  audit_ledger/dictionaries.py
+99cc9d2eab1fa5687932d82a4ac5e37d7bf247ea82296b68eda6a6156e85775a  audit_ledger/model.py
+
+# --- тесты: новый файл Stage 2 (существующие тесты НЕ изменялись) ---
+995805ef7436c795ef3e558a52cf53ef3da23e9f4958360bcad280b40b4997bf  audit_ledger/tests/test_group_k_policy_v2.py
+
+# --- контроль неизменности H7.5 (справочно; файлы в ZIP не входят) ---
+# Все 32 файла virtual_execution/ бит-в-бит идентичны базе ce944978:
+# git diff --stat HEAD -- virtual_execution/  -> пусто;
+# SHA-256-манифесты до/после идентичны (32/32 OK; см. отчёт, раздел 7).

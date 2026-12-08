@@ -317,7 +317,25 @@ class AuditOperationPolicy:
                 f"AUDIT_LAYERS {list(D.AUDIT_LAYERS)}: {unknown} "
                 "(расширение словаря — отдельное решение владельца, "
                 "N-20)")
-        if set(layers) != set(D.V1_ENABLED_LAYERS):
+        # STAGE 2 (EI-10; OI-4): гейт становится версионно-осведомлённым.
+        # РОВНО ОДНА зарезервированная метка v2 "ap_v2_execution" требует
+        # set(layers) == set(V2_ENABLED_LAYERS) (dictionaries.py, канонический
+        # порядок AUDIT_LAYERS с EXECUTION; дубликаты/неизвестные слои/
+        # не-tuple отсекаются общими валидаторами ВЫШЕ — без изменений).
+        # ВСЕ остальные непустые метки (включая произвольные пользовательские)
+        # сохраняют прежнюю v1-семантику и прежний текст ошибки ДОСЛОВНО.
+        # Третьей версии, автоматического определения версии по составу
+        # слоёв и fallback между версиями НЕ вводится; порядок/нормализация,
+        # запрет verify_layer_record_sha256=False и формула
+        # audit_config_sha256 ниже — без изменений (общие для v1 и v2).
+        if version == "ap_v2_execution":
+            if set(layers) != set(D.V2_ENABLED_LAYERS):
+                _fail_config(
+                    "enabled_layers: в v2 (ap_v2_execution) РОВНО "
+                    f"{list(D.V2_ENABLED_LAYERS)} (Stage 2, OI-4; "
+                    f"EI-2/EI-10; активация ТОЛЬКО на новой chain — "
+                    f"OD-14); получено {list(layers)}")
+        elif set(layers) != set(D.V1_ENABLED_LAYERS):
             _fail_config(
                 "enabled_layers: в v1 РОВНО "
                 f"{list(D.V1_ENABLED_LAYERS)} (DATA_CONTRACTS §7; "

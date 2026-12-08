@@ -173,6 +173,32 @@ V1_ENABLED_LAYERS: tuple = (
     LAYER_LEDGER,
 )
 
+# --- v2-конфигурация (STAGE 2, EI-2/EI-10; метка v2 — OI-4) ---------------
+# РОВНО явное определение кортежем реальных констант в каноническом
+# порядке AUDIT_LAYERS с включённым EXECUTION (CORRECTION A1:
+# определение НЕ является конкатенацией V1_ENABLED_LAYERS +
+# (LAYER_EXECUTION,), которая давала бы порядок (…, POSITION, LEDGER,
+# EXECUTION) — LEDGER раньше EXECUTION — и не соответствовала бы
+# AUDIT_LAYERS). V1_ENABLED_LAYERS, AUDIT_LAYERS, SOURCE_LAYERS и все
+# прочие словари/профили/композиции/якоря Stage 1 НЕ изменяются; новый
+# алгоритм нормализации НЕ вводится (существующая нормализация
+# enabled_layers model.py приводит вход к каноническому порядку
+# автоматически). Константа НЕ добавляется в __all__ (ратифицировано:
+# «новых имён экспорта не требуется» — EXECUTION_LAYER_CONTRACT §2.5;
+# доступ через audit_ledger.dictionaries). Включение EXECUTION в
+# эксплуатацию Stage 2 НЕ выполняет: v2-политика допускает слой
+# EXECUTION ТОЛЬКО на новой chain (OD-14; genesis-привязка метки),
+# под v1-семантикой EXECUTION по-прежнему fail-closed.
+
+V2_ENABLED_LAYERS: tuple = (
+    LAYER_DECISION_STREAM,
+    LAYER_SIGNAL,
+    LAYER_RISK,
+    LAYER_POSITION,
+    LAYER_EXECUTION,
+    LAYER_LEDGER,
+)
+
 # --- закрытые per-layer kind-наборы принятых журналов ([ФАКТ] журналов;
 # --- AUDIT_RECORD_MODEL §2: verbatim kind слоя) ---------------------------
 
