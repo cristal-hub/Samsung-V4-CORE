@@ -12,6 +12,24 @@ Reliability Engineer
 production-изменений.
 **Дата:** 2026-12-08.
 
+**Ревизия CORRECTION G (2026-12-08; базовый commit Correction G —
+`8e81680e27e97fd86f5beab3cd3052017a3d9bfc` = загрузка поставки FINAL
+AUDIT владельцем; поставка загружена бит-в-бит — SHA-256 всех 5 файлов
+совпадают):** устранена несогласованность подсчёта изменённых файлов —
+§3 (примечание) и §13 п.1 приведены к фактическому diff поставки FINAL
+AUDIT относительно её базового коммита `8eb63cd…`: **4 modified +
+1 added** (в исходной редакции указывался промежуточный счёт
+«3 modified + 1 untracked» из `git status --porcelain` во время работы,
+до пересчёта манифеста). По итогам сквозной проверки арифметики
+отчёта исправлены также: §2 — колонка «Строк» приведена к фактическим
+значениям `wc -l` (в исходной редакции значения содержали ошибки
+транскрипции) и §6 — счётчики упоминаний кодов B-31/32/33/36/37
+приведены к фактическим значениям `grep -c` (строки) и `grep -o`
+(вхождения). Архитектура НЕ менялась; RECOVERY_PROTOCOL.md и остальные
+документы Stage 0 НЕ менялись; production-код и тесты НЕ менялись;
+исторические changelog НЕ менялись; корневой манифест репозитория НЕ
+менялся. Статус поставки Correction G: **READY FOR OWNER RE-AUDIT**.
+
 **Режим проекта (сохраняется дословно):** READ ONLY DATA / RESEARCH
 ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY /
 NO BROKER EXECUTION / NO AUTOMATIC EXECUTION ACTIVATION.
@@ -49,20 +67,29 @@ NO BROKER EXECUTION / NO AUTOMATIC EXECUTION ACTIVATION.
 
 | # | Документ | Строк | Результат |
 |---|---|---|---|
-| 1 | STORAGE_DESIGN.md | 1229 | согласован |
-| 2 | CRASH_CONSISTENCY_MATRIX.md | 1372 | согласован |
-| 3 | FAILURE_AND_CORRUPTION_MATRIX.md | 325 | согласован (авторитетный словарь кодов) |
-| 4 | RECOVERY_STATE_MACHINE.md | 346 | согласован |
-| 5 | RECOVERY_PROTOCOL.md | 586 → 617 | **дефект FA-1 — исправлен** |
-| 6 | JOURNAL_OWNERSHIP_AND_DATA_MODEL.md | 621 | согласован (таблица D-C DC-1…DC-16) |
-| 7 | SNAPSHOT_AND_REPLAY_DESIGN.md | 186 | согласован |
-| 8 | SCHEMA_VERSIONING_AND_MIGRATION.md | 215 | согласован |
-| 9 | SECURITY_AND_SAFETY_BOUNDARIES.md | 225 | согласован |
-| 10 | H7_6_ARCHITECTURE_OVERVIEW.md | 463 → 467 | карта changelog-разделов обновлена (FA-2) |
-| 11 | OPEN_DECISIONS_AND_RISKS.md | 374 | согласован (R-H76-15 rev. E корректен) |
-| 12 | IMPLEMENTATION_ROADMAP.md | 434 | согласован (R6-словарь B-31…B-37 корректен) |
-| 13 | ARCHITECTURE_AUDIT_REPORT.md | 1411 → 1498 | changelog §0.5 добавлен; §0–§0.4 и §14–§15 проверены |
-| 14 | SHA256_MANIFEST.txt | 110 | пересчитан (поставка FINAL AUDIT) |
+| 1 | STORAGE_DESIGN.md | 1228 | согласован |
+| 2 | CRASH_CONSISTENCY_MATRIX.md | 1371 | согласован |
+| 3 | FAILURE_AND_CORRUPTION_MATRIX.md | 324 | согласован (авторитетный словарь кодов) |
+| 4 | RECOVERY_STATE_MACHINE.md | 345 | согласован |
+| 5 | RECOVERY_PROTOCOL.md | 586 → 610 | **дефект FA-1 — исправлен** |
+| 6 | JOURNAL_OWNERSHIP_AND_DATA_MODEL.md | 620 | согласован (таблица D-C DC-1…DC-16) |
+| 7 | SNAPSHOT_AND_REPLAY_DESIGN.md | 185 | согласован |
+| 8 | SCHEMA_VERSIONING_AND_MIGRATION.md | 214 | согласован |
+| 9 | SECURITY_AND_SAFETY_BOUNDARIES.md | 224 | согласован |
+| 10 | H7_6_ARCHITECTURE_OVERVIEW.md | 463 → 469 | карта changelog-разделов обновлена (FA-2) |
+| 11 | OPEN_DECISIONS_AND_RISKS.md | 373 | согласован (R-H76-15 rev. E корректен) |
+| 12 | IMPLEMENTATION_ROADMAP.md | 433 | согласован (R6-словарь B-31…B-37 корректен) |
+| 13 | ARCHITECTURE_AUDIT_REPORT.md | 1411 → 1536 | changelog §0.5 добавлен; §0–§0.4 и §14–§15 проверены |
+| 14 | SHA256_MANIFEST.txt | 109 → 117 | пересчитан (поставка FINAL AUDIT) |
+
+Колонка «Строк»: для документов 1–4, 6–9, 11, 12 — фактическое
+`wc -l` на базовом коммите аудита `8eb63cd…` (документы не менялись,
+значения актуальны и на базовом коммите Correction G `8e81680e…`);
+для документов 5, 10, 13, 14 — строки входного состояния → строки
+после поставки FINAL AUDIT. Correction G: в исходной редакции отчёта
+значения этой колонки содержали ошибки транскрипции (+1 для
+неизменённых документов и неверные итоговые значения для изменённых);
+все значения выверены фактическим `wc -l`.
 
 Дополнительно (контекст, без правок): шапки/статусные строки всех
 документов; корневой `SHA256_MANIFEST.txt` репозитория — НЕ читался как
@@ -84,8 +111,14 @@ NO BROKER EXECUTION / NO AUTOMATIC EXECUTION ACTIVATION.
 | `H7_6_STAGE_0_FINAL_AUDIT_REPORT.md` | НОВЫЙ файл (настоящий отчёт) | см. манифест |
 
 Ровно 4 изменённых файла + 1 новый; ни один файл вне каталога пакета не
-изменён (проверено `git status --porcelain`: 3 modified + 1 untracked,
-все внутри пакета; `git diff --name-only | grep -v …PERSISTENCE` = 0).
+изменён (фактический diff относительно базового коммита `8eb63cd…`:
+**4 modified** — `RECOVERY_PROTOCOL.md`, `ARCHITECTURE_AUDIT_REPORT.md`,
+`H7_6_ARCHITECTURE_OVERVIEW.md`, `SHA256_MANIFEST.txt` — и **1 added** —
+`H7_6_STAGE_0_FINAL_AUDIT_REPORT.md`; все внутри пакета;
+`git diff --name-only | grep -v …PERSISTENCE` = 0. Correction G: в
+исходной редакции здесь был указан промежуточный счёт
+«3 modified + 1 untracked» из `git status --porcelain` во время работы,
+до пересчёта манифеста).
 
 ## 4. Найденные противоречия
 
@@ -156,12 +189,20 @@ Correction E — подтверждены аудитом):
 | H76-B-36 WITNESS_DOMAIN_INDEPENDENCE_UNPROVEN | независимость доменов отказа не подтверждена | конфигурация режима F (гейт H76-C-16) |
 | H76-B-37 STORAGE_DOMAIN_UNAVAILABLE | домен отказа недоступен ЦЕЛИКОМ | основной ИЛИ witness (disaster-серия X1-X12) |
 
-**Проверены ВСЕ 270 упоминаний этих кодов по пакету** (grep-срез по
-каждому коду с контекстом; 259 упоминаний в 12 .md-документах + 11 в
-манифесте). Результаты:
+**Проверены ВСЕ упоминания этих кодов по пакету** (grep-срез по
+каждому коду с контекстом). Счётчики пересчитаны Correction G —
+`grep -c` (строки с упоминаниями) и `grep -o` (вхождения) — для
+состояния поставки FINAL AUDIT: **371 строка с упоминаниями / 456
+вхождений** = 365 строк / 449 вхождений в 12 .md-документах + 6 строк /
+7 вхождений в манифесте. Correction G: в исходной редакции стояли
+неверные числа «270 упоминаний = 259 в документах + 11 в манифесте»,
+не соответствовавшие ни строкам, ни вхождениям; метрика в буллетах
+ниже — строки с упоминаниями. Результаты:
 
-* **RECOVERY_PROTOCOL.md (12 упоминаний)** — все проверены по
-  контексту: 2 дефектных исправлены (§0 п.6, §2 п.7); 10 корректных
+* **RECOVERY_PROTOCOL.md (12 строк с упоминаниями на момент аудита —
+  до FA-1; 25 строк / 29 вхождений после FA-1)** — все проверены по
+  контексту: 2 дефектные строки исправлены (§0 п.6, §2 п.7); 10
+  корректных строк
   СОХРАНЕНЫ, включая обязательное по ТЗ §6.3 корректное упоминание
   B-31 строгого режима N (§9, сценарий 13-б), B-36/B-37 гейта H76-C-16
   (§1, §2 п.1), B-32 (§2 п.5, Case C/DC-3), B-37/B-33 Case F (§2 п.7),
@@ -305,10 +346,16 @@ Correction E — подтверждены аудитом):
 
 ## 13. Проверка отсутствия production changes (класс K, версия)
 
-* `git status --porcelain` на базовом коммите: 3 modified + 1 untracked
-  — все внутри `SAMSUNG_V4_STAGE_H7_6_PERSISTENCE/`; 0 файлов вне
+* Фактический diff относительно базового коммита `8eb63cd…`:
+  **4 modified + 1 added** — modified: `RECOVERY_PROTOCOL.md`,
+  `ARCHITECTURE_AUDIT_REPORT.md`, `H7_6_ARCHITECTURE_OVERVIEW.md`,
+  `SHA256_MANIFEST.txt`; added: `H7_6_STAGE_0_FINAL_AUDIT_REPORT.md` —
+  все внутри `SAMSUNG_V4_STAGE_H7_6_PERSISTENCE/`; 0 файлов вне
   каталога пакета; среди изменённых НЕТ `.py`, тестов, API, словарей,
-  конфигураций.
+  конфигураций. (Correction G: в исходной редакции указывался
+  промежуточный счёт «3 modified + 1 untracked» из
+  `git status --porcelain` во время работы — до пересчёта манифеста;
+  приведено к фактическому diff поставки FINAL AUDIT.)
 * Python-код не читался как объект изменения и не изменялся: пакеты
   `audit_ledger/`, `virtual_execution/`, `virtual_position/`,
   `execution_audit_glue/` и все существующие тесты — бит-в-бит базовому
