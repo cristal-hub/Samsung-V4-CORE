@@ -1,10 +1,12 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION A
 # SCHEMA_VERSIONING_AND_MIGRATION.md — ВЕРСИОНИРОВАНИЕ ФОРМАТА
 # ХРАНИЛИЩА И ПРАВИЛА МИГРАЦИЙ
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction A — фазовые поля формата)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design (документ 7 из 14)
-**Базовый commit:** `709343c83c2d15b8b32f6d68782ddbf61826cffb` (main)
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION A**
+(документ 7 из 14)
+**Базовый commit:** `0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46` (main)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 **Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
@@ -15,32 +17,45 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 
 | Поле | Где | Начало | Что определяет |
 |---|---|---|---|
-| `storage_schema_version` | `storage_format.json` | 1 | раскладка каталогов, набор журналов, порядок сброса |
-| `segment_schema_version` | каждый сегмент | 1 | форма огибающей сегмента (поля §3.2 STORAGE_DESIGN), определение `segment_digest`/`prev_segment_digest` |
-| `meta_schema_version` | metadata-документ | 1 | форма metadata (JOURNAL_OWNERSHIP §5) |
+| `storage_schema_version` | `storage_format.json` | 1 | раскладка каталогов, набор журналов, фазовая модель сброса (`flush_phases`) |
+| `segment_schema_version` | каждый сегмент | 1 | форма огибающей сегмента (поля §3.2 STORAGE_DESIGN, включая `flush_phase` — Correction A), определение `segment_digest`/`prev_segment_digest` |
+| `meta_schema_version` | metadata-документ | 1 | форма metadata-ack (JOURNAL_OWNERSHIP §5, включая `prev_metadata_sha256`, `segments_by_phase` — Correction D/A) |
 | `snapshot_schema_version` | снимок VPM | 1 | форма снимка (SNAPSHOT §2.2) |
 
 Версии — целые, монотонные. Внутри одной версии формат НЕ меняется
 никогда; любое изменение — новая версия. Версии записей журналов НЕ
 вводятся: verbatim-записи принадлежат слоям-владельцам, их форма
 определяется принятыми контрактами (H7.4/H7.5/H7.3.1), а не хранилищем.
+Фазовая классификация записей EJ (prefix/suffix) — выводится из
+СОДЕРЖИМОГО (payload), НЕ является новым полем записей и НЕ меняет их
+форму (Correction A).
+
+**Примечание Correction A:** документы Stage 0 (committed `709343c` /
+`0d29299f`) использовали `flush_order` (STORAGE_DESIGN §3.4 Stage 0) —
+линейный порядок журналов. Ревизия вводит `flush_phases` (фазовую
+модель) и `flush_phase` в сегментах. Поскольку Stage 0 был ТОЛЬКО
+проектом (реализация не начиналась), это изменение формата
+ЗАФИКСИРОВАНО в ревизии как базовое определение версии 1 Correction A;
+исходная формулировка сохранена в поставке Stage 0 (история — git
+baseline `709343c`/`0d29299f`) и в CHANGELOG
+(ARCHITECTURE_AUDIT_REPORT §0, CA-1).
 
 ## 2. ОБНАРУЖЕНИЕ НЕИЗВЕСТНОЙ ВЕРСИИ
 
 При загрузке:
 
 1. `version > SUPPORTED_STORAGE_SCHEMA_VERSION` текущего кода →
-   RECOVERY_BLOCKED, причина `SCHEMA_VERSION_UNSUPPORTED`
-   (отказ от восстановления при неподдерживаемой версии — ТЗ §4.6);
+   RECOVERY_BLOCKED, причина `SCHEMA_VERSION_UNSUPPORTED`;
    никакой «best-effort» интерпретации неизвестных форматов;
 2. `version` не целое/отрицательное/нулевое → BLOCKED
    (STORAGE_FORMAT_INVALID);
 3. смешение версий сегментов одного журнала допускается ТОЛЬКО если
-   каждая в `SUPPORTED_INPUT_VERSIONS` (§4); иначе BLOCKED
-   (SCHEMA_VERSION_UNSUPPORTED);
+   каждая в `SUPPORTED_INPUT_VERSIONS` (§4); иначе BLOCKED;
 4. версия metadata НИЖЕ версии сегментов в пределах одного
-   flush_generation → BLOCKED (SCHEMA_VERSION_CONFLICT) — свидетельство
-   ручной сборки/повреждения.
+   flush_generation → BLOCKED (SCHEMA_VERSION_CONFLICT);
+5. **(Correction A)** сегмент с `flush_phase` вне закрытого словаря
+   {EJ_PREFIX, PJ, EJ_SUFFIX, AJ} или несогласованной с journal_id →
+   BLOCKED (SEGMENT_STRUCTURAL_INVALID).
 
 Проверка выполняется РАНЬШЕ любых содержательных проверок
 (FORMAT_VALIDATION предшествует INTEGRITY_VALIDATION).
@@ -52,11 +67,15 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
   читает {1, 2}); чтение более старой версии, не входящей в список,
   — BLOCKED, а не «чтение с оговорками».
 * Старые версии читаются БЕЗ конвертации: verbatim-записи инжектируются
-  как есть; storage-поля (штампы, segment_digest) пересчитываются по
-  правилам ТЕХ версий, к которым сегмент относится (определение
-  segment_digest зафиксировано per segment_schema_version).
-* Понижение версии хранилища (запись в более старый формат) ЗАПРЕЩЕНО:
-  понизить версию нельзя, можно только читать старую и писать новую.
+  как есть; storage-поля пересчитываются по правилам ТЕХ версий, к
+  которым сегмент относится (определение segment_digest зафиксировано
+  per segment_schema_version).
+* Понижение версии хранилища (запись в более старый формат) ЗАПРЕЩЕНО.
+* **(Correction A)** если когда-либо будет ратифицирована линейная
+  форма `flush_order` Stage 0 как отдельная версия — она обязана
+  читаться через ЯВНО объявленный список входных версий; смешение
+  фазовой и линейной моделей в одном хранилище → BLOCKED
+  (SCHEMA_VERSION_CONFLICT).
 
 ## 4. ПРАВИЛА МИГРАЦИЙ (ТЗ §4.6)
 
@@ -67,24 +86,17 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 2. **Связь поколений.** Metadata новой версии содержит
    `supersedes_storage_schema_version` (и список унаследованных
    сегментных диапазонов) — явная цепочка преемственности; молчаливая
-   смена формата без связи → обнаруживается как
-   SCHEMA_VERSION_CONFLICT.
-3. **Запрет молчаливого изменения исторических записей** (ТЗ §4.6):
+   смена формата без связи → SCHEMA_VERSION_CONFLICT.
+3. **Запрет молчаливого изменения исторических записей**:
    * записи журналов при миграции НЕ изменяются, НЕ дополняются,
      НЕ пересчитываются (в т.ч. `record_sha256`);
-   * даже если новая версия хранилища «удобнее» хранить иначе —
-     verbatim остаётся verbatim;
-   * пересортировка записей при миграции запрещена (скрытие ошибок
-     порядка).
+   * verbatim остаётся verbatim; пересортировка записей при миграции
+     запрещена.
 4. **Миграции НЕ меняют принятые identity/digest формулы** (ТЗ §4.6):
    формулы принадлежат слоям-владельцам (six-field EJ/PJ;
    journal_record_identity_payload AJ; P-ID AuditLedger; order/fill/
-   transition-формулы H7.5/H7.3.1) и вне юрисдикции H7.6. Если
-   владелец когда-либо ратифицирует новую identity-формулу источника,
-   это отдельная стадия с НОВЫМ журналом/chain (прецедент:
-   genesis-разделение v1/v2 политик — «метка v2 ⇒ РАЗНЫЙ genesis ⇒
-   механическая невозможность смешения»), а не миграция существующих
-   записей.
+   transition-формулы H7.5/H7.3.1, включая синтетический
+   `reset_clearing_decision_key` — Correction B) и вне юрисдикции H7.6.
 5. **Отказ при неподдерживаемой версии** — см. §2 (fail-closed).
 6. Миграция выполняется владельческой командой в CP с полной
    верификацией источника ДО и результата ПОСЛЕ; авто-миграций при
@@ -101,13 +113,15 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 | смесь несовместимых версий в одном журнале | RECOVERY_BLOCKED (SCHEMA_VERSION_CONFLICT) |
 | storage_format.json версии выше | RECOVERY_BLOCKED (SCHEMA_VERSION_UNSUPPORTED) |
 | поле версии отсутствует/повреждено | RECOVERY_BLOCKED (STORAGE_FORMAT_INVALID) |
+| `flush_phase` неизвестен/несогласован (Correction A) | RECOVERY_BLOCKED (SEGMENT_STRUCTURAL_INVALID) |
 
 ## 6. ЭВОЛЮЦИЯ ФОРМАТА — ОЖИДАЕМЫЕ СЦЕНАРИИ (ПРОЕКТНЫЕ)
 
 | Сценарий | Версионное следствие |
 |---|---|
-| добавление опционального поля metadata (напр., новые якоря) | minor-добавление ВНУТРИ версии запрещено; правильный путь — новая meta_schema_version с игнорируемым-не-обязательным полем для старого читателя... — в v1 принято СТРОГОЕ правило: любое изменение формы = новая версия (никаких «опциональных расширений» без смены версии — исключает неоднозначности чтения) |
-| добавление нового durable-журнала (напр., upstream) | новая storage_schema_version + журнал добавляется в journal_ids/flush_order; старые сегменты не трогаются |
+| добавление опционального поля metadata | в v1 принято СТРОГОЕ правило: любое изменение формы = новая версия (никаких «опциональных расширений» без смены версии) |
+| добавление нового durable-журнала (напр., upstream) | новая storage_schema_version + журнал добавляется в journal_ids/flush_phases; старые сегменты не трогаются |
+| **(Correction A)** добавление новой фазы (напр., класс-сегменты EJ) | новая segment_schema_version + storage_schema_version; старые сегменты остаются verbatim; фазовая принадлежность существующих записей перепроверяется по содержимому |
 | изменение определения segment_digest (крайне нежелательно) | новая segment_schema_version; old segment_digest остаётся валидным для своих сегментов |
 | смена корня/раскладки | новая storage_schema_version; физический перенос — владельческая операция с верификацией |
 

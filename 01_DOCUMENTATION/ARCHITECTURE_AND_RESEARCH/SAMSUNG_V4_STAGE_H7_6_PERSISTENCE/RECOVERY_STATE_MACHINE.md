@@ -1,16 +1,19 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION A
 # RECOVERY_STATE_MACHINE.md — МАШИНА СОСТОЯНИЙ ВОССТАНОВЛЕНИЯ
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction A/D — подтверждённая граница на
+#  шаге discovery; Correction C — гейты H76-C-5a/5b/5c)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design (документ 9 из 14)
-**Базовый commit:** `709343c83c2d15b8b32f6d68782ddbf61826cffb` (main)
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION A**
+(документ 9 из 14)
+**Базовый commit:** `0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46` (main)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 **Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
 
 ---
 
-## 1. НАБОР СОСТОЯНИЙ (ТЗ §6 — минимум 10, закрытый)
+## 1. НАБОР СОСТОЯНИЙ (минимум 10, закрытый — сохранён)
 
 ```
 STARTUP
@@ -25,7 +28,7 @@ RECOVERY_COMPLETE
 RECOVERY_BLOCKED
 ```
 
-Граф легальных переходов:
+Граф легальных переходов (сохранён):
 
 ```
 STARTUP → STORAGE_DISCOVERY → FORMAT_VALIDATION → INTEGRITY_VALIDATION
@@ -34,183 +37,174 @@ STARTUP → STORAGE_DISCOVERY → FORMAT_VALIDATION → INTEGRITY_VALIDATION
         → RECOVERY_COMPLETE
  Любое состояние (кроме STARTUP/RECOVERY_COMPLETE) → RECOVERY_BLOCKED
  RECOVERY_BLOCKED → (только владелец) → STARTUP  [новая попытка с нуля]
- RECOVERY_BLOCKED → RECOVERY_COMPLETE  — ЗАПРЕЩЁН (ТЗ §6)
+ RECOVERY_BLOCKED → RECOVERY_COMPLETE  — ЗАПРЕЩЁН
 ```
 
 Bootstrap-ветка (пустое хранилище, первый запуск):
 STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
-(семантика RECOVERED_EMPTY; создание артефактов — только по
-владельческой команде инициализации, не по recovery-пути).
+(семантика RECOVERED_EMPTY).
 
 ## 2. ТАБЛИЦА СОСТОЯНИЙ
 
-Каждое состояние специфицирует: входные условия; допустимые действия;
-успешный переход; возможные ошибки (причины H76-B-* по
-FAILURE_AND_CORRUPTION_MATRIX); запрещённые переходы.
-
-### 2.1 STARTUP
+### 2.1 STARTUP (сохранено)
 
 * **Входные условия:** владелец предоставил: путь хранилища; значения
   конфигураций (ExecutionConfig, PositionOperationPolicy,
   AuditOperationPolicy ap_v2_execution, run identity); явное намерение
   «восстановить из хранилища» или «bootstrap пустого хранилища».
 * **Допустимые действия:** валидация аргументов владельца; ЗАПРЕЩЕНО
-  касаться хранилища; ЗАПРЕЩЕНО читать окружение/сеть; ЗАПРЕЩЕНО
-  включать `execution_enabled`.
+  касаться хранилища; читать окружение/сеть; включать
+  `execution_enabled`.
 * **Успешный переход:** STORAGE_DISCOVERY.
-* **Ошибки:** аргументы владельца дефектны → завершение с
-  диагностикой (не RECOVERY_BLOCKED — до входа в протокол);
-  протокол не начинается.
+* **Ошибки:** дефектные аргументы → завершение с диагностикой (до
+  входа в протокол).
 * **Запрещённые переходы:** прямой переход в RECOVERY_COMPLETE (мимо
-  верификации); RECOVERY_BLOCKED (нет инцидентов до discovery).
+  верификации); RECOVERY_BLOCKED.
 
-### 2.2 STORAGE_DISCOVERY
+### 2.2 STORAGE_DISCOVERY (rev. Correction D)
 
 * **Входные условия:** состояние STARTUP пройдено; путь хранилища
   известен.
 * **Допустимые действия:** чтение каталога; обнаружение
   `storage_format.json`, сегментов, metadata, снимков, orphan `.tmp`;
-  вычисление перечня поколений; построение отчёта discovery.
-  Создание/удаление/переименование файлов ЗАПРЕЩЕНО.
-* **Успешный переход:** FORMAT_VALIDATION (непустое хранилище) либо
-  RECOVERY_COMPLETE (пустое bootstrap-хранилище: нет ни формата, ни
-  сегментов; артефакты создаст владельческий init, не recovery).
-* **Ошибки:** H76-B-01 (корень), H76-B-02 (формат отсутствует при
-  сегментах), H76-B-06/H76-B-29 (пропуски/немонотонность поколений)
-  → RECOVERY_BLOCKED.
+  **определение ПОДТВЕРЖДЁННОЙ ГРАНИЦЫ по закрытой таблице
+  JOURNAL_OWNERSHIP §5.3 (D-1…D-8): последняя ЦЕЛАЯ metadata;
+  fallback — только подслучай D-1; порядок — только по
+  flush_generation/prev-цепочке из содержимого**; построение отчёта
+  discovery (включая перечень orphan-хвоста). Создание/удаление/
+  переименование файлов ЗАПРЕЩЕНО.
+* **Успешный переход:** FORMAT_VALIDATION (непустое хранилище с
+  определённой границей) либо RECOVERY_COMPLETE (bootstrap-пусто).
+* **Ошибки:** H76-B-01/02/06/07/16/17/29 → RECOVERY_BLOCKED (включая
+  ревизированные подслучаи metadata — Correction D).
 * **Запрещённые переходы:** минование FORMAT_VALIDATION для непустого
-  хранилища; любой переход в RECOVERY_COMPLETE при непустом хранилище.
+  хранилища; любой переход в RECOVERY_COMPLETE при непустом
+  хранилище; загрузка orphan-сегментов.
 
-### 2.3 FORMAT_VALIDATION
+### 2.3 FORMAT_VALIDATION (rev. Correction A)
 
-* **Входные условия:** inventory discovery получен.
+* **Входные условия:** inventory discovery получен; граница определена.
 * **Допустимые действия:** проверка версий (всех четырёх типов),
-  соответствие journal_id каталогам, поддержка
+  соответствие journal_id каталогам, `flush_phase` ∈ {EJ_PREFIX, PJ,
+  EJ_SUFFIX, AJ} и согласованность с journal_id, поддержка
   SUPPORTED_INPUT_VERSIONS. Содержимое записей НЕ читается (кроме
-  полей версии).
+  полей версии/фазы).
 * **Успешный переход:** INTEGRITY_VALIDATION.
-* **Ошибки:** H76-B-03/H76-B-04/H76-B-05 → RECOVERY_BLOCKED.
+* **Ошибки:** H76-B-03/04/05/09 → RECOVERY_BLOCKED.
 * **Запрещённые переходы:** в RECOVERY_COMPLETE; в
   JOURNAL_RECONSTRUCTION мимо INTEGRITY_VALIDATION.
 
-### 2.4 INTEGRITY_VALIDATION
+### 2.4 INTEGRITY_VALIDATION (rev. Correction A/D)
 
 * **Входные условия:** версии признаны поддерживаемыми.
-* **Допустимые действия:** verify_document_stamp каждого сегмента и
-  metadata; parse; структурные проверки; перерасчёт record_sha256
-  КАЖДОЙ записи по формуле СВОЕГО слоя; перерасчёт segment_digest;
-  сегментная цепочка prev_segment_digest; сквозная непрерывность
-  record_index; сквозной digest журнала; сравнение с якорями
-  metadata (при наличии). Чисто вычислительные проверки; мутаций нет.
+* **Допустимые действия:** verify_document_stamp каждого
+  ПОДТВЕРЖДЁННОГО сегмента и metadata; parse; структурные проверки;
+  **фазовая перепроверка записей EJ (fill_applied ⇔ EJ_SUFFIX —
+  Correction A)**; перерасчёт record_sha256 КАЖДОЙ записи; перерасчёт
+  segment_digest; сегментные цепочки prev_segment_digest; сквозная
+  непрерывность record_index при конкатенации фаз; сквозные digest'ы;
+  **полная верификация целой metadata-истории от GENESIS
+  (Correction D)**; сравнение с якорями metadata. Чисто вычислительные
+  проверки; мутаций нет.
 * **Успешный переход:** JOURNAL_RECONSTRUCTION.
-* **Ошибки:** H76-B-08…H76-B-18 → RECOVERY_BLOCKED.
+* **Ошибки:** H76-B-08…H76-B-18, H76-B-22 → RECOVERY_BLOCKED.
 * **Запрещённые переходы:** «продолжить с повреждённой части»;
   RECOVERY_COMPLETE.
 
-### 2.5 JOURNAL_RECONSTRUCTION
+### 2.5 JOURNAL_RECONSTRUCTION (сохранено; уточнение Correction A/D)
 
-* **Входные условия:** все сегменты валидны; якоря сошлись.
-* **Допустимые действия:** инжекция verbatim-записей в созданные
-  пустыми EJ/PJ/AJ через ратифицируемый restore API (OD-H76-1);
-  пост-инжекционные публичные проверки (verify_continuity,
-  verify_digest); создание композиции H7.5 владельцем; проверка
-  execution_config_sha256 якоря; публичный `engine.recover()`.
+* **Входные условия:** все ПОДТВЕРЖДЁННЫЕ сегменты валидны; якоря
+  сошлись.
+* **Допустимые действия:** инжекция verbatim-записей (ТОЛЬКО
+  подтверждённой границы) в созданные пустыми EJ/PJ/AJ через
+  ратифицируемый restore API (OD-H76-1); пост-инжекционные публичные
+  проверки (verify_continuity, verify_digest); создание композиции
+  H7.5 владельцем; проверка execution_config_sha256 якоря; публичный
+  `engine.recover()` (исполнительное состояние — РОВНО из EJ).
 * **Успешный переход:** POSITION_RECONSTRUCTION (при
   `engine.recovery_status ∈ {RECOVERED, RECOVERED_EMPTY}`).
-* **Ошибки:** H76-B-10/H76-B-11 (повторные, при отказе restore),
-  H76-B-19 (CONFIG_IDENTITY_MISMATCH), H76-B-26 (ENGINE_RECOVERY_
-  FAILED) → RECOVERY_BLOCKED.
-* **Запрещённые переходы:** инжекция мимо restore API (приватные
-  поля); частичная инжекция с «продолжением»; POSITION_RECONSTRUCTION
-  при UNRECOVERED движка.
+* **Ошибки:** H76-B-10/11 (повторные), H76-B-19, H76-B-26 →
+  RECOVERY_BLOCKED.
+* **Запрещённые переходы:** инжекция мимо restore API; частичная
+  инжекция с «продолжением»; загрузка orphan'ов;
+  POSITION_RECONSTRUCTION при UNRECOVERED движка.
 
-### 2.6 POSITION_RECONSTRUCTION
+### 2.6 POSITION_RECONSTRUCTION (сохранено)
 
 * **Входные условия:** EJ/PJ/AJ восстановлены; движок RECOVERED.
-* **Допустимые действия:** re-registration slot identities из
-  metadata (ратифицируемый публичный метод, OD-H76-2); публичный
-  `vpm.recover()`; сверка resume-якорей metadata (эпохи, оба водяных
-  знака, reset anchors); опциональная сверка снимка VPM (H76-C-8).
+* **Допустимые действия:** re-registration slot identities из metadata
+  (OD-H76-2); публичный `vpm.recover()` (позиционное состояние — РОВНО
+  из PJ); сверка resume-якорей metadata (эпохи, оба водяных знака,
+  reset anchors); опциональная сверка снимка VPM (H76-C-8).
 * **Успешный переход:** AUDIT_RECONSTRUCTION
   (`vpm.recovery_status ∈ {RECOVERED, RECOVERED_EMPTY}`).
-* **Ошибки:** H76-B-20, H76-B-18, H76-B-25, H76-B-28 →
-  RECOVERY_BLOCKED.
-* **Запрещённые переходы:** приватные мутации VPM; «приравнивание»
-  applied←confirmed (R11-запрет наследуется); продолжение при
-  UNRECOVERED.
+* **Ошибки:** H76-B-18/20/25/28 → RECOVERY_BLOCKED.
+* **Запрещённые переходы:** приватные мутации VPM; приравнивание
+  applied←confirmed (R11); восстановление позиционного состояния по
+  EJ; продолжение при UNRECOVERED.
 
-### 2.7 AUDIT_RECONSTRUCTION
+### 2.7 AUDIT_RECONSTRUCTION (сохранено)
 
 * **Входные условия:** VPM RECOVERED.
 * **Допустимые действия:** создание AuditLedger владельцем с
-  ап_v2_execution и run_identity; якорные сверки
-  audit_config_sha256/run_spec_sha256; публичный `ledger.recover()`
-  (chain от genesis, реестры); `verify_chain()` → VERIFIED.
+  ap_v2_execution и run_identity; якорные сверки; публичный
+  `ledger.recover()`; `verify_chain()` → VERIFIED.
 * **Успешный переход:** CROSS_LAYER_VERIFICATION.
-* **Ошибки:** H76-B-19, H76-B-23 → RECOVERY_BLOCKED.
+* **Ошибки:** H76-B-19/23 → RECOVERY_BLOCKED.
 * **Запрещённые переходы:** пересборка chain мимо recover();
   продолжение при UNRECOVERED/BROKEN.
 
-### 2.8 CROSS_LAYER_VERIFICATION
+### 2.8 CROSS_LAYER_VERIFICATION (rev. Correction B/C)
 
 * **Входные условия:** все три слоя восстановлены независимо.
-* **Допустимые действия:** создание НОВОГО glue-координатора
-  (READY, watermark −1) над восстановленными EJ/Ledger; публичный
-  `deliver()` (полный replay + reconcile → РОВНО RECONCILED);
-  гейт H76-C-5 (EJ↔PJ якорная связность); при непустых
-  `incomplete_fills()` — владельческая `open_recovery_session()` +
-  `run()` (E1–E6, K2a/ED-29/ED-30/ED-31 без изменений); сводный
-  публичный отчёт восстановления; (опционально) создание нового
-  снимка/checkpoint в CP.
-* **Успешный переход:** RECOVERY_COMPLETE (условия §9
-  RECOVERY_PROTOCOL).
-* **Ошибки:** H76-B-21/H76-B-22 (якорная связность), H76-B-24
-  (RECONCILE_NOT_RECONCILED), H76-B-27 (RECOVERY_SESSION_FAILED) →
-  RECOVERY_BLOCKED. Отдельно: rids с Outcome 3 остаются
-  заблокированными — это НЕ провал гейта (честный исход), фиксируется
-  в отчёте.
+* **Допустимые действия:** создание НОВОГО glue-координатора (READY,
+  watermark −1) над восстановленными EJ/Ledger; публичный `deliver()`
+  (полный replay + reconcile → РОВНО RECONCILED); **ДВУСТОРОННЯЯ
+  классифицированная сверка EJ↔PJ в обе стороны по таблицам
+  RECOVERY_PROTOCOL §8.1/8.2 (гейты H76-C-5a FILL-класс / H76-C-5b
+  RESET-класс / H76-C-5c диагностический класс — Correction C)**;
+  **RESET-классификация по матрице RECOVERY_PROTOCOL §9
+  (Correction B)**; при непустых `incomplete_fills()` — владельческая
+  `open_recovery_session()` + `run()` (E1–E6, K2a/ED-29/ED-30/ED-31
+  без изменений); сводный публичный отчёт восстановления;
+  (опционально) создание нового снимка/checkpoint в CP.
+* **Успешный переход:** RECOVERY_COMPLETE (условия RECOVERY_PROTOCOL
+  §11 — включая требование успешной ДВУСТОРОННЕЙ проверки EJ/PJ и
+  проверки Audit Ledger).
+* **Ошибки:** H76-B-21/22/24/27 → RECOVERY_BLOCKED. Отдельно: rids с
+  Outcome 3 остаются заблокированными — НЕ провал гейта (честный
+  исход), фиксируется в отчёте.
 * **Запрещённые переходы:** обработка НОВЫХ событий до COMPLETE;
-  автоповтор deliver/session после отказа; RECOVERY_COMPLETE при
-  провале любого гейта.
+  автоповтор deliver/session после отказа; односторонняя сверка EJ↔PJ
+  (Correction C); RECOVERY_COMPLETE при провале любого гейта; связывание
+  синтетического RESET-ключа с fill_created.
 
-### 2.9 RECOVERY_COMPLETE
+### 2.9 RECOVERY_COMPLETE (сохранено)
 
 * **Входные условия:** все гейты зелёные; отчёт восстановления
   сформирован.
 * **Допустимые действия:** все публичные верификационные API;
   владельческий flush-цикл (в CP); владельческое продолжение работы
-  через СУЩЕСТВУЮЩИЕ механизмы (run()/deliver() владельцем);
-  создание снимков/checkpoint.
-* **Ошибки:** обычная эксплуатационная обработка принятых слоёв
-  (QUARANTINED glue и т.п.) — вне машины восстановления.
+  через СУЩЕСТВУЮЩИЕ механизмы; создание снимков/checkpoint.
+* **Ошибки:** эксплуатационная обработка принятых слоёв — вне машины
+  восстановления.
 * **Запрещённые переходы:** автоматическая активация исполнения;
-  автоматическая подача событий; переход в RECOVERY_BLOCKED задним
-  числом (инциденты после COMPLETE — эксплуатационные, обрабатываются
-  принятыми механизмами).
-* **Особое условие продолжения (гейт RESUME):** подача нового потока
-  событий восстановленным инстансам требует продолжения эпох
-  (next_expected_epoch из resume-якорей; первые события должны нести
-  РОВНО эти эпохи; иначе принятые слои отклонят — EPOCH_MISMATCH —
-  и glue/владелец получат честный отказ). Возможность initialize
-  runtime-инстанса с продолжающей эпохой — НЕСОВМЕСТИМОСТЬ, требующая
-  владельческого решения (OD-H76-3, OPEN_DECISIONS §3): до её
-  ратификации RESUME для продолжающих инстансов честно БЛОКИРУЕТСЯ
-  (EPOCH_CONTINUATION_UNAVAILABLE), при этом верификационные и
-  audit-функции остаются полностью доступными.
+  автоматическая подача событий.
+* **Особое условие продолжения (гейт RESUME):** — как в Stage 0:
+  продолжение эпох требует OD-H76-3; до ратификации RESUME для
+  продолжающих инстансов честно БЛОКИРУЕТСЯ
+  (EPOCH_CONTINUATION_UNAVAILABLE), верификационные и audit-функции
+  полностью доступны.
 
-### 2.10 RECOVERY_BLOCKED
+### 2.10 RECOVERY_BLOCKED (сохранено)
 
 * **Входные условия:** ЛЮБАЯ причина H76-B-* в состояниях 2.2–2.8.
-* **Допустимые действия:** формирование диагностического отчёта
-  (журнал/сегмент/индекс/причина/якоря); владельческий разбор;
+* **Допустимые действия:** диагностический отчёт; владельческий разбор;
   НОВОЕ восстановление с нуля (владелец → STARTUP).
-* **Допустимые действия НЕ существуют:** переход в
-  RECOVERY_COMPLETE — ЗАПРЕЩЁН (ТЗ §6); авто-ретраи; авто-исправления;
-  частичное восстановление «как есть».
-* **Запрещённые переходы:** RECOVERY_COMPLETE; RECOVERY_BLOCKED →
-  любое рабочее состояние.
+* **Переход в RECOVERY_COMPLETE — ЗАПРЕЩЁН**; авто-ретраи;
+  авто-исправления; частичное восстановление «как есть».
 
-## 3. СВОДНАЯ ТАБЛИЦА ПЕРЕХОДОВ
+## 3. СВОДНАЯ ТАБЛИЦА ПЕРЕХОДОВ (сохранена Stage 0)
 
 | Из \ В | DISCOVERY | FORMAT | INTEGRITY | JOURNAL | POSITION | AUDIT | CROSS | COMPLETE | BLOCKED |
 |---|---|---|---|---|---|---|---|---|---|
@@ -224,31 +218,30 @@ FAILURE_AND_CORRUPTION_MATRIX); запрещённые переходы.
 | CROSS | — | — | — | — | — | — | — | ✅ | ✅ |
 | BLOCKED | (владелец→STARTUP) | — | — | — | — | — | — | **ЗАПРЕЩЁН** | — |
 
-\* bootstrap-ветка: пустое хранилище (нет формата, нет сегментов) —
-легальный первый запуск; артефакты создаёт владельческая
-инициализация, не recovery-путь.
+\* bootstrap-ветка: пустое хранилище — легальный первый запуск.
 
-## 4. ГЕЙТЫ H76-C-* (СВОДНЫЙ ПЕРЕЧЕНЬ ДЛЯ CROSS_LAYER_VERIFICATION)
+## 4. ГЕЙТЫ H76-C-* (СВОДНЫЙ ПЕРЕЧЕНЬ — rev. Correction B/C)
 
 | Гейт | Проверка | Провал |
 |---|---|---|
-| H76-C-4b | штампы всех сегментов/metadata | H76-B-08/16 |
-| H76-C-4 | record_sha256 всех записей + continuity (пост-инжекция) | H76-B-11/14 |
-| H76-C-5 | каждый durable PJ state-changing переход имеет EJ fill_created-якорь (decision_sha256, stream_epoch) | H76-B-21 |
+| H76-C-4b | штампы всех подтверждённых сегментов/metadata | H76-B-08/16 |
+| H76-C-4 | record_sha256 всех записей + continuity + фазовая конкатенация (пост-инжекция) | H76-B-11/14 |
+| **H76-C-5a** (Correction C) | FILL-класс: каждый PJ OPENED/CLOSED имеет EJ order_created+fill_created-якорь; каждый EJ fill_applied имеет identity-равный PJ-переход (kind ∈ {OPENED, CLOSED}) и полную сверку 10 полей binding | H76-B-21 |
+| **H76-C-5b** (Correction B/C) | RESET-класс: RESET_CLEARING ↔ reset_cancelled ↔ observation (position_cleared-дискриминатор); синтетический ключ НЕ связывается с fill_created; reset-якоря согласованы; неретроактивность | H76-B-21 |
+| **H76-C-5c** (Correction C) | диагностические PJ kinds/переходы: EJ-свидетельства НЕ требуются; verbatim-целостность общими гейтами | — (ложных отказов нет) |
 | H76-C-6 | glue deliver() → РОВНО RECONCILED | H76-B-24 |
 | H76-C-7 | verify_chain() == VERIFIED | H76-B-23 |
-| H76-C-8 | снимок VPM (если есть) == перерасчёт state_snapshot() | H76-B-28 |
+| H76-C-8 | снимок VPM (если подтверждён metadata-ссылкой) == перерасчёт state_snapshot(); binding == подтверждённой границе | H76-B-28 |
 | H76-C-9 | resume-якоря metadata == восстановленные эпохи/водяные знаки | H76-B-18 |
 | H76-C-10 | engine/vpm/ledger recovery_status; RecoverySession завершён документированными исходами; vpm_recover_calls ∈ {0,1} по ED-30 | H76-B-25/26/27 |
 | H76-C-11 | config identity (execution/position/audit/run) == якорям | H76-B-19 |
-| H76-C-12 | порядок сброса: монотонность flush_generation, AJ-покрытие ≤ EJ, PJ-якоря ≤ EJ | H76-B-22 |
+| H76-C-12 | порядок сброса: монотонность flush_generation, фазовая корректность циклов, AJ-покрытие ≤ EJ, reset_cancelled в prefix ДО PJ | H76-B-22 |
 
-## 5. ИДЕМПОТЕНТНОСТЬ И ПОВТОРНЫЕ ПОПЫТКИ
+## 5. ИДЕМПОТЕНТНОСТЬ И ПОВТОРНЫЕ ПОПЫТКИ (сохранено)
 
 * Вся машина детерминирована: те же сегменты → те же результаты.
 * Прерванный (краш) recovery перезапускается с нуля; durable-следы —
-  только легитимные recovery-записи в журналах (см. CRASH_CONSISTENCY
-  точка 9).
+  только легитимные recovery-записи в журналах.
 * Повторная попытка после RECOVERY_BLOCKED — только через владельца и
   STARTUP (полный проход гейтов заново); «продолжить с места отказа»
   НЕ существует.

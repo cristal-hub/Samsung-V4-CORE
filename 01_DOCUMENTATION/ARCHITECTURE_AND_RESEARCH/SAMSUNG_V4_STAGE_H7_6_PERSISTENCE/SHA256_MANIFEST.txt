@@ -1,33 +1,48 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0
-# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0
-# (ARCHITECTURE DESIGN — DURABLE PERSISTENCE & PROCESS RESTART RECOVERY).
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION A
+# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0 CORRECTION A
+# (АРХИТЕКТУРНОЕ ИСПРАВЛЕНИЕ DURABLE PERSISTENCE & PROCESS RESTART
+#  RECOVERY — ПОСЛЕ АУДИТА STAGE 0).
 #
-# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0. Корневой
-# SHA256_MANIFEST.txt репозитория НЕ перезаписывается (он относится к
-# другой принятой поставке) — требование ТЗ §9 соблюдено.
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0 Correction A.
+# Корневой SHA256_MANIFEST.txt репозитория НЕ перезаписывается (он
+# относится к другой принятой поставке). Исходная поставка Stage 0
+# сохранена: git baseline 709343c83c2d15b8b32f6d68782ddbf61826cffb →
+# 0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46 (Stage 0 документация
+# закоммичена владельцем; production-код в обоих baseline'ах
+# идентичен — проверено git diff --stat: 14 файлов документации, 0
+# файлов кода).
 #
-# Базовый commit поставки: 709343c83c2d15b8b32f6d68782ddbf61826cffb (main).
+# Базовый commit Correction A: 0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46
+# Режим: DOCUMENTATION ONLY / ARCHITECTURE CORRECTION.
+# Изменены ТОЛЬКО файлы этого каталога (14 файлов, включая манифест).
+#
 # Дата: 2026-12-08.
 #
-# ZIP распаковывается НЕПОСРЕДСТВЕННО в корень репозитория (без
-# wrapper-папки). Пути — относительно корня репозитория.
-# Сам файл манифеста (SHA256_MANIFEST.txt) в перечень не входит
-# (хеш вычисляется после записи перечня).
+# ZIP (SAMSUNG_V4_H7_6_STAGE_0_CORRECTION_A.zip) распаковывается
+# НЕПОСРЕДСТВЕННО в корень репозитория (без wrapper-папки). Пути —
+# относительно корня репозитория. Сам файл манифеста
+# (SHA256_MANIFEST.txt) в перечень не входит (хеш вычисляется после
+# записи перечня).
 #
-# Состав: РОВНО 13 новых документов Stage 0. Ни один существующий
-# файл репозитория не изменён (проверено sha256sum -c по базлайну
-# 208 защищённых файлов; git status/diff — только новый каталог).
-
-fab01c1d522cdaf52abd304d31707ab81f5012bbf8eed699c52e764deb366159  H7_6_ARCHITECTURE_OVERVIEW.md
-bfe14a265cbe8a07188d34694e59ab4243195058a187546306310f37f1228f43  STORAGE_DESIGN.md
-c1fd953f5c2ed31720bd8132c101e34fedcce165fd700c867bc5d44cd1a97e77  JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
-80318b1948410132514fb40461c1bfa5cb552ba50ae8904cd059672bee88aab3  CRASH_CONSISTENCY_MATRIX.md
-35a94d8d3b5adc0d47c58e4d7399b6f4a0c3f0db8df4b2532b247929f07fada6  RECOVERY_PROTOCOL.md
-533e825c96aaa96fc604d297bed59d340d6d4ef61c4707aab274248cd0d40410  SNAPSHOT_AND_REPLAY_DESIGN.md
-e183b6dee55e6ee5fa6add99a4ce7f840565d29f5aa55416cd556dc119e56fd4  SCHEMA_VERSIONING_AND_MIGRATION.md
-b9fbcbdeb3e623fcf5f3a94792c11076c4cce4c0ccc71d1e44f40fd2ce1c851e  FAILURE_AND_CORRUPTION_MATRIX.md
-b45448ee29a8b30a5f5afcb68e64a926b61ea63134b3ee024b69504823e7c949  RECOVERY_STATE_MACHINE.md
-96c1fbaee3e86bec7ea3a9a425631db2e9bc601255c3cd9d80886da8076b7143  SECURITY_AND_SAFETY_BOUNDARIES.md
-8672f17b88dec4da6bb7e439fcd528edf464dfbda54bea905e3dc51402c2af3b  OPEN_DECISIONS_AND_RISKS.md
-1af656c72f172d32a6dda872b4f5555737534972a591be69decf39608bafeeab  IMPLEMENTATION_ROADMAP.md
-dbcc231cfa775fb47c2126a0f04365d17638fad99c1ac50c6f01465a55ee6a7e  ARCHITECTURE_AUDIT_REPORT.md
+# Состав: РОВНО 13 обновлённых документов Correction A. Ни один
+# существующий файл репозитория вне этого каталога не изменён
+# (проверено sha256sum -c по базлайну 208 защищённых файлов;
+# git status/diff — только этот каталог).
+#
+b60427756b8c7f8c2a5b53b30a0fe9a1aa8c3374eba6f1d67f092bf19b98058b  H7_6_ARCHITECTURE_OVERVIEW.md
+7e70289f91e5c6a3cb0b692ee1558fb8b734b1e6a420eb623cc809214859ea3e  STORAGE_DESIGN.md
+75256e362b611f3043266b55467718dfc0e64889466d9c93a01a9e5d4b03e07e  JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
+775e7223a91cd8f65786b83df4cb56cf99f4ea6bcf5b2f648cd54207f6f459c5  CRASH_CONSISTENCY_MATRIX.md
+7ca9cb1cea7152736bf954e5c4ca74229e44e6c9e030467deb5d5a69931cd859  RECOVERY_PROTOCOL.md
+61bcb7555218e9f2d947af2a8212461afc54f9163e7c74095468ff8ee3c30014  SNAPSHOT_AND_REPLAY_DESIGN.md
+9e5fe1cedd07b85f86f950ce364c13b56dbb2d7a5b3b4e7af1db4d278f3f2868  SCHEMA_VERSIONING_AND_MIGRATION.md
+90976e376c1476edfb9ac40f0f03b46e098a406ef43161889e16935c29d6f39e  FAILURE_AND_CORRUPTION_MATRIX.md
+d2260b80a32a832171ce4274d93f4175b896e0298497f19e409e30794e5f362e  RECOVERY_STATE_MACHINE.md
+cba26712407b150d1e42e24255e35cb4316eedbe5d18decc64d82ac1cbfe1f30  SECURITY_AND_SAFETY_BOUNDARIES.md
+7f6b3d51123b0f713a3fb43b529811c81c5337e7fcf79d51ab7b9ffb0d10b46d  OPEN_DECISIONS_AND_RISKS.md
+d7a1ba74c23632d8a03ba7076f7d79dfeb175e3d08459d55656efe18f4fb9e25  IMPLEMENTATION_ROADMAP.md
+6cda5ed25dafc6266214dd57061e1d7e6450b060ff3bc987df9339203e189381  ARCHITECTURE_AUDIT_REPORT.md
+#
+# Итоговый статус: READY FOR H7.6 CORRECTION A AUDIT.
+# READY = готовность к независимому аудиту; НЕ разрешение на H7.6
+# implementation и НЕ разрешение на активацию EXECUTION.
