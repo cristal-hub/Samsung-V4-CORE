@@ -1,12 +1,15 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION A
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION B
 # RECOVERY_STATE_MACHINE.md — МАШИНА СОСТОЯНИЙ ВОССТАНОВЛЕНИЯ
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction A/D — подтверждённая граница на
-#  шаге discovery; Correction C — гейты H76-C-5a/5b/5c)
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction B — подтверждённая граница по
+#  ACK-журналу + witness (D-B) на шаге discovery; новые гейты
+#  H76-C-13/C-14; сквозной исходный порядок EJ; Correction C — гейты
+#  H76-C-5a/5b/5c сохранены)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION A**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION B**
 (документ 9 из 14)
-**Базовый commit:** `0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46` (main)
+**Базовый commit:** `94ebe54a01ac925615109bf63cc147c4d0484bce` (main;
+production-код идентичен `0d29299f`/`709343c`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 **Дата:** 2026-12-08. **Статус:** ПРОЕКТ (не реализация).
@@ -48,10 +51,11 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 
 ### 2.1 STARTUP (сохранено)
 
-* **Входные условия:** владелец предоставил: путь хранилища; значения
-  конфигураций (ExecutionConfig, PositionOperationPolicy,
-  AuditOperationPolicy ap_v2_execution, run identity); явное намерение
-  «восстановить из хранилища» или «bootstrap пустого хранилища».
+* **Входные условия:** владелец предоставил: путь хранилища; путь
+  witness-каталога (режим F — OD-H76-9); значения конфигураций
+  (ExecutionConfig, PositionOperationPolicy, AuditOperationPolicy
+  ap_v2_execution, run identity); явное намерение «восстановить из
+  хранилища» или «bootstrap пустого хранилища».
 * **Допустимые действия:** валидация аргументов владельца; ЗАПРЕЩЕНО
   касаться хранилища; читать окружение/сеть; включать
   `execution_enabled`.
@@ -61,63 +65,73 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 * **Запрещённые переходы:** прямой переход в RECOVERY_COMPLETE (мимо
   верификации); RECOVERY_BLOCKED.
 
-### 2.2 STORAGE_DISCOVERY (rev. Correction D)
+### 2.2 STORAGE_DISCOVERY (rev. Correction B)
 
-* **Входные условия:** состояние STARTUP пройдено; путь хранилища
-  известен.
-* **Допустимые действия:** чтение каталога; обнаружение
-  `storage_format.json`, сегментов, metadata, снимков, orphan `.tmp`;
-  **определение ПОДТВЕРЖДЁННОЙ ГРАНИЦЫ по закрытой таблице
-  JOURNAL_OWNERSHIP §5.3 (D-1…D-8): последняя ЦЕЛАЯ metadata;
-  fallback — только подслучай D-1; порядок — только по
-  flush_generation/prev-цепочке из содержимого**; построение отчёта
-  discovery (включая перечень orphan-хвоста). Создание/удаление/
-  переименование файлов ЗАПРЕЩЕНО.
+* **Входные условия:** состояние STARTUP пройдено; пути хранилища и
+  witness-каталога известны.
+* **Допустимые действия:** чтение каталога хранилища и witness-каталога;
+  обнаружение `storage_format.json`, сегментов, metadata, ack-записей,
+  witness-записей, снимков, orphan `.tmp`; **верификация ACK-цепочки
+  (H76-C-13) и witness-согласованности (H76-C-14); определение
+  ПОДТВЕРЖДЁННОЙ ГРАНИЦЫ: наибольший G с целой metadata G И целой
+  ack-записью G; разрешение судьбы хвоста по ЗАКРЫТОЙ ТАБЛИЦЕ D-B
+  (B1-B11) — fallback ТОЛЬКО при доказательстве never-acked
+  (witness-граница == подтверждённой границе), иначе RECOVERY_BLOCKED
+  (H76-B-31/32/33)**; построение отчёта discovery (включая перечень
+  orphan-хвоста). Создание/удаление/переименование файлов ЗАПРЕЩЕНО.
+  Порядок подтверждений — ТОЛЬКО по flush_generation и content-хеш
+  цепочкам из содержимого; системное время НЕ используется.
 * **Успешный переход:** FORMAT_VALIDATION (непустое хранилище с
   определённой границей) либо RECOVERY_COMPLETE (bootstrap-пусто).
-* **Ошибки:** H76-B-01/02/06/07/16/17/29 → RECOVERY_BLOCKED (включая
-  ревизированные подслучаи metadata — Correction D).
+* **Ошибки:** H76-B-01/02/06/07/16/17/29/31/32/33 → RECOVERY_BLOCKED
+  (включая закрытую таблицу D-B — Correction B).
 * **Запрещённые переходы:** минование FORMAT_VALIDATION для непустого
   хранилища; любой переход в RECOVERY_COMPLETE при непустом
-  хранилище; загрузка orphan-сегментов.
+  хранилище с неразрешённым хвостом; загрузка orphan-сегментов;
+  вывод «ack никогда не существовал» из отсутствия ack-записи.
 
-### 2.3 FORMAT_VALIDATION (rev. Correction A)
+### 2.3 FORMAT_VALIDATION (rev. Correction B)
 
 * **Входные условия:** inventory discovery получен; граница определена.
-* **Допустимые действия:** проверка версий (всех четырёх типов),
-  соответствие journal_id каталогам, `flush_phase` ∈ {EJ_PREFIX, PJ,
-  EJ_SUFFIX, AJ} и согласованность с journal_id, поддержка
-  SUPPORTED_INPUT_VERSIONS. Содержимое записей НЕ читается (кроме
-  полей версии/фазы).
+* **Допустимые действия:** проверка версий (всех пяти типов: storage/
+  segment/meta/**ack/witness**), соответствие journal_id каталогам,
+  `flush_phase` ∈ {EJ, PJ, AJ} (Correction B — словарь
+  {EJ_PREFIX, PJ, EJ_SUFFIX} Correction A заменён) и согласованность с
+  journal_id, поддержка SUPPORTED_INPUT_VERSIONS. Содержимое записей
+  НЕ читается (кроме полей версии/фазы).
 * **Успешный переход:** INTEGRITY_VALIDATION.
 * **Ошибки:** H76-B-03/04/05/09 → RECOVERY_BLOCKED.
 * **Запрещённые переходы:** в RECOVERY_COMPLETE; в
   JOURNAL_RECONSTRUCTION мимо INTEGRITY_VALIDATION.
 
-### 2.4 INTEGRITY_VALIDATION (rev. Correction A/D)
+### 2.4 INTEGRITY_VALIDATION (rev. Correction B)
 
 * **Входные условия:** версии признаны поддерживаемыми.
-* **Допустимые действия:** verify_document_stamp каждого
-  ПОДТВЕРЖДЁННОГО сегмента и metadata; parse; структурные проверки;
-  **фазовая перепроверка записей EJ (fill_applied ⇔ EJ_SUFFIX —
-  Correction A)**; перерасчёт record_sha256 КАЖДОЙ записи; перерасчёт
-  segment_digest; сегментные цепочки prev_segment_digest; сквозная
-  непрерывность record_index при конкатенации фаз; сквозные digest'ы;
-  **полная верификация целой metadata-истории от GENESIS
-  (Correction D)**; сравнение с якорями metadata. Чисто вычислительные
+* **Допустимые действия:** verify_document_stamp каждого ПОДТВЕРЖДЁННОГО
+  сегмента, metadata, ack-записи; parse; структурные проверки;
+  **сквозная проверка ИСХОДНОГО ПОРЯДКА EJ: конкатенация EJ-сегментов
+  в порядке поколений → непрерывный record_index 0..n−1 (замена
+  фазовой перепроверки Correction A — Correction B)**; перерасчёт
+  record_sha256 КАЖДОЙ записи; перерасчёт segment_digest; сегментные
+  цепочки prev_segment_digest; сквозная непрерывность record_index
+  каждого журнала; сквозные digest'ы против confirmed_boundary
+  ack-записи; **полная верификация metadata-истории и ACK-цепочки от
+  GENESIS + witness-сверка (Correction B)**. Чисто вычислительные
   проверки; мутаций нет.
 * **Успешный переход:** JOURNAL_RECONSTRUCTION.
-* **Ошибки:** H76-B-08…H76-B-18, H76-B-22 → RECOVERY_BLOCKED.
+* **Ошибки:** H76-B-08…H76-B-18, H76-B-22, H76-B-31/32/33 →
+  RECOVERY_BLOCKED.
 * **Запрещённые переходы:** «продолжить с повреждённой части»;
   RECOVERY_COMPLETE.
 
-### 2.5 JOURNAL_RECONSTRUCTION (сохранено; уточнение Correction A/D)
+### 2.5 JOURNAL_RECONSTRUCTION (сохранено; уточнение Correction A/B/D)
 
 * **Входные условия:** все ПОДТВЕРЖДЁННЫЕ сегменты валидны; якоря
   сошлись.
 * **Допустимые действия:** инжекция verbatim-записей (ТОЛЬКО
   подтверждённой границы) в созданные пустыми EJ/PJ/AJ через
-  ратифицируемый restore API (OD-H76-1); пост-инжекционные публичные
+  ратифицируемый restore API (OD-H76-1); **EJ — СТРОГО в исходном
+  порядке record_index (Correction B)**; пост-инжекционные публичные
   проверки (verify_continuity, verify_digest); создание композиции
   H7.5 владельцем; проверка execution_config_sha256 якоря; публичный
   `engine.recover()` (исполнительное состояние — РОВНО из EJ).
@@ -126,7 +140,8 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 * **Ошибки:** H76-B-10/11 (повторные), H76-B-19, H76-B-26 →
   RECOVERY_BLOCKED.
 * **Запрещённые переходы:** инжекция мимо restore API; частичная
-  инжекция с «продолжением»; загрузка orphan'ов;
+  инжекция с «продолжением»; загрузка orphan'ов; re-index/пересортировка
+  EJ;
   POSITION_RECONSTRUCTION при UNRECOVERED движка.
 
 ### 2.6 POSITION_RECONSTRUCTION (сохранено)
@@ -143,7 +158,7 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
   applied←confirmed (R11); восстановление позиционного состояния по
   EJ; продолжение при UNRECOVERED.
 
-### 2.7 AUDIT_RECONSTRUCTION (сохранено)
+### 2.7 AUDIT_RECONSTRUCTION (сохранено; уточнение Correction B)
 
 * **Входные условия:** VPM RECOVERED.
 * **Допустимые действия:** создание AuditLedger владельцем с
@@ -152,7 +167,8 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 * **Успешный переход:** CROSS_LAYER_VERIFICATION.
 * **Ошибки:** H76-B-19/23 → RECOVERY_BLOCKED.
 * **Запрещённые переходы:** пересборка chain мимо recover();
-  продолжение при UNRECOVERED/BROKEN.
+  **(Correction B) реконструкция AJ из EJ (нереконструируем —
+  JOURNAL_OWNERSHIP §2.3)**; продолжение при UNRECOVERED/BROKEN.
 
 ### 2.8 CROSS_LAYER_VERIFICATION (rev. Correction B/C)
 
@@ -163,20 +179,21 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
   классифицированная сверка EJ↔PJ в обе стороны по таблицам
   RECOVERY_PROTOCOL §8.1/8.2 (гейты H76-C-5a FILL-класс / H76-C-5b
   RESET-класс / H76-C-5c диагностический класс — Correction C)**;
-  **RESET-классификация по матрице RECOVERY_PROTOCOL §9
-  (Correction B)**; при непустых `incomplete_fills()` — владельческая
-  `open_recovery_session()` + `run()` (E1–E6, K2a/ED-29/ED-30/ED-31
-  без изменений); сводный публичный отчёт восстановления;
-  (опционально) создание нового снимка/checkpoint в CP.
+  **RESET-классификация по матрице RECOVERY_PROTOCOL §9**; при непустых
+  `incomplete_fills()` — владельческая `open_recovery_session()` +
+  `run()` (E1–E6, K2a/ED-29/ED-30/ED-31 без изменений); сводный
+  публичный отчёт восстановления; (опционально) создание нового
+  снимка/checkpoint в CP.
 * **Успешный переход:** RECOVERY_COMPLETE (условия RECOVERY_PROTOCOL
-  §11 — включая требование успешной ДВУСТОРОННЕЙ проверки EJ/PJ и
-  проверки Audit Ledger).
+  §11 — включая требование успешной ДВУСТОРОННЕЙ проверки EJ/PJ,
+  проверки Audit Ledger и верифицированной ACK-цепочки/witness —
+  Correction B).
 * **Ошибки:** H76-B-21/22/24/27 → RECOVERY_BLOCKED. Отдельно: rids с
   Outcome 3 остаются заблокированными — НЕ провал гейта (честный
   исход), фиксируется в отчёте.
 * **Запрещённые переходы:** обработка НОВЫХ событий до COMPLETE;
-  автоповтор deliver/session после отказа; односторонняя сверка EJ↔PJ
-  (Correction C); RECOVERY_COMPLETE при провале любого гейта; связывание
+  автоповтор deliver/session после отказа; односторонняя сверка EJ↔PJ;
+  RECOVERY_COMPLETE при провале любого гейта; связывание
   синтетического RESET-ключа с fill_created.
 
 ### 2.9 RECOVERY_COMPLETE (сохранено)
@@ -200,7 +217,10 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 
 * **Входные условия:** ЛЮБАЯ причина H76-B-* в состояниях 2.2–2.8.
 * **Допустимые действия:** диагностический отчёт; владельческий разбор;
-  НОВОЕ восстановление с нуля (владелец → STARTUP).
+  НОВОЕ восстановление с нуля (владелец → STARTUP); **(Correction B)**
+  владельческое усечение НЕПОДТВЕРЖДЁННОГО хвоста — ЯВНАЯ операция с
+  записью инцидента (STORAGE_DESIGN §6) как путь разблокировки
+  H76-B-31.
 * **Переход в RECOVERY_COMPLETE — ЗАПРЕЩЁН**; авто-ретраи;
   авто-исправления; частичное восстановление «как есть».
 
@@ -224,8 +244,8 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 
 | Гейт | Проверка | Провал |
 |---|---|---|
-| H76-C-4b | штампы всех подтверждённых сегментов/metadata | H76-B-08/16 |
-| H76-C-4 | record_sha256 всех записей + continuity + фазовая конкатенация (пост-инжекция) | H76-B-11/14 |
+| H76-C-4b | штампы всех подтверждённых сегментов/metadata/ack/witness | H76-B-08/16/33 |
+| H76-C-4 | record_sha256 всех записей + continuity + **сквозной исходный порядок EJ при конкатенации сегментов** (пост-инжекция) | H76-B-11/14/22 |
 | **H76-C-5a** (Correction C) | FILL-класс: каждый PJ OPENED/CLOSED имеет EJ order_created+fill_created-якорь; каждый EJ fill_applied имеет identity-равный PJ-переход (kind ∈ {OPENED, CLOSED}) и полную сверку 10 полей binding | H76-B-21 |
 | **H76-C-5b** (Correction B/C) | RESET-класс: RESET_CLEARING ↔ reset_cancelled ↔ observation (position_cleared-дискриминатор); синтетический ключ НЕ связывается с fill_created; reset-якоря согласованы; неретроактивность | H76-B-21 |
 | **H76-C-5c** (Correction C) | диагностические PJ kinds/переходы: EJ-свидетельства НЕ требуются; verbatim-целостность общими гейтами | — (ложных отказов нет) |
@@ -235,7 +255,9 @@ STARTUP → STORAGE_DISCOVERY (пусто) → RECOVERY_COMPLETE
 | H76-C-9 | resume-якоря metadata == восстановленные эпохи/водяные знаки | H76-B-18 |
 | H76-C-10 | engine/vpm/ledger recovery_status; RecoverySession завершён документированными исходами; vpm_recover_calls ∈ {0,1} по ED-30 | H76-B-25/26/27 |
 | H76-C-11 | config identity (execution/position/audit/run) == якорям | H76-B-19 |
-| H76-C-12 | порядок сброса: монотонность flush_generation, фазовая корректность циклов, AJ-покрытие ≤ EJ, reset_cancelled в prefix ДО PJ | H76-B-22 |
+| H76-C-12 | порядок сброса: монотонность flush_generation, корректность циклов, AJ-покрытие ≤ EJ, сквозной исходный порядок EJ, RESET-набор одного CP | H76-B-22 |
+| **H76-C-13** (NEW — Correction B) | ACK-цепочка: штампы, монотонность ack_index/flush_generation, prev_ack_sha256 от GENESIS без разрывов, отсутствие дублей поколения, связки metadata_content_sha256 разрешаются | H76-B-31/32/33 |
+| **H76-C-14** (NEW — Correction B) | witness-согласованность (режим F): witness-граница == подтверждённой границе (или отставание ровно на последний цикл без orphan'ов — B9(i)); witness-записи целы и разрешаются в ack | H76-B-31/32/33 |
 
 ## 5. ИДЕМПОТЕНТНОСТЬ И ПОВТОРНЫЕ ПОПЫТКИ (сохранено)
 
