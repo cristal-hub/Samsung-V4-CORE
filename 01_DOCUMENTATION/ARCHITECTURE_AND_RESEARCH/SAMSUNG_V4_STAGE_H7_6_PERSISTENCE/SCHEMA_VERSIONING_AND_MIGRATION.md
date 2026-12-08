@@ -1,7 +1,11 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION C
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
 # SCHEMA_VERSIONING_AND_MIGRATION.md — ВЕРСИОНИРОВАНИЕ ФОРМАТА
 # ХРАНИЛИЩА И ПРАВИЛА МИГРАЦИЙ
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction C — модель цикла
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — storage_format.json rev. D:
+#  обязательный блок witness_config режима F (witness_root,
+#  идентификаторы доменов отказа, владельческая аттестация
+#  независимости — H76-DV-14); хранилища rev. C без блока witness_config
+#  несовместимы с rev. D; Correction C — модель цикла
 #  WITNESS_PREPARE → ACK_COMMIT, связка witness_content_sha256 в ack,
 #  независимая witness-цепочка (prev_witness_sha256) с
 #  инициализационной записью witness-000000, версия 1 переопределена
@@ -9,9 +13,10 @@
 #  flush_phase {EJ, PJ, AJ}; Correction A — унаследовано)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION C**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
 (документ 7 из 14)
-**Базовый commit:** `984995f4910ca7bd3fd9ba56a0a55d7556724fc2` (main;
+**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
@@ -23,7 +28,7 @@ NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
 
 | Поле | Где | Начало | Что определяет |
 |---|---|---|---|
-| `storage_schema_version` | `storage_format.json` | 1 (rev. C) | раскладка каталогов, набор журналов, шестифазная модель цикла (`flush_cycle_phases` = PJ, EJ, AJ, METADATA, WITNESS_PREPARE, ACK_COMMIT — rev. C), словарь `segment_flush_phase_enum` = {EJ, PJ, AJ}, флаги ack_journal_enabled/witness_mode |
+| `storage_schema_version` | `storage_format.json` | 1 (rev. D) | раскладка каталогов, набор журналов, шестифазная модель цикла (`flush_cycle_phases` = PJ, EJ, AJ, METADATA, WITNESS_PREPARE, ACK_COMMIT — rev. C), словарь `segment_flush_phase_enum` = {EJ, PJ, AJ}, флаги ack_journal_enabled/witness_mode, **блок `witness_config` режима F (rev. D — Correction D): witness_root, идентификаторы доменов отказа (failure_domain_main/failure_domain_witness — РАЗЛИЧНЫЕ), владельческая аттестация независимости доменов (H76-DV-14)** |
 | `segment_schema_version` | каждый сегмент | 1 (rev. B) | форма огибающей сегмента (поля §3.2 STORAGE_DESIGN, включая `flush_phase` ∈ {EJ, PJ, AJ} — Correction B), определение `segment_digest`/`prev_segment_digest` |
 | `meta_schema_version` | metadata-манифест | 1 (rev. B) | форма манифеста (JOURNAL_OWNERSHIP §5.1, включая `prev_metadata_sha256`, per-journal `segments`; БЕЗ `segments_by_phase` — Correction B) |
 | `ack_schema_version` | ack-запись ACK-журнала | 1 (rev. C) | форма ack-записи (JOURNAL_OWNERSHIP §5.3: `ack_index`, `flush_generation`, `metadata_content_sha256`, **`witness_content_sha256` — NEW rev. C**, `confirmed_boundary`, `prev_ack_sha256`) |
@@ -53,6 +58,18 @@ Correction A (prefix/suffix-сегменты), Correction B ({…, ACK, WITNESS}
 и rev. C ({…, WITNESS_PREPARE, ACK_COMMIT}) в одном хранилище → BLOCKED
 (SCHEMA_VERSION_CONFLICT) — см. §3.
 
+**Примечание Correction D:** ревизия D добавляет в
+`storage_format.json` обязательный блок `witness_config` режима F
+(witness_root; РАЗЛИЧНЫЕ идентификаторы доменов отказа;
+владельческая аттестация независимости — H76-DV-14, гейт H76-C-16).
+Поскольку реализация НЕ начиналась, это зафиксировано как базовое
+определение версии 1 rev. D. Хранилище с `witness_mode = "F"` без
+целого блока `witness_config` (документы rev. C), с совпадающими или
+неизвестными идентификаторами доменов или без аттестации →
+SCHEMA_VERSION_CONFLICT / H76-B-36 (отказ конфигурации до запуска —
+гейт H76-C-16). Идентификаторы доменов и аттестация — метаданные
+владельца вне identity-хешей источников (H76-DV-7).
+
 ## 2. ОБНАРУЖЕНИЕ НЕИЗВЕСТНОЙ ВЕРСИИ
 
 При загрузке:
@@ -80,7 +97,13 @@ Correction A (prefix/suffix-сегменты), Correction B ({…, ACK, WITNESS}
    ACK → WITNESS ревизии B несовместима с моделью
    WITNESS_PREPARE → ACK_COMMIT; отсутствие инициализационной записи
    witness-000000 в режиме F (witness-цепочка начинается с witness-000001)
-   → BLOCKED (H76-B-33 — разрыв witness-цепочки от якоря).
+   → BLOCKED (H76-B-33 — разрыв witness-цепочки от якоря);
+8. **(Correction D)** `witness_mode = "F"` при отсутствии/нечелости
+   блока `witness_config` (документ rev. C), совпадающих или
+   неизвестных идентификаторах доменов отказа или отсутствии
+   владельческой аттестации → BLOCKED / отказ конфигурации
+   (H76-B-36; гейт H76-C-16 — проверяется РАНЬШЕ содержательных
+   проверок).
 
 Проверка выполняется РАНЬШЕ любых содержательных проверок
 (FORMAT_VALIDATION предшествует INTEGRITY_VALIDATION).

@@ -1,16 +1,21 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION C
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
 # SNAPSHOT_AND_REPLAY_DESIGN.md — СНИМКИ И REPLAY: РОЛИ, ГРАНИЦЫ,
 # ПРОВЕРКА СОГЛАСОВАННОСТИ С ПЕРВИЧНЫМ ЖУРНАЛОМ
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction C — привязка к границе
+# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — снимки хранятся в ОСНОВНОМ
+#  домене отказа и являются опциональными верификационными якорями,
+#  НЕ элементами witness-домена; утрата снимков не влияет на witness-
+#  доказательства; Correction C — привязка к границе
 #  ACK_COMMIT ревизии C (включая witness-связку); снимок НЕ является
-#  ни подтверждением, ни инициализационным свидетельством; Correction
+#  ни подтверждением, ни инициализационным свидетельством —
+#  унаследовано; Correction
 #  B — привязка к границе ack-записи ACK-журнала (не к metadata);
 #  Correction A/D — унаследовано)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION C**
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
 (документ 6 из 14)
-**Базовый commit:** `984995f4910ca7bd3fd9ba56a0a55d7556724fc2` (main;
+**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
@@ -64,7 +69,13 @@ H76-DV-9 rev. C); снимок НЕ является ни подтвержден
 
 ### 2.2 Тип B — Снимок верификации VPM (write-once документ)
 
-Файл `snapshots/vpm-state-<gen>.json`, создаётся опционально в CP:
+Файл `snapshots/vpm-state-<gen>.json`, создаётся опционально в CP.
+**(Correction D)** снимки — артефакты ОСНОВНОГО домена отказа (каталог
+`snapshots/` внутри корня): они НЕ являются элементами witness-домена,
+НЕ участвуют в witness-доказательствах и их утрата (в т.ч. утрата
+вместе с основным доменом — X1/X4(а)) не влияет на Case-семантику
+подтверждения; снимок — опциональный верификационный якорь, никогда не
+доказательство подтверждения:
 
 ```json
 {
