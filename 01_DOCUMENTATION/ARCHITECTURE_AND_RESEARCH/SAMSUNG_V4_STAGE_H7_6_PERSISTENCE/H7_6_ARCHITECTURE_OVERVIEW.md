@@ -1,8 +1,11 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E + FINAL AUDIT
 # H7_6_ARCHITECTURE_OVERVIEW.md — ОБЗОР АРХИТЕКТУРЫ ДОЛГОВРЕМЕННОЙ
 # ПЕРСИСТЕНТНОСТИ И ВОССТАНОВЛЕНИЯ ПОСЛЕ ПОЛНОГО ПЕРЕЗАПУСКА ПРОЦЕССА
 # (DURABLE PERSISTENCE & PROCESS RESTART RECOVERY — ARCHITECTURE DESIGN,
-#  РЕВИЗИЯ CORRECTION E — FINAL ERROR-CODE CONSISTENCY: WITNESS DOMAIN
+#  РЕВИЗИЯ FINAL DOCUMENTATION CONSISTENCY AUDIT (2026-12-08, FA-2):
+#  карта документов приведена к changelog-перечню §0.5
+#  ARCHITECTURE_AUDIT_REPORT; архитектура НЕ менялась. РЕВИЗИЯ
+#  CORRECTION E — FINAL ERROR-CODE CONSISTENCY: WITNESS DOMAIN
 #  AVAILABILITY — единая раздельная классификация кодов:
 #  недоступность witness-домена целиком → H76-B-37; повреждение/разрыв
 #  цепочки при доступном хранилище → H76-B-33; Case B → H76-B-31;
@@ -42,12 +45,14 @@ READY FOR H7.6 CORRECTION E AUDIT означает готовность испр
 
 ---
 
-## 0. ЧТО ИСПРАВЛЯЮТ CORRECTION A, B, C, D И E — СВОДКА И CHANGELOG
+## 0. ЧТО ИСПРАВЛЯЮТ CORRECTION A, B, C, D, E И FINAL DOCUMENTATION
+CONSISTENCY AUDIT — СВОДКА И CHANGELOG
 
 Полные перечни исправленных решений — разделы «CORRECTION A —
 CHANGELOG» (§0), «CORRECTION B — CHANGELOG» (§0.1), «CORRECTION C —
-CHANGELOG» (§0.2), «CORRECTION D — CHANGELOG» (§0.3) и
-«CORRECTION E — CHANGELOG» (§0.4) в
+CHANGELOG» (§0.2), «CORRECTION D — CHANGELOG» (§0.3),
+«CORRECTION E — CHANGELOG» (§0.4) и «FINAL DOCUMENTATION CONSISTENCY
+AUDIT — CHANGELOG» (§0.5) в
 `ARCHITECTURE_AUDIT_REPORT.md`. Сводка Correction B
 (история сохранена):
 
@@ -107,7 +112,8 @@ NOT PROVEN, верхнеуровневые ограничения безопас
 | `SECURITY_AND_SAFETY_BOUNDARIES.md` | границы безопасности, угрозы, запреты; теорема локальной неразличимости |
 | `OPEN_DECISIONS_AND_RISKS.md` | нерешённые вопросы, несовместимости, риски, расхождения документ↔код; OD-H76-1…OD-H76-11 (OD-H76-9/11 rev. D — witness в независимом домене отказа, аттестация при инициализации) |
 | `IMPLEMENTATION_ROADMAP.md` | поэтапный план будущей реализации (R1…R9), БЕЗ начала реализации |
-| `ARCHITECTURE_AUDIT_REPORT.md` | самоаудит + CORRECTION A — CHANGELOG + CORRECTION B — CHANGELOG + CORRECTION C — CHANGELOG + CORRECTION D — CHANGELOG + CORRECTION E — CHANGELOG + отчёт по обязательным пунктам ТЗ + доказательства |
+| `ARCHITECTURE_AUDIT_REPORT.md` | самоаудит + CORRECTION A — CHANGELOG + CORRECTION B — CHANGELOG + CORRECTION C — CHANGELOG + CORRECTION D — CHANGELOG + CORRECTION E — CHANGELOG + FINAL DOCUMENTATION CONSISTENCY AUDIT — CHANGELOG (§0.5) + отчёт по обязательным пунктам ТЗ + доказательства |
+| `H7_6_STAGE_0_FINAL_AUDIT_REPORT.md` | отчёт финального документационного аудита согласованности Stage 0 (поставка FINAL AUDIT): базовый commit, проверенные/изменённые файлы, классы A–J, проверка кодов B-31…B-37, оставшиеся ограничения, статус READY FOR OWNER AUDIT |
 
 ## 1. ЧТО ТАКОЕ H7.6 (ПОСТАВЛЕННАЯ ГРАНИЦА)
 

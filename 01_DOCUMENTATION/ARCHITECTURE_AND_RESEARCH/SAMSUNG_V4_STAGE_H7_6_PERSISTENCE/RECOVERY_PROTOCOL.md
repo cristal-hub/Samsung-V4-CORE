@@ -1,7 +1,17 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION D
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — FINAL DOCUMENTATION CONSISTENCY AUDIT
 # RECOVERY_PROTOCOL.md — ПРОТОКОЛ ВОССТАНОВЛЕНИЯ ПОСЛЕ ПОЛНОГО
 # ПЕРЕЗАПУСКА ПРОЦЕССА
-# (ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D — независимые домены отказа
+# (РЕВИЗИЯ FINAL DOCUMENTATION CONSISTENCY AUDIT (2026-12-08, FA-1) —
+#  устранение известного дефекта Correction E: §0 п.6 и §2 п.7 —
+#  недоказуемые хвосты классифицируются ЯВНО по закрытой таблице D-C:
+#  Case B (witness G без ack G) и строгая семантика режима N → H76-B-31;
+#  Case C → H76-B-32; повреждение/разрыв/ветвление ДОСТУПНОЙ цепочки →
+#  H76-B-33; недоступность/непроверяемость storage domain → H76-B-37;
+#  независимость witness-домена не доказана → H76-B-36. H76-B-31 больше
+#  НЕ является общим кодом неопределённости; корректное упоминание
+#  H76-B-31 строгого режима N (§9) сохранено; прочие формулировки,
+#  решения и статусы НЕ менялись. ИСПРАВЛЕННАЯ РЕДАКЦИЯ: Correction D —
+#  независимые домены отказа
 #  режима F: гейт конфигурации/независимости доменов H76-C-16,
 #  отдельная проверка доступности обоих мест при каждом запуске,
 #  коды H76-B-36/37, disaster-серия X1-X12; Correction C — порядок
@@ -12,9 +22,11 @@
 #  RESET_CLEARING-семантика и двусторонняя сверка EJ↔PJ — сохранены)
 
 **Проект:** SAMSUNG V4 CORE
-**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION D**
-(документ 5 из 14)
-**Базовый commit:** `1ce30304b1bea101bba8b118fe04d5ad4a5340eb` (main;
+**Стадия:** H7.6 Stage 0 — Architecture Design — **CORRECTION E + FINAL
+DOCUMENTATION CONSISTENCY AUDIT** (документ 5 из 14)
+**Базовый commit:** `8eb63cdff2d5c96c80033cb529d38d340cfbd15b` (main;
+поставка Correction E — `063bd544ad461e3c3f91228a484569f339f60897`;
+поставка Correction D — `1ce30304b1bea101bba8b118fe04d5ad4a5340eb`;
 поставка Correction C — `984995f4910ca7bd3fd9ba56a0a55d7556724fc2`;
 поставка Correction B — `94ebe54a01ac925615109bf63cc147c4d0484bce`)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
@@ -58,7 +70,14 @@ NO AUTOMATIC EXECUTION ACTIVATION.
    witness-записи-предшественника WITNESS_PREPARE — порядок
    WITNESS_PREPARE → ACK_COMMIT); восстановление оперирует ТОЛЬКО
    подтверждёнными сегментами; недоказуемые хвосты →
-   RECOVERY_BLOCKED (H76-B-31). Fallback разрешён ТОЛЬКО при
+   RECOVERY_BLOCKED по ЯВНОЙ классификации закрытой таблицы D-C
+   (FINAL AUDIT, FA-1: H76-B-31 — НЕ универсальный код
+   неопределённости): Case B (witness G присутствует без ack G) и
+   строгая семантика режима N → H76-B-31; Case C → H76-B-32;
+   повреждение/разрыв/ветвление ДОСТУПНОЙ цепочки → H76-B-33;
+   недоступность/непроверяемость storage domain → H76-B-37;
+   независимость witness-домена не доказана → H76-B-36.
+   Fallback разрешён ТОЛЬКО при
    доказательстве never-acked по Case-семантике (Case A/E:
    witness-цепочка цела до G−1 и witness G отсутствует ⇒ ACK не мог
    быть записан; Case B — witness G есть без ack — ТОЛЬКО
@@ -219,7 +238,12 @@ NO AUTOMATIC EXECUTION ACTIVATION.
    → Case F → RECOVERY_BLOCKED (rev. D: недоступность witness-домена —
    H76-B-37, отказ witness-носителя/каталога — X2/X4/X8; повреждение —
    H76-B-33); во всех прочих случаях хвост с
-   артефактами → RECOVERY_BLOCKED (H76-B-31/32/33); сегменты за
+   артефактами → RECOVERY_BLOCKED по ЯВНОЙ классификации (FINAL AUDIT,
+   FA-1 — вместо общей ссылки H76-B-31/32/33): неизвестная/недоступная
+   storage domain → H76-B-37; повреждение доступной цепочки
+   (corruption/gap/fork) → H76-B-33; Case B (witness G без ack G) →
+   H76-B-31; Case C (ack G без разрешающей witness-связки) → H76-B-32;
+   неизвестная независимость witness-домена → H76-B-36; сегменты за
    границей — orphan-хвост (в отчёт; не загружаются).
 
 Запрещено: чтение файлов вне хранилища и вне witness-каталога,

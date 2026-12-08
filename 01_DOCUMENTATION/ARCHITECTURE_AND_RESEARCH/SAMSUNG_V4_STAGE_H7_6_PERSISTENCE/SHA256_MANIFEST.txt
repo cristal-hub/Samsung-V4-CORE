@@ -1,99 +1,104 @@
-# SAMSUNG V4 CORE — H7.6 — STAGE 0 — CORRECTION E
-# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0 CORRECTION E
-# (FINAL ERROR-CODE CONSISTENCY — WITNESS DOMAIN AVAILABILITY:
-#  УСТРАНЕНЫ ВСЕ ОСТАВШИЕСЯ ПРОТИВОРЕЧИЯ ДОКУМЕНТАЦИИ CORRECTION D
-#  ОТНОСИТЕЛЬНО КОДОВ ОШИБОК НЕДОСТУПНОСТИ WITNESS-ДОМЕНА: ЕДИНАЯ
-#  КЛАССИФИКАЦИЯ — H76-B-36 WITNESS_DOMAIN_INDEPENDENCE_UNPROVEN;
-#  H76-B-37 STORAGE_DOMAIN_UNAVAILABLE (недоступность домена целиком);
-#  H76-B-33 ACK_CHAIN_INVALID (повреждение/разрыв/ветвление цепочки
-#  ПРИ ДОСТУПНОМ хранилище); H76-B-31 ACK_STATE_UNPROVABLE (ТОЛЬКО
-#  Case B + строгая семантика режима N); H76-B-32
-#  ACK_CONFIRMATION_LOST (ТОЛЬКО Case C); недоступность домена НЕ
-#  смешивается с повреждением цепочки и с Case B ни в одном
-#  действующем положении).
+# SAMSUNG V4 CORE — H7.6 — STAGE 0 — FINAL DOCUMENTATION CONSISTENCY AUDIT
+# SHA256_MANIFEST.txt — манифест поставки H7.6 STAGE 0 FINAL AUDIT
+# (FINAL DOCUMENTATION CONSISTENCY AUDIT — финальный документационный
+#  аудит согласованности Stage 0 перед отдельной Implementation
+#  Specification. УСТРАНЁН ИЗВЕСТНЫЙ ДЕФЕКТ CORRECTION E (FA-1):
+#  RECOVERY_PROTOCOL.md §0 п.6 и §2 п.7 использовали H76-B-31 как
+#  обобщённый код неопределённости («недоказуемые хвосты → B-31»,
+#  «B-31/32/33»); заменено ЯВНОЙ классификацией закрытой таблицы D-C:
+#  неизвестная/недоступная storage domain → H76-B-37; повреждение
+#  доступной цепочки (corruption/gap/fork) → H76-B-33; Case B (witness G
+#  без ack G) и строгая семантика режима N → H76-B-31; Case C →
+#  H76-B-32; неизвестная независимость witness-домена → H76-B-36.
+#  H76-B-31 больше НЕ является catch-all; корректное упоминание B-31
+#  строгого режима N (RECOVERY_PROTOCOL §9) сохранено. Проверены ВСЕ
+#  упоминания кодов B-31/32/33/36/37 по пакету; сквозной аудит классов
+#  A–J выполнен по всем 13 документам (FA-2; детали —
+#  H7_6_STAGE_0_FINAL_AUDIT_REPORT.md). Архитектура НЕ менялась:
+#  порядок PJ → EJ → AJ → METADATA → WITNESS_PREPARE → ACK_COMMIT,
+#  ACK_COMMIT — единственная точка подтверждения, Case A–F и DC-1…DC-16,
+#  bootstrap/INITIALIZE_NEW/RECOVER_EXISTING/witness-000000, H76-DV-14,
+#  гейт H76-C-16, серия X1–X12, границы E2/E4/K2a, PI-2 NOT COVERED и
+#  H5 NOT PROVEN — сохранены дословно.)
 #
-# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0 Correction E.
-# Корневой SHA256_MANIFEST.txt репозитория НЕ перезаписывается (он
-# относится к другой принятой поставке). История поставок сохранена:
+# ВАЖНО: это ОТДЕЛЬНЫЙ манифест стадии H7.6 Stage 0. Корневой
+# SHA256_MANIFEST.txt репозитория НЕ перезаписывается (он относится к
+# другой принятой поставке). История поставок сохранена:
 # Stage 0: git baseline 709343c83c2d15b8b32f6d68782ddbf61826cffb →
 # 0d29299fd57bbbe8eeb6bfd1f3908dadf1aebe46 (Correction A) →
 # 94ebe54a01ac925615109bf63cc147c4d0484bce (Correction B) →
 # 984995f4910ca7bd3fd9ba56a0a55d7556724fc2 (Correction C) →
-# 1ce30304b1bea101bba8b118fe04d5ad4a5340eb (Correction D). Все
-# поставки H7.6 — documentation-only: production-код защищённых слоёв
-# не изменялся (зафиксировано в отчётах поставок; настоящий базовый
-# commit — см. ниже).
+# 1ce30304b1bea101bba8b118fe04d5ad4a5340eb (Correction D) →
+# 063bd544ad461e3c3f91228a484569f339f60897 (базовый commit Correction E,
+# поставка загружена владельцем коммитом 8eb63cdff2d5c96c80033cb529d38
+# d340cfbd15b). Все поставки H7.6 — documentation-only: production-код
+# защищённых слоёв не изменялся (зафиксировано в отчётах поставок).
 #
-# Базовый commit Correction E: 063bd544ad461e3c3f91228a484569f339f60897
-# Режим: DOCUMENTATION ONLY / ARCHITECTURE CORRECTION.
-# Изменены ТОЛЬКО файлы этого каталога: РОВНО 9 документов .md
-# (перечислены ниже) + настоящий манифест; РОВНО 4 документа проверены
-# и оставлены БЕЗ ИЗМЕНЕНИЙ — их хеши ИДЕНТИЧНЫ поставке Correction D:
-# RECOVERY_PROTOCOL.md (1782a2ba0563aeb86ec4c682ac413a549d0cc991e4978f5fb9ed0408a41713b7);
+# Базовый commit FINAL DOCUMENTATION CONSISTENCY AUDIT:
+# 8eb63cdff2d5c96c80033cb529d38d340cfbd15b
+# Режим: DOCUMENTATION ONLY / FINAL CONSISTENCY AUDIT.
+# Изменены ТОЛЬКО файлы этого каталога: РОВНО 3 документа .md +
+# настоящий манифест + 1 НОВЫЙ отчёт (перечислены ниже); РОВНО 10
+# документов проверены и оставлены БЕЗ ИЗМЕНЕНИЙ — их хеши ИДЕНТИЧНЫ
+# поставке Correction E:
+# STORAGE_DESIGN.md (96778dd92ffaca9870ba91e85f49421c57639aca57b73af1b50d850b5a28e5e0);
+# JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
+# (ecb276769162451ced86570911b711d11e04fbc22ef71169ef699d591b159e7a);
+# CRASH_CONSISTENCY_MATRIX.md
+# (71a1dfa6baac2d46f34daa62ea763254b450cfeb71dc9ac1b2fab09659414fad);
 # SNAPSHOT_AND_REPLAY_DESIGN.md
 # (880f4db736b821891c54b86028e694992e277bba51d0bce157d5db98e2f3b01d);
 # SCHEMA_VERSIONING_AND_MIGRATION.md
 # (17081942c3733c925de4f6b55090d4c0df73c27cf21ba611f3d7b83a1edc77aa);
-# JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
-# (ecb276769162451ced86570911b711d11e04fbc22ef71169ef699d591b159e7a).
-# ГЛАВНЫЕ КРИТЕРИИ Correction E выполнены:
-# (1) обязательные канонические правила (ТЗ Correction E §1) закреплены
-#     во всех действующих положениях: недоступность witness-домена
-#     целиком → H76-B-37 (НЕ H76-B-31); повреждение/разрыв/ветвление
-#     ack- или witness-цепочки при доступном хранилище → H76-B-33;
-#     Case B (witness G присутствует, ack G отсутствует; подтверждение
-#     недоказуемо, автоматический fallback запрещён) → H76-B-31;
-#     Case C (ack G существует, обязательная witness-связка отсутствует
-#     или не разрешается) → H76-B-32; неизвестная независимость доменов
-#     → H76-B-36;
-# (2) обязательные исправления (ТЗ Correction E §2): STORAGE_DESIGN
-#     §3.8 (таблица режимов N/F, строка потери witness-каталога —
-#     теперь H76-B-37) и §3.4/§6; SECURITY §8 п.5 (старое обобщённое
-#     утверждение «потеря witness-домена → H76-B-31» удалено);
-#     OPEN_DECISIONS R-H76-15 (раздельная классификация);
-#     CRASH_CONSISTENCY_MATRIX сценарий 17-е (недоступность домена —
-#     B-37; повреждённая/разорванная цепочка — B-33; Case B — B-31) и
-#     сводная строка 17; X2/X4/X6/X8/X11 проверены — соответствуют
-#     классификации, без изменений; RECOVERY_STATE_MACHINE
-#     (STORAGE_DISCOVERY — коды разведены); FAILURE_AND_CORRUPTION_MATRIX
-#     (словарь B-31/B-33 приведён к классификации);
-#     IMPLEMENTATION_ROADMAP R6 (словарь B-31…B-37 + негативные тесты);
-#     OVERVIEW (карта документов приведена к ревизии D/E);
-# (3) остальные документы Stage 0 (RECOVERY_PROTOCOL,
-#     JOURNAL_OWNERSHIP, SNAPSHOT_AND_REPLAY_DESIGN,
-#     SCHEMA_VERSIONING) проверены сквозным аудитом — остаточных
-#     противоречий классификации НЕ выявлено, оставлены без изменений;
-# (4) запреты ТЗ Correction E §3 соблюдены: архитектура независимых
-#     доменов Correction D НЕ изменена; порядок PJ → EJ → AJ →
-#     METADATA → WITNESS_PREPARE → ACK_COMMIT НЕ изменён; Case A–F и
-#     таблица DC-1…DC-16 НЕ изменены (кроме согласующих ссылок на
-#     коды); bootstrap, INITIALIZE_NEW, RECOVER_EXISTING,
-#     witness-000000 НЕ изменены; PI-2 NOT COVERED и H5 NOT PROVEN
-#     сохранены; EXECUTION не активируется; production-код,
-#     существующие тесты, защищённые пакеты и корневой манифест НЕ
-#     изменены; новые архитектурные решения НЕ добавляются, закрытые
-#     решения НЕ переоткрываются;
-# (5) исторические changelog-разделы (Correction A/B/C/D) НЕ
-#     переписаны задним числом; Correction E changelog добавлен
-#     отдельным разделом §0.4 ARCHITECTURE_AUDIT_REPORT.md.
+# FAILURE_AND_CORRUPTION_MATRIX.md
+# (d3120a5f3a152e90d5a07cce4c012481eaff9ed23100494ffd9450e6c444bf5f);
+# RECOVERY_STATE_MACHINE.md
+# (9d5f7438bbdce5f4e98e4b8578ff7795a6b5dc363c5c9331db7c0784fe4c68a8);
+# SECURITY_AND_SAFETY_BOUNDARIES.md
+# (81b07566c7db55203d003ee5780a915fa9f854df686698a42cdf0f85d67655c6);
+# OPEN_DECISIONS_AND_RISKS.md
+# (8bb13149d68877c544539d0c9028846a00ad68cb12dca68b9c432c4137d8dd21);
+# IMPLEMENTATION_ROADMAP.md
+# (18f41fa6fedcbbb327d2f4a5ec7bce7e2db8e4e13117a9295a66243910e5916a).
+# ГЛАВНЫЕ КРИТЕРИИ FINAL AUDIT выполнены:
+# (1) известный дефект Correction E устранён (FA-1 — RECOVERY_PROTOCOL
+#     §0 п.6 и §2 п.7: явная классификация вместо B-31/B-31/32/33);
+# (2) все коды B-31/B-32/B-33/B-36/B-37 проверены в контексте каждого
+#     упоминания; корректные ссылки сохранены, включая B-31 строгого
+#     режима N; catch-all-применений в действующих правилах не осталось
+#     (FA-2; grep-контроль описан в отчёте §6);
+# (3) классы согласованности A–J: PASS (F — PASS WITH LIMITATIONS:
+#     границы модели отказов v1 честно задокументированы; неустранённых
+#     противоречий нет);
+# (4) запреты соблюдены: production-код, существующие тесты, защищённые
+#     пакеты (Stage A, H2, H3, H5, H6, H7.0–H7.5, execution_audit_glue),
+#     публичные API, identity/digest формулы, VPM, H7.4/H7.5, корневой
+#     манифест — НЕ изменены; архитектура, ратифицированные решения и
+#     их статусы НЕ изменены; исторические changelog-разделы §0–§0.4
+#     НЕ переписаны задним числом; реализация H7.6 НЕ начинается;
+#     EXECUTION НЕ активируется;
+# (5) добавлены: changelog §0.5 ARCHITECTURE_AUDIT_REPORT.md (FA-1/FA-2/
+#     FA-3), статус READY FOR OWNER AUDIT (§15 — без стирания
+#     исторического статуса Correction E), карта документов OVERVIEW
+#     приведена к фактическому составу, настоящий манифест пересчитан.
 #
-# Дата: 2026-12-09.
+# Дата: 2026-12-08.
 #
-# ZIP (SAMSUNG_V4_H7_6_STAGE_0_CORRECTION_E.zip) распаковывается
+# ZIP (SAMSUNG_V4_H7_6_STAGE_0_FINAL_AUDIT.zip) распаковывается
 # НЕПОСРЕДСТВЕННО в корень репозитория (без wrapper-папки). Пути —
-# относительно корня репозитория. Сам файл манифеста
-# (SHA256_MANIFEST.txt) в перечень не входит (хеш вычисляется после
-# записи перечня).
+# относительно корня репозитория. В архив включены ТОЛЬКО реально
+# изменённые/новые файлы. Сам файл манифеста (SHA256_MANIFEST.txt) в
+# перечень не входит (хеш вычисляется после записи перечня).
 #
-# Состав: РОВНО 13 документов Correction E (9 обновлённых + 4 без
-# изменений) + настоящий манифест. Ни один существующий файл
-# репозитория вне этого каталога не изменён.
+# Состав: РОВНО 14 документов Stage 0 (10 без изменений + 3
+# обновлённых + 1 новый отчёт) + настоящий манифест. Ни один
+# существующий файл репозитория вне этого каталога не изменён.
 #
-a956d6a782607c928d4bd9fa4b3afc761cc24421076bdb3fde715e53dc8fcb4a  H7_6_ARCHITECTURE_OVERVIEW.md
+f256fe8c4473f08575c551c351c41c4489873857dd5037afbc7822e06cd93aec  H7_6_ARCHITECTURE_OVERVIEW.md
 96778dd92ffaca9870ba91e85f49421c57639aca57b73af1b50d850b5a28e5e0  STORAGE_DESIGN.md
 ecb276769162451ced86570911b711d11e04fbc22ef71169ef699d591b159e7a  JOURNAL_OWNERSHIP_AND_DATA_MODEL.md
 71a1dfa6baac2d46f34daa62ea763254b450cfeb71dc9ac1b2fab09659414fad  CRASH_CONSISTENCY_MATRIX.md
-1782a2ba0563aeb86ec4c682ac413a549d0cc991e4978f5fb9ed0408a41713b7  RECOVERY_PROTOCOL.md
+951023891b2d014044354c30b358dec4635b50ad42363033f7b5f30223206966  RECOVERY_PROTOCOL.md
 880f4db736b821891c54b86028e694992e277bba51d0bce157d5db98e2f3b01d  SNAPSHOT_AND_REPLAY_DESIGN.md
 17081942c3733c925de4f6b55090d4c0df73c27cf21ba611f3d7b83a1edc77aa  SCHEMA_VERSIONING_AND_MIGRATION.md
 d3120a5f3a152e90d5a07cce4c012481eaff9ed23100494ffd9450e6c444bf5f  FAILURE_AND_CORRUPTION_MATRIX.md
@@ -101,9 +106,12 @@ d3120a5f3a152e90d5a07cce4c012481eaff9ed23100494ffd9450e6c444bf5f  FAILURE_AND_CO
 81b07566c7db55203d003ee5780a915fa9f854df686698a42cdf0f85d67655c6  SECURITY_AND_SAFETY_BOUNDARIES.md
 8bb13149d68877c544539d0c9028846a00ad68cb12dca68b9c432c4137d8dd21  OPEN_DECISIONS_AND_RISKS.md
 18f41fa6fedcbbb327d2f4a5ec7bce7e2db8e4e13117a9295a66243910e5916a  IMPLEMENTATION_ROADMAP.md
-29720ba0cf3aacb2057301019fda32d8a908adf335910e82cd919580e25913cc  ARCHITECTURE_AUDIT_REPORT.md
+208b3424a13a0302cc6c566148d77ae2aad3f971291ea108165bd7ac106c331c  ARCHITECTURE_AUDIT_REPORT.md
+33f24ab5ac644e01b7d225d79301c396a4f198e73f015aedcb0343c0963700df  H7_6_STAGE_0_FINAL_AUDIT_REPORT.md
 
-# Итоговый статус: READY FOR H7.6 CORRECTION E AUDIT.
-# READY = готовность к независимому аудиту; НЕ разрешение на H7.6
-# implementation, НЕ разрешение на изменение production-кода и НЕ
-# разрешение на активацию EXECUTION.
+# Итоговый статус: READY FOR OWNER AUDIT.
+# READY FOR OWNER AUDIT = готовность Stage 0 к независимому
+# владе́льческому аудиту перед отдельной Implementation Specification.
+# Это НЕ статус ACCEPTED, НЕ разрешение на H7.6 implementation, НЕ
+# разрешение на изменение production-кода/тестов, НЕ разрешение на
+# активацию EXECUTION и НЕ разрешение на реальные или live orders.
