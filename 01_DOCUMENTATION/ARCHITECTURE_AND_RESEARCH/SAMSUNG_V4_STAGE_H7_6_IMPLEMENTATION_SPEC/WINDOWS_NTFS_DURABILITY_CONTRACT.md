@@ -4,19 +4,23 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 3 из 8 + манифест)
-**Базовый commit:** `934c32dbba62f8e41f4b7bd4d946b25d466e2753`
-**Ревизия:** **CORRECTION E** (E-1: §1 «Главный принцип» — устранено
-обещание «ГАРАНТИРОВАННО ОБНАРУЖИТЬ» нарушение долговечности;
-формулировка приведена в соответствие с L-9 и OD-NEW-2: согласованная
-утрата целого поколения K принципиально необнаружима локальными
-средствами). История ревизий: Correction A (CREATE_NEW-примитив,
+**Базовый commit:** `5519addfb4affb3981186b42badec18cae19a1e0`
+**Ревизия:** **OWNER RATIFICATION** (ратификация владельца
+2026-12-09: спецификация утверждена — ACCEPTED WITH LIMITATIONS;
+OD-NEW-4 ACCEPT утверждает нормативный примитив §3.1
+CreateFileW(CREATE_NEW) → WriteFile → FlushFileBuffers → CloseHandle;
+содержание спецификации не изменялось — обновлены только шапки/статусы).
+История ревизий: Correction A (CREATE_NEW-примитив,
 retry/deadline), Correction B (разделение долговечности файла и
 namespace; точная WinAPI-последовательность), Correction C (точная
-семантика шагов; сквозной аудит формулировок) и Correction D (статусы
-U1…U9 синхронизированы) сохранены.
-**Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-FINAL OWNER AUDIT. Реализация НЕ начинается до явного утверждения
-спецификации владельцем.
+семантика шагов; сквозной аудит формулировок), Correction D (статусы
+U1…U9 синхронизированы) и Correction E («Главный принцип» §1
+согласован с L-9/OD-NEW-2) сохранены.
+**Дата:** 2026-12-09. **Статус:** **OWNER RATIFIED WITH LIMITATIONS —
+R2 NOT YET AUTHORIZED.** Спецификация утверждена владельцем
+(ACCEPTED WITH LIMITATIONS); U9 остаётся UNPROVEN; никакие
+универсальные гарантии долговечности не заявляются; начало R2 —
+только после отдельного явного разрешения владельца.
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
 NO AUTOMATIC EXECUTION ACTIVATION.

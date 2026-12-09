@@ -4,12 +4,19 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 2 из 8 + манифест)
-**Базовый commit:** `b6a558040ed95809b843b995ae9b9c3306aece80`
-**Ревизия:** **CORRECTION C** (C-1: точная семантика шагов записи —
-устранена формулировка «атомарное долговечное СОЗДАНИЕ»; C-3:
-сквозной аудит формулировок). История: Correction A/B сохранены.
-**Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-FINAL OWNER AUDIT.
+**Базовый commit:** `5519addfb4affb3981186b42badec18cae19a1e0`
+**Ревизия:** **OWNER RATIFICATION** (ратификация владельца
+2026-12-09: спецификация утверждена — ACCEPTED WITH LIMITATIONS;
+OD-NEW-1…5 решены владельцем — запись в документе 9; содержание
+спецификации не изменялось, обновлены только шапки/статусы).
+История: Correction A/B/C/D/E сохранены (Correction C: точная
+семантика шагов записи — устранена формулировка «атомарное
+долговечное СОЗДАНИЕ»; C-3: сквозной аудит формулировок).
+**Дата:** 2026-12-09. **Статус:** **OWNER RATIFIED WITH LIMITATIONS —
+R2 NOT YET AUTHORIZED.** Спецификация утверждена владельцем
+(ACCEPTED WITH LIMITATIONS); OD-NEW-1 — ACCEPT: нумерация поколений
+Mode N = позиция ack-цепочки; начало R2 — только после отдельного
+явного разрешения владельца (ратификация §4).
 **Основа:** B-1 (Owner Decision Record §B: Mode N write path
 PJ → EJ → AJ → METADATA → ACK_COMMIT; WITNESS_PREPARE опущен;
 N-specific ACK schema без witness_content_sha256 и witness-chain

@@ -1,39 +1,47 @@
 # SAMSUNG V4 CORE — H7.6 — IMPLEMENTATION SPECIFICATION
 # SHA256_MANIFEST.txt — пакет спецификации реализации H7.6 (Mode N)
 #
-# Базовый commit спецификации: 934c32dbba62f8e41f4b7bd4d946b25d466e2753
-# (= поставка Correction D, загруженная владельцем; Correction E применён).
+# Базовый commit спецификации: 5519addfb4affb3981186b42badec18cae19a1e0
+# (= поставка Correction E, загруженная владельцем; байт-идентичность
+# с поставкой ZIP Correction E проверена; ратификация зарегистрирована).
 #
-# Ревизия: CORRECTION E (E-1 «Главный принцип» doc 3 §1 — устранено
-# обещание «ГАРАНТИРОВАННО ОБНАРУЖИТЬ» нарушение долговечности,
-# согласовано с L-9/OD-NEW-2; E-2 сквозная проверка восьми пунктов,
-# Correction D сохранена; E-3 манифест обновлён).
-# История: Correction A/B/C/D сохранены (матрицы — MASTER §11/§11.1/§11.2/§11.3/§11.4).
+# Ревизия: OWNER RATIFICATION (ратификация владельца 2026-12-09:
+# спецификация утверждена — ACCEPTED WITH LIMITATIONS; OD-NEW-1…5
+# решены владельцем — OD-NEW-1 ACCEPT; OD-NEW-2 ACCEPT OPTION α;
+# OD-NEW-3 ACCEPT WITH STRICT SCOPE; OD-NEW-4 ACCEPT; OD-NEW-5 ACCEPT).
+# Дословная запись ратификации — документ 9; итоговый pre-R2 отчёт
+# GLM (требование владельца §4, 6 пунктов) — документ 10.
+# История: Correction A/B/C/D/E сохранены
+# (матрицы — MASTER §11/§11.1/§11.2/§11.3/§11.4/§11.5).
 #
-# Состав: РОВНО 8 документов + этот манифест (себя не включает).
-# В Correction E изменены: док.1 (MASTER), док.3 и этот манифест;
-# док.2/4/5/6/7/8 байт-идентичны поставке Correction D (base 934c32db).
+# Состав: РОВНО 10 документов + этот манифест (себя не включает).
+# Документы 1–8 — пакет спецификации Correction E (при регистрации
+# ратификации обновлены шапки/статусы и отметки о решениях владельца;
+# техническое содержание спецификации не изменялось);
+# документ 9 — дословная запись ратификации владельца;
+# документ 10 — итоговый pre-R2 отчёт GLM.
 # Хеши вычислены по точным байтам файлов (без нормализации LF/CRLF)
 # и независимо перепроверены sha256sum -c.
 #
 # Финальный статус пакета:
-# IMPLEMENTATION SPECIFICATION — CORRECTION E COMPLETE —
-# READY FOR FINAL OWNER AUDIT.
-# Это НЕ ACCEPTED, НЕ разрешение R2–R9, НЕ IMPLEMENTATION AUTHORIZED.
-# Окончательное разрешение на реализацию выдаётся владельцем после
-# независимого финального аудита и явного утверждения спецификации.
+# H7.6 IMPLEMENTATION SPECIFICATION — OWNER RATIFIED WITH LIMITATIONS —
+# R2 NOT YET AUTHORIZED.
+# Ратификация НЕ является разрешением R2–R9: начало R2 — только после
+# отдельного явного разрешения владельца (§4 ратификации; документ 10).
 #
 # Проверка поставки: production-код, тесты, защищённые пакеты
-# (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.4, H7.5,
+# (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1, H7.4, H7.5,
 # execution_audit_glue), документы Stage 0, пакет Owner Ratification,
 # каталог FINAL_DOSSIER_AUDIT и корневой SHA256_MANIFEST.txt НЕ
 # изменены; commit/push/PR не выполнялись.
 #
-3064cd8ef1ff3d9fa75e66ccf77b6d5ad8409e6d5f931259db39f000f695d0d0  H7_6_IMPLEMENTATION_SPEC_MASTER.md
-2c5c0a24c4fb6c3278dbdd42c0c6e2e417b1f7e2742f69ed8a7d5917a6e9e233  MODE_N_ACK_AND_METADATA_PROTOCOL.md
-240f1691618e69be7c18945d211424dff61ddc562835cea208fe784f08a88323  WINDOWS_NTFS_DURABILITY_CONTRACT.md
-afdf9c3656592b0a22b3168046c71dd09e6f1a9a6487fd59e514c3140a8bb1c8  H7_6_API_AND_DATA_CONTRACTS.md
-f3d2a884ebe40d421df6a29169c05dcc4681574dba4ca214060a93e5708658be  H7_6_FAILURE_AND_RECOVERY_SPEC.md
-650f1377f92949c6314d78f3ecf8973733360bb92d36c4a02d59c681603a77f9  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
-ae1766b755229c9cb1808fea3d8b648a2f48cbccbc87e45d0727d9dfe3e9d375  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
-ea0efe13aefb394927b2e3a6b24408da9caf4a80d63e255b3332d552013b4ca8  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
+ecff42af6eb15ec93be0bfa81048d9d8adab248e08294e258079e16b214ef9e1  H7_6_IMPLEMENTATION_SPEC_MASTER.md
+f8c03e870751a98762cc1e783c559807f3d0ddc5985142c8592a2db7ded8b6d7  MODE_N_ACK_AND_METADATA_PROTOCOL.md
+6bd367aa7709d6233b9472ce715398d84b10451abbb31f678aca661c81ef5745  WINDOWS_NTFS_DURABILITY_CONTRACT.md
+74df7cc44ce29aac456f39cc3d64eac06b331b39f96b50de56395fcec2eff767  H7_6_API_AND_DATA_CONTRACTS.md
+234e6b7ffac1096acb0d046c2ce0055cc7a6686c56f2731b7eada8c68e88cfaa  H7_6_FAILURE_AND_RECOVERY_SPEC.md
+bf01aa079056a88c69678ccd4cc2ce0d23ddf6f3def67caa1477475f1422be9b  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
+38557caade2836b5931b775f688229af575230eed0c8504a2432c05eaf723ec1  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
+78626d0607bacd69234808cd6aec6a078cc06332acab4a7364c44a3996326a42  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
+04b861ac1555e97c7e213c998f77a3d18c3cb8c9cc95476015c295abe8204a6d  H7_6_OWNER_RATIFICATION_IMPL_SPEC_2026-12-09.md
+aa44b6fb8509c283f18dbbb3d62336922915ec00b772556c3b037ddefaa810af  H7_6_PRE_R2_READINESS_REPORT.md
