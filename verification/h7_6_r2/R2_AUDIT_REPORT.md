@@ -11,7 +11,8 @@
 **Авторизация:** владелец явно разрешил R2 2026-12-09. Разрешение
 касается ТОЛЬКО R2; R3–R9 не разрешены.
 **Дата отчёта:** 2026-12-09 (фактическая дата поставки R2 и правки
-R2-A; часовой пояс Europe/Moscow; см. §17-B).
+R2-A; правка R2-B — 2026-12-09; часовой пояс Europe/Moscow; см.
+§17-B и §18).
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
 NO AUTOMATIC EXECUTION ACTIVATION.
@@ -42,8 +43,8 @@ mock-слой (seam) использован строго как санкцион
 fault-injection механизм (ТЗ R2 §8; документ 3 §6: «fault points через
 явные seam-параметры теста»). T-W1…T-W9 по нормативному определению
 документа 3 §6 — процесс-локальные детерминированные seam-тесты; они
-пройдены полностью (85 passed; суммарный прогон набора после правки
-R2-A — 86 passed, см. §7 и §17). Дополнительно подготовлены 9
+пройдены полностью (85 passed; суммарный прогон набора после правок
+R2-A и R2-B — 104 passed, см. §7, §17 и §18). Дополнительно подготовлены 9
 real-Windows тестов (happy path kernel32, ERROR_FILE_EXISTS=80,
 GetVolumeInformation, гонка создателей, гигиена CloseHandle) — они
 исполнятся автоматически при запуске на Windows без изменения кода.
@@ -186,8 +187,9 @@ Deadline измеряется ТОЛЬКО адаптером (`clock.monotonic(
 Команда: `python -m pytest verification/h7_6_r2 -q`
 (Python 3.11.18 = норматив `py -3.11`; контрольный прогон 3.12.16).
 
-**Итог (после правки R2-A): 95 собрано = 86 passed + 9 skipped (все
-9 — REAL_WINDOWS_ONLY real-API тесты; среда исполнения — Linux; до
+**Итог (после правок R2-A и R2-B): 113 собрано = 104 passed + 9
+skipped (все 9 — REAL_WINDOWS_ONLY real-API тесты; среда исполнения
+— Linux; после правки R2-A: 95 собрано = 86 passed + 9 skipped; до
 правки R2-A: 94 собрано = 85 passed + 9 skipped).**
 
 | Тест-документ | Содержание | Файл/тесты | Статус |
@@ -197,13 +199,14 @@ Deadline измеряется ТОЛЬКО адаптером (`clock.monotonic(
 | T-W3 | гонка двух создателей: ровно один успех, второй 80; без перезаписи; независимо от предпроверки | test_fault_injection.py::TestTW3 (2 seam: barrier-гонка + отключённая предпроверка) + real-гонка (windows_integration) | **PASS** (seam 2/2; real — на Windows) |
 | T-W4 | retry-серия: транзиент→успех; исчерпание 3; backoff 50/200; ACCESS_DENIED; 80 без ретрая; постоянные коды без ретрая; deadline | test_retry.py::TestTW4 + TestNormativeConstants (11) | **PASS** |
 | T-W5 | CREATE_NEW недоступен → полный отказ; никакого fallback | test_write_once.py::TestTW5 (2) + поведенческий `test_os_replace_never_invoked_behaviorally` | **PASS** |
-| T-W6 | GetVolumeInformation ≠ NTFS → отказ; ошибки API → отказ | test_ntfs.py (17: FAT32/exFAT/ReFS/CDFS/FAT, ошибка API, volume-root, guard) + real (windows_integration) | **PASS** (seam; real — на Windows) |
+| T-W6 | GetVolumeInformation ≠ NTFS → отказ; ошибки API → отказ | test_ntfs.py (35 после R2-B: FAT32/exFAT/ReFS/CDFS/FAT, ошибка API, volume-root — лексический контракт ЯВНОГО drive-компонента, UNC/network/device-отказы, guard) + real (windows_integration) | **PASS** (seam; real — на Windows) |
 | T-W7 | внешнее изменение содержимого меняет content-hash; ГРАНИЦА: recovery/BLOCKED — будущий R5, в R2 не имитируется | test_negative_constraints.py::TestTW7 (2) | **PASS** (граница зафиксирована) |
 | T-W8 | wall-clock-изоляция: без time-полей в артефактах; имя без временных меток; payload не изменён | test_write_once.py::TestTW8 (3) | **PASS** |
 | T-W9 | отказ CloseHandle → StorageIOError + диагностика; HANDLE не переиспользуется; нет HANDLE/fd; нет temp/имён-посредников; структурный контроль запрещённых API | test_fault_injection.py::TestTW9 (4) + TestStructuralForbiddenAPIs (7) + R2-A double-failure (1) | **PASS** |
 
-Пофайловая статистика (после правки R2-A): test_write_once 20+1skip;
-test_windows_api 6+4skip; test_ntfs 17+2skip; test_retry 12+1skip;
+Пофайловая статистика (после правок R2-A и R2-B): test_write_once
+20+1skip; test_windows_api 6+4skip; test_ntfs 35+2skip (+18 — тесты
+R2-B, TestVolumeRootResolution 5 → 23); test_retry 12+1skip;
 test_fault_injection 16+1skip (+1 — тест R2-A);
 test_negative_constraints 15.
 
@@ -285,7 +288,7 @@ GetVolumeInformationW и сравнение с {"NTFS"} (регистронез�
 ## 12. РЕЗУЛЬТАТЫ ВСЕХ ФАКТИЧЕСКИ ЗАПУЩЕННЫХ ТЕСТОВ
 
 **R2-набор** (`verification/h7_6_r2`; 2 прогона R2 + 2 прогона правки
-R2-A 2026-12-09):
+R2-A 2026-12-09 + 2 прогона правки R2-B 2026-12-09):
 
 | Интерпретатор | Команда | Результат |
 |---|---|---|
@@ -293,6 +296,8 @@ R2-A 2026-12-09):
 | Python 3.12.16 (контроль), прогон R2 | `python3 -m pytest verification/h7_6_r2 -q` | **85 passed, 9 skipped** |
 | Python 3.12.16 (pytest 9.0.2), прогон R2-A | `python3 -m pytest verification/h7_6_r2 -q` | **86 passed, 9 skipped** |
 | Python 3.13.5 (pytest 9.2.0), прогон R2-A | `python3.13 -m pytest verification/h7_6_r2 -q` | **86 passed, 9 skipped** |
+| Python 3.12.16 (pytest 9.0.2), прогон R2-B | `python3 -m pytest verification/h7_6_r2 -q` | **104 passed, 9 skipped** |
+| Python 3.13.5 (pytest 9.2.0), прогон R2-B | `python3.13 -m pytest verification/h7_6_r2 -q` | **104 passed, 9 skipped** |
 
 **Protected regression suite** (12 защищённых наборов, состав не
 изменялся; Python 3.11.18, по независимым командам наборов —
@@ -329,7 +334,10 @@ conftest разных стадий (импорт-коллизии историч
 менялись, пересчитана только сумма (1589); повторный прогон 3.11.18 в
 правке R2-A не выполнялся (интерпретатор 3.11 недоступен в среде
 правки) и не заявляется — фактически выполнены прогоны R2-A на
-3.12.16 и 3.13.5.
+3.12.16 и 3.13.5; (5) правка R2-B: 12 защищённых наборов повторно
+НЕ запускались — целостность защищённой поверхности подтверждена
+SHA-256 (байт-идентичность baseline правки, §18-E); индивидуальные
+результаты не менялись.
 
 ## 13. ПОДТВЕРЖДЕНИЕ: R3–R9 НЕ РЕАЛИЗОВАНЫ
 
@@ -463,3 +471,171 @@ R2-тесты проходят (86 passed + 9 skipped на каждом из д�
 интерпретаторов прогона R2-A); git diff — ровно три разрешённых
 файла; защищённые пакеты неизменны (PROTECTED PACKAGE DIFF = 0);
 R3–R9 не реализуются; commit/push/PR не выполнялись.
+
+## 18. ПРАВКА R2-B (2026-12-09): ПЛАТФОРМОНЕЗАВИСИМОЕ FAIL-CLOSED ОПРЕДЕЛЕНИЕ КОРНЯ ТОМА
+
+Base commit правки: `053c02999bb9c7c9f44b3667786c30e82a2c3ca9`
+(владелец: поставка R2 `b8f85151…` + правка R2-A). Рабочая копия
+исполнителя: HEAD `b8f85151e25c31cbcf480e916747238504dc9749` + три
+файла правки R2-A, побайтово совпадающие с поставкой R2-A (проверено
+cmp/SHA-256 до начала правки) — эквивалент base `053c0299`; 819
+защищённых файлов байт-идентичны baseline (SHA-256, 0 изменений до
+начала правки). Commit/push/PR не выполнялись.
+
+**A. Причина платформенного расхождения.** `volume_root_for()`
+вызывала `ntpath.abspath(directory)` ДО проверки drive-компонента.
+На Windows `ntpath.abspath` делегирует `nt._getfullpathname`
+(GetFullPathNameW): путь без drive-компонента автоматически
+дополняется ТЕКУЩИМ диском/каталогом — `/unix/style/path` →
+`C:\unix\style\path`, `relative\no\drive` → расширение
+относительно текущего каталога; аналогично `\storage`, `.`, `..`,
+`/`. После нормализации `ntpath.splitdrive()` находил подставленный
+диск, и fail-closed проверка «нет drive-компонента» не срабатывала —
+функция возвращала корень ТЕКУЩЕГО диска вместо отказа. На Linux
+`ntpath.abspath` — чисто Python-заглушка (модуль `nt` недоступен):
+drive-компонент не появляется, проверка срабатывает, тест проходит.
+Отсюда — зелёный Linux-тест и дефект, выявленный только реальным
+Windows-прогоном владельца.
+
+Демонстрация (Linux-СИМУЛЯЦИЯ Windows-семантики `ntpath.abspath`; НЕ
+реальный Windows-прогон): при подмене `ntpath.abspath` на
+документированное Windows-поведение прежняя реализация возвращала
+`C:\` для всех шести форм без drive (`/unix/style/path`,
+`relative\no\drive`, `\storage`, `.`, `/`, `foo/bar`) —
+дефект воспроизведён; новая реализация при ТОЙ ЖЕ подмене возвращает
+StorageIOError для всех шести форм — production-путь более не содержит
+`ntpath.abspath` ни в одной ветке. Реальное подтверждение — Windows-
+прогон владельца (см. D).
+
+**B. Точное исправленное поведение** (`durable_persistence/platform/ntfs.py`;
+функция `volume_root_for` + приватный помощник `_is_explicit_local_drive`;
+публичный API и исключения не изменялись):
+
+1. Тип/пустота — без изменений (StorageIOError, step="volume_root").
+2. Extended-length `\\?\` / `//?/` — без изменений (прежнее
+   сообщение об ошибке).
+3. НОВОЕ: любой путь с префиксом `\\` или `//` — UNC/сетевые
+   (`\\server\share\dir`), DOS device (`\\.\C:\x`),
+   `\\?\UNC\server\share` — StorageIOError: сетевые тома не
+   входят в заявленную конфигурацию R2 (OD-H76-8), альтернативы не
+   вводятся.
+4. Drive-компонент извлекается ТОЛЬКО `ntpath.splitdrive()` по
+   ИСХОДНОЙ строке — чисто лексическая операция (не обращается к cwd
+   и ФС, идентична на Windows/Linux); `ntpath.abspath` ИСКЛЮЧЁН из
+   production-пути; POSIX fallback не вводится.
+5. Drive обязан быть ровно `X:` (одна ASCII-буква A-Z/a-z +
+   двоеточие): `1:/x`, `Ц:\дир` → StorageIOError (проверка
+   лексическая, без isalpha и зависимости от локали).
+6. Возврат `drive + "\\"` — регистр буквы сохраняется
+   (`d:/x/y` → `d:\`).
+
+Результат не зависит от текущего рабочего каталога и буквы системного
+диска. WinAPI-последовательность, RetryPolicy, классификация ошибок,
+NTFS-контракт (GetVolumeInformationW, только {NTFS}) — без изменений.
+
+Нормативная таблица ТЗ R2-B §3 (каждый кейс покрыт тестом):
+
+| Вход | Результат |
+|---|---|
+| `C:\storage` | `C:\` |
+| `C:\storage\deep\dir` | `C:\` |
+| `d:/x/y` | `d:\` |
+| `C:storage` | `C:\` (явный drive-компонент присутствует) |
+| `/unix/style/path` | StorageIOError |
+| `relative\no\drive` | StorageIOError |
+| пустая строка и не-string | StorageIOError |
+| `\\?\...` | StorageIOError |
+| UNC/сетевой путь `\\server\share\...` | StorageIOError (новое в R2-B) |
+
+**C. Тесты** (`verification/h7_6_r2/test_ntfs.py`; класс
+TestVolumeRootResolution: 5 → 23 теста; существующие проверки
+СОХРАНЕНЫ — каждый прежний кейс входит в новую параметризацию; все
+проверки лексические, не зависят от cwd/системного диска — одинаковые
+результаты на Linux и Windows; каждый отказный кейс проверяет и
+step="volume_root"):
+
+* test_drive_component_resolved — `C:\storage`,
+  `C:\storage\deep\dir` → `C:\`; `d:/x/y` → `d:\`;
+  `Z:\a\b` → `Z:\` (буква, отличная от системного диска);
+* test_drive_relative_path_with_explicit_drive_is_valid — `C:storage`
+  → `C:\` (уточнён из прежнего
+  test_relative_windows_path_resolves_via_current_drive_semantics:
+  прежнее имя описывало дефектную «семантику текущего диска»);
+* test_no_explicit_drive_is_fail_closed (7 кейсов) —
+  `/unix/style/path`, `/`, `relative\no\drive`, `foo/bar`,
+  `\storage`, `.`, `..` — путь без ЯВНОГО drive-компонента всегда
+  fail-closed на любой платформе;
+* test_drive_letter_must_be_ascii_letter — `1:/x`, `1:storage`,
+  `Ц:\дир`;
+* test_unc_network_path_is_fail_closed — `\\server\share\dir`,
+  `//server/share/dir`, `\\server\share`;
+* test_extended_length_and_device_paths_are_fail_closed —
+  `\\?\C:\storage`, `//?/C:/storage`,
+  `\\?\UNC\server\share`, `\\.\C:\x`;
+* test_non_string_or_empty_is_fail_closed — None, ``, `b"C:\x"`
+  (bytes не декодируются неявно), 123.
+
+Windows-integration тесты (TestRealWindowsVolume, 2 шт.) НЕ
+изменялись; тесты Windows-интеграции ради зелёного результата не
+правились.
+
+**D. Реальные результаты тестирования (Linux-среда исполнителя;
+Windows-прогон НЕ выполнялся и НЕ заявляется):**
+
+| Интерпретатор | Команда | Результат |
+|---|---|---|
+| Python 3.12.16, pytest 9.0.2 | `python3 -m pytest verification/h7_6_r2 -q` | **104 passed, 9 skipped** |
+| Python 3.13.5, pytest 9.2.0 | `python3.13 -m pytest verification/h7_6_r2 -q` | **104 passed, 9 skipped** |
+
+* Точечные тесты TestVolumeRootResolution: 23 passed на 3.12.16 и
+  23 passed на 3.13.5.
+* Базовое состояние до правки воспроизведено фактическим прогоном:
+  86 passed + 9 skipped (совпадает с §7/§12 отчёта R2-A); изменение
+  счётчика (+18 passed) объясняется ровно новыми параметризованными
+  кейсами TestVolumeRootResolution (23 − 5).
+* Python 3.11 в среде правки недоступен (как и в правке R2-A);
+  нормативный Windows-прогон `py -3.11 -m pytest verification/h7_6_r2
+  -q` остаётся ЗА ВЛАДЕЛЬЦЕМ на Windows + локальной NTFS. R2 НЕ
+  объявляется принятым до полного Windows-прогона. Ожидаемое поведение
+  новых тестов на Windows — идентичное Linux (проверки лексические),
+  но это подлежит подтверждению владельцем.
+* 12 защищённых наборов повторно НЕ запускались — целостность
+  защищённой поверхности подтверждена SHA-256 (п. E); ни один PASS не
+  заявлен для неисполнявшихся тестов.
+
+**E. Scope правки и целостность.**
+
+* Git diff правки R2-B относительно base `053c0299` — ровно два
+  разрешённых код-файла: `durable_persistence/platform/ntfs.py`,
+  `verification/h7_6_r2/test_ntfs.py`, плюс настоящий отчёт
+  `verification/h7_6_r2/R2_AUDIT_REPORT.md` (суммарные счётчики §0/§7/
+  §12 + этот раздел; остальные разделы не переписывались без
+  необходимости).
+* Файлы правки R2-A не изменялись: `durable_write_once.py` и
+  `test_fault_injection.py` байт-идентичны поставке R2-A (cmp).
+* 819 защищённых файлов: SHA-256 до/после правки — 0 changed /
+  0 missing / 0 new-tracked; корневой `SHA256_MANIFEST.txt` (42
+  записи) — все OK. **PROTECTED PACKAGE DIFF = 0.**
+* Commit/push/PR не выполнялись.
+
+**F. Подтверждение: R3–R9 не реализовывались.** Правка ограничена
+лексическим определением корня тома в ntfs-модуле; новых файлов нет;
+каталоги будущих этапов (`storage/`, `flush/`, `recovery/`,
+`snapshot/`) не созданы; негативный/структурный набор проходит
+(15 passed test_negative_constraints.py, включая AST-скан
+production `durable_persistence/**`): init_storage / open_storage /
+StorageRoot / FlushCoordinator / restore_records / сегментных
+хранилищ нет; R8-A/R8-B не проводились; Stage 0 и Owner Ratification
+не изменялись.
+
+**Правка R2-B (2026-12-09):** `CORRECTION R2-B COMPLETE` —
+volume-root resolution идентична на Windows и Linux (лексическая
+проверка ЯВНОГО drive-компонента до любой нормализации; `ntpath.abspath`
+исключён; UNC/network/device-пути fail-closed; `C:storage` остаётся
+допустимым); 104 passed + 9 skipped на каждом из двух интерпретаторов
+прогона R2-B (Linux); точечные TestVolumeRootResolution — 23 passed
+на каждом; git diff — ровно два разрешённых код-файла + отчёт;
+защищённые пакеты неизменны (PROTECTED PACKAGE DIFF = 0); R3–R9 не
+реализуются; commit/push/PR не выполнялись. R2 принимается только
+после Windows-прогона владельца (`py -3.11 -m pytest
+verification/h7_6_r2 -q` на Windows + локальной NTFS).

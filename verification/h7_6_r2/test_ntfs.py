@@ -7,6 +7,18 @@
 #   * не-NTFS (FAT32/exFAT/ReFS/сетевые имена) → fail-closed StorageIOError;
 #   * ошибка API → fail-closed StorageIOError;
 #   * определение корня тома (drive-компонент);
+#   * правка R2-B: корень тома определяется ТОЛЬКО по ЯВНО указанному
+#     drive-компоненту, чисто лексически (ntpath.splitdrive по исходной
+#     строке; ntpath.abspath НЕ вызывается): одинаковые результаты на
+#     Linux и Windows; пути без drive-компонента, UNC/сетевые пути,
+#     DOS device-пути, extended-length \\\?\-пути и не-ASCII буквы
+#     дисков — fail-closed;
+#   * правка R2-B: корень тома определяется ТОЛЬКО по ЯВНО указанному
+#     drive-компоненту, чисто лексически (ntpath.splitdrive по исходной
+#     строке; ntpath.abspath НЕ вызывается): одинаковые результаты на
+#     Linux и Windows; пути без drive-компонента, UNC/сетевые пути,
+#     DOS device-пути, extended-length \\\?\-пути и не-ASCII буквы
+#     дисков — fail-closed;
 #   * путь без тома → fail-closed;
 #   * extended-length \\\?\-пути → fail-closed;
 #   * production-порт на не-Windows хосте → fail-closed;
@@ -63,35 +75,88 @@ class TestTW6NonNtfs:
 
 
 class TestVolumeRootResolution:
-    def test_drive_component_resolved(self, fake_api):
+    # Правка R2-B: определение корня тома — чисто лексическая операция
+    # над ИСХОДНОЙ строкой (ntpath.splitdrive); ntpath.abspath не
+    # вызывается, поэтому текущий диск к пути без drive-компонента не
+    # подставляется. Результат НЕ зависит от текущего рабочего каталога
+    # и буквы системного диска — все проверки ниже дают ОДИНАКОВЫЕ
+    # результаты на Linux и на Windows (контракт, а не окружение).
+
+    def test_drive_component_resolved(self):
         assert volume_root_for("C:\\storage") == "C:\\"
         assert volume_root_for("C:\\storage\\deep\\dir") == "C:\\"
         # Регистр диска сохраняется как в пути (API Windows
         # регистронезависим; скрытых трансформаций нет).
         assert volume_root_for("d:/x/y") == "d:\\"
+        # Буква, отличная от системного диска: контракт лексический и
+        # не зависит от буквы системного диска.
+        assert volume_root_for("Z:\\a\\b") == "Z:\\"
 
-    def test_relative_windows_path_resolves_via_current_drive_semantics(
-            self, fake_api):
-        # ntpath.abspath разрешает относительный путь относительно
-        # текущего диска семантики Windows; для строки с диском
-        # результат детерминирован.
+    def test_drive_relative_path_with_explicit_drive_is_valid(self):
+        # "C:storage" содержит ЯВНЫЙ drive-компонент ("C:") — допустим.
+        # Корень определяется лексически из исходной строки; разрешение
+        # против текущего каталога диска (ntpath.abspath/GetFullPathName)
+        # НЕ выполняется (правка R2-B).
         assert volume_root_for("C:storage") == "C:\\"
 
-    def test_no_drive_is_fail_closed(self, fake_api):
-        with pytest.raises(StorageIOError):
-            volume_root_for("/unix/style/path")
-        with pytest.raises(StorageIOError):
-            volume_root_for("relative\\no\\drive")
+    @pytest.mark.parametrize("path", [
+        "/unix/style/path",     # POSIX-абсолютная форма без drive
+        "/",                    # корень без буквы диска
+        "relative\\no\\drive",  # относительный путь без drive
+        "foo/bar",              # относительный путь в forward-slash форме
+        "\\storage",            # rooted-путь без drive (неявный текущий диск)
+        ".",                    # текущий рабочий каталог (неявный диск)
+        "..",                   # родитель рабочего каталога (неявный диск)
+    ])
+    def test_no_explicit_drive_is_fail_closed(self, path):
+        # Путь БЕЗ явно указанного drive-компонента всегда fail-closed
+        # на любой платформе: именно эти формы ntpath.abspath() на
+        # Windows ранее дополнял ТЕКУЩИМ диском, маскируя отсутствие
+        # drive-компонента (платформенное расхождение, правка R2-B).
+        with pytest.raises(StorageIOError) as excinfo:
+            volume_root_for(path)
+        assert excinfo.value.step == "volume_root"
 
-    def test_extended_length_path_is_fail_closed(self, fake_api):
-        with pytest.raises(StorageIOError):
-            volume_root_for("\\\\?\\C:\\storage")
+    @pytest.mark.parametrize("path", ["1:/x", "1:storage", "Ц:\\дир"])
+    def test_drive_letter_must_be_ascii_letter(self, path):
+        # Drive-компонент обязан быть ровно 'X:' с одной ASCII-буквой:
+        # цифры и юникод-буквы буквами дисков Windows не являются.
+        with pytest.raises(StorageIOError) as excinfo:
+            volume_root_for(path)
+        assert excinfo.value.step == "volume_root"
 
-    def test_non_string_directory_is_fail_closed(self, fake_api):
-        with pytest.raises(StorageIOError):
-            volume_root_for(None)
-        with pytest.raises(StorageIOError):
-            volume_root_for("")
+    @pytest.mark.parametrize("path", [
+        "\\\\server\\share\\dir",  # UNC-путь (backslash-форма)
+        "//server/share/dir",      # UNC-путь (forward-slash форма)
+        "\\\\server\\share",       # UNC-share без подкаталога
+    ])
+    def test_unc_network_path_is_fail_closed(self, path):
+        # Сетевые тома НЕ входят в заявленную конфигурацию R2
+        # (OD-H76-8: локальная NTFS) — fail-closed, без альтернатив.
+        with pytest.raises(StorageIOError) as excinfo:
+            volume_root_for(path)
+        assert excinfo.value.step == "volume_root"
+
+    @pytest.mark.parametrize("path", [
+        "\\\\?\\C:\\storage",         # extended-length префикс
+        "//?/C:/storage",             # extended-length (forward-slash)
+        "\\\\?\\UNC\\server\\share",  # extended-length + сетевой путь
+        "\\\\.\\C:\\x",               # DOS device-путь
+    ])
+    def test_extended_length_and_device_paths_are_fail_closed(self, path):
+        # Длинные пути с префиксом \\\?\ не поддерживаются
+        # (документ 3 §4); DOS device-пути (\\\.\) — тоже fail-closed.
+        with pytest.raises(StorageIOError) as excinfo:
+            volume_root_for(path)
+        assert excinfo.value.step == "volume_root"
+
+    @pytest.mark.parametrize("path", [None, "", b"C:\\x", 123])
+    def test_non_string_or_empty_is_fail_closed(self, path):
+        # Не-string и пустая строка — fail-closed; bytes не декодируются
+        # неявно.
+        with pytest.raises(StorageIOError) as excinfo:
+            volume_root_for(path)
+        assert excinfo.value.step == "volume_root"
 
 
 class TestPlatformGuard:
