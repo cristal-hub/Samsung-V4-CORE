@@ -1,0 +1,29 @@
+# SAMSUNG V4 CORE — H7.6 — STAGE 0
+# SHA256_MANIFEST.txt — Final Dossier Consistency Audit (pre-owner-
+# ratification review)
+# (READ-ONLY независимый аудит полного досье H7.6 Stage 0; базовый
+#  commit аудита: 4c12aaadfd926b4c413eec226655194eba39f1ad = линия
+#  «загрузка Correction H владельцем (75d7df2)» + «владельческая правка
+#  F-2 чек-листа (include ND-1…4)». Хеши вычислены по точным байтам
+#  файлов (без нормализации LF/CRLF); манифест себя не включает.)
+#
+# Состав: РОВНО 4 документа аудита. НИ ОДИН существующий файл
+# репозитория не изменён; production-код, тесты, protected modules,
+# исходные 14 документов Stage 0 и 9 файлов пакета Owner Ratification
+# не изменялись; commit/push/PR не выполнялись; решения за владельца
+# не принимались; «тихие» исправления не выполнялись.
+#
+# Итоговый статус аудита:
+# READY FOR OWNER RATIFICATION WITH EXPLICIT OPEN DECISIONS.
+# Это НЕ ACCEPTED, НЕ RATIFIED, НЕ IMPLEMENTATION AUTHORIZED, НЕ
+# разрешение на реализацию H7.6 и НЕ переход к Stage 1.
+#
+# Находки: F-1 — устаревшая запись манифеста пакета Owner
+# Ratification для H7_6_OWNER_RATIFICATION_CHECKLIST.md после
+# владельческой правки 4c12aaad (задокументирована, не исправлялась);
+# F-2 — правка владельца корректна.
+#
+1964ee0719708bae4e61e05b8b9853ecad6c8b2fe56271c72cf0d508b2f839f4  H7_6_FINAL_DOSSIER_AUDIT_REPORT.md
+7a579ca0918710ca493e5e72ebff6345a8cf852b80130aab58e6f5c211277614  H7_6_FINAL_OWNER_DECISION_STATUS.md
+89fff6378811948c8eb8fc37c3921b457b520ec032748b3f0caf045b3fecd0c9  H7_6_FINAL_CROSS_DOCUMENT_TRACEABILITY.md
+ec7d76352b035498d6c0924878d2e65268245a2b39904d2f3f3931fe1eb32d4f  H7_6_FINAL_BLOCKERS_AND_DEFERRED_QUESTIONS.md
