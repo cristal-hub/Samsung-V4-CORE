@@ -1,0 +1,26 @@
+# SAMSUNG V4 CORE — H7.6 — STAGE 0
+# SHA256_MANIFEST.txt — Owner Ratification Audit dossier
+# (независимый аудит Owner Ratification; базовый commit аудита:
+#  c696a28eebebec16f26ee464172003ccf2952ca4 = загрузка поставки
+#  Correction G владельцем; линия Stage 0 проверена)
+#
+# Состав: РОВНО 8 новых документов досье ратификации (настоящий
+# манифест себя не включает). НИ ОДИН существующий файл репозитория
+# не изменён; исходные 14 документов Stage 0 не изменены; production-
+# код, тесты и корневой манифест не изменены; commit/push/PR не
+# выполнялись.
+#
+# Итоговый вердикт независимого аудита:
+# READY_FOR_OWNER_RATIFICATION_WITH_BLOCKERS
+# = INDEPENDENT AUDIT COMPLETED — OWNER RATIFICATION PENDING.
+# Это НЕ ACCEPTED, НЕ ратификация, НЕ разрешение на реализацию H7.6
+# и НЕ активация EXECUTION.
+#
+68b38ada2c11933c4e78b7ecc3573feffe6a07248bc8cbbacd164ad3875fee68  H7_6_OWNER_RATIFICATION_EXECUTIVE_SUMMARY.md
+94c0ecc5bc1fb994b2e6c3e1491f2146ec215392e6940f9918d5750d90d0ac7a  H7_6_INDEPENDENT_ARCHITECTURE_AUDIT.md
+44a97db151cc4ed329ede68bb021f215d49cdc0214f1a008e9e40f7a9625e2b6  H7_6_OWNER_DECISION_REGISTER.md
+385004f0cf4fd610462cdc295442b2e98c44fe6c8ccf6810f61ee3f2dec4995f  H7_6_EVIDENCE_TRACEABILITY_MATRIX.md
+58fad6297e7285b06dc9d6ec9438ecbe2bb60861d27a1d90523cdc3e60dc080b  H7_6_INDEPENDENT_CRASH_MATRIX.md
+db7dc9d811fc9e1805095c7f8aaeff0b9a7ecb294168992c353106e838648230  H7_6_RATIFICATION_LIMITATIONS.md
+c6c84427514869e42814dc520846a00794475488bc08f7d87a539144fc08e268  H7_6_OWNER_RATIFICATION_CHECKLIST.md
+5265565a3d138625f598a9441af7f9d5998980ae968ba688fc68212a3e9ca26d  H7_6_IMPLEMENTATION_SPEC_PREREQUISITES.md
