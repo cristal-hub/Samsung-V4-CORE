@@ -4,9 +4,11 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 4 из 8 + манифест)
-**Базовый commit:** `10807484873f6663d3812238e99a6a963febfac3`
+**Базовый commit:** `9eee2b1e7c812bb9ff2f7bd690800e1bc826893a`
+**Ревизия:** **CORRECTION A** (A-1: семантика записи — CREATE_NEW без
+замены; A-3: incident records API).
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-OWNER REVIEW.
+OWNER RE-AUDIT.
 **Основа:** C-1 (restore_records утверждён как архитектура; реализация
 отдельно, защищённые пакеты не меняются), C-2 (register_slot_identity),
 B-6 (вариант A), OD-H76-11 (init_storage), L-19 (однописатель).
@@ -77,8 +79,12 @@ class SegmentStore:
         last_record_index, segment_digest, prev_segment_digest,
         record_count}. Отказ: не смежные record_index →
         SegmentOrderError (H76-B-21N); путь существует →
-        WriteOnceViolationError; disk-full → StorageIOError
-        (fail-closed отказ ЦИКЛА до ACK)."""
+        WriteOnceViolationError (атомарный отказ CREATE_NEW —
+        документ 3 §3.1, Correction A-1; включает гонку создателей);
+        disk-full/IO → StorageIOError (fail-closed отказ ЦИКЛА до
+        ACK). Механизм: РОВНО durable_write_once (CREATE_NEW +
+        FlushFileBuffers); никакой замены/усечения существующих
+        файлов."""
 
     def read_segment(self, journal: Literal["pj","ej","aj"], *,
                      generation: int, index: int) -> Mapping:
@@ -108,6 +114,29 @@ class AckStore:
     def read_chain(self) -> Sequence[Mapping]:
         """Все ack-файлы в порядке G c глубокой проверкой (гейт N2).
         Отказ → ChainCorruptionError / ChainGapError (H76-B-33N)."""
+
+class IncidentRecordStore:
+    """Владельческий журнал решений (Correction A-3; документ 5 §9.1).
+    ВНЕ ACK-цепочки; вне контура verify-гейтов; подтверждением не
+    является; подтверждённую историю изменять не может."""
+    def append_incident_record(self, root: StorageRoot, *,
+                               record: Mapping) -> str:
+        """Только владельческий путь (runbook'ы TRUNC-1/RST-1/INIT-1/BK).
+        Пишет incidents/incident-<n:06d>.json примитивом
+        durable_write_once (CREATE_NEW) — write-once не обходится.
+        n = max(существующие) + 1; конфликт номера (файл существует) →
+        WriteOnceViolationError с отчётом о существующей записи
+        (перезапись запрещена); «дыры» нумерации допустимы.
+        Возвращает имя записанного файла. Никакой авто-очистки/ротации."""
+    def read_incidents(self, root: StorageRoot) -> Sequence[Mapping]:
+        """Чтение для владельческих отчётов; структурно повреждённые
+        записи → помечаются в отчёте (НЕ исключение, НЕ BLOCKED —
+        A-3 п.3)."""
+```
+* `incidents/` — признанный subtree discovery (документ 2 §1.2):
+  шаблон `incident-<n:06d>.json`; отклонение от шаблона →
+  H76-B-28N. Каталог создаётся лениво первым incident record
+  (init_storage его НЕ создаёт).
 ```
 
 ## 3. FLUSH COORDINATOR
@@ -246,14 +275,25 @@ def verify_snapshot_against_replay(root: StorageRoot, *,
 ## 10. ИНВАРИАНТЫ ВСЕХ API (сводно)
 
 1. Write-once: ни один артефакт не перезаписывается и не удаляется
-   API-путями (C-5/L-22).
-2. Долговечная запись — ТОЛЬКО через durable_write_once (документ 3).
+   API-путями (C-5/L-22); все записи — атомарное создание через
+   CREATE_NEW, замена существующего объекта невозможна по построению
+   (Correction A-1; MOVEFILE_REPLACE_EXISTING/os.replace запрещены).
+2. Долговечная запись — ТОЛЬКО через durable_write_once (документ 3
+   §3, ревизия Correction A).
 3. Один цикл за раз; следующий не начинается до ACK_COMMIT (B-1).
 4. Подтверждение — только ACK_COMMIT; metadata — манифест (§6 док.2).
 5. Неоднозначный хвост — всегда BLOCKED; авто-fallback запрещён (B-1).
-6. Порядок — только generation/record_index; время — никогда (B-2).
+6. Порядок — только generation/record_index; время — никогда (B-2);
+   wall-clock допустим только как deadline-ограничитель платформенного
+   адаптера (документ 3 §3.4, Correction A-5) и не входит в артефакты.
 7. Однописатель; конкурентный доступ вне v1 (L-19).
 8. Никаких witness-артефактов/полей/состояний (B-3/C-9).
 9. Импорты вниз по зависимостям; мутации защищённых пакетов
    отсутствуют (§10 ТЗ; C-1/C-2 реализация — только с отдельным
    разрешением).
+10. Incident records — вне ACK-цепочки, вне verify-гейтов, вне
+    подтверждения; только владельческий write-once путь
+    (Correction A-3; документ 5 §9.1).
+11. Никаких temp-файлов и rename в путях записи; любой файл вне
+    закрытого перечня шаблонов — неизвестный артефакт → H76-B-28N
+    (Correction A-2).
