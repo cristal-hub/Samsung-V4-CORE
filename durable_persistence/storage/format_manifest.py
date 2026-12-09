@@ -249,30 +249,33 @@ def parse_manifest_bytes(raw):
 def validate_manifest_document(document):
     """Строгая проверка документа паспорта по схеме §3.4.
 
-    Порядок (норматив SCHEMA_VERSIONING §2: проверка версии выполняется
-    РАНЬШЕ любых содержательных проверок):
-      1. отображение и ТОЧНЫЙ набор ключей (без пропусков и без
-         неизвестных полей);
-      2. версия формата: не-целое/bool/нулевое/отрицательное —
-         повреждение; целое выше поддерживаемой — несовместимая версия
-         (никакой best-effort интерпретации);
-      3. штамп целостности content_sha256 по нормативному алгоритму H2;
-      4. значения полей (journal_ids, flush_order, stamp_algorithm,
-         canonicalizer, storage_created_at_utc) — точное совпадение с
-         нормативными константами версии 1.
+    Порядок (норматив SCHEMA_VERSIONING §2: проверка версии
+    выполняется РАНЬШЕ ЛЮБЫХ других проверок, включая проверку
+    точного набора ключей — правка R3-A):
+      1. документ — отображение;
+      2. наличие ключа storage_schema_version;
+      3. версия — положительное целое (bool исключён);
+         не-целое/bool/нулевое/отрицательное — повреждение;
+      4. версия выше поддерживаемой — НЕМЕДЛЕННО
+         FormatVersionUnsupportedError, ДО проверки набора ключей,
+         штампа и содержательных полей (никакой best-effort
+         интерпретации неизвестных версий);
+      5. точный набор ключей (без пропусков и без неизвестных
+         полей) — строгая схема версии 1 не ослабляется;
+      6. штамп целостности content_sha256 по нормативному
+         алгоритму H2;
+      7. значения полей (journal_ids, flush_order, stamp_algorithm,
+         canonicalizer, storage_created_at_utc) — точное совпадение
+         с нормативными константами версии 1.
     """
     if not isinstance(document, dict):
         raise StorageFormatInvalidError(
             "manifest document must be a mapping; got "
             f"{type(document).__name__}")
-    keys = frozenset(document)
-    missing = sorted(_REQUIRED_KEYS - keys)
-    unknown = sorted(keys - _REQUIRED_KEYS)
-    if missing or unknown:
+    if STORAGE_SCHEMA_VERSION_KEY not in document:
         raise StorageFormatInvalidError(
-            "manifest violates the strict schema: "
-            f"missing={missing} unknown={unknown}")
-
+            f"{STORAGE_SCHEMA_VERSION_KEY}: required key is missing; "
+            "version gating precedes all schema and content checks")
     version = document[STORAGE_SCHEMA_VERSION_KEY]
     if isinstance(version, bool) or not isinstance(version, int):
         raise StorageFormatInvalidError(
@@ -287,6 +290,14 @@ def validate_manifest_document(document):
             f"{STORAGE_SCHEMA_VERSION_KEY} {version} is higher than "
             f"supported {SUPPORTED_STORAGE_SCHEMA_VERSION}; no "
             "best-effort interpretation of unknown versions")
+
+    keys = frozenset(document)
+    missing = sorted(_REQUIRED_KEYS - keys)
+    unknown = sorted(keys - _REQUIRED_KEYS)
+    if missing or unknown:
+        raise StorageFormatInvalidError(
+            "manifest violates the strict schema: "
+            f"missing={missing} unknown={unknown}")
 
     declared = document[CONTENT_SHA256_KEY]
     if not isinstance(declared, str) or len(declared) != 64:

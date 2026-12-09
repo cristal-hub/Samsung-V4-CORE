@@ -1,6 +1,11 @@
 # verification/h7_6_r3/test_format_manifest.py
 # SAMSUNG V4 CORE — H7.6 — R3 — паспорт storage_format.json
 # (ТЗ R3 §5, §10.2; норматив Stage 0 §3.4 по решению владельца Q1)
+#
+# Правка R3-A (2026-12-10): добавлен класс
+# TestVersionValidationOrder — версия паспорта проверяется РАНЬШЕ
+# точного набора ключей, штампа и содержательных полей
+# (SCHEMA_VERSIONING §2); строгая схема версии 1 не ослаблена.
 
 import json
 
@@ -288,3 +293,91 @@ class TestValidateManifest:
     def test_non_mapping_rejected(self):
         with pytest.raises(StorageFormatInvalidError):
             validate_manifest_document(["not", "a", "mapping"])
+
+
+class TestVersionValidationOrder:
+    """Правка R3-A: порядок проверок в validate_manifest_document.
+
+    Норматив SCHEMA_VERSIONING §2: версия проверяется РАНЬШЕ любых
+    других проверок — наличия/набора ключей, штампа, содержательных
+    полей. Несовместимая версия немедленно даёт
+    FormatVersionUnsupportedError независимо от прочих повреждений
+    документа; некорректный ТИП версии остаётся повреждением
+    (StorageFormatInvalidError); строгая схема версии 1 не
+    ослабляется.
+    """
+
+    @pytest.mark.parametrize("version", [2, 3, 99])
+    def test_unknown_version_with_extra_fields_unsupported(
+            self, version):
+        # Неизвестная версия с ДОПОЛНИТЕЛЬНЫМИ полями: немедленный
+        # FormatVersionUnsupportedError — до проверки точного
+        # набора ключей.
+        document = dict(_valid_stamped())
+        document[STORAGE_SCHEMA_VERSION_KEY] = version
+        document["storage_id"] = "forbidden-extra-field"
+        document = stamp_document(document)
+        with pytest.raises(FormatVersionUnsupportedError):
+            validate_manifest_document(document)
+
+    def test_unknown_version_with_missing_content_fields_unsupported(
+            self):
+        # Неизвестная версия при ОТСУТСТВУЮЩИХ содержательных полях:
+        # FormatVersionUnsupportedError — проверка версии
+        # предшествует проверке схемы и штампа.
+        document = dict(_valid_stamped())
+        document[STORAGE_SCHEMA_VERSION_KEY] = 2
+        del document[JOURNAL_IDS_KEY]
+        del document[CONTENT_SHA256_KEY]
+        with pytest.raises(FormatVersionUnsupportedError):
+            validate_manifest_document(document)
+
+    def test_unknown_version_with_only_version_key_unsupported(self):
+        # Крайний случай: в документе только ключ версии —
+        # несовместимая версия всё равно распознаётся первой.
+        with pytest.raises(FormatVersionUnsupportedError):
+            validate_manifest_document(
+                {STORAGE_SCHEMA_VERSION_KEY: 7})
+
+    @pytest.mark.parametrize("bad", ["1", True, 1.0, None, 0, -1])
+    def test_invalid_version_type_stays_invalid(self, bad):
+        # Некорректный ТИП/знак версии — повреждение документа
+        # (StorageFormatInvalidError), НЕ несовместимая версия.
+        document = dict(_valid_stamped())
+        document[STORAGE_SCHEMA_VERSION_KEY] = bad
+        with pytest.raises(StorageFormatInvalidError):
+            validate_manifest_document(document)
+
+    def test_invalid_version_type_checked_before_schema(self):
+        # Тип версии проверяется до точного набора ключей: некорректный
+        # тип при полностью отсутствующей схеме остаётся
+        # StorageFormatInvalidError (не KeyError, не Unsupported).
+        document = {STORAGE_SCHEMA_VERSION_KEY: "1"}
+        with pytest.raises(StorageFormatInvalidError):
+            validate_manifest_document(document)
+
+    def test_missing_version_key_is_damage(self):
+        # Отсутствие ключа версии — повреждение (не несовместимая
+        # версия): version gating не может быть выполнен.
+        document = dict(_valid_stamped())
+        del document[STORAGE_SCHEMA_VERSION_KEY]
+        with pytest.raises(StorageFormatInvalidError):
+            validate_manifest_document(document)
+
+    def test_version_1_passes_all_checks(self):
+        # Версия 1 проходит полный существующий конвейер проверок:
+        # точный набор ключей, штамп, содержательные поля.
+        assert validate_manifest_document(_valid_stamped()) is True
+
+    def test_version_1_strict_schema_not_weakened(self):
+        # Строгая схема версии 1 не ослаблена порядком проверки:
+        # при версии 1 лишнее/отсутствующее поле по-прежнему
+        # StorageFormatInvalidError.
+        document = dict(_valid_stamped())
+        document["storage_id"] = "forbidden-extra-field"
+        with pytest.raises(StorageFormatInvalidError):
+            validate_manifest_document(document)
+        document = dict(_valid_stamped())
+        del document[CANONICALIZER_KEY]
+        with pytest.raises(StorageFormatInvalidError):
+            validate_manifest_document(document)

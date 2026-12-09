@@ -1,16 +1,26 @@
 # verification/h7_6_r3/test_storage_root.py
 # SAMSUNG V4 CORE — H7.6 — R3 — модель StorageRoot (ТЗ R3 §4, §10.1)
+#
+# Правка R3-A (2026-12-10): добавлен класс
+# TestConstructionAndImmutability — прямой конструктор отклоняется
+# (создание проверенной модели только через from_path(), внутренний
+# механизм подтверждения), модель заморожена после создания.
 
 import ntpath
 
 import pytest
 
+from durable_persistence.platform.errors import PersistenceError
 from durable_persistence.platform.ntfs import volume_root_for
 from durable_persistence.storage import (
     InvalidPathError,
     PathUnavailableError,
+    StorageError,
     StorageRoot,
     UnsupportedVolumeError,
+)
+from durable_persistence.storage.root import (
+    StorageRootConstructionError,
 )
 
 pytestmark = pytest.mark.h7_6_r3
@@ -161,3 +171,110 @@ class TestNoImplicitCwdSelection:
         # относительного пути не может стать корнем хранилища.
         with pytest.raises(InvalidPathError):
             StorageRoot.from_path("storage-dir", api=fake_api)
+
+
+class TestConstructionAndImmutability:
+    """Правка R3-A: конструктор с внутренним подтверждением +
+    иммутабельность модели после создания."""
+
+    def test_direct_constructor_rejected(self, fake_api):
+        # Прямой конструктор НЕ создаёт непроверенную модель:
+        # fail-closed отказ; при этом ни одного обращения к R2 API
+        # не происходит (обход проверки тома невозможен).
+        with pytest.raises(StorageRootConstructionError):
+            StorageRoot("C:\\storage-direct", "C:\\", "NTFS")
+        assert fake_api.sequence() == []
+
+    def test_direct_constructor_rejected_with_kwargs(self, fake_api):
+        with pytest.raises(StorageRootConstructionError):
+            StorageRoot(path="C:\\storage-direct",
+                        volume_root="C:\\",
+                        file_system="NTFS")
+        assert fake_api.sequence() == []
+
+    def test_construction_error_is_typed_storage_error(self):
+        # Типизированная иерархия (ТЗ R3 §4.1): новый класс наследует
+        # StorageError (слой R3) и базовый класс persistence-слоя H7.6;
+        # защищённая поверхность R2 не изменяется.
+        assert issubclass(StorageRootConstructionError, StorageError)
+        assert issubclass(StorageRootConstructionError,
+                          PersistenceError)
+
+    def test_from_path_continues_to_build_verified_model(
+            self, fake_api, storage_scope):
+        # Единственный публичный вход продолжает работать: полная
+        # проверка пути и тома через R2, затем корректная модель.
+        raw = storage_scope()
+        root = StorageRoot.from_path(raw, api=fake_api)
+        assert isinstance(root, StorageRoot)
+        assert root.path == ntpath.normpath(raw)
+        assert root.volume_root == "C:\\"
+        assert root.file_system == "NTFS"
+        assert fake_api.sequence() == ["get_volume_information_w"]
+
+    @pytest.mark.parametrize("attr", [
+        "path", "volume_root", "file_system",
+    ])
+    def test_public_attributes_immutable(self, fake_api,
+                                         storage_scope, attr):
+        # Публичные атрибуты заморожены: setattr и delattr невозможны.
+        root = StorageRoot.from_path(storage_scope(), api=fake_api)
+        with pytest.raises(AttributeError):
+            setattr(root, attr, "tampered")
+        with pytest.raises(AttributeError):
+            delattr(root, attr)
+
+    @pytest.mark.parametrize("attr", [
+        "_path", "_volume_root", "_file_system",
+    ])
+    def test_internal_attributes_immutable(self, fake_api,
+                                           storage_scope, attr):
+        # Внутренние слоты также заморожены: setattr/delattr невозможны
+        # (иммутабельность не ограничивается публичными свойствами).
+        root = StorageRoot.from_path(storage_scope(), api=fake_api)
+        with pytest.raises(AttributeError):
+            setattr(root, attr, "tampered")
+        with pytest.raises(AttributeError):
+            delattr(root, attr)
+
+    def test_values_unchanged_after_mutation_attempts(
+            self, fake_api, storage_scope):
+        # После неудачных попыток изменения значения остаются ровно
+        # теми, что зафиксированы при построении.
+        raw = storage_scope()
+        root = StorageRoot.from_path(raw, api=fake_api)
+        for attr in ("path", "volume_root", "file_system",
+                     "_path", "_volume_root", "_file_system"):
+            with pytest.raises(AttributeError):
+                setattr(root, attr, "tampered")
+            with pytest.raises(AttributeError):
+                delattr(root, attr)
+        assert root.path == ntpath.normpath(raw)
+        assert root.volume_root == "C:\\"
+        assert root.file_system == "NTFS"
+
+    def test_new_attributes_not_allowed(self, fake_api, storage_scope):
+        # __slots__ + заморозка: новый атрибут добавить нельзя.
+        root = StorageRoot.from_path(storage_scope(), api=fake_api)
+        with pytest.raises(AttributeError):
+            root.any_new_attribute = "tampered"
+
+    def test_mutation_failure_does_not_call_filesystem(
+            self, fake_api, storage_scope):
+        # Попытка мутации — чисто объектный отказ AttributeError;
+        # никаких обращений к файловой системе/R2 сверх построения.
+        root = StorageRoot.from_path(storage_scope(), api=fake_api)
+        assert fake_api.sequence() == ["get_volume_information_w"]
+        with pytest.raises(AttributeError):
+            root.path = "D:\\other"
+        assert fake_api.sequence() == ["get_volume_information_w"]
+
+    def test_existing_public_surface_intact(self, fake_api,
+                                            storage_scope):
+        # Существующий публичный контракт не изменён: чтение атрибутов,
+        # repr и отсутствие торговых поверхностей — как прежде.
+        root = StorageRoot.from_path(storage_scope(), api=fake_api)
+        assert repr(root).startswith("StorageRoot(path=")
+        assert not hasattr(root, "order")
+        assert not hasattr(root, "execute")
+        assert not hasattr(root, "submit")
