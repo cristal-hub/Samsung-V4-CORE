@@ -49,12 +49,12 @@
 | C-4 (OD-H76-4 + ND-2) | Кеденс flush | Дефолт «после каждого deliver() с непустым суффиксом + после каждой RecoverySession», с принятием операционной цены Case B и правом пересмотра по статистике? | RATIFY_WITH_LIMITATIONS | ☐ |
 | C-5 (OD-H76-5) | Retention | Вне Stage 0 → Implementation Spec (write-once и запрет усечения witness сохраняются)? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
 | C-6 (OD-H76-8) | ФС-гарантии | Зафиксировать целевую платформу; обязателен dir-fsync дополнением H7.6 в ОБОИХ доменах; acceptance-тесты R2/R8? | RATIFY_WITH_LIMITATIONS | ☐ |
-| C-7 (OD-H76-9) | Witness-режим | Режим F (при РЕАЛЬНО аттестованной независимости доменов, вариант C/D размещения) или режим N (принятие BLOCKED-нагрузки)? R — вне v1? | RATIFY_WITH_LIMITATIONS (F — дефолт) | ☐ |
+| C-7 (OD-H76-9) | Witness-режим | **Владелец выбрал Mode N** для v1: один локальный накопитель, без независимого Witness; при неопределённости — BLOCKED / fail-closed. F — возможное будущее расширение; R — вне v1. | RATIFY_WITH_LIMITATIONS (owner choice: N) | ☑ |
 | C-8 (OD-H76-10 + ND-1) | Усечение/инциденты + нумерация после Case B | Формализовать процедуру в Impl Spec; ND-1 (ОТКРЫТОЕ ПРЕДЛОЖЕНИЕ — не обязательный контракт до вашего решения): предлагаемый вариант — после усечения поколение G+1 с сентинелом возобновления, повтор G не допускается; принимаете ли? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
 | C-9 (OD-H76-11) | Инициализация | Ратифицировать init_storage + witness-000000 + H76-C-15 + H76-B-34/35 + запрет авто-переинициализации? | RATIFY_WITH_LIMITATIONS | ☐ |
 | C-10 (ND-3) | Runbook'и | Операционные процедуры восстановления — обязательный раздел Impl Spec и условие R9? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
 | C-11 | Имя нового пакета | Подтвердить `durable_persistence/` или назначить иное (R1 (з))? | решение владельца | ☐ |
-| C-12 (ND-4, Correction H-4) | Целевая production OS/filesystem | Какова целевая production OS и filesystem для H7.6 durable storage? Варианты: Windows; Linux/POSIX; иная явно названная (если dev и production различаются — указать обе). Решает ТОЛЬКО владелец; аудитор не выбирает. До ответа durability-гарантии не утверждаются | ОТКРЫТЫЙ ВОПРОС ВЛАДЕЛЬЦУ | ☐ |
+| C-12 (ND-4, Correction H-4) | Целевая production OS/filesystem | **Владелец выбрал Windows для разработки и использования + локальная NTFS**. Linux не входит в v1. Windows-specific durability evidence и тесты R2/R8 остаются обязательными. | RATIFY_WITH_LIMITATIONS (owner choice: Windows + NTFS) | ☑ |
 
 ## СЕКЦИЯ D — УСЛОВИЯ, КОТОРЫЕ НЕЛЬЗЯ ПРОПУСТИТЬ (СТОП-пункты)
 
@@ -110,6 +110,14 @@
 владельца)». Он НЕ тождественен ACCEPTED реализации и НЕ авторизует
 ни код, ни EXECUTION. Реализация — отдельная поставка после отдельной
 Implementation Specification.
+
+
+## OWNER DECISIONS RECORDED — 2026-12-09
+
+* **C-7 / OD-H76-9:** owner selected Witness Mode N for v1; one local storage device, no independent second Witness domain. Fail-closed / owner intervention remains mandatory when recovery evidence is ambiguous.
+* **C-12 / ND-4 / OD-H76-8 platform selection:** owner selected Windows for development and use with local NTFS. Linux is outside v1. Platform-specific Windows durability evidence and R2/R8 tests remain mandatory.
+* Full decision record: `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_6_OWNER_RATIFICATION/H7_6_OWNER_DECISION_RECORD_2026-12-09.md`.
+* These two decisions do not constitute full Stage 0 ratification or implementation authorization.
 
 ---
 
