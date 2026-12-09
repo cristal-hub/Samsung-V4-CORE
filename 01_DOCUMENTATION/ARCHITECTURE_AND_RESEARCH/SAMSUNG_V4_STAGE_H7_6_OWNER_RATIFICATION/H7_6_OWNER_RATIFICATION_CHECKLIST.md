@@ -101,8 +101,8 @@
 | F-1 | Ядро Stage 0 (секция B) | ☑ РАТИФИЦИРОВАНО С ОГРАНИЧЕНИЯМИ (см. owner decision record) / ☐ ОТКЛОНЕНО |
 | F-2 | OD-H76-1…11 + ND-1…4 (секция C) | ☑ все решения записаны; ND-1 и перечисленные пункты отложены до Implementation Spec / ☐ |
 | F-3 | Блокеры BL-1…BL-10 | ☑ все имеют явное решение или отложены до Implementation Spec / ☐ |
-| F-4 | Ограничения L-1…L-22 | ☐ приняты без исключений |
-| F-5 | Статус после ратификации | ☐ RATIFIED — Stage 0 утверждён как архитектурная основа; реализация — ТОЛЬКО после отдельной Implementation Specification; ☐ RATIFIED_WITH_LIMITATIONS — с перечнем условий; ☐ НЕ РАТИФИЦИРОВАНО — с перечнем требуемых доработок |
+| F-4 | Ограничения L-1…L-22 | ☑ приняты для H7.6 v1 с уточнением применимости: Mode F-only положения L-10/L-13 и witness-сценарии L-7…L-9/L-12 не являются функциями Mode N; L-16 уточнён выбором Windows + NTFS, но durability ещё не доказана |
+| F-5 | Статус после ратификации | ☑ RATIFIED_WITH_LIMITATIONS — ограничения L-1…L-22 приняты с оговорками применимости, см. owner decision record; реализация — ТОЛЬКО после отдельной Implementation Specification / ☐ RATIFIED / ☐ НЕ РАТИФИЦИРОВАНО |
 | F-6 | Подпись/протокол | 2026-12-09; явное подтверждение владельца «Утверждаю рекомендованный пакет H7.6»; H7_6_OWNER_DECISION_RECORD_2026-12-09.md |
 
 **Напоминание о статусе:** любой положительный исход F-1…F-5 означает
@@ -144,5 +144,5 @@ Implementation Specification.
 * Mode N: WITNESS_PREPARE не выполняется; ACK остаётся единственной точкой подтверждения. N-specific ACK/metadata/discovery contract должен быть специфицирован до реализации; неоднозначный хвост ведёт к BLOCKED.
 * Mode N initialization: witness-каталог и witness-000000 не создаются; требуется явный INITIALIZE_NEW и запись владельца.
 * ND-1 остаётся открытым предложением; G+1/sentinel не утверждены.
-* F-1/F-2 отражают owner dispositions; итоговая проверка BL-1…BL-10 и L-1…L-22 остаётся обязательной. Реализация не авторизована.
+* F-1/F-2 отражают owner dispositions; BL-1…BL-10 dispositioned; владелец явно принял L-1…L-22 с уточнением применимости Mode N, см. раздел G owner decision record. Итоговый статус — RATIFIED_WITH_LIMITATIONS. Реализация не авторизована.
 * Подробная запись: 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_6_OWNER_RATIFICATION/H7_6_OWNER_DECISION_RECORD_2026-12-09.md.
