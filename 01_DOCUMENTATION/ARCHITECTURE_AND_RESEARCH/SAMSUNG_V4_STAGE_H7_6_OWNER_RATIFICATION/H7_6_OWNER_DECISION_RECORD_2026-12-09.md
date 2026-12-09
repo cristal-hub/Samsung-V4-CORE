@@ -55,7 +55,7 @@
 - Windows durability implementation and R2/R8 evidence remain prerequisites.
 - Mode N-specific ACK/metadata/discovery contract must be derived and reviewed before implementation.
 - PI-2 remains NOT COVERED.
-- BL-1…BL-10 and L-1…L-22 still require a final owner-facing disposition audit; this record does not waive them.
+- BL-1…BL-10 have explicit dispositions/deferments. The owner accepted L-1…L-22 for H7.6 v1 with the Mode N applicability clarifications in section G below.
 
 ## E. Authorization boundary
 
@@ -75,3 +75,22 @@ This decision package does not authorize implementation or any R1–R9 stage, ch
 * **BL-10:** runbooks deferred to Implementation Spec and mandatory for R9 acceptance.
 
 All BL-1…BL-10 are therefore either dispositioned or explicitly deferred; none authorizes implementation by itself.
+
+
+## G. Explicit acceptance of limitations L-1…L-22 — 2026-12-09
+
+The owner explicitly confirmed: **“Принимаю ограничения L-1…L-22 для H7.6 v1”.** The limitations register is accepted as the complete boundary set for v1 and must remain visible in the Implementation Specification, R1–R9 evidence, acceptance records, and runbooks. Acceptance does not convert an unproven property into a guarantee and does not authorize implementation.
+
+### Applicability clarifications for the selected Mode N
+
+The limitation register was authored as a cross-mode catalog. Its statements remain preserved, but clauses that describe Mode F / independent-Witness behavior are not silently treated as requirements or capabilities of the selected Mode N:
+
+- **L-7…L-10:** dual-domain/Witness threat and attestation statements are Mode F/general cross-mode boundaries. Mode F is excluded from v1. For Mode N, the controlling accepted limitation is that the single local storage domain has no independent Witness protection; total loss or coordinated erasure of that domain cannot be technically distinguished from a genuinely new store. Do not claim two-domain protection.
+- **L-12:** Case B involving WITNESS_PREPARE is not a Mode N write-path state because Mode N omits WITNESS_PREPARE. The Mode N rule remains: any ambiguous unconfirmed tail or unverifiable history is RECOVERY_BLOCKED; no automatic fallback.
+- **L-13:** mandatory witness catalog, witness-chain resolution, and witness backup are Mode F-only and are not applicable to Mode N v1. Mode N has no witness directory or witness-000000. External backup/restore for the single storage domain remains an operational requirement to be specified in runbooks before R9.
+- **L-16:** the old wording that the target OS/filesystem was not selected is superseded by the owner's explicit selection of Windows + local NTFS. The substantive limitation remains fully accepted: platform durability is NOT proven; the Implementation Specification must define the supported Windows durable-write/replace and flush contract, and R2/R8 must provide platform-specific crash evidence before any durability claim or acceptance.
+- **L-8/L-9:** references to loss of “both domains” or simultaneous ACK/Witness loss are not Mode N architecture. The stricter Mode N single-domain loss limitation above governs v1.
+
+All other L-1…L-22 boundaries remain accepted as written, including PI-2 NOT COVERED, H5 singleton-run equivalence NOT PROVEN, non-persistent upstream journals and in-memory coordinator state, absence of cross-layer transactions, no multiprocess/multiwriter support, RESUME fail-closed when epoch continuation is unproven, AJ non-reconstructability, monotonic storage growth/no automatic retention, no automatic EXECUTION activation, and no implementation authorization.
+
+**Final owner-ratification status: RATIFIED_WITH_LIMITATIONS.** This closes the Stage 0 owner-ratification decision record only. It does NOT authorize R1–R9 implementation, production code changes, protected-package changes, EXECUTION activation, broker connectivity, live orders, or real-money activity. A separate Implementation Specification and its explicit approval remain mandatory.
