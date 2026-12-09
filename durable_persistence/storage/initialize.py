@@ -1,0 +1,172 @@
+# durable_persistence/storage/initialize.py
+# SAMSUNG V4 CORE — H7.6 — R3 — ЯВНАЯ ИНИЦИАЛИЗАЦИЯ ХРАНИЛИЩА
+# (INITIALIZE_NEW / init_storage)
+#
+# Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
+# NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
+# NO AUTOMATIC EXECUTION ACTIVATION.
+#
+# Роль (ТЗ R3 §6): центральная операция R3. Инициализация происходит
+# ТОЛЬКО при явном вызове владельцем с явной меткой INITIALIZE_NEW.
+# Никаких автоматических вызовов из импорта пакета, запуска бота,
+# торгового цикла, восстановления, отсутствующего/повреждённого
+# паспорта или построения StorageRoot (проверяется негативным набором).
+#
+# Предварительные проверки (ТЗ R3 §6.1) — все fail-closed, до создания
+# артефактов:
+#   1. тип и корректность пути;
+#   2. локальный Windows-диск и NTFS — ТОЛЬКО через R2
+#      (ensure_ntfs_volume);
+#   3. операция явно помечена INITIALIZE_NEW;
+#   4. отсутствие существующего паспорта;
+#   5. отсутствие любых известных артефактов H7.6;
+#   6. отсутствие конфликтующих файлов и каталогов: корень обязан быть
+#      пустым или не существовать — любая существующая запись
+#      (известный артефакт или неизвестный файл) приводит к отказу
+#      (самое строгое чтение §6.1 п.5–6).
+#
+# Частичная инициализация (ТЗ R3 §6.3): отказ на любом шаге возвращает
+# типизированную ошибку; созданные артефакты сохраняются КАК ЕСТЬ:
+#   * никакого автоматического отката, требующего удаления или
+#     замены артефактов;
+#   * никакого автоматического повтора операции;
+#   * директория не объявляется чистой;
+#   * последующий вызов обнаружит конфликт и откажет.
+#
+# Граница durability (ТЗ R3 §6.4; решение владельца Q5): примитив R2
+# доказывает долговечность СОДЕРЖИМОГО файла (FlushFileBuffers), но НЕ
+# долговечность имени файла и каталогов после потери питания.
+# Namespace durability остаётся UNPROVEN (U9) до отдельного R8-B;
+# никаких заявлений обратного. Окно частичной инициализации при
+# потере питания документируется в отчёте этапа.
+#
+# Права доступа каталогов не изменяются (рекомендация владельцу
+# 0700/0600 — Stage 0 §3.1; H7.6 права сам не меняет).
+
+import os
+from datetime import datetime, timezone
+
+from durable_persistence.platform.durable_write_once import (
+    durable_write_once,
+)
+from durable_persistence.platform.errors import (
+    StorageIOError,
+    WriteOnceViolationError,
+)
+from durable_persistence.storage.errors import (
+    AlreadyInitializedError,
+    ArtifactConflictError,
+    ManifestWriteError,
+    OperationModeError,
+    PathUnavailableError,
+)
+from durable_persistence.storage.format_manifest import (
+    MANIFEST_FILENAME,
+    STORAGE_LAYOUT_DIRECTORIES,
+    build_manifest_document,
+    canonical_manifest_bytes,
+)
+from durable_persistence.storage.root import StorageRoot
+
+# Явная метка операции инициализации (ТЗ R3 §6.1 п.7). Единственное
+# допустимое значение аргумента mode функции init_storage.
+INITIALIZE_NEW = "INITIALIZE_NEW"
+
+__all__ = ["INITIALIZE_NEW", "init_storage"]
+
+
+def _utc_now_iso():
+    """ISO-8601 UTC метка создания (формат нормативного шаблона H2:
+    'YYYY-MM-DDTHH:MM:SSZ'; метка владельца, вне identity-хешей)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def init_storage(directory, *, mode, api=None):
+    """Явная инициализация нового хранилища (INITIALIZE_NEW).
+
+    Обязательный аргумент mode обязан быть РАВЕН константе
+    INITIALIZE_NEW ("INITIALIZE_NEW") — операция без явной метки
+    отклоняется до любых побочных действий.
+
+    Шаги (все fail-closed):
+      1. проверка явной метки операции;
+      2. проверка пути и тома через модель StorageRoot (R2);
+      3. проверка состояния корня: путь обязан не существовать, либо
+         быть пустым каталогом; любая существующая запись — отказ;
+      4. создание нормативной раскладки каталогов (Stage 0 §3.1) —
+         каждый каталог создаётся ровно один раз (os.makedirs без
+         пересоздания);
+      5. построение паспорта storage_format.json по нормативной схеме
+         Stage 0 §3.4 со штампом H2;
+      6. запись паспорта ТОЛЬКО через примитив R2 durable_write_once
+         (CREATE_NEW → WriteFile → FlushFileBuffers → CloseHandle):
+         write-once контракт блокирует перезапись, включая гонку
+         создателей.
+
+    Аргумент api — fault-injection seam тестов (прозрачно передаётся
+    в R2), по умолчанию — production-адаптер R2.
+
+    Возвращает проверенную модель StorageRoot. Хранилище объявляется
+    созданным только при успехе шагов 1–6; никакие durability-свойства
+    namespace не заявляются (см. шапку модуля).
+    """
+    if mode != INITIALIZE_NEW:
+        raise OperationModeError(
+            "explicit INITIALIZE_NEW mode is required for "
+            f"init_storage; got mode={mode!r}")
+
+    root = StorageRoot.from_path(directory, api=api)
+
+    if os.path.exists(root.path):
+        if not os.path.isdir(root.path):
+            raise ArtifactConflictError(
+                "storage root path exists and is not a directory: "
+                f"{root.path!r}")
+        try:
+            entries = sorted(os.listdir(root.path))
+        except OSError as exc:
+            raise PathUnavailableError(
+                f"storage root listing failed for {root.path!r}: "
+                f"{exc}") from exc
+        if entries:
+            if MANIFEST_FILENAME in entries:
+                raise AlreadyInitializedError(
+                    "storage is already initialized: "
+                    f"{MANIFEST_FILENAME} exists in {root.path!r}; "
+                    "re-initialization is forbidden (spec §6.2)")
+            raise ArtifactConflictError(
+                "storage root is not empty: conflicting existing "
+                f"entries {entries}; initialization refuses and does "
+                "not modify existing artifacts (spec §6.1)")
+
+    # Раскладка каталогов: строго один раз каждый, без отката.
+    for parts in STORAGE_LAYOUT_DIRECTORIES:
+        target = os.path.join(root.path, *parts)
+        try:
+            os.makedirs(target)
+        except FileExistsError as exc:
+            raise ArtifactConflictError(
+                "conflicting artifact appeared during layout "
+                f"creation: {target!r} already exists; no cleanup is "
+                f"performed: {exc}") from exc
+        except OSError as exc:
+            raise PathUnavailableError(
+                f"layout directory creation failed for {target!r}; "
+                "created artifacts are kept as is (partial "
+                f"initialization, spec §6.3): {exc}") from exc
+
+    document = build_manifest_document(_utc_now_iso())
+    payload = canonical_manifest_bytes(document)
+    try:
+        durable_write_once(root.path, MANIFEST_FILENAME, payload,
+                           _api=api)
+    except WriteOnceViolationError as exc:
+        raise AlreadyInitializedError(
+            "manifest name was occupied at write time (CREATE_NEW "
+            f"write-once contract): {exc}") from exc
+    except StorageIOError as exc:
+        raise ManifestWriteError(
+            "manifest write failed through the R2 primitive; "
+            "artifacts are kept as is, no automatic retry and no "
+            f"cleanup (spec §6.3): {exc}") from exc
+    return root
