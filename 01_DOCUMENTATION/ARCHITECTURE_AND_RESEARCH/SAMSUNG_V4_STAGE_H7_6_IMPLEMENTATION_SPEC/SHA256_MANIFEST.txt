@@ -1,0 +1,32 @@
+# SAMSUNG V4 CORE — H7.6 — IMPLEMENTATION SPECIFICATION
+# SHA256_MANIFEST.txt — пакет спецификации реализации H7.6 (Mode N)
+#
+# Базовый commit спецификации: 10807484873f6663d3812238e99a6a963febfac3
+# (= линия ратификации владельца: Owner Decision Record 2026-12-09,
+#  статус RATIFIED_WITH_LIMITATIONS; Windows + локальная NTFS,
+#  Witness Mode N, пакет durable_persistence/).
+#
+# Состав: РОВНО 8 документов + этот манифест (себя не включает).
+# Хеши вычислены по точным байтам файлов (без нормализации LF/CRLF)
+# и независимо перепроверены sha256sum -c.
+#
+# Финальный статус пакета:
+# IMPLEMENTATION SPECIFICATION — READY FOR OWNER REVIEW.
+# Это НЕ разрешение R2–R9, НЕ IMPLEMENTATION AUTHORIZED, НЕ ACCEPTED.
+# Окончательное разрешение на реализацию выдаётся владельцем после
+# независимого аудита и явного утверждения спецификации.
+#
+# Проверка поставки: производство-код, тесты, защищённые пакеты
+# (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1, H7.4, H7.5,
+# execution_audit_glue), документы Stage 0, пакет Owner Ratification,
+# каталог FINAL_DOSSIER_AUDIT и корневой SHA256_MANIFEST.txt НЕ
+# изменены; commit/push/PR не выполнялись.
+#
+c4cccc7e053fe8fffde2139cd9c2e122e93a1420525cadaa559a848d1be90e6f  H7_6_IMPLEMENTATION_SPEC_MASTER.md
+1c6c255a296ded722614a07b6768efe2cb77ee126a1fb7823b4bd2440e9a6bc7  MODE_N_ACK_AND_METADATA_PROTOCOL.md
+a24ae129ffb1b779ab8caeceeeae4db67969e8ea8febfb977b5d69da82920aa6  WINDOWS_NTFS_DURABILITY_CONTRACT.md
+fde0e8a7460fdd4a9a22bbf1a95f7c11708a99851065e74f234e07fec8626c1e  H7_6_API_AND_DATA_CONTRACTS.md
+fff24a377c7f3b5e48595e2b8d4a5c45a77bc0532f9135af2812bdea7a473f4f  H7_6_FAILURE_AND_RECOVERY_SPEC.md
+48237f1d630c0f636780db322c232380cb5a9c4cd78a8b0a920e10a45e47b731  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
+adb4aef786e78b924f403c1ee343367a765e1bc947c5bf0498d10b215ce6e1b2  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
+c0ac5f968e13cbfa77cc99bf3e7d4cf78d0bd38e553b4bc1ecda4f6295383b4b  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
