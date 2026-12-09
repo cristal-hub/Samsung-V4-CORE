@@ -4,12 +4,12 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 6 из 8 + манифест)
-**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
-**Ревизия:** **CORRECTION B** (B-2: R2-последовательность
-CreateFileW→WriteFile→FlushFileBuffers→CloseHandle; B-1: R8-A/R8-B
-формулировки evidence). История: Correction A (A-1…A-4) сохранена.
+**Базовый commit:** `b6a558040ed95809b843b995ae9b9c3306aece80`
+**Ревизия:** **CORRECTION C** (C-1/C-3: заголовок R2 — write-once
+примитив durable_write_once без «долговечной записи» как заявляемого
+свойства). История: Correction A/B сохранены.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-OWNER RE-AUDIT. **НИ ОДИН этап R2–R9 не разрешён настоящим документом:**
+FINAL OWNER AUDIT. **НИ ОДИН этап R2–R9 не разрешён настоящим документом:**
 разрешение — только после утверждения спецификации владельцем и
 поэтапного явного запуска (L-20).
 
@@ -54,7 +54,7 @@ OWNER RE-AUDIT. **НИ ОДИН этап R2–R9 не разрешён наст�
 * Артефакт-ссылка: `…/SAMSUNG_V4_STAGE_H7_6_OWNER_RATIFICATION/
   H7_6_OWNER_DECISION_RECORD_2026-12-09.md`.
 
-## R2 — Платформенный примитив долговечной записи (Windows)
+## R2 — Платформенный write-once примитив durable_write_once (Windows)
 
 * **Scope:** durable_persistence/platform/ (durable_write_once —
   нормативная последовательность CreateFileW(CREATE_NEW) → WriteFile

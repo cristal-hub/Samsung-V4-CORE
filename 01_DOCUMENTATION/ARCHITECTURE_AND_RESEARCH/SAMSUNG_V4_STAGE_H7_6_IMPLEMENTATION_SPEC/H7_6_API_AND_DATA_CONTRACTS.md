@@ -4,12 +4,12 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 4 из 8 + манифест)
-**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
-**Ревизия:** **CORRECTION B** (B-2: точная WinAPI-последовательность
-примитива; U9-оговорки). История: Correction A (CREATE_NEW без замены;
-incident records API) сохранена.
+**Базовый commit:** `b6a558040ed95809b843b995ae9b9c3306aece80`
+**Ревизия:** **CORRECTION C** (C-1/C-3: инвариант 2 — точная
+формулировка пути записи без «долговечной записи» как заявляемого
+свойства вызова). История: Correction A/B сохранены.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-OWNER RE-AUDIT.
+FINAL OWNER AUDIT.
 **Основа:** C-1 (restore_records утверждён как архитектура; реализация
 отдельно, защищённые пакеты не меняются), C-2 (register_slot_identity),
 B-6 (вариант A), OD-H76-11 (init_storage), L-19 (однописатель).
@@ -282,10 +282,13 @@ def verify_snapshot_against_replay(root: StorageRoot, *,
    API-путями (C-5/L-22); все записи — атомарное создание через
    CREATE_NEW, замена существующего объекта невозможна по построению
    (Correction A-1; MOVEFILE_REPLACE_EXISTING/os.replace запрещены).
-2. Долговечная запись — ТОЛЬКО через durable_write_once
-   (документ 3 §3.1, ревизия Correction B: CreateFileW(CREATE_NEW) →
-   WriteFile → FlushFileBuffers → CloseHandle; namespace durability —
-   U9, не заявляется).
+2. Все записи write-once объектов — ТОЛЬКО через durable_write_once
+   (документ 3 §3.1; имя — историческое/API-имя, НЕ заявление
+   namespace durability). Последовательность: CreateFileW(CREATE_NEW)
+   — создание имени без перезаписи → WriteFile — запись запрошенных
+   байтов с проверкой количества → FlushFileBuffers — сброс данных и
+   метаданных файла → CloseHandle — закрытие HANDLE, не доказательство
+   долговечности; namespace durability — U9, UNPROVEN (Correction C-1).
 3. Один цикл за раз; следующий не начинается до ACK_COMMIT (B-1).
 4. Подтверждение — только ACK_COMMIT; metadata — манифест (§6 док.2).
 5. Неоднозначный хвост — всегда BLOCKED; авто-fallback запрещён (B-1).

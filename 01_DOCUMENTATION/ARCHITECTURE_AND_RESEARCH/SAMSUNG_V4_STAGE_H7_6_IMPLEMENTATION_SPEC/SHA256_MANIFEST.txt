@@ -1,24 +1,24 @@
 # SAMSUNG V4 CORE — H7.6 — IMPLEMENTATION SPECIFICATION
 # SHA256_MANIFEST.txt — пакет спецификации реализации H7.6 (Mode N)
 #
-# Базовый commit спецификации: 5681acdb5a135b9d706d546ed9307dda6d34f2a7
-# (= поставка Correction A, загруженная владельцем; Correction B применён).
+# Базовый commit спецификации: b6a558040ed95809b843b995ae9b9c3306aece80
+# (= поставка Correction B, загруженная владельцем; Correction C применён).
 #
-# Ревизия: CORRECTION B (B-1 разделение долговечности файла и
-# namespace; B-2 точная WinAPI-последовательность; B-3 согласование
-# документов; B-4 первоисточники Microsoft; B-5 манифест/аудит).
-# История: Correction A сохранена (матрица — MASTER §11).
+# Ревизия: CORRECTION C (C-1 точная терминология записи; C-2 полный
+# UNPROVEN-реестр U1…U9; C-3 сквозной аудит формулировок; C-4 статусы
+# и счётчики; C-5 манифест).
+# История: Correction A и Correction B сохранены (матрицы — MASTER §11/§11.1/§11.2).
 #
 # Состав: РОВНО 8 документов + этот манифест (себя не включает).
 # Хеши вычислены по точным байтам файлов (без нормализации LF/CRLF)
 # и независимо перепроверены sha256sum -c.
 #
 # Финальный статус пакета:
-# IMPLEMENTATION SPECIFICATION — CORRECTION B COMPLETE —
-# READY FOR OWNER RE-AUDIT.
+# IMPLEMENTATION SPECIFICATION — CORRECTION C COMPLETE —
+# READY FOR FINAL OWNER AUDIT.
 # Это НЕ ACCEPTED, НЕ разрешение R2–R9, НЕ IMPLEMENTATION AUTHORIZED.
 # Окончательное разрешение на реализацию выдаётся владельцем после
-# независимого ре-аудита и явного утверждения спецификации.
+# независимого аудита и явного утверждения спецификации.
 #
 # Проверка поставки: production-код, тесты, защищённые пакеты
 # (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1, H7.4, H7.5,
@@ -26,11 +26,11 @@
 # каталог FINAL_DOSSIER_AUDIT и корневой SHA256_MANIFEST.txt НЕ
 # изменены; commit/push/PR не выполнялись.
 #
-169ae27c0ab5661b41275cf03ede83bc0bfdcec174c4e7c9b382b499bb109f99  H7_6_IMPLEMENTATION_SPEC_MASTER.md
-46d01689e1faab6b25cf17a8a177211cf6b4c814c74eaa0cbbb2a1055d4c4764  MODE_N_ACK_AND_METADATA_PROTOCOL.md
-fde542dd200d54403c606e56fca728f843528251f90ffd38c43b0c470c9d2acf  WINDOWS_NTFS_DURABILITY_CONTRACT.md
-ccfa7459d159365a49f33a54e6f1ced40140646edf8e153d3f6cca40df2c326c  H7_6_API_AND_DATA_CONTRACTS.md
-fb679ad250e4713d8ee35877fc25115669e30ac78255899c3727247992d257f4  H7_6_FAILURE_AND_RECOVERY_SPEC.md
-fe586b2aa887c78dac73f113f72f45490a0d2bbb820bcea3e9705c1002ce52f0  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
-809d76c2089251195b443bccd11485d8b5eb1069198efc5972cf3e5ec8622ae3  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
-e429a07d35a152550c6de38d9a0f72fe94b367f8ad37d358f82495cfea8f9679  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
+cf29e2d18adeab7b9ab63bc064bd1b170e21103330ea62380a17f2c38a4c1164  H7_6_IMPLEMENTATION_SPEC_MASTER.md
+2c5c0a24c4fb6c3278dbdd42c0c6e2e417b1f7e2742f69ed8a7d5917a6e9e233  MODE_N_ACK_AND_METADATA_PROTOCOL.md
+7a28df94444330abd6ce267a2b0fdca56e188cc90ac672ef69bff5359377cf52  WINDOWS_NTFS_DURABILITY_CONTRACT.md
+90c24b5e50422466f5b1c8ec4db7c447890cf973324a8a615b46f47e726ff201  H7_6_API_AND_DATA_CONTRACTS.md
+f3d2a884ebe40d421df6a29169c05dcc4681574dba4ca214060a93e5708658be  H7_6_FAILURE_AND_RECOVERY_SPEC.md
+650f1377f92949c6314d78f3ecf8973733360bb92d36c4a02d59c681603a77f9  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
+ae1766b755229c9cb1808fea3d8b648a2f48cbccbc87e45d0727d9dfe3e9d375  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
+03282712a51326ff821f595b566b153f36a955016143af9a83d465fadd070238  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md

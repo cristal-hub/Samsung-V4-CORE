@@ -4,12 +4,11 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 5 из 8 + манифест)
-**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
-**Ревизия:** **CORRECTION B** (B-1: durability-формулировки —
-namespace durability U9; W-γ-оговорки в отчётах recovery). История:
-Correction A (A-2/A-3/A-4) сохранена.
+**Базовый commit:** `b6a558040ed95809b843b995ae9b9c3306aece80`
+**Ревизия:** **CORRECTION C** (C-3: заголовок/статус; формулировки
+§10.2 соответствуют C-требованиям). История: Correction A/B сохранены.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-OWNER RE-AUDIT.
+FINAL OWNER AUDIT.
 **Основа:** B-3 (десять состояний fail-closed; BLOCKED→COMPLETE только
 через допустимый явный recovery path; никаких вымышленных witness-
 состояний), B-5 (двусторонняя EJ↔PJ-сверка + RESET-классификация;

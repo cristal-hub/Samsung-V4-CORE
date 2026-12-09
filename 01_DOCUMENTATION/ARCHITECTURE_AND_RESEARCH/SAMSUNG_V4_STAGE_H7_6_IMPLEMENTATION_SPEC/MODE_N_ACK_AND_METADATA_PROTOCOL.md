@@ -4,13 +4,12 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 2 из 8 + манифест)
-**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
-**Ревизия:** **CORRECTION B** (уточнение durability-формулировок:
-возврат FlushFileBuffers — сброс данных+metadata ФАЙЛА; долговечность
-directory entry/namespace не заявляется — U9 документа 3). История:
-Correction A (A-1/A-2/A-3) сохранена.
+**Базовый commit:** `b6a558040ed95809b843b995ae9b9c3306aece80`
+**Ревизия:** **CORRECTION C** (C-1: точная семантика шагов записи —
+устранена формулировка «атомарное долговечное СОЗДАНИЕ»; C-3:
+сквозной аудит формулировок). История: Correction A/B сохранены.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
-OWNER RE-AUDIT.
+FINAL OWNER AUDIT.
 **Основа:** B-1 (Owner Decision Record §B: Mode N write path
 PJ → EJ → AJ → METADATA → ACK_COMMIT; WITNESS_PREPARE опущен;
 N-specific ACK schema без witness_content_sha256 и witness-chain
@@ -43,14 +42,19 @@ N-specific ACK schema без witness_content_sha256 и witness-chain
   ведущими нулями (`000001`); `<n>` = 4-значный номер сегмента
   журнала внутри поколения (`0001`).
 * Все файлы — canonical JSON + `\n`, записываются ТОЛЬКО примитивом
-  `durable_write_once` (документ 3 §3.1) — write-once: атомарное
-  долговечное СОЗДАНИЕ через CreateFileW(CREATE_NEW) → WriteFile →
-  FlushFileBuffers → CloseHandle; никакой путь записи не допускает
-  замену/усечение существующего артефакта (Correction A-1/B-2;
-  MOVEFILE_REPLACE_EXISTING и os.replace запрещены). Успешный возврат
-  FlushFileBuffers — документированный сброс данных и metadata ФАЙЛА;
-  долговечность directory entry/namespace НЕ заявляется (U9 документа
-  3 §5) и проверяется только R8-B.
+  `durable_write_once` (документ 3 §3.1) — write-once: создание имени
+  без перезаписи существующего объекта (CreateFileW CREATE_NEW;
+  отказ ERROR_FILE_EXISTS при существующем имени) → запись запрошенных
+  байтов (WriteFile, с проверкой количества записанных байтов) → сброс
+  данных и метаданных ФАЙЛА (FlushFileBuffers) → закрытие HANDLE
+  (CloseHandle — НЕ доказательство долговечности); никакой путь записи
+  не допускает замену/усечение существующего артефакта (Correction
+  A-1/B-2; MOVEFILE_REPLACE_EXISTING и os.replace запрещены).
+  Namespace durability — UNPROVEN (U9 документа 3 §5); фактическая
+  сохранность после power-loss — UNPROVEN до R8-B, после R8-B — только
+  эмпирическое свидетельство проверенной конфигурации (Correction
+  C-1). Имя `durable_write_once` — историческое/API-имя примитива;
+  оно НЕ означает доказанную namespace durability.
 
 ### 1.2 Временные файлы (Correction A-2)
 
