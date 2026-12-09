@@ -76,6 +76,13 @@ Contract (файл/контракт) → Evidence (что именно пров�
 
 ## 6. НЕПОДТВЕРЖДЁННЫЕ / ОГОВОРОЧНЫЕ УТВЕРЖДЕНИЯ — СВОДКА
 
+**Итоговый подсчёт по фактическим строкам C-01…C-30 (проверен
+построчно, Correction H-2): 30 claims = 29 CONFIRMED +
+1 CONFIRMED WITH NOTE; 0 PARTIALLY CONFIRMED; 0 NOT CONFIRMED;
+0 CONTRADICTED.** Единственная строка с оговоркой — C-21; статусы
+строк при Correction H НЕ менялись (статус следует из доказательной
+базы, не из статистики).
+
 * **CONFIRMED WITH NOTE:** C-21 (dir-fsync) — единственное
   утверждение с материальной оговоркой: durability ack/witness
   зависит от БУДУЩЕГО дополнения, а не от текущего H2-примитива.
@@ -110,3 +117,15 @@ Contract (файл/контракт) → Evidence (что именно пров�
   (полный, 146 строк).
 * Граничные сканы: I/O-запреты по 9 пакетам; record_sha256 в
   decision_engine; presence E2/E4 API.
+
+---
+
+## CORRECTION H — CHANGELOG (2026-12-09)
+
+* **H-2:** выполнен построчный пересчёт всех 30 строк C-01…C-30 —
+  фактическое распределение: **29 CONFIRMED + 1 CONFIRMED WITH NOTE
+  (C-21); 0 PARTIALLY CONFIRMED / NOT CONFIRMED / CONTRADICTED**.
+  Итог внесён явной строкой в §6; сами статусы строк НЕ изменялись
+  (каждый статус проверен по своей доказательной базе).
+* Синхронизировано с Executive Summary (§0 п.1) — прежние значения
+  «27 CONFIRMED / 3 CONFIRMED WITH NOTE» в досье устранены.

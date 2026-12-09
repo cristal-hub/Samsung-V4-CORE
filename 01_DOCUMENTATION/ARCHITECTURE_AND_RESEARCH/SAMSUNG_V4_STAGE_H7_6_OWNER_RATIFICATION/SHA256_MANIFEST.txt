@@ -1,26 +1,34 @@
 # SAMSUNG V4 CORE — H7.6 — STAGE 0
-# SHA256_MANIFEST.txt — Owner Ratification Audit dossier
-# (независимый аудит Owner Ratification; базовый commit аудита:
-#  c696a28eebebec16f26ee464172003ccf2952ca4 = загрузка поставки
-#  Correction G владельцем; линия Stage 0 проверена)
+# SHA256_MANIFEST.txt — Owner Ratification Audit dossier — CORRECTION H
+# (документальная Correction H (2026-12-09) поверх поставки Correction
+#  G; базовый commit ревизии: 88019bf22268ff6affdb50df3caafb8d12fcdf9d
+#  = загрузка владельцем досье Owner Ratification; изменены ТОЛЬКО
+#  документы настоящего каталога)
 #
-# Состав: РОВНО 8 новых документов досье ратификации (настоящий
-# манифест себя не включает). НИ ОДИН существующий файл репозитория
-# не изменён; исходные 14 документов Stage 0 не изменены; production-
-# код, тесты и корневой манифест не изменены; commit/push/PR не
-# выполнялись.
+# Correction H: (H-1) единая формулировка crash-матрицы — 28 core +
+# 4 supplemental = 32 сценария по всему пакету; (H-2) статистика
+# evidence синхронизирована с построчным подсчётом — 30 claims:
+# 29 CONFIRMED + 1 CONFIRMED WITH NOTE (C-21); (H-3) ND-1 сохранён как
+# ОТКРЫТОЕ ПРЕДЛОЖЕНИЕ (не owner-ratified; G+1/сентинел — кандидат);
+# (H-4) новый открытый вопрос владельцу ND-4 — целевая production
+# OS/filesystem (Windows / Linux-POSIX / иная; решает владелец).
 #
-# Итоговый вердикт независимого аудита:
-# READY_FOR_OWNER_RATIFICATION_WITH_BLOCKERS
-# = INDEPENDENT AUDIT COMPLETED — OWNER RATIFICATION PENDING.
-# Это НЕ ACCEPTED, НЕ ратификация, НЕ разрешение на реализацию H7.6
-# и НЕ активация EXECUTION.
+# Состав: РОВНО 8 документов досье (настоящий манифест себя не
+# включает). НИ ОДИН существующий файл репозитория вне каталога
+# не изменён; H7.6 Stage 0, H7.4, H7.5, production-код, тесты,
+# protected modules и исходные решения Stage 0 не изменялись;
+# commit/push/PR не выполнялись.
 #
-68b38ada2c11933c4e78b7ecc3573feffe6a07248bc8cbbacd164ad3875fee68  H7_6_OWNER_RATIFICATION_EXECUTIVE_SUMMARY.md
-94c0ecc5bc1fb994b2e6c3e1491f2146ec215392e6940f9918d5750d90d0ac7a  H7_6_INDEPENDENT_ARCHITECTURE_AUDIT.md
-44a97db151cc4ed329ede68bb021f215d49cdc0214f1a008e9e40f7a9625e2b6  H7_6_OWNER_DECISION_REGISTER.md
-385004f0cf4fd610462cdc295442b2e98c44fe6c8ccf6810f61ee3f2dec4995f  H7_6_EVIDENCE_TRACEABILITY_MATRIX.md
-58fad6297e7285b06dc9d6ec9438ecbe2bb60861d27a1d90523cdc3e60dc080b  H7_6_INDEPENDENT_CRASH_MATRIX.md
-db7dc9d811fc9e1805095c7f8aaeff0b9a7ecb294168992c353106e838648230  H7_6_RATIFICATION_LIMITATIONS.md
-c6c84427514869e42814dc520846a00794475488bc08f7d87a539144fc08e268  H7_6_OWNER_RATIFICATION_CHECKLIST.md
-5265565a3d138625f598a9441af7f9d5998980ae968ba688fc68212a3e9ca26d  H7_6_IMPLEMENTATION_SPEC_PREREQUISITES.md
+# Статус: CORRECTION H — READY FOR INDEPENDENT AUDIT.
+# Это НЕ H7.6 Stage 0 ACCEPTED, НЕ Owner Ratification COMPLETE,
+# НЕ Implementation AUTHORIZED, НЕ approval production-реализации.
+# Окончательное решение остаётся за владельцем.
+#
+b3116a144c80e5a1dc3a3e5d387693d5c0fb91e1a762a5ffec0ca4242fdf4b5d  H7_6_OWNER_RATIFICATION_EXECUTIVE_SUMMARY.md
+b6dfe63abdcb9c988d855795e40b9637b4d55ac29c3829f57272d4f0488f2823  H7_6_INDEPENDENT_ARCHITECTURE_AUDIT.md
+8a9fce3d0a5baacf0d58496ba7022618f5a175b4534e464b17f317f35b137026  H7_6_OWNER_DECISION_REGISTER.md
+11af21a7e988de928c62134a56548a16f0c2f3d741fff1dbb456c4eb734d929a  H7_6_EVIDENCE_TRACEABILITY_MATRIX.md
+e2e99bd7f703e74db393af060b41bcf44e8705e0cba194118d7b887dfdcbf615  H7_6_INDEPENDENT_CRASH_MATRIX.md
+bff33e388c7a9770e02d6183c6791a99975e5768a48fad84e7052c33f873377c  H7_6_RATIFICATION_LIMITATIONS.md
+6ea15c7e7028973b678ff0f4540596844933ef48a5fcce97667121618279dd3c  H7_6_OWNER_RATIFICATION_CHECKLIST.md
+3eb4143ede3190be11d9cfef5c28191754df7337ae7638bde960589861244f7b  H7_6_IMPLEMENTATION_SPEC_PREREQUISITES.md
