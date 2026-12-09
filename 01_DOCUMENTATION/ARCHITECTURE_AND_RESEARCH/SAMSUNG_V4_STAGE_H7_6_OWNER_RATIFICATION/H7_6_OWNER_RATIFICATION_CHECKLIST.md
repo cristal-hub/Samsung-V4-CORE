@@ -32,28 +32,28 @@
 
 | # | Решение | Вопрос владельцу (кратко) | Рекомендация | Статус |
 |---|---|---|---|---|
-| B-1 (OD-H76-6) | Durable acknowledgement rev. C | Шестифазный цикл PJ→EJ→AJ→METADATA→WITNESS_PREPARE→ACK_COMMIT; ACK — единственная точка; Case A–F (DC-1…DC-16); коды B-31…B-37; verify-then-commit; секвенционное правило. Принимаете ограничения: Case B → перманентный BLOCKED до вашего разбора; согласованная атака двух мест и потеря обоих мест — вне v1? | RATIFY + LIMITATIONS | ☐ |
-| B-2 | Единый сегмент EJ в исходном порядке + verbatim-принцип + запрет системного времени в порядке подтверждений | Подтверждаете? | RATIFY | ☐ |
-| B-3 | Машина 10 состояний; BLOCKED→COMPLETE запрещён; fail-closed без авто-починки | Подтверждаете? | RATIFY | ☐ |
-| B-4 | Снимки — только верификационные якоря (не источник) | Подтверждаете? | RATIFY | ☐ |
-| B-5 | Двусторонняя сверка EJ↔PJ (8.1/8.2) + RESET-классификация (R1–R7) при НЕзакрытии PI-2 | Подтверждаете с ограничением L-1? | RATIFY + LIMITATIONS | ☐ |
-| B-6 | Вариант A хранилища (segment write-once canonical JSON); SQLite/снимки-как-источник/бинарные форматы/сетевые СУБД — отклонены | Подтверждаете? | RATIFY | ☐ |
+| B-1 (OD-H76-6) | Durable acknowledgement rev. C | ACK — единственная точка подтверждения; verify-then-commit и последовательность flush сохраняются. Mode N: WITNESS_PREPARE исключён; профиль PJ→EJ→AJ→METADATA→ACK_COMMIT. N-specific ACK/metadata/discovery schema и crash-классификация обязательны в Implementation Spec; неоднозначный хвост → BLOCKED, автоматический fallback запрещён. | RATIFY + LIMITATIONS | ☑ |
+| B-2 | Единый сегмент EJ в исходном порядке + verbatim-принцип + запрет системного времени в порядке подтверждений | Утверждено владельцем. | RATIFY | ☑ |
+| B-3 | Машина 10 состояний; BLOCKED→COMPLETE запрещён; fail-closed без авто-починки | Утверждено с адаптацией Mode N без вымышленных witness-состояний. | RATIFY + LIMITATIONS | ☑ |
+| B-4 | Снимки — только верификационные якоря (не источник) | Утверждено владельцем. | RATIFY | ☑ |
+| B-5 | Двусторонняя сверка EJ↔PJ (8.1/8.2) + RESET-классификация (R1–R7) при НЕзакрытии PI-2 | Утверждено с ограничением: PI-2 global EJ/PJ ordering остаётся NOT COVERED. | RATIFY + LIMITATIONS | ☑ |
+| B-6 | Вариант A хранилища (segment write-once canonical JSON); SQLite/снимки-как-источник/бинарные форматы/сетевые СУБД — отклонены | Утверждено владельцем. | RATIFY | ☑ |
 
 ## СЕКЦИЯ C — ОТКРЫТЫЕ РЕШЕНИЯ OD-H76 (каждое — записанное решение)
 
 | # | Решение | Вопрос (кратко; полный — документ 3) | Рекомендация | Статус |
 |---|---|---|---|---|
-| C-1 (OD-H76-1) | restore API | Ратифицировать контракт `restore_records` (3 журнала; отдельная будущая реализация R3)? | RATIFY_WITH_LIMITATIONS | ☐ |
-| C-2 (OD-H76-2) | Слоты VPM | Вариант A (публичный register_slot_identity) вместо исключения? | RATIFY_WITH_LIMITATIONS (A) | ☐ |
-| C-3 (OD-H76-3) | stream_epoch | Вариант C (честная блокировка RESUME) для v1; A/B — отдельные задачи? | DEFER_PENDING_EVIDENCE (C) | ☐ |
-| C-4 (OD-H76-4 + ND-2) | Кеденс flush | Дефолт «после каждого deliver() с непустым суффиксом + после каждой RecoverySession», с принятием операционной цены Case B и правом пересмотра по статистике? | RATIFY_WITH_LIMITATIONS | ☐ |
-| C-5 (OD-H76-5) | Retention | Вне Stage 0 → Implementation Spec (write-once и запрет усечения witness сохраняются)? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
-| C-6 (OD-H76-8) | ФС-гарантии | Зафиксировать целевую платформу; обязателен dir-fsync дополнением H7.6 в ОБОИХ доменах; acceptance-тесты R2/R8? | RATIFY_WITH_LIMITATIONS | ☐ |
+| C-1 (OD-H76-1) | restore API | Контракт restore_records для трёх журналов утверждён как архитектурное решение; реализация отдельно, без изменения защищённых пакетов до отдельного разрешения. | RATIFY_WITH_LIMITATIONS | ☑ |
+| C-2 (OD-H76-2) | Слоты VPM | Утверждён публичный register_slot_identity; реализация отдельно, защищённый VPM не менять в этой стадии. | RATIFY_WITH_LIMITATIONS | ☑ |
+| C-3 (OD-H76-3) | stream_epoch | Для v1 утверждена блокировка RESUME при невозможности доказать продолжение epoch; варианты A/B — отдельная будущая работа. | DEFER_PENDING_EVIDENCE | ☑ |
+| C-4 (OD-H76-4 + ND-2) | Кеденс flush | Flush после каждого deliver() с непустым суффиксом и после каждой RecoverySession; операционная цена принята, пересмотр возможен по статистике. | RATIFY_WITH_LIMITATIONS | ☑ |
+| C-5 (OD-H76-5) | Retention | Retention/rotation отложены в Implementation Spec; write-once и запрет автоматического удаления подтверждённой истории сохраняются. | DEFER_TO_IMPLEMENTATION_SPEC | ☑ |
+| C-6 (OD-H76-8) | ФС-гарантии | Windows + локальная NTFS, один основной домен (Mode N). Implementation Spec обязана определить поддерживаемый Windows durable-write/replace механизм и проверить crash-поведение в R2/R8. POSIX dir-fsync нельзя механически переносить; никаких durability-гарантий до доказательств. | RATIFY_WITH_LIMITATIONS | ☑ |
 | C-7 (OD-H76-9) | Witness-режим | **Владелец выбрал Mode N** для v1: один локальный накопитель, без независимого Witness; при неопределённости — BLOCKED / fail-closed. F — возможное будущее расширение; R — вне v1. | RATIFY_WITH_LIMITATIONS (owner choice: N) | ☑ |
-| C-8 (OD-H76-10 + ND-1) | Усечение/инциденты + нумерация после Case B | Формализовать процедуру в Impl Spec; ND-1 (ОТКРЫТОЕ ПРЕДЛОЖЕНИЕ — не обязательный контракт до вашего решения): предлагаемый вариант — после усечения поколение G+1 с сентинелом возобновления, повтор G не допускается; принимаете ли? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
-| C-9 (OD-H76-11) | Инициализация | Ратифицировать init_storage + witness-000000 + H76-C-15 + H76-B-34/35 + запрет авто-переинициализации? | RATIFY_WITH_LIMITATIONS | ☐ |
-| C-10 (ND-3) | Runbook'и | Операционные процедуры восстановления — обязательный раздел Impl Spec и условие R9? | DEFER_TO_IMPLEMENTATION_SPEC | ☐ |
-| C-11 | Имя нового пакета | Подтвердить `durable_persistence/` или назначить иное (R1 (з))? | решение владельца | ☐ |
+| C-8 (OD-H76-10 + ND-1) | Усечение/инциденты + нумерация после Case B | Владелецческое усечение/инциденты — в Implementation Spec; ND-1 остаётся открытым, G+1 + sentinel только кандидат, не утверждённый инвариант. Автоматическое усечение запрещено. | DEFER_TO_IMPLEMENTATION_SPEC | ☑ |
+| C-9 (OD-H76-11) | Инициализация | Явная INITIALIZE_NEW / init_storage, отказ при любых существующих артефактах, запрет авто-переинициализации. Mode N: witness-каталог и witness-000000 отсутствуют; факт нового хранилища подтверждается только явной владельческой декларацией/записью. Пустое хранилище само по себе не считается новым. | RATIFY_WITH_LIMITATIONS | ☑ |
+| C-10 (ND-3) | Runbook'и | Runbook'и восстановления обязательны в Implementation Spec и являются условием R9 acceptance. | DEFER_TO_IMPLEMENTATION_SPEC | ☑ |
+| C-11 | Имя нового пакета | Владелец выбрал durable_persistence/. | RATIFY | ☑ |
 | C-12 (ND-4, Correction H-4) | Целевая production OS/filesystem | **Владелец выбрал Windows для разработки и использования + локальная NTFS**. Linux не входит в v1. Windows-specific durability evidence и тесты R2/R8 остаются обязательными. | RATIFY_WITH_LIMITATIONS (owner choice: Windows + NTFS) | ☑ |
 
 ## СЕКЦИЯ D — УСЛОВИЯ, КОТОРЫЕ НЕЛЬЗЯ ПРОПУСТИТЬ (СТОП-пункты)
@@ -136,3 +136,13 @@ Implementation Specification.
   4/5 (32 сценария = 28 core + 4 supplemental; evidence 29 CONFIRMED
   + 1 CONFIRMED WITH NOTE — Correction H-1/H-2).
 * Решения владельца за него НЕ принимались.
+
+
+## OWNER DECISION PACKAGE — 2026-12-09 (SUPPLEMENTAL)
+
+* Владелец утвердил рекомендованный пакет H7.6: B-1…B-6 и C-1…C-11 с ограничениями и отложенными вопросами, указанными в строках выше.
+* Mode N: WITNESS_PREPARE не выполняется; ACK остаётся единственной точкой подтверждения. N-specific ACK/metadata/discovery contract должен быть специфицирован до реализации; неоднозначный хвост ведёт к BLOCKED.
+* Mode N initialization: witness-каталог и witness-000000 не создаются; требуется явный INITIALIZE_NEW и запись владельца.
+* ND-1 остаётся открытым предложением; G+1/sentinel не утверждены.
+* F-1/F-2 отражают owner dispositions; итоговая проверка BL-1…BL-10 и L-1…L-22 остаётся обязательной. Реализация не авторизована.
+* Подробная запись: 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_6_OWNER_RATIFICATION/H7_6_OWNER_DECISION_RECORD_2026-12-09.md.
