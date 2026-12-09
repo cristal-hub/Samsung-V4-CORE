@@ -4,9 +4,10 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 8 из 8 + манифест)
-**Базовый commit:** `9eee2b1e7c812bb9ff2f7bd690800e1bc826893a`
-**Ревизия:** **CORRECTION A** (A-4: OD-NEW-2 переработан как
-**OPEN OWNER DECISION**; A-1: OD-NEW-4 заменён на CREATE_NEW).
+**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
+**Ревизия:** **CORRECTION B** (B-2: OD-NEW-4 — точная
+WinAPI-последовательность; B-1: TR-1/U-реестр с U9). История:
+Correction A (OD-NEW-2 OPEN OWNER DECISION; CREATE_NEW) сохранена.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
 OWNER RE-AUDIT.
 
@@ -90,18 +91,23 @@ COMPLETE/BLOCKED и R2–R8 НЕ зависят от выбора (специф�
 R9 (документ 5 §10.3, документ 7 A-06/RC-01). Решение принимает
 ТОЛЬКО владелец.
 
-### 3.2 OD-NEW-4 — Платформенный примитив записи (Correction A-1)
+### 3.2 OD-NEW-4 — Платформенный примитив записи (Correction A-1/B-2)
 
 **PROPOSAL (заменяет ревизию 1, где предлагался MoveFileExW с
 REPLACE_EXISTING|WRITE_THROUGH):** примитив durable_write_once =
-**CreateFileW(CREATE_NEW) + write + FlushFileBuffers** (документ 3
-§3.1) — документированный контракт «создать, только если не
-существует» (ERROR_FILE_EXISTS), перезапись невозможна по построению;
-MOVEFILE_REPLACE_EXISTING/os.replace/temp+rename ЗАПРЕЩЕНЫ во всех
-путях write-once объектов. Если владелец отклоняет CREATE_NEW-схему —
-спецификация не имеет другого документированного механизма с той же
-гарантией → R2 СТОИТ до отдельного решения (UNPROVEN-альтернативы не
-предлагаются).
+**CreateFileW(CREATE_NEW) → WriteFile (с проверкой полного количества
+записанных байтов) → FlushFileBuffers → CloseHandle** (документ 3
+§3.1, WinAPI-вариант A, HANDLE без преобразования в fd) —
+документированные контракты: «создать, только если не существует»
+(ERROR_FILE_EXISTS), возврат WriteFile после записи запрошенных
+байтов либо ошибки, сброс данных+metadata ФАЙЛА FlushFileBuffers.
+**Namespace durability НЕ заявляется (U9 документа 3 §5) — её
+подтверждение только R8-B, эмпирически per-конфигурация.**
+MOVEFILE_REPLACE_EXISTING/os.replace/temp+rename и смешивание
+HANDLE/fd ЗАПРЕЩЕНЫ во всех путях write-once объектов. Если владелец
+отклоняет CREATE_NEW-схему — спецификация не имеет другого
+документированного механизма с той же гарантией → R2 СТОИТ до
+отдельного решения (UNPROVEN-альтернативы не предлагаются).
 
 ## 4. ТЕХНИЧЕСКИЕ РИСКИ РЕАЛИЗАЦИИ (реестр)
 
@@ -118,8 +124,8 @@ MOVEFILE_REPLACE_EXISTING/os.replace/temp+rename ЗАПРЕЩЕНЫ во все�
 
 ## 5. ПЛАТФОРМЕННЫЕ НЕОПРЕДЕЛЁННОСТИ (UNPROVEN-реестр — док.3 §5)
 
-U1 hardware flush-честность; U2 окно W-β (CREATE_NEW → завершение
-FlushFileBuffers) при
+U1 hardware flush-честность; U2 окно W-β (CreateFileW → завершение
+FlushFileBuffers, включая torn multi-sector) при
 реальном отключении питания; U3 dir-handle flush (недокументиро-
 ванное — не опора); U4 NTFS $LogFile-полнота средствами H7.6;
 U5 BitLocker/сжатие/секторы; U6 вмешательство третьих процессов;

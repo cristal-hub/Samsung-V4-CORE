@@ -4,10 +4,11 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 1 из 8 + манифест)
-**Базовый commit:** `9eee2b1e7c812bb9ff2f7bd690800e1bc826893a`
-**Ревизия:** **CORRECTION A** (A-1…A-7; матрица разрешения — §11).
+**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
+**Ревизия:** **CORRECTION B** (B-1…B-5; матрица разрешения — §11.1;
+история Correction A — §11).
 **Дата:** 2026-12-09.
-**Статус:** **IMPLEMENTATION SPECIFICATION — CORRECTION A COMPLETE —
+**Статус:** **IMPLEMENTATION SPECIFICATION — CORRECTION B COMPLETE —
 READY FOR OWNER RE-AUDIT.**
 Это НЕ ACCEPTED, НЕ разрешение R2–R9; окончательное разрешение
 выдаётся владельцем после независимого ре-аудита и явного утверждения
@@ -92,9 +93,14 @@ H7.6 — слой **durable persistence and process restart recovery** для
 * **Write:** suffix-дельты трёх журналов → verbatim-сегменты (фазы
   1-3) → metadata-<G> (4) → VERIFY-0 (перечитывание+хеши) → ack-<G>
   (5) = ACK_COMMIT. Каждый артефакт — через durable_write_once:
-  атомарное долговечное СОЗДАНИЕ CreateFileW(CREATE_NEW) + write +
-  FlushFileBuffers; перезапись невозможна по построению; временные
-  файлы и rename отсутствуют (Correction A-1; документ 3 §3.1).
+  нормативная последовательность CreateFileW(CREATE_NEW) → WriteFile
+  (проверка полного количества записанных байтов) → FlushFileBuffers →
+  CloseHandle (Correction B-2; документ 3 §3.1); перезапись невозможна
+  по построению; временные файлы и rename отсутствуют. Успешный возврат
+  FlushFileBuffers — документированный сброс данных+metadata ФАЙЛА;
+  долговечность directory entry/namespace НЕ заявляется (U9,
+  документ 3 §2.5/§5) и проверяется только R8-B эмпирически
+  per-конфигурация (Correction B-1).
 * **Recovery:** intent → N0-N7 гейты → RECOVERY_COMPLETE на границе K
   либо RECOVERY_BLOCKED с кодом и инвентарём; BLOCKED→COMPLETE только
   явные владельческие пути TRUNC-1/RST-1/INIT-1 (+incident record).
@@ -131,12 +137,14 @@ register_slot_identity (C-2); snapshot-якоря; модель ошибок (13
 ## 8. КРИТЕРИИ ГОТОВНОСТИ (definition of done для H7.6 v1)
 
 1. R2-R9 приняты по дорожной карте (документ 6) с матрицей приёмки
-   (документ 7): 56 требований закрыты соответствующими статусами.
+   (документ 7): 57 требований закрыты соответствующими статусами.
 2. R8-A process-kill матрица N-01…N-17 подтверждена (класс
-   свидетельств «потеря процесса»; НЕ durability-доказательство —
-   док.3 §7); **R8-B real power-loss выполнен владельцем**
-   (единственный durability-доказательный класс) — без него
-   durability-заявления запрещены (W-06 UNPROVEN; BL-5).
+   свидетельств «потеря процесса»; НЕ durability- и НЕ namespace-
+   доказательство — док.3 §7, U9); **R8-B real power-loss выполнен
+   владельцем** (единственный класс durability-свидетельств; результат
+   — эмпирическое свидетельство на проверенной конфигурации, не
+   универсальная гарантия для всех устройств NTFS) — без него
+   durability-заявления запрещены (W-06/W-11 UNPROVEN; BL-5).
 3. Runbook'и RB-1…RB-7 воспроизводимы (ND-3) с incident-записями.
 4. L-1…L-22 воспроизведены в acceptance-записи (§10 ниже) с Mode N
    применимостью §G Decision Record.
@@ -201,34 +209,52 @@ Mode N; L-16 уточнён выбором платформы при сохра�
 | **A-6** | Перекрёстная согласованность: счётчики, ссылки, статусы решений | все 8 документов; MASTER §11 (эта матрица); док.7 §9 (счётчик 56); док.8 §3 (единый статус **OPEN OWNER DECISION** для OD-NEW-1…5) | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** автоматизированный cross-audit (50+ проверок): счётчики совпадают, ссылки ведут на существующие разделы, stop-gates R2–R9 действуют, ни один PROPOSAL не помечен как принятый владельцем | весь audit-набор (скрипт поставки) | независимый ре-аудит владельцем обязателен (статус READY FOR OWNER RE-AUDIT) |
 | **A-7** | SHA-256 после правок устаревает | SHA256_MANIFEST.txt (пересчитан по точным байтам; ровно 8 документов; сам себя не хеширует; проверка sha256sum -c) | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** полный пересчёт; независимая верификация двумя методами | проверка манифеста при ре-аудите | хеши действительны только для этой ревизии |
 
+### 11.1 Correction B Resolution Matrix (B-1…B-5)
+
+| ID | Исходная проблема | Исправленный документ/раздел | Принятое техническое решение либо OPEN OWNER DECISION | Acceptance tests | Остаточные ограничения |
+|---|---|---|---|---|---|
+| **B-1** | Редакция Correction A местами трактовала CreateFileW+Write+FlushFileBuffers как «полностью документированное долговечное создание»; из сброса буферов файла выводилась долговечность directory entry/namespace, чего нет в публичном контракте | док.3 §2.1 (цитаты), §2.5 (пять раздельных свойств), §3.2 (W-γ-оговорка), §5 (U9), §7 (R8-A/R8-B), §8 п.5; док.2 §1; док.4 §2/§10; док.5 §10.2; док.6 R2/R8; док.7 W-01/W-06/W-11; MASTER §4/§8/§13 | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** разделены (1) атомарность имени CREATE_NEW (документировано), (2) запись содержимого WriteFile (документировано), (3) сброс данных+metadata файла FlushFileBuffers (документировано для файла), (4) namespace durability — **UNPROVEN U9**, (5) сохранность после power-loss — UNPROVEN/эмпирика; W-γ заявляет только свойства 1–3; R8-A не доказывает namespace durability; R8-B — эмпирическое свидетельство per-конфигурация | W-01, W-06, W-11, W-09 (T-W1…T-W3, T-W9, R8-B) | U9 остаётся UNPROVEN даже после успешного R8-B (per-конфигурация) |
+| **B-2** | §3.1 смешивал WinAPI HANDLE и Python/CRT fd (CreateFileW → write(fd) → f.flush() → os.fsync(fd)) — не однозначная исполнимая последовательность | док.3 §3.1 (нормативный WinAPI-вариант A с таблицей ошибок), §2.4 (вариант B stdlib с fd-владением), §3.3 (сигнатуры), §3.5 п.4/5; док.4 §2; док.6 R2; док.7 W-01/W-02 | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ (PROPOSAL в OD-NEW-4):** CreateFileW(CREATE_NEW) → WriteFile(HANDLE; проверка written==len) → FlushFileBuffers(HANDLE) → CloseHandle(HANDLE); частичная запись → StorageIOError fail-closed; ошибки каждого шага классифицированы; CloseHandle — не маркер долговечности; повторная запись поверх частичного файла невозможна (CREATE_NEW); temp/rename/os.replace не вводятся | W-01, W-02, W-10 (T-W1…T-W4, T-W9) | вариант B (stdlib) — допустимая альтернатива с тем же контрактом; смешивание вариантов запрещено |
+| **B-3** | Кросс-документная согласованность durability-формулировок после B-1/B-2 | все 8 документов (headers, W-01…W-11, T-W1…T-W9, R2/R8, U-реестр, OD-NEW-4) | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** автоматизированный cross-audit расширен B-блоком (см. поставку); ACK-схема, порядок фаз, десять состояний, N-01…N-17, решения владельца НЕ изменены | весь audit-набор | независимый ре-аудит владельцем обязателен |
+| **B-4** | Каждое заявление о гарантии требует конкретного первоисточника Microsoft | док.3 §2.1/§9 (REF-1a…1f: CreateFileW, WriteFile, FlushFileBuffers, CloseHandle, File Caching, MoveFileEx) | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** дословные цитаты с URL; отсутствие namespace-заявления на странице FlushFileBuffers зафиксировано как факт источника (U9); multi-sector-неатомарность — цитата WriteFile | W-01/W-11 | цитаты действительны на дату проверки 2026-12-09 |
+| **B-5** | Согласованность ссылок, статусов, манифеста | все 8 документов; SHA256_MANIFEST.txt; §11.1 | **ТЕХНИЧЕСКОЕ РЕШЕНИЕ:** OD-NEW-1…5 — OPEN OWNER DECISIONS; R2–R9 не разрешены; L-1…L-22 сохранены; SHA-256 пересчитан по точным байтам, независимая проверка выполнена | проверка манифеста при ре-аудите | хеши действительны только для этой ревизии |
+
 ## 12. ССЫЛКИ НА ДОКУМЕНТЫ ПАКЕТА
 
 1. **H7_6_IMPLEMENTATION_SPEC_MASTER.md** (этот) — обзор и границы.
 2. **MODE_N_ACK_AND_METADATA_PROTOCOL.md** — ACK/metadata-схемы,
-   гейты N0-N7, ацикличность, N-01…N-17, temp/incident-правила.
-3. **WINDOWS_NTFS_DURABILITY_CONTRACT.md** — CREATE_NEW-примитив,
-   retry/deadline, три уровня гарантий, UNPROVEN-реестр, R2/R8-тесты.
+   гейты N0-N7, ацикличность, N-01…N-17, temp/incident-правила,
+   U9-оговорка записи.
+3. **WINDOWS_NTFS_DURABILITY_CONTRACT.md** — пять раздельных свойств
+   записи (§2.5), нормативная WinAPI-последовательность (§3.1),
+   retry/deadline, UNPROVEN-реестр U1…U9, R2/R8-тесты, первоисточники
+   Microsoft (REF-1a…1f).
 4. **H7_6_API_AND_DATA_CONTRACTS.md** — все API и инварианты
    (включая IncidentRecordStore).
 5. **H7_6_FAILURE_AND_RECOVERY_SPEC.md** — recovery-алгоритм,
-   runbooks RB-1…RB-7, incident records (§9.1), наблюдаемость ACK (§10).
+   runbooks RB-1…RB-7, incident records (§9.1), наблюдаемость ACK (§10),
+   честные формулировки COMPLETE (§10.2).
 6. **H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md** — R1 (закрыт) и R2-R9
    с scope/acceptance/stop-условиями.
-7. **H7_6_ACCEPTANCE_AND_TEST_MATRIX.md** — 56 требований → тесты.
+7. **H7_6_ACCEPTANCE_AND_TEST_MATRIX.md** — 57 требований → тесты.
 8. **H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md** — ND/BL
    статусы, OD-NEW-1…5 (OPEN OWNER DECISIONS), риски, stop-условия.
 9. **SHA256_MANIFEST.txt** — хеши всех восьми документов.
 
 ## 13. ЯВНЫЕ ЗАЯВЛЕНИЯ О НЕПРОВЕРЕННОМ
 
-1. Windows durability НЕ доказана (W-06/W-07 UNPROVEN до R8-B;
-   успех R8-A не является durability-доказательством — док.3 §7).
+1. Windows durability НЕ доказана: W-06/W-07 UNPROVEN до R8-B;
+   namespace durability — U9 (не документирована Microsoft; после
+   успешного R8-B — эмпирическое свидетельство per-конфигурация, не
+   универсальная гарантия); успех R8-A не является durability- или
+   namespace-доказательством (док.3 §2.5/§5/§7).
 2. Реализация не существует: ни один этап R2-R9 не начат и не
    разрешён настоящим пакетом.
 3. Mode N ACK/metadata/discovery-профиль — проект, подлежащий
    независимому ре-аудиту до реализации (BL-7).
 4. OD-NEW-1…OD-NEW-5 — **OPEN OWNER DECISIONS** (предложения GLM,
-   не решения владельца); особенно OD-NEW-2 (док.8 §3.1).
+   не решения владельца); особенно OD-NEW-2 (док.8 §3.1) и OD-NEW-4
+   (док.8 §3.2).
 5. Финальный статус пакета: **IMPLEMENTATION SPECIFICATION —
-   CORRECTION A COMPLETE — READY FOR OWNER RE-AUDIT** — не ACCEPTED,
+   CORRECTION B COMPLETE — READY FOR OWNER RE-AUDIT** — не ACCEPTED,
    не IMPLEMENTATION AUTHORIZED.

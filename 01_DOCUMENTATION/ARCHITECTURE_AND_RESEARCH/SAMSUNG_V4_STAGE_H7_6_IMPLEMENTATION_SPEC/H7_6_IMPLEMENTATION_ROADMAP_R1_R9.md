@@ -4,10 +4,10 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 6 из 8 + манифест)
-**Базовый commit:** `9eee2b1e7c812bb9ff2f7bd690800e1bc826893a`
-**Ревизия:** **CORRECTION A** (A-1: R2-примитив CREATE_NEW;
-A-2: discovery-шаблоны; A-3: incident records в R3/R9; A-4:
-OD-NEW-2-зависимости R5/R9).
+**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
+**Ревизия:** **CORRECTION B** (B-2: R2-последовательность
+CreateFileW→WriteFile→FlushFileBuffers→CloseHandle; B-1: R8-A/R8-B
+формулировки evidence). История: Correction A (A-1…A-4) сохранена.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
 OWNER RE-AUDIT. **НИ ОДИН этап R2–R9 не разрешён настоящим документом:**
 разрешение — только после утверждения спецификации владельцем и
@@ -56,35 +56,42 @@ OWNER RE-AUDIT. **НИ ОДИН этап R2–R9 не разрешён наст�
 
 ## R2 — Платформенный примитив долговечной записи (Windows)
 
-* **Scope:** durable_persistence/platform/ (durable_write_once на
-  CreateFileW(CREATE_NEW) + FlushFileBuffers — Correction A-1;
-  GetVolumeInformation-проверка NTFS; retry/deadline-адаптер §3.4
-  док.3; классификация ошибок); verification/h7_6_r2/ (T-W1…T-W8
-  док.3 §6 + fault-injection seam-тесты).
+* **Scope:** durable_persistence/platform/ (durable_write_once —
+  нормативная последовательность CreateFileW(CREATE_NEW) → WriteFile
+  (проверка полного количества записанных байтов) → FlushFileBuffers →
+  CloseHandle, Correction B-2; GetVolumeInformation-проверка NTFS;
+  retry/deadline-адаптер §3.4 док.3; классификация ошибок; запрет
+  смешивания HANDLE/fd); verification/h7_6_r2/ (T-W1…T-W9 док.3 §6 +
+  fault-injection seam-тесты).
 * **Разрешено:** durable_persistence/platform/**,
   verification/h7_6_r2/**. Запрещено: всё из §0; любые
-  MOVEFILE_REPLACE_EXISTING/os.replace/temp+rename-пути (A-1).
+  MOVEFILE_REPLACE_EXISTING/os.replace/temp+rename-пути (A-1);
+  повторная запись поверх частичного файла (B-2E); fd/HANDLE-
+  смешивание (B-2B).
 * **Зависимости:** нет (первый этап).
-* **Acceptance:** T-W1…T-W8 зелёные; при отказе CREATE_NEW/O_EXCL-
+* **Acceptance:** T-W1…T-W9 зелёные; при отказе CREATE_NEW/O_EXCL-
   пути — полный отказ примитива (никакого fallback); NTFS-проверка
   работает; публичный контракт примитива соответствует документу 3
-  §3.1-3.4; race двух создателей (T-W3) — ровно один успех.
-* **Negative tests:** T-W2/T-W3/T-W4/T-W5/T-W6/T-W8; попытка
+  §3.1-3.4; race двух создателей (T-W3) — ровно один успех; отказ
+  CloseHandle → StorageIOError + диагностика (T-W9); durability-
+  формулировки НЕ включают namespace-заявлений (U9).
+* **Negative tests:** T-W2/T-W3/T-W4/T-W5/T-W6/T-W8/T-W9; попытка
   os.replace/REPLACE_EXISTING в примитиве — запрещена структурно
   (нет такого пути; A-1).
-* **Fault injection:** все seam-точки (CREATE/fsync/io) с
-  детерминированными инъекциями; ретраи по счётчику попыток;
-  deadline через адаптерное время (A-5); проверки без sleep-зависимостей.
+* **Fault injection:** все seam-точки (CreateFileW/WriteFile/
+  FlushFileBuffers/CloseHandle) с детерминированными инъекциями;
+  ретраи по счётчику попыток; deadline через адаптерное время (A-5);
+  проверки без sleep-зависимостей.
 * **Fail-closed:** любой неотклассифицированный IO-отказ →
   StorageIOError, цикл не фиксируется.
 * **Rollback/stop:** удаление каталогов этапа; стоп — при
-  невозможности реализовать контракт CREATE_NEW+FlushFileBuffers
-  документированным механизмом (обязательство владельцу, продолжение
-  после решения; OD-NEW-4).
+  невозможности реализовать контракт CREATE_NEW → WriteFile →
+  FlushFileBuffers → CloseHandle документированным механизмом
+  (обязательство владельцу, продолжение после решения; OD-NEW-4).
 * **Protected integrity:** sha256diff защищённых пакетов = 0.
 * **UNPROVEN-напоминание:** R2 НЕ делает durability-заявлений
-  (документ 3 §5; доказательства — только R8-B; успех R8-A не
-  является durability-доказательством).
+  (документ 3 §5: U1/U2/U9; доказательства — только R8-B; успех R8-A
+  не является durability-доказательством).
 
 ## R3 — Раскладка хранилища и init/open
 
@@ -203,19 +210,25 @@ stop-gate
 ## R8 — Краш-валидация платформы
 
 * **Scope:** verification/h7_6_r8/ (process-kill матрица R8-A
-  док.3 §7: TerminateProcess в точках K по всем фазам и внутри
-  примитива; после каждого kill — запуск recovery и сверка с N-01…N-17);
-  протокол R8-B (real power-loss) — владельческая процедура (чек-лист
-  в документе 3 §7); отчет evidence.
+  док.3 §7: TerminateProcess в точках K по всем фазам и на каждом
+  шаге примитива §3.1 док.3; после каждого kill — запуск recovery и
+  сверка с N-01…N-17); протокол R8-B (real power-loss) —
+  владельческая процедура (чек-лист в документе 3 §7); отчет evidence
+  с классами свидетельств.
 * **Зависимости:** R7 (полный путь recovery).
 * **Acceptance R8-A:** каждая точка останова × ≥3 повторов → исходы
   РОВНО матричные; R8-B выполнен владельцем на целевой конфигурации;
   все исходы согласованы; ни одного «тихого» искажения (stop-conditions
-  док.3 §8).
+  док.3 §8). **Формулировки отчёта (Correction B-1E/F):** успех R8-A —
+  свидетельство потери процесса, НЕ durability и НЕ namespace
+  durability (U9); R8-B — эмпирические свидетельства НА ПРОВЕРЕННОЙ
+  КОНФИГУРАЦИИ (железо/диск/драйверы зафиксированы в отчёте), НЕ
+  универсальная гарантия для всех устройств NTFS.
 * **Negative:** инъекция внешней подмены после kill → BLOCKED
-  (детекция хешами), не COMPLETE.
+  (детекция хешами), не COMPLETE; durability-формулировка без
+  per-конфигурационной оговорки → невалидный отчёт.
 * **Stop:** R8-B не выполнен → R9 НЕ принимается (durability-
-  заявления запрещены; BL-5/L-16).
+  заявления запрещены; BL-5/L-16; U9 остаётся UNPROVEN).
 
 ## R9 — Приёмка v1 end-to-end
 

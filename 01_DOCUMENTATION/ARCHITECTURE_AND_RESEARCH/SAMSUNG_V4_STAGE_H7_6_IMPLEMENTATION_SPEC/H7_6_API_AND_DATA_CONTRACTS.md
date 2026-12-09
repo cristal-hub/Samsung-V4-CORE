@@ -4,9 +4,10 @@
 
 **Проект:** SAMSUNG V4 CORE
 **Стадия:** H7.6 Implementation Specification (документ 4 из 8 + манифест)
-**Базовый commit:** `9eee2b1e7c812bb9ff2f7bd690800e1bc826893a`
-**Ревизия:** **CORRECTION A** (A-1: семантика записи — CREATE_NEW без
-замены; A-3: incident records API).
+**Базовый commit:** `5681acdb5a135b9d706d546ed9307dda6d34f2a7`
+**Ревизия:** **CORRECTION B** (B-2: точная WinAPI-последовательность
+примитива; U9-оговорки). История: Correction A (CREATE_NEW без замены;
+incident records API) сохранена.
 **Дата:** 2026-12-09. **Статус:** ПРОЕКТ СПЕЦИФИКАЦИИ — READY FOR
 OWNER RE-AUDIT.
 **Основа:** C-1 (restore_records утверждён как архитектура; реализация
@@ -82,9 +83,12 @@ class SegmentStore:
         WriteOnceViolationError (атомарный отказ CREATE_NEW —
         документ 3 §3.1, Correction A-1; включает гонку создателей);
         disk-full/IO → StorageIOError (fail-closed отказ ЦИКЛА до
-        ACK). Механизм: РОВНО durable_write_once (CREATE_NEW +
-        FlushFileBuffers); никакой замены/усечения существующих
-        файлов."""
+        ACK). Механизм: РОВНО durable_write_once — последовательность
+        CreateFileW(CREATE_NEW) → WriteFile (с проверкой полного
+        количества записанных байтов) → FlushFileBuffers → CloseHandle
+        (нормативный WinAPI-вариант A; HANDLE без преобразования в fd);
+        никакой замены/усечения существующих файлов; namespace
+        durability не заявляется (U9 документа 3 §5)."""
 
     def read_segment(self, journal: Literal["pj","ej","aj"], *,
                      generation: int, index: int) -> Mapping:
@@ -278,8 +282,10 @@ def verify_snapshot_against_replay(root: StorageRoot, *,
    API-путями (C-5/L-22); все записи — атомарное создание через
    CREATE_NEW, замена существующего объекта невозможна по построению
    (Correction A-1; MOVEFILE_REPLACE_EXISTING/os.replace запрещены).
-2. Долговечная запись — ТОЛЬКО через durable_write_once (документ 3
-   §3, ревизия Correction A).
+2. Долговечная запись — ТОЛЬКО через durable_write_once
+   (документ 3 §3.1, ревизия Correction B: CreateFileW(CREATE_NEW) →
+   WriteFile → FlushFileBuffers → CloseHandle; namespace durability —
+   U9, не заявляется).
 3. Один цикл за раз; следующий не начинается до ACK_COMMIT (B-1).
 4. Подтверждение — только ACK_COMMIT; metadata — манифест (§6 док.2).
 5. Неоднозначный хвост — всегда BLOCKED; авто-fallback запрещён (B-1).
