@@ -13,13 +13,15 @@
 # (H-4) новый открытый вопрос владельцу ND-4 — целевая production
 # OS/filesystem (Windows / Linux-POSIX / иная; решает владелец).
 #
-# Состав: РОВНО 8 документов досье (настоящий манифест себя не
-# включает). НИ ОДИН существующий файл репозитория вне каталога
+# Состав: РОВНО 8 документов независимого досье (манифест себя не
+# включает) + supplemental owner decision record. НИ ОДИН существующий файл репозитория вне каталога
 # не изменён; H7.6 Stage 0, H7.4, H7.5, production-код, тесты,
 # protected modules и исходные решения Stage 0 не изменялись;
 # commit/push/PR не выполнялись.
 #
-# Статус: CORRECTION H — READY FOR INDEPENDENT AUDIT.
+# Статус: CORRECTION H — READY FOR INDEPENDENT AUDIT; supplemental
+# owner decision package recorded 2026-12-09. BL/L final disposition
+# audit remains outstanding; implementation is NOT authorized.
 # Это НЕ H7.6 Stage 0 ACCEPTED, НЕ Owner Ratification COMPLETE,
 # НЕ Implementation AUTHORIZED, НЕ approval production-реализации.
 # Окончательное решение остаётся за владельцем.
@@ -30,5 +32,6 @@ b6dfe63abdcb9c988d855795e40b9637b4d55ac29c3829f57272d4f0488f2823  H7_6_INDEPENDE
 11af21a7e988de928c62134a56548a16f0c2f3d741fff1dbb456c4eb734d929a  H7_6_EVIDENCE_TRACEABILITY_MATRIX.md
 e2e99bd7f703e74db393af060b41bcf44e8705e0cba194118d7b887dfdcbf615  H7_6_INDEPENDENT_CRASH_MATRIX.md
 bff33e388c7a9770e02d6183c6791a99975e5768a48fad84e7052c33f873377c  H7_6_RATIFICATION_LIMITATIONS.md
-83408f73ca1b3e5fd98de21713838d53a2b2012e16027e504c97a443f7a9d4e2  H7_6_OWNER_RATIFICATION_CHECKLIST.md
+4f45c0838c4503f007ef5037302fd0be77a4d020e4f7c1fb37af1f8eef4e2c04  H7_6_OWNER_RATIFICATION_CHECKLIST.md
 3eb4143ede3190be11d9cfef5c28191754df7337ae7638bde960589861244f7b  H7_6_IMPLEMENTATION_SPEC_PREREQUISITES.md
+d73e55dded3b84ea1d86890dbe5e5df0e02b10e55ff75b8a56b9335a1c27e565  H7_6_OWNER_DECISION_RECORD_2026-12-09.md
