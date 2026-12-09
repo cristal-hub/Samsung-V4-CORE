@@ -10,7 +10,8 @@
 начала: пусто).
 **Авторизация:** владелец явно разрешил R2 2026-12-09. Разрешение
 касается ТОЛЬКО R2; R3–R9 не разрешены.
-**Дата отчёта:** 2026-12-10.
+**Дата отчёта:** 2026-12-09 (фактическая дата поставки R2 и правки
+R2-A; часовой пояс Europe/Moscow; см. §17-B).
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
 NO AUTOMATIC EXECUTION ACTIVATION.
@@ -41,7 +42,8 @@ mock-слой (seam) использован строго как санкцион
 fault-injection механизм (ТЗ R2 §8; документ 3 §6: «fault points через
 явные seam-параметры теста»). T-W1…T-W9 по нормативному определению
 документа 3 §6 — процесс-локальные детерминированные seam-тесты; они
-пройдены полностью (85 passed). Дополнительно подготовлены 9
+пройдены полностью (85 passed; суммарный прогон набора после правки
+R2-A — 86 passed, см. §7 и §17). Дополнительно подготовлены 9
 real-Windows тестов (happy path kernel32, ERROR_FILE_EXISTS=80,
 GetVolumeInformation, гонка создателей, гигиена CloseHandle) — они
 исполнятся автоматически при запуске на Windows без изменения кода.
@@ -135,7 +137,7 @@ Fault-injection seam (ТЗ §8): параметры `_api` (порт WinAPI) и
 | 1 | `CreateFileW(target, GENERIC_WRITE, share=0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL)`; INVALID_HANDLE_VALUE → GetLastError-классификация | `WindowsKernel32Api.create_file_w` (ctypes, restype c_void_p, use_last_error=True) через `create_file_with_retry` с ТОЧНЫМИ нормативными параметрами | `test_happy_path_creates_exact_content` (параметры вызова из журнала seam); real: `test_real_create_new_error_file_exists` (windows_integration) |
 | 2 | `WriteFile(h, payload, len, &written, NULL)`; FALSE → StorageIOError; TRUE и written≠len → StorageIOError; повторной записи нет (B-2E) | `write_file` возвращает written; примитив проверяет `written == len(payload)`; при отказе/неполной записи — fail-closed, РОВНО ОДИН вызов | T-W2: `test_write_file_failure_fail_closed`, `test_partial_write_is_failure_without_rewrite`; журнал seam: ровно один write_file |
 | 3 | `FlushFileBuffers(h)` того же HANDLE; FALSE → StorageIOError | `flush_file_buffers(handle)`; namespace durability НЕ заявляется (U9) | T-W2: `test_flush_failure_fail_closed_close_not_masked` |
-| 4 | `CloseHandle(h)`; FALSE → диагностика + StorageIOError; НЕ маскируется успехом flush; HANDLE не переиспользуется | close в `finally` (правило шага 4: закрыть на выходе); отказ close на успехе → StorageIOError `close_handle`; отказ close при уже неуспешном шаге — в диагностику, основную ошибку не подменяет; `handle = None` после выхода | T-W9: `test_close_failure_not_masked_by_success`, `test_close_failure_after_write_failure_recorded_not_masked`, `test_no_handle_leak_on_close_failure` |
+| 4 | `CloseHandle(h)`; FALSE → диагностика + StorageIOError; НЕ маскируется успехом flush; HANDLE не переиспользуется | close в `finally` (правило шага 4: закрыть на выходе); отказ close на успехе → StorageIOError `close_handle`; отказ close при уже неуспешном шаге — в диагностику, основную ошибку не подменяет (включая fail-closed неполной записи — правка R2-A); `handle = None` после выхода | T-W9: `test_close_failure_not_masked_by_success`, `test_close_failure_after_write_failure_recorded_not_masked`, `test_no_handle_leak_on_close_failure`; R2-A: `test_partial_write_plus_close_failure_diagnostics` |
 | 5 | успех только при успехе шагов 1–3 И шага 4 | возврат `WriteOnceResult` только после всех проверок | последовательность журнала: ровно create→write→flush→close |
 
 HANDLE не преобразуется в fd: в production-источниках отсутствуют
@@ -184,8 +186,9 @@ Deadline измеряется ТОЛЬКО адаптером (`clock.monotonic(
 Команда: `python -m pytest verification/h7_6_r2 -q`
 (Python 3.11.18 = норматив `py -3.11`; контрольный прогон 3.12.16).
 
-**Итог: 94 собрано = 85 passed + 9 skipped (все 9 — REAL_WINDOWS_ONLY
-real-API тесты; среда исполнения — Linux).**
+**Итог (после правки R2-A): 95 собрано = 86 passed + 9 skipped (все
+9 — REAL_WINDOWS_ONLY real-API тесты; среда исполнения — Linux; до
+правки R2-A: 94 собрано = 85 passed + 9 skipped).**
 
 | Тест-документ | Содержание | Файл/тесты | Статус |
 |---|---|---|---|
@@ -197,11 +200,12 @@ real-API тесты; среда исполнения — Linux).**
 | T-W6 | GetVolumeInformation ≠ NTFS → отказ; ошибки API → отказ | test_ntfs.py (17: FAT32/exFAT/ReFS/CDFS/FAT, ошибка API, volume-root, guard) + real (windows_integration) | **PASS** (seam; real — на Windows) |
 | T-W7 | внешнее изменение содержимого меняет content-hash; ГРАНИЦА: recovery/BLOCKED — будущий R5, в R2 не имитируется | test_negative_constraints.py::TestTW7 (2) | **PASS** (граница зафиксирована) |
 | T-W8 | wall-clock-изоляция: без time-полей в артефактах; имя без временных меток; payload не изменён | test_write_once.py::TestTW8 (3) | **PASS** |
-| T-W9 | отказ CloseHandle → StorageIOError + диагностика; HANDLE не переиспользуется; нет HANDLE/fd; нет temp/имён-посредников; структурный контроль запрещённых API | test_fault_injection.py::TestTW9 (4) + TestStructuralForbiddenAPIs (7) | **PASS** |
+| T-W9 | отказ CloseHandle → StorageIOError + диагностика; HANDLE не переиспользуется; нет HANDLE/fd; нет temp/имён-посредников; структурный контроль запрещённых API | test_fault_injection.py::TestTW9 (4) + TestStructuralForbiddenAPIs (7) + R2-A double-failure (1) | **PASS** |
 
-Пофайловая статистика: test_write_once 20+1skip; test_windows_api
-6+4skip; test_ntfs 17+2skip; test_retry 12+1skip;
-test_fault_injection 15+1skip; test_negative_constraints 15.
+Пофайловая статистика (после правки R2-A): test_write_once 20+1skip;
+test_windows_api 6+4skip; test_ntfs 17+2skip; test_retry 12+1skip;
+test_fault_injection 16+1skip (+1 — тест R2-A);
+test_negative_constraints 15.
 
 ## 8. FAULT-INJECTION COVERAGE (ТЗ §8 — все 10 точек)
 
@@ -209,9 +213,9 @@ test_fault_injection 15+1skip; test_negative_constraints 15.
 |---|---|---|---|
 | 1 | CreateFileW success/failure | `queue_failure("create_file_w", code)` | T-W4/T-W5/f-1 |
 | 2 | WriteFile failure | `queue_failure("write_file", code)` | T-W2/f-2 |
-| 3 | WriteFile неполная запись | `queue_failure("write_file", ("partial", n))` | T-W2/f-3 |
+| 3 | WriteFile неполная запись | `queue_failure("write_file", ("partial", n))` | T-W2/f-3 + R2-A |
 | 4 | FlushFileBuffers failure | `queue_failure("flush_file_buffers", code)` | T-W2/f-4 |
-| 5 | CloseHandle failure | `queue_failure("close_handle", code)` | T-W9/f-5 |
+| 5 | CloseHandle failure | `queue_failure("close_handle", code)` | T-W9/f-5 + R2-A |
 | 6 | ERROR_FILE_EXISTS | script 80 / реальное существование имени | T-W1/f-6 |
 | 7 | ERROR_SHARING_VIOLATION | script 32 | T-W4/f-7-8 |
 | 8 | ERROR_ACCESS_DENIED | script 5 | T-W4/f-7-8 |
@@ -280,12 +284,15 @@ GetVolumeInformationW и сравнение с {"NTFS"} (регистронез�
 
 ## 12. РЕЗУЛЬТАТЫ ВСЕХ ФАКТИЧЕСКИ ЗАПУЩЕННЫХ ТЕСТОВ
 
-**R2-набор** (`verification/h7_6_r2`, 2 прогона):
+**R2-набор** (`verification/h7_6_r2`; 2 прогона R2 + 2 прогона правки
+R2-A 2026-12-09):
 
 | Интерпретатор | Команда | Результат |
 |---|---|---|
-| Python 3.11.18 (= норматив `py -3.11`) | `python3.11 -m pytest verification/h7_6_r2 -q` | **85 passed, 9 skipped** |
-| Python 3.12.16 (контроль) | `python3 -m pytest verification/h7_6_r2 -q` | **85 passed, 9 skipped** |
+| Python 3.11.18 (= норматив `py -3.11`), прогон R2 | `python3.11 -m pytest verification/h7_6_r2 -q` | **85 passed, 9 skipped** |
+| Python 3.12.16 (контроль), прогон R2 | `python3 -m pytest verification/h7_6_r2 -q` | **85 passed, 9 skipped** |
+| Python 3.12.16 (pytest 9.0.2), прогон R2-A | `python3 -m pytest verification/h7_6_r2 -q` | **86 passed, 9 skipped** |
+| Python 3.13.5 (pytest 9.2.0), прогон R2-A | `python3.13 -m pytest verification/h7_6_r2 -q` | **86 passed, 9 skipped** |
 
 **Protected regression suite** (12 защищённых наборов, состав не
 изменялся; Python 3.11.18, по независимым командам наборов —
@@ -305,7 +312,7 @@ GetVolumeInformationW и сравнение с {"NTFS"} (регистронез�
 | execution_audit_glue/tests | 54 passed (3 warnings — исторические, до R2) |
 | H3_STRATEGY_RUNTIME/tests | 150 passed |
 | verification/h7_5_gate2_pre/tests | 89 passed |
-| **Итого** | **1539 passed, 1 skipped, 0 failed** |
+| **Итого** | **1589 passed, 1 skipped, 0 failed** |
 
 Примечания честности: (1) наборы запускались отдельными командами —
 объединённый запуск в одном процессе даёт collection-конфликты
@@ -316,7 +323,13 @@ conftest разных стадий (импорт-коллизии историч
 контекста запуска (`ModuleNotFoundError: main` при запуске из корня) —
 не запускался, на R2 не влияет; (3) ни один PASS не заявлен для
 неисполнявшихся тестов: 9 real-Windows тестов честно помечены skip с
-причиной.
+причиной; (4) правка R2-A: 12 защищённых наборов повторно НЕ
+запускались — целостность защищённой поверхности подтверждена SHA-256
+(байт-идентичность baseline, §17); индивидуальные результаты не
+менялись, пересчитана только сумма (1589); повторный прогон 3.11.18 в
+правке R2-A не выполнялся (интерпретатор 3.11 недоступен в среде
+правки) и не заявляется — фактически выполнены прогоны R2-A на
+3.12.16 и 3.13.5.
 
 ## 13. ПОДТВЕРЖДЕНИЕ: R3–R9 НЕ РЕАЛИЗОВАНЫ
 
@@ -380,6 +393,57 @@ Ratification не изменялись; fallback на temp/имена-посре
 (в документированной границе seam/real); расхождений с нормативной
 спецификацией не обнаружено.
 
+## 17. ПРАВКА R2-A (2026-12-09): ДИАГНОСТИКА ДВОЙНОГО ОТКАЗА И ТОЧНОСТЬ ОТЧЁТА
+
+Base commit правки: `b8f85151e25c31cbcf480e916747238504dc9749`
+(поставка R2, закоммичена владельцем 2026-12-09 20:25 MSK; все 16
+файлов R2 в коммите побайтово совпадают с поставкой — проверено
+SHA-256; 819 защищённых файлов байт-идентичны baseline R2 — проверено
+SHA-256 до начала правки).
+
+**A. Диагностика двойного отказа (`durable_write_once.py`, минимальная
+правка).** Сценарий: CreateFileW успешен; WriteFile возвращает
+неполное количество байтов; CloseHandle также завершается ошибкой.
+Ранее fail-closed StorageIOError `step=write_file_length` проходил
+мимо обработчика напрямую из функции, и отказ CloseHandle терялся из
+диагностики. Правка: fail-closed StorageIOError шага 2 фиксируется
+как основная ошибка (ТОТ ЖЕ объект исключения), после чего отказ
+CloseHandle, как и прежде, добавляется в её диагностику
+(`; close_handle also failed (win32_code=...)`). Требования правки
+выполнены: основная ошибка — StorageIOError
+`step=write_file_length`; код CloseHandle не потерян; исходная
+информация WriteFile сохранена (api_name="WriteFile",
+written/requested в сообщении; новый win32_code не выдумывается —
+частичная запись возвращала успех и не несёт кода GetLastError);
+повторной записи и повторного закрытия нет (ровно один вызов
+каждого — по журналу seam); частичный файл нетронут; нормативная
+последовательность WinAPI, классификация ошибок, серия ретраев §3.4,
+публичный API, NTFS-контракт — без изменений. Детерминированный
+тест: `test_fault_injection.py::TestR2APartialWritePlusCloseFailure`
+— `test_partial_write_plus_close_failure_diagnostics` (PASS на обоих
+интерпретаторах прогона R2-A).
+
+**B. Точность отчёта.** (1) Дата отчёта исправлена на фактическую
+дату поставки 2026-12-09 (поставка R2 — 20:17 MSK; прежняя дата
+2026-12-10 была ошибкой часового пояса). (2) Сумма защищённых
+наборов §12 пересчитана по индивидуальным результатам:
+312+180+207+145+85+159+93+62+53+54+150+89 = **1589 passed,
+1 skipped, 0 failed** (в отчёте было ошибочно 1539; индивидуальные
+результаты не менялись). (3) Повторный прогон 12 защищённых наборов
+в правке R2-A НЕ выполнялся и не заявляется: целостность защищённой
+поверхности подтверждена SHA-256 (байт-идентичность, PROTECTED
+PACKAGE DIFF = 0). Повторный прогон 3.11.18 также не выполнялся
+(интерпретатор 3.11 недоступен в среде правки) и не заявляется:
+фактически выполнены прогоны R2-A на 3.12.16 и 3.13.5 (§12).
+
+**C. Git diff правки (от base `b8f85151`)** — ровно три разрешённых
+файла: `durable_persistence/platform/durable_write_once.py`,
+`verification/h7_6_r2/test_fault_injection.py`,
+`verification/h7_6_r2/R2_AUDIT_REPORT.md`. Архитектура, публичный
+API, WinAPI-контракт, RetryPolicy, классификация ошибок,
+NTFS-контракт, защищённые пакеты, Stage 0, Owner Ratification,
+R3–R9 — без изменений. Commit/push/PR не выполнялись.
+
 ---
 
 **Финальный статус (с границей §0 настоящего отчёта):**
@@ -392,3 +456,10 @@ R2 COMPLETE — T-W1…T-W9 PASS — CREATE_NEW WRITE-ONCE CONTRACT VERIFIED —
 (`py -3.11 -m pytest verification/h7_6_r2 -q` на Windows + локальной
 NTFS) — 9 тестов `windows_integration`. R3 не авторизован; запуск
 R3 — только после отдельного явного разрешения владельца.
+
+**Правка R2-A (2026-12-09):** `CORRECTION R2-A COMPLETE` — новый
+детерминированный тест двойного отказа проходит; все предыдущие
+R2-тесты проходят (86 passed + 9 skipped на каждом из двух
+интерпретаторов прогона R2-A); git diff — ровно три разрешённых
+файла; защищённые пакеты неизменны (PROTECTED PACKAGE DIFF = 0);
+R3–R9 не реализуются; commit/push/PR не выполнялись.

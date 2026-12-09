@@ -297,3 +297,65 @@ class TestTW9CloseHandleHygiene:
         assert excinfo.value.api_name == "WriteFile"
         assert excinfo.value.win32_code == 21
         assert "close_handle also failed" in excinfo.value.step
+
+
+# ---------------------------------------------------------------------------
+# CORRECTION R2-A — диагностический кейс двойного отказа:
+# неполная запись (written < len) + отказ CloseHandle.
+# Детерминированный seam-тест; классификация ошибок, RetryPolicy,
+# нормативная последовательность WinAPI не изменяются.
+# ---------------------------------------------------------------------------
+
+class TestR2APartialWritePlusCloseFailure:
+    def test_partial_write_plus_close_failure_diagnostics(
+            self, tmp_path, fake_api):
+        # Сценарий R2-A (полностью детерминирован seam-очередью):
+        #   1. CreateFileW — успех;
+        #   2. WriteFile возвращает НЕПОЛНОЕ количество байтов (3 из 6);
+        #   3. CloseHandle также завершается ошибкой.
+        #
+        # Требования CORRECTION R2-A:
+        #   * основная ошибка остаётся StorageIOError с
+        #     step=write_file_length;
+        #   * ошибка CloseHandle дополнительно отражается в диагностике
+        #     основной ошибки, её код не теряется;
+        #   * исходная информация отказа WriteFile не теряется
+        #     (частичная запись возвращала успех и не несёт кода
+        #     GetLastError — сохраняются api_name и written/requested;
+        #     выдуманный код не подставляется);
+        #   * никакой повторной записи и повторного закрытия;
+        #   * частичный файл остаётся нетронутым;
+        #   * нормативная последовательность не меняется: после
+        #     неполной записи FlushFileBuffers не выполняется.
+        fake_api.queue_failure("write_file", ("partial", 3))
+        fake_api.queue_failure("close_handle", 6)
+        with pytest.raises(StorageIOError) as excinfo:
+            durable_write_once(str(tmp_path), "r2a-double-failure.json",
+                               b"abcdef", _api=fake_api)
+
+        error = excinfo.value
+        # Основная ошибка: классификация неполной записи не изменена;
+        # отказ CloseHandle отражён в диагностике (step), код 6 не
+        # потерян.
+        assert error.api_name == "WriteFile"
+        assert error.step == (
+            "write_file_length; close_handle also failed (win32_code=6)"
+        )
+        assert "close_handle also failed" in error.step
+        assert "win32_code=6" in error.step
+        # Исходная информация отказа WriteFile сохранена в сообщении;
+        # новый код WinAPI не выдумывается.
+        assert "written=3" in str(error)
+        assert "requested=6" in str(error)
+        assert error.win32_code is None
+        # Нормативная последовательность без повторов: ровно один
+        # write_file и ровно один close_handle; flush не выполнялся
+        # (после неполной записи — fail-closed).
+        assert fake_api.sequence() == [
+            "create_file_w", "write_file", "close_handle",
+        ]
+        assert len(fake_api.calls_of("write_file")) == 1
+        assert len(fake_api.calls_of("close_handle")) == 1
+        # Частичный файл остаётся нетронутым: ровно записанные 3 байта,
+        # финальное имя, удаления/переименования/исправления нет.
+        assert (tmp_path / "r2a-double-failure.json").read_bytes() == b"abc"

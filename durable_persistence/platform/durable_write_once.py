@@ -289,6 +289,20 @@ def durable_write_once(directory, filename, payload_bytes, *,
                 step="write_sequence",
             )
             primary_error.__cause__ = exc
+        except StorageIOError as exc:
+            # R2-A (диагностика двойного отказа): fail-closed
+            # StorageIOError шага 2 (неполная запись,
+            # step=write_file_length) фиксируется как ОСНОВНАЯ ошибка,
+            # а не проходит мимо обработчика напрямую из функции —
+            # иначе отказ CloseHandle шага 4 (finally) НЕ попадал в
+            # диагностику основной ошибки. Сама ошибка сохраняется
+            # без изменений: api_name="WriteFile", written/requested
+            # в сообщении; win32_code не выдумывается (частичная запись
+            # возвращала успех и не несёт кода GetLastError).
+            # Классификация, серия ретраев §3.4, нормативная
+            # последовательность WinAPI, запрет повторной записи/закрытия
+            # — без изменений.
+            primary_error = exc
     finally:
         # --- шаг 4: CloseHandle(тот же HANDLE) — на любом выходе -------
         # (правило шага 4 документа 3 §3.1: handle закрыть на выходе).
