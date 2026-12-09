@@ -19,12 +19,12 @@
 # protected modules и исходные решения Stage 0 не изменялись;
 # commit/push/PR не выполнялись.
 #
-# Статус: CORRECTION H — READY FOR INDEPENDENT AUDIT; supplemental
-# owner decision package recorded 2026-12-09. BL/L final disposition
-# audit remains outstanding; implementation is NOT authorized.
-# Это НЕ H7.6 Stage 0 ACCEPTED, НЕ Owner Ratification COMPLETE,
-# НЕ Implementation AUTHORIZED, НЕ approval production-реализации.
-# Окончательное решение остаётся за владельцем.
+# Статус: OWNER RATIFICATION COMPLETE — RATIFIED_WITH_LIMITATIONS
+# (2026-12-09). BL-1…BL-10 dispositioned; L-1…L-22 accepted with
+# explicit Mode N applicability clarifications in the owner decision
+# record. Implementation remains NOT authorized.
+# Это ратификация архитектурной основы Stage 0 с ограничениями,
+# НЕ ACCEPTED production-реализации и НЕ разрешение R1–R9.
 #
 b3116a144c80e5a1dc3a3e5d387693d5c0fb91e1a762a5ffec0ca4242fdf4b5d  H7_6_OWNER_RATIFICATION_EXECUTIVE_SUMMARY.md
 b6dfe63abdcb9c988d855795e40b9637b4d55ac29c3829f57272d4f0488f2823  H7_6_INDEPENDENT_ARCHITECTURE_AUDIT.md
@@ -32,6 +32,6 @@ b6dfe63abdcb9c988d855795e40b9637b4d55ac29c3829f57272d4f0488f2823  H7_6_INDEPENDE
 11af21a7e988de928c62134a56548a16f0c2f3d741fff1dbb456c4eb734d929a  H7_6_EVIDENCE_TRACEABILITY_MATRIX.md
 e2e99bd7f703e74db393af060b41bcf44e8705e0cba194118d7b887dfdcbf615  H7_6_INDEPENDENT_CRASH_MATRIX.md
 bff33e388c7a9770e02d6183c6791a99975e5768a48fad84e7052c33f873377c  H7_6_RATIFICATION_LIMITATIONS.md
-76b2ce27516e185d5d218f28482457f73a74d57e5e9214f2ec7e3015c12c5e99  H7_6_OWNER_RATIFICATION_CHECKLIST.md
+5bd21ffb83e0b0eedb728d7c0ccf1e09fd565bf079f845025887f0aa52112359  H7_6_OWNER_RATIFICATION_CHECKLIST.md
 3eb4143ede3190be11d9cfef5c28191754df7337ae7638bde960589861244f7b  H7_6_IMPLEMENTATION_SPEC_PREREQUISITES.md
-490353222f75f60f030766fb3d7aa1db8175eae8157f4303061ac321e1e84263  H7_6_OWNER_DECISION_RECORD_2026-12-09.md
+6dc9f2a12d0f6bd28448cbcd9a557d9b9ad0994b91419f30e9cdea05bab13694  H7_6_OWNER_DECISION_RECORD_2026-12-09.md
