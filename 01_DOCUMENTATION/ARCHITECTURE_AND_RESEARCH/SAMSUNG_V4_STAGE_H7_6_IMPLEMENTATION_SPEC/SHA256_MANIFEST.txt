@@ -1,36 +1,39 @@
 # SAMSUNG V4 CORE — H7.6 — IMPLEMENTATION SPECIFICATION
 # SHA256_MANIFEST.txt — пакет спецификации реализации H7.6 (Mode N)
 #
-# Базовый commit спецификации: b6a558040ed95809b843b995ae9b9c3306aece80
-# (= поставка Correction B, загруженная владельцем; Correction C применён).
+# Базовый commit спецификации: 2041b7fecd034295753320a8d13c635c56dfb87b
+# (= поставка Correction C, загруженная владельцем; Correction D применён).
 #
-# Ревизия: CORRECTION C (C-1 точная терминология записи; C-2 полный
-# UNPROVEN-реестр U1…U9; C-3 сквозной аудит формулировок; C-4 статусы
-# и счётчики; C-5 манифест).
-# История: Correction A и Correction B сохранены (матрицы — MASTER §11/§11.1/§11.2).
+# Ревизия: CORRECTION D (D-1 статусы U1…U9 в doc 8 §5: U8 — N/A для
+# Mode N v1, не UNPROVEN; D-2 однозначная атомарность CREATE_NEW в
+# doc 4 §10 инвариант 1; D-3 сквозная семантическая проверка 8 пунктов;
+# манифест обновлён).
+# История: Correction A/B/C сохранены (матрицы — MASTER §11/§11.1/§11.2/§11.3).
 #
 # Состав: РОВНО 8 документов + этот манифест (себя не включает).
+# В Correction D изменены: док.1 (MASTER), док.4, док.8 и этот манифест;
+# док.2/3/5/6/7 байт-идентичны поставке Correction C (base 2041b7fe).
 # Хеши вычислены по точным байтам файлов (без нормализации LF/CRLF)
 # и независимо перепроверены sha256sum -c.
 #
 # Финальный статус пакета:
-# IMPLEMENTATION SPECIFICATION — CORRECTION C COMPLETE —
+# IMPLEMENTATION SPECIFICATION — CORRECTION D COMPLETE —
 # READY FOR FINAL OWNER AUDIT.
 # Это НЕ ACCEPTED, НЕ разрешение R2–R9, НЕ IMPLEMENTATION AUTHORIZED.
 # Окончательное разрешение на реализацию выдаётся владельцем после
-# независимого аудита и явного утверждения спецификации.
+# независимого финального аудита и явного утверждения спецификации.
 #
 # Проверка поставки: production-код, тесты, защищённые пакеты
-# (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.3.1, H7.4, H7.5,
+# (Stage A, H2, H3, H5, H6, H7.0, H7.1, H7.2.5, H7.4, H7.5,
 # execution_audit_glue), документы Stage 0, пакет Owner Ratification,
 # каталог FINAL_DOSSIER_AUDIT и корневой SHA256_MANIFEST.txt НЕ
 # изменены; commit/push/PR не выполнялись.
 #
-cf29e2d18adeab7b9ab63bc064bd1b170e21103330ea62380a17f2c38a4c1164  H7_6_IMPLEMENTATION_SPEC_MASTER.md
+094703e585e214a11b63dae05dc9239c09d11b48a85e909af36dab994b58fbf2  H7_6_IMPLEMENTATION_SPEC_MASTER.md
 2c5c0a24c4fb6c3278dbdd42c0c6e2e417b1f7e2742f69ed8a7d5917a6e9e233  MODE_N_ACK_AND_METADATA_PROTOCOL.md
 7a28df94444330abd6ce267a2b0fdca56e188cc90ac672ef69bff5359377cf52  WINDOWS_NTFS_DURABILITY_CONTRACT.md
-90c24b5e50422466f5b1c8ec4db7c447890cf973324a8a615b46f47e726ff201  H7_6_API_AND_DATA_CONTRACTS.md
+afdf9c3656592b0a22b3168046c71dd09e6f1a9a6487fd59e514c3140a8bb1c8  H7_6_API_AND_DATA_CONTRACTS.md
 f3d2a884ebe40d421df6a29169c05dcc4681574dba4ca214060a93e5708658be  H7_6_FAILURE_AND_RECOVERY_SPEC.md
 650f1377f92949c6314d78f3ecf8973733360bb92d36c4a02d59c681603a77f9  H7_6_IMPLEMENTATION_ROADMAP_R1_R9.md
 ae1766b755229c9cb1808fea3d8b648a2f48cbccbc87e45d0727d9dfe3e9d375  H7_6_ACCEPTANCE_AND_TEST_MATRIX.md
-03282712a51326ff821f595b566b153f36a955016143af9a83d465fadd070238  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
+ea0efe13aefb394927b2e3a6b24408da9caf4a80d63e255b3332d552013b4ca8  H7_6_OPEN_DECISIONS_AND_IMPLEMENTATION_RISKS.md
