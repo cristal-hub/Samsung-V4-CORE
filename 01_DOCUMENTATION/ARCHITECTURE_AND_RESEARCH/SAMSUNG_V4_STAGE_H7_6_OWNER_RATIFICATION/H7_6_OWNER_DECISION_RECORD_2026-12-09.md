@@ -60,3 +60,18 @@
 ## E. Authorization boundary
 
 This decision package does not authorize implementation or any R1–R9 stage, changes to protected packages, EXECUTION activation, broker connectivity, live orders, or real-money activity. A separate Implementation Specification and acceptance gates are required.
+
+## F. Blocker dispositions BL-1…BL-10
+
+* **BL-1:** restore_records contract approved; code changes remain separate and protected-package changes need separate authorization.
+* **BL-2:** register_slot_identity contract approved; implementation remains separate.
+* **BL-3:** v1 RESUME is blocked if stream_epoch continuation cannot be proven; A/B deferred.
+* **BL-4:** Mode N selected; independent Witness and its attestation are not part of v1.
+* **BL-5:** Windows + local NTFS selected. Windows-specific durability evidence and crash tests remain a hard prerequisite before R2 claims/acceptance; no durability guarantee is asserted now.
+* **BL-6:** explicit owner INITIALIZE_NEW selected; no witness backup in Mode N. External backup/restore procedure for the single storage domain is deferred to mandatory runbooks before R9.
+* **BL-7:** ACK architecture approved with limitations; Mode N-specific ACK/metadata/discovery profile is a mandatory Implementation Spec prerequisite.
+* **BL-8:** manual owner-managed truncation only; ND-1 remains open and is deferred to Implementation Spec; no automatic truncation.
+* **BL-9:** flush cadence and its operational cost accepted.
+* **BL-10:** runbooks deferred to Implementation Spec and mandatory for R9 acceptance.
+
+All BL-1…BL-10 are therefore either dispositioned or explicitly deferred; none authorizes implementation by itself.
