@@ -31,6 +31,21 @@
 # каталога journals; содержимое каталогов журналов, metadata и
 # snapshots не инспектируется — это семантика будущих этапов (R4–R5),
 # и discovery R3 не начинает их реализацию.
+#
+# Correction R3-B (2026-12-10) — граница reparse-объектов:
+#   os.path.isdir() проходит ссылки (документировано), поэтому без
+#   отдельной проверки discovery мог бы читать структуру ЧЕРЕЗ
+#   переадресацию (symlink/junction/точка монтирования/иной
+#   reparse-объект) и принимать redirected-структуру как валидную.
+#   С R3-B: модель StorageRoot (from_path) отклоняет переадресацию в
+#   компонентах корня; ДО любых isdir/listdir/чтений нормативных
+#   подкаталогов выполняется ensure_no_path_redirection для ВСЕХ
+#   нормативных каталогов (journals + три журнала, metadata,
+#   snapshots) — переадресованный нормативный каталог отклоняется
+#   типизированным PathRedirectionError до любого обращения через
+#   него. Discovery по-прежнему ТОЛЬКО читает и проверяет: никаких
+#   исправлений, записей, удаления/переименования; никакого
+#   альтернативного пути.
 
 import os
 
@@ -49,11 +64,15 @@ from durable_persistence.storage.format_manifest import (
     ROOT_ALLOWED_ENTRIES,
     SNAPSHOTS_DIRNAME,
     STORAGE_CREATED_AT_UTC_KEY,
+    STORAGE_LAYOUT_DIRECTORIES,
     STORAGE_SCHEMA_VERSION_KEY,
     parse_manifest_bytes,
     validate_manifest_document,
 )
-from durable_persistence.storage.root import StorageRoot
+from durable_persistence.storage.root import (
+    StorageRoot,
+    ensure_no_path_redirection,
+)
 
 __all__ = ["DiscoveredStorage", "discover_storage"]
 
@@ -105,14 +124,21 @@ def discover_storage(directory, *, api=None):
     """Обнаружить и проверить существующее хранилище (только чтение).
 
     Шаги (все fail-closed, без побочных записей):
-      1. путь и том — через модель StorageRoot (R2);
+      1. путь и том — через модель StorageRoot (R2); с Correction
+         R3-B модель также отклоняет переадресацию в любом
+         компоненте пути корня (symlink/junction/точка монтирования/
+         иначе reparse-объект);
       2. корень существует и является каталогом;
       3. паспорт существует в корне; отсутствует — отказ;
       4. записи корня входят в допустимый набор; прочие — конфликт;
-      5. нормативные каталоги существуют и являются каталогами
+      5. (Correction R3-B) граница reparse-объектов для ВСЕХ
+         нормативных каталогов (journals + три журнала, metadata,
+         snapshots) ДО любых обращений через них: переадресованный
+         нормативный каталог — PathRedirectionError;
+      6. нормативные каталоги существуют и являются каталогами
          (неполнота — частичная инициализация — отказ);
-      6. записи каталога journals входят в допустимый набор;
-      7. паспорт читается и проходит строгую проверку схемы §3.4
+      7. записи каталога journals входят в допустимый набор;
+      8. паспорт читается и проходит строгую проверку схемы §3.4
          (версия РАНЬШЕ содержательных проверок; штамп H2; точные
          нормативные значения полей).
 
@@ -152,6 +178,18 @@ def discover_storage(directory, *, api=None):
             "unknown conflicting artifacts in storage root: "
             f"{unexpected_root}; discovery does not modify them "
             "(spec §7.1)")
+
+    # Correction R3-B: граница reparse-объектов для ВСЕХ нормативных
+    # каталогов — ДО любых isdir/listdir/чтений через них. Без этой
+    # проверки discovery принимал бы redirected-структуру
+    # (os.path.isdir проходит ссылки). Отсутствующие каталоги
+    # пропускаются здесь и обрабатываются нормативным путём ниже
+    # (частичная инициализация); обнаруженная переадресация —
+    # PathRedirectionError.
+    ensure_no_path_redirection(
+        root.path,
+        relative_parts=tuple(STORAGE_LAYOUT_DIRECTORIES),
+    )
 
     for dirname in (JOURNALS_DIRNAME, METADATA_DIRNAME, SNAPSHOTS_DIRNAME):
         target = os.path.join(root.path, dirname)

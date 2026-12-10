@@ -42,6 +42,22 @@
 #
 # Права доступа каталогов не изменяются (рекомендация владельцу
 # 0700/0600 — Stage 0 §3.1; H7.6 права сам не меняет).
+#
+# Correction R3-B (2026-12-10) — граница reparse-объектов:
+#   модель StorageRoot (from_path) с R3-B отклоняет переадресацию
+#   в ЛЮБОМ компоненте пути корня (symlink/junction/точка
+#   монтирования/иначе reparse-объект — os.lstat, fail-closed),
+#   поэтому существующий корень-переадресация больше не проходит
+#   инициализацию. Окно подмены компонента МЕЖДУ проверкой и
+#   созданием каталога (TOCTOU) ограничивается повторной проверкой
+#   ensure_no_path_redirection ПОСЛЕ создания каждого каталога
+#   раскладки и ПОЛНОЙ проверкой перед записью паспорта: подмена,
+#   произошедшая в окне, обнаруживается до записи паспорта, отказ
+#   типизирован (PathRedirectionError), созданные артефакты
+#   сохраняются КАК ЕСТЬ (§6.3) — никакой очистки/отката/повтора.
+#   Полная атомарность границы вне возможностей документированного
+#   API уровня os (см. шапку root.py); redirect уровня буквы диска
+#   (subst) не обнаруживается — ограничение, не гарантия.
 
 import os
 from datetime import datetime, timezone
@@ -66,7 +82,10 @@ from durable_persistence.storage.format_manifest import (
     build_manifest_document,
     canonical_manifest_bytes,
 )
-from durable_persistence.storage.root import StorageRoot
+from durable_persistence.storage.root import (
+    StorageRoot,
+    ensure_no_path_redirection,
+)
 
 # Явная метка операции инициализации (ТЗ R3 §6.1 п.7). Единственное
 # допустимое значение аргумента mode функции init_storage.
@@ -90,15 +109,24 @@ def init_storage(directory, *, mode, api=None):
 
     Шаги (все fail-closed):
       1. проверка явной метки операции;
-      2. проверка пути и тома через модель StorageRoot (R2);
+      2. проверка пути и тома через модель StorageRoot (R2); с
+         Correction R3-B модель также отклоняет переадресацию в
+         любом компоненте пути (symlink/junction/точка монтирования/
+         иначе reparse-объект);
       3. проверка состояния корня: путь обязан не существовать, либо
          быть пустым каталогом; любая существующая запись — отказ;
       4. создание нормативной раскладки каталогов (Stage 0 §3.1) —
          каждый каталог создаётся ровно один раз (os.makedirs без
-         пересоздания);
-      5. построение паспорта storage_format.json по нормативной схеме
+         пересоздания); после создания КАЖДОГО каталога — повторная
+         проверка границы reparse-объектов (Correction R3-B):
+         подмена компонента в окне проверка→создание обнаруживается
+         сразу, отказ типизирован, артефакты сохраняются как есть;
+      5. полная проверка границы reparse-объектов для корня и всех
+         нормативных каталогов непосредственно ПЕРЕД записью
+         паспорта (Correction R3-B);
+      6. построение паспорта storage_format.json по нормативной схеме
          Stage 0 §3.4 со штампом H2;
-      6. запись паспорта ТОЛЬКО через примитив R2 durable_write_once
+      7. запись паспорта ТОЛЬКО через примитив R2 durable_write_once
          (CREATE_NEW → WriteFile → FlushFileBuffers → CloseHandle):
          write-once контракт блокирует перезапись, включая гонку
          создателей.
@@ -140,6 +168,11 @@ def init_storage(directory, *, mode, api=None):
                 "not modify existing artifacts (spec §6.1)")
 
     # Раскладка каталогов: строго один раз каждый, без отката.
+    # Correction R3-B: после создания КАЖДОГО каталога — повторная
+    # проверка границы reparse-объектов (окно TOCTOU между
+    # constructed-моделью и созданием): подмена компонента на
+    # symlink/junction/reparse-объект обнаруживается ДО записи
+    # паспорта; созданные артефакты сохраняются как есть (§6.3).
     for parts in STORAGE_LAYOUT_DIRECTORIES:
         target = os.path.join(root.path, *parts)
         try:
@@ -154,6 +187,16 @@ def init_storage(directory, *, mode, api=None):
                 f"layout directory creation failed for {target!r}; "
                 "created artifacts are kept as is (partial "
                 f"initialization, spec §6.3): {exc}") from exc
+        ensure_no_path_redirection(root.path, relative_parts=(parts,))
+
+    # Correction R3-B: полная проверка границы reparse-объектов для
+    # корня и ВСЕХ нормативных каталогов непосредственно перед
+    # записью паспорта (паспорт не должен создаваться за
+    # переадресацией).
+    ensure_no_path_redirection(
+        root.path,
+        relative_parts=tuple(STORAGE_LAYOUT_DIRECTORIES),
+    )
 
     document = build_manifest_document(_utc_now_iso())
     payload = canonical_manifest_bytes(document)
