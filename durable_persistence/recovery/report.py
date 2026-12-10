@@ -154,31 +154,43 @@ def error_entry_for(stage, exc):
 
 
 def build_boundary_report(*, intent, root_path, inventory, counters,
-                          boundary_generation, per_journal_boundaries,
-                          classification, warnings,
+                          confirmed_generation, next_generation,
+                          per_journal_boundaries, classification, warnings,
                           partial_ack_candidate):
-    """Отчёт валидированной COMPLETE-границы (план §16.3 report.py).
+    """Отчёт валидированной COMPLETE-границы (план §16.3 report.py;
+    CORRECTION R5-A §3).
 
     outcome = None: терминальный исход полного протокола
     (RecoveryOutcome.RECOVERY_COMPLETE) в R5 НЕ эмитируется (ISSUE A);
-    boundary_validated=True; confirmed_generation = K (или поколение
-    валидированного кандидата N-07(в)); next = K+1;
-    full_protocol_outcome — отложенное поле, РОВНО None в R5.
+    boundary_validated=True относится к подтверждённой границе K
+    (confirmed_generation); при кандидате N-07(в): confirmed_generation
+    = K = G−1, next_generation = G (поколение кандидата), границы —
+    подтверждённой границы K; кандидат НЕ включается в подтверждённую
+    границу, его N2–N4-результат — диагностический и живёт отдельно в
+    partial_ack_candidate (полный каскад N2–N6 не выполнен; полное
+    принятие — за пределами R5). full_protocol_outcome — отложенное
+    поле, РОВНО None в R5.
     """
     candidate_notes: Tuple[str, ...] = ()
     warnings = tuple(warnings)
     if partial_ack_candidate is not None:
         candidate_notes = (
             "N-07(в): кандидат частичного ACK (утрачен только финальный "
-            "'\\n') прошёл N2–N4-часть каскада по строгому зонду §7.3 "
-            "плана (строгий парсер R4-A не ослаблен и не обойдён).",
+            "'\\n') прошёл N2–N4-часть каскада ДИАГНОСТИЧЕСКИ по "
+            "строгому зонду §7.3 плана (строгий парсер R4-A не ослаблен "
+            "и не обойдён).",
+            "Полный каскад N-07(в) N2–N6 НЕ выполнен: кандидат НЕ "
+            "принят как подтверждённое поколение; confirmed_generation "
+            "остаётся равным предыдущему подтверждённому поколению "
+            f"K = {partial_ack_candidate.generation - 1}.",
             "Терминальное принятие частичного ACK (RECOVERY_COMPLETE на "
             "G) — полный протокол после R6/R7; R5 не эмитирует "
             "RecoveryOutcome.RECOVERY_COMPLETE.",
-            "Продолжение записи после принятого частичного ACK — "
-            "отдельное решение владельца (план §19.7: N-07(v) ACCEPTANCE "
-            "vs R4-A STRICT ACK RESOLUTION — NORMATIVE/IMPLEMENTATION "
-            "INCOMPATIBILITY зафиксирована; R4-A не изменяется).",
+            "Продолжение записи после принятия частичного ACK НЕ "
+            "разрешается этим результатом R5; решение владельца "
+            "обязательно (план §19.7: N-07(v) ACCEPTANCE vs R4-A STRICT "
+            "ACK RESOLUTION — NORMATIVE/IMPLEMENTATION INCOMPATIBILITY "
+            "зафиксирована; R4-A не изменяется).",
         )
         warnings = warnings + (
             "ack-файл поколения "
@@ -191,8 +203,8 @@ def build_boundary_report(*, intent, root_path, inventory, counters,
         root_path=root_path,
         outcome=None,
         boundary_validated=True,
-        confirmed_generation=boundary_generation,
-        next_generation=boundary_generation + 1,
+        confirmed_generation=confirmed_generation,
+        next_generation=next_generation,
         per_journal_boundaries=dict(per_journal_boundaries),
         counters=counters,
         states_executed=_states_executed_for_boundary(),

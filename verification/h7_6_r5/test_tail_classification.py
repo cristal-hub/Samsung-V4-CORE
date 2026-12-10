@@ -153,8 +153,10 @@ def test_F_N07_subcases(make_cycle, fake_api):
     cycle = _two_cycle(make_cycle("r5-f-n07c"))
     drop_final_newline(cycle.root_path, "acks", "ack-000002.json")
     report = run_recovery(cycle.root_path, RECOVER_EXISTING, api=fake_api)
+    # CORRECTION R5-A §3: N2–N4 кандидата — диагностически; граница K=1
     assert report.boundary_validated is True
-    assert report.confirmed_generation == 2
+    assert report.confirmed_generation == 1
+    assert report.next_generation == 2
     assert report.partial_ack_candidate.cascade_passed is True
     assert _applicable(report) == ["N-07"]
 

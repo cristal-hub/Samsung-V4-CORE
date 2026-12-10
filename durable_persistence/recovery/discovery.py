@@ -1,5 +1,6 @@
 # durable_persistence/recovery/discovery.py
 # SAMSUNG V4 CORE — H7.6 — R5 — READ-ONLY DISCOVERY (ГЕЙТЫ N0/N1)
+# CORRECTION R5-A §4 — ПОЛНЫЙ ИНВЕНТАРЬ ПРИ BLOCKED НА N0
 #
 # Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 # NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
@@ -12,11 +13,17 @@
 #     неизвестный артефакт → UnknownArtifactError (H76-B-28N);
 #     повреждённый incident record → предупреждение, НЕ BLOCKED
 #     (Correction A-3; документ 5 §9.1 п.3);
-#   * документ 2 §7 N0/N1 — формат/профиль/версии; witness-артефакт →
-#     H76-B-28N; intent RECOVER_EXISTING обязателен (C-9);
-#   * документ 2 §4/OD-NEW-1 — голова ACK по позиции ack-цепочки;
-#   * документ 5 §3 Шаги 0–2; план §5 (discovery), §16.3 (модуль),
-#     §6.5 (переиспользование), §13 (снимки — только имена в N0–N4).
+#   * документ 5 §3 Шаг 1: «RECOVERY_BLOCKED с кодом и ПОЛНЫМ
+#     инвентарём артефактов в диагностике» — CORRECTION R5-A §4:
+#     при отказе N0 отчёт содержит МАКСИМАЛЬНО полный безопасно
+#     получаемый инвентарь дерева; недоступный/отсутствующий каталог
+#     ЧЕСТНО помечается (uninventoried_paths), НЕ подменяется пустым
+#     «успешно инвентаризированным» списком; исходная причина BLOCKED
+#     и её H76-код сохраняются; диагностический отказ инвентаризации
+#     НЕ превращается в успешный результат;
+#   * документ 2 §7 N0/N1; документ 2 §4/OD-NEW-1 — голова ACK;
+#   * план §5 (discovery), §16.3 (модуль), §6.5 (переиспользование),
+#     §13 (снимки — только имена в N0–N4).
 #
 # Переиспользование (план §6.5 — запрет дублирования):
 #   * discover_storage (R3) — паспорт/reparse-граница/раскладка;
@@ -25,11 +32,14 @@
 #   * parse_canonical_bytes (R4-A) — строгий парс incident records
 #     (только диагностика повреждения; вне verify-гейтов — A-3).
 #
-# Границы: ТОЛЬКО чтение (ни одной записи/удаления/переименования);
-# порядок — только по именам/поколениям (B-2); снимки — только
-# распознавание имён, содержимое НЕ читается и НЕ проверяется
-# (B-4; план §13: проверка снимка — R7); хвосты не читаются как
-# история и не классифицируются здесь (гейты N2–N4 + §7).
+# Границы: ТОЛЬКО чтение (ни одной записи/удаления/переименования,
+# ни одного создания каталога); не выходить за корень хранилища;
+# порядок — только по именам/поколениям (B-2); содержимое снимков НЕ
+# читается (B-4; план §13); содержимое incidents читается ТОЛЬКО для
+# нормативной диагностики повреждённой записи (A-3); ОДНА реализация
+# обхода обслуживает и успешный discovery, и частичный инвентарь
+# BLOCKED-отчёта (никакой второй независимой реализации — CORRECTION
+# R5-A §4).
 
 import os
 import re
@@ -55,6 +65,7 @@ from durable_persistence.flush.boundaries import (
     parse_ack_name,
 )
 from durable_persistence.flush.serialization import parse_canonical_bytes
+from durable_persistence.recovery.errors import PersistenceError
 from durable_persistence.recovery.results import (
     DiscoveryReport,
     StorageInventory,
@@ -76,145 +87,198 @@ _ROOT_ALLOWED = frozenset({
     INCIDENTS_DIRNAME,
 })
 
+# Детерминированный порядок обхода поддеревьев (CORRECTION R5-A §4:
+# собирать максимально полный инвентарь до отказа; первый отказ в
+# порядке обхода — сообщаемая причина).
+_WALK_ORDER = (
+    (JOURNALS_DIRNAME,),
+    (JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY["pj"]),
+    (JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY["ej"]),
+    (JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY["aj"]),
+    (METADATA_DIRNAME,),
+    (ACKS_DIRNAME,),
+    (SNAPSHOTS_DIRNAME,),
+    (INCIDENTS_DIRNAME,),
+)
+
 
 def _read_bytes(path):
     with open(path, "rb") as handle:
         return handle.read()
 
 
-def _require_template_entries(directory, pattern, where):
-    """Имена каталога обязаны совпадать с закрытым шаблоном и быть
-    файлами; любое отклонение → UnknownArtifactError (H76-B-28N)."""
-    from durable_persistence.recovery.errors import (
-        PathUnavailableError,
-        UnknownArtifactError,
-    )
-
-    try:
-        entries = sorted(os.listdir(directory))
-    except OSError as exc:
-        raise PathUnavailableError(
-            f"listing failed for {directory!r}: {exc}") from exc
-    names = []
-    for entry in entries:
-        full = os.path.join(directory, entry)
-        if pattern.match(entry) is None or not os.path.isfile(full):
-            raise UnknownArtifactError(
-                f"{where} contains a name outside the closed template "
-                f"{pattern.pattern!r} (or a non-file entry): "
-                f"{entry!r} (H76-B-28N; no automatic removal; the "
-                "inventory belongs to the owner; gate N0, R5)")
-        names.append(entry)
-    return tuple(names)
-
-
-def _walk_layout_subtree(root_path, *parts):
-    """Каталог раскладки, если он существует и является каталогом;
-    иначе None (структурные отказы раскладки — discover_storage R3)."""
-    target = os.path.join(root_path, *parts)
-    if os.path.isdir(target):
-        return target
-    return None
+def _attach_partial_inventory(exc, inventory, warnings):
+    """CORRECTION R5-A §4: частично собранный инвентарь прикрепляется
+    к СУЩЕСТВУЮЩЕМУ исключению закрытой модели (атрибут экземпляра;
+    классы/коды закрытой модели не расширяются) и передаётся в
+    BLOCKED-отчёт."""
+    exc.recovery_partial_inventory = (inventory, tuple(warnings))
+    return exc
 
 
 def inventory_storage_tree(root_path):
-    """Инвентаризация по закрытому перечню документ 2 §1.2 (гейт N0).
+    """Инвентаризация по закрытому перечню документ 2 §1.2 (гейт N0)
+    — ПОЛНЫЙ безопасно получаемый обход дерева (CORRECTION R5-A §4).
 
-    Отказ: любое имя вне шаблонов (корень/journals/сегменты/metadata/
-    acks/snapshots/incidents; включая witness-подобные, *.tmp, *.bak,
-    не-файловые записи) → UnknownArtifactError (H76-B-28N).
+    Порядок обхода фиксированный (_WALK_ORDER): journals/ → три
+    каталога журналов → metadata/ → acks/ → snapshots/ → incidents/.
+    Обход НЕ останавливается на первом нарушении: собираются имена
+    ВСЕХ доступных поддеревьев (детерминированно, сортированные);
+    сообщаемой причиной остаётся ПЕРВОЕ нарушение в порядке обхода.
 
-    Incident records: содержимое читается ТОЛЬКО для диагностики
-    повреждения (неканонические байты → предупреждение в отчёте, НЕ
-    BLOCKED — Correction A-3; вне verify-гейтов — документ 2 §9 п.11).
+    * имя вне закрытого шаблона (или не-файловая запись) → нарушение
+      (UnknownArtifactError, H76-B-28N, в конце обхода);
+    * OSError при листинге каталога → «недоступен» → честная пометка
+      (PathUnavailableError в конце обхода, H76-B-37N-семантика);
+    * отсутствие ОБЯЗАТЕЛЬНОГО каталога раскладки / каталог,
+      оказавшийся файлом → честная пометка uninventoried
+      (структурная классификация — discover_storage R3);
+    * отсутствие НЕобязательной владельческой области incidents/
+      (ленивое создание, документ 4 §2) — нормативно, НЕ помечается.
 
-    Отсутствующие каталоги раскладки здесь НЕ отказ: структурные
-    отказы (частичная инициализация) — discover_storage (R3).
+    Содержимое снимков НЕ читается (B-4); содержимое incident records
+    читается ТОЛЬКО для диагностики повреждения (неканонические байты
+    → предупреждение, НЕ BLOCKED — Correction A-3).
 
-    Возврат: (StorageInventory, warnings).
+    Успех → (StorageInventory с uninventoried_paths=(), warnings).
+    Отказ → UnknownArtifactError/PathUnavailableError с прикреплённым
+    частичным инвентарём (recovery_partial_inventory = (inventory,
+    warnings)). ТОЛЬКО чтение; никаких изменений дерева.
     """
     from durable_persistence.recovery.errors import (
         PathUnavailableError,
         UnknownArtifactError,
     )
 
+    violations = []       # детерминированный порядок обхода
+    unavailable = []      # OSError при листинге (каталог недоступен)
+    uninventoried = []    # отсутствует/не-каталог: инвентаризация
+                          # невозможна — честная пометка
+    warnings = []
+
     try:
         root_entries = sorted(os.listdir(root_path))
     except OSError as exc:
-        raise PathUnavailableError(
-            f"storage root listing failed for {root_path!r}: "
-            f"{exc}") from exc
+        inventory = StorageInventory(
+            root_entries=(),
+            journals_entries=(),
+            segment_names={key: () for key in JOURNAL_KEYS},
+            metadata_names=(),
+            ack_names=(),
+            snapshot_names=(),
+            incident_names=(),
+            uninventoried_paths=(".",),
+        )
+        raise _attach_partial_inventory(
+            PathUnavailableError(
+                f"storage root listing failed for {root_path!r}: "
+                f"{exc} (H76-B-37N; the tree could not be inventoried)"),
+            inventory, warnings) from exc
 
     for entry in root_entries:
         if entry not in _ROOT_ALLOWED:
-            raise UnknownArtifactError(
+            violations.append(
                 "storage root contains a name outside the closed "
                 "template list (document 2 §1.2): "
                 f"{entry!r} (H76-B-28N; no automatic removal; the "
                 "inventory belongs to the owner; gate N0, R5)")
 
-    journals_dir = _walk_layout_subtree(root_path, JOURNALS_DIRNAME)
+    def _list_dir(relative, *, required):
+        """sorted(os.listdir) поддерева; OSError → недоступен (честная
+        пометка), отсутствие/не-каталог → uninventoried: обязательный
+        каталог раскладки — всегда; необязательный (incidents) — только
+        если на его месте не-каталог."""
+        target = os.path.join(root_path, *relative)
+        if not os.path.isdir(target):
+            if os.path.lexists(target):
+                uninventoried.append("/".join(relative))
+            elif required:
+                uninventoried.append("/".join(relative))
+            return None
+        try:
+            return sorted(os.listdir(target))
+        except OSError as exc:
+            unavailable.append("/".join(relative))
+            warnings.append(
+                "directory could not be inventoried (listing failed; "
+                "reported honestly, NOT presented as an empty "
+                f"inventory): {'/'.join(relative)!r}: {exc}")
+            return None
+
+    # journals/ и три каталога журналов
     journals_entries: Tuple[str, ...] = ()
-    segment_names = {}
-    if journals_dir is not None:
-        journals_entries = tuple(sorted(os.listdir(journals_dir)))
-        for entry in journals_entries:
+    segment_names = {key: () for key in JOURNAL_KEYS}
+    journals_listing = _list_dir((JOURNALS_DIRNAME,), required=True)
+    if journals_listing is not None:
+        for entry in journals_listing:
             if entry not in JOURNALS_ALLOWED_ENTRIES:
-                raise UnknownArtifactError(
+                violations.append(
                     "journals directory contains a name outside the "
-                    "closed layout list: "
+                    f"closed layout list: {entry!r} (H76-B-28N)")
+        journals_entries = tuple(journals_listing)
+    for key in JOURNAL_KEYS:
+        relative = (JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY[key])
+        listing = _list_dir(relative, required=True)
+        if listing is None:
+            continue
+        collected = []
+        for entry in listing:
+            full = os.path.join(root_path, *relative, entry)
+            if SEGMENT_NAME_PATTERN.match(entry) is None or \
+                    not os.path.isfile(full):
+                violations.append(
+                    "journal directory contains a name outside the "
+                    f"closed segment template: {'/'.join(relative)}/"
                     f"{entry!r} (H76-B-28N)")
-        for key in JOURNAL_KEYS:
-            journal_dir = _walk_layout_subtree(
-                root_path, JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY[key])
-            if journal_dir is None:
-                segment_names[key] = ()
                 continue
-            for entry in sorted(os.listdir(journal_dir)):
-                full = os.path.join(journal_dir, entry)
-                if SEGMENT_NAME_PATTERN.match(entry) is None or \
-                        not os.path.isfile(full):
-                    raise UnknownArtifactError(
-                        "journal directory contains a name outside the "
-                        "closed segment template: "
-                        f"{entry!r} (H76-B-28N)")
-            segment_names[key] = tuple(list_segment_names(journal_dir))
+            collected.append(entry)
+        segment_names[key] = tuple(collected)
 
-    metadata_dir = _walk_layout_subtree(root_path, METADATA_DIRNAME)
-    metadata_names: Tuple[str, ...] = ()
-    if metadata_dir is not None:
-        metadata_names = _require_template_entries(
-            metadata_dir, METADATA_NAME_PATTERN, "metadata directory")
+    # metadata/, acks/, snapshots/, incidents/ — один и тот же сборщик
+    def _collect_named(relative, pattern, where, *, required):
+        listing = _list_dir(relative, required=required)
+        if listing is None:
+            return ()
+        collected = []
+        for entry in listing:
+            full = os.path.join(root_path, *relative, entry)
+            if pattern.match(entry) is None or not os.path.isfile(full):
+                violations.append(
+                    f"{where} contains a name outside the closed "
+                    f"template {pattern.pattern!r} (or a non-file "
+                    f"entry): {'/'.join(relative)}/{entry!r} "
+                    "(H76-B-28N; no automatic removal; the inventory "
+                    "belongs to the owner; gate N0, R5)")
+                continue
+            collected.append(entry)
+        return tuple(collected)
 
-    acks_dir = _walk_layout_subtree(root_path, ACKS_DIRNAME)
-    ack_names: Tuple[str, ...] = ()
-    if acks_dir is not None:
-        ack_names = _require_template_entries(
-            acks_dir, ACK_NAME_PATTERN, "acks directory")
+    metadata_names = _collect_named(
+        (METADATA_DIRNAME,), METADATA_NAME_PATTERN, "metadata directory",
+        required=True)
+    ack_names = _collect_named(
+        (ACKS_DIRNAME,), ACK_NAME_PATTERN, "acks directory",
+        required=True)
+    # Содержимое снимков НЕ читается и НЕ проверяется в N0–N4 (B-4);
+    # только имена.
+    snapshot_names = _collect_named(
+        (SNAPSHOTS_DIRNAME,), SNAPSHOT_NAME_PATTERN,
+        "snapshots directory", required=True)
+    incident_names = _collect_named(
+        (INCIDENTS_DIRNAME,), INCIDENT_NAME_PATTERN,
+        "incidents directory", required=False)
 
-    snapshots_dir = _walk_layout_subtree(root_path, SNAPSHOTS_DIRNAME)
-    snapshot_names: Tuple[str, ...] = ()
-    if snapshots_dir is not None:
-        # Содержимое снимков НЕ читается и НЕ проверяется в N0–N4
-        # (B-4; план §13: снимок-гейт — R7); только имена.
-        snapshot_names = _require_template_entries(
-            snapshots_dir, SNAPSHOT_NAME_PATTERN, "snapshots directory")
-
-    incident_names: Tuple[str, ...] = ()
-    warnings = []
-    incidents_dir = _walk_layout_subtree(root_path, INCIDENTS_DIRNAME)
-    if incidents_dir is not None:
-        incident_names = _require_template_entries(
-            incidents_dir, INCIDENT_NAME_PATTERN, "incidents directory")
-        for name in incident_names:
-            path = os.path.join(incidents_dir, name)
-            try:
-                parse_canonical_bytes(_read_bytes(path))
-            except ValueError as exc:
-                warnings.append(
-                    "damaged incident record (warning only, NOT "
-                    "BLOCKED; Correction A-3; outside verify gates): "
-                    f"{name!r}: {exc}")
+    # Нормативная диагностика повреждённых incident records (A-3):
+    # ТОЛЬКО чтение, только предупреждение, вне verify-гейтов.
+    for name in incident_names:
+        path = os.path.join(root_path, INCIDENTS_DIRNAME, name)
+        try:
+            parse_canonical_bytes(_read_bytes(path))
+        except (OSError, ValueError) as exc:
+            warnings.append(
+                "damaged incident record (warning only, NOT "
+                "BLOCKED; Correction A-3; outside verify gates): "
+                f"{name!r}: {exc}")
 
     inventory = StorageInventory(
         root_entries=tuple(root_entries),
@@ -224,7 +288,22 @@ def inventory_storage_tree(root_path):
         ack_names=ack_names,
         snapshot_names=snapshot_names,
         incident_names=incident_names,
+        uninventoried_paths=tuple(sorted(
+            set(unavailable) | set(uninventoried))),
     )
+
+    if violations:
+        raise _attach_partial_inventory(
+            UnknownArtifactError(violations[0]),
+            inventory, warnings)
+    if unavailable:
+        raise _attach_partial_inventory(
+            PathUnavailableError(
+                "storage tree inventory incomplete: directory listing "
+                f"failed for {unavailable[0]!r} (H76-B-37N; the "
+                "unavailable directory is reported honestly, NOT "
+                "presented as an empty inventory)"),
+            inventory, warnings)
     return inventory, tuple(warnings)
 
 
@@ -234,9 +313,11 @@ def discover_for_recovery(root_path, *, api=None):
 
     Порядок (детерминированный, документ 5 §3 Шаги 0–2):
       1. инвентаризация закрытого перечня (неизвестный артефакт →
-         UnknownArtifactError, H76-B-28N);
+         UnknownArtifactError, H76-B-28N; частичный инвентарь
+         прикрепляется к исключению — CORRECTION R5-A §4);
       2. discover_storage (R3): паспорт/reparse-граница/раскладка —
-         строгая проверка схемы паспорта и профиля;
+         строгая проверка схемы паспорта и профиля; при отказе
+         УЖЕ СОБРАННЫЙ инвентарь прикрепляется к исключению;
       3. голова ACK по именам acks/ (максимум индекса; 0 — пусто).
 
     Отказы структурной раскладки/паспорта — типизированные классы R3
@@ -244,7 +325,13 @@ def discover_for_recovery(root_path, *, api=None):
     Ноль записей: состояние хранилища байт-идентично.
     """
     inventory, warnings = inventory_storage_tree(root_path)
-    discovered = discover_storage(root_path, api=api)
+    try:
+        discovered = discover_storage(root_path, api=api)
+    except PersistenceError as exc:
+        if not hasattr(exc, "recovery_partial_inventory"):
+            _attach_partial_inventory(exc, inventory, warnings)
+        raise
+    from durable_persistence.recovery.errors import PersistenceFormatError
 
     head_ack_index = 0
     for name in inventory.ack_names:
@@ -265,9 +352,6 @@ def discover_for_recovery(root_path, *, api=None):
     manifest = discovered.manifest
     if tuple(manifest["flush_order"]) != FLUSH_ORDER or \
             tuple(manifest["journal_ids"]) != JOURNAL_IDS:
-        from durable_persistence.recovery.errors import (
-            PersistenceFormatError,
-        )
         raise PersistenceFormatError(
             "storage manifest does not carry the normative Mode N v1 "
             f"journal set/order (H76-B-01N): flush_order="

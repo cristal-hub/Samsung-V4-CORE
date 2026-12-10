@@ -8,6 +8,10 @@ NO AUTOMATIC EXECUTION ACTIVATION.
 **Статус:** R5-реализация завершена в границах ТЗ; реализованы РОВНО
 N0–N4; терминальный RECOVERY_COMPLETE НЕ реализован и НЕ эмитируется
 (полный протокол — R6/R7).
+**CORRECTION R5-A** (baseline `db72b95`): применена — семантика
+кандидата N-07(в) исправлена (кандидат НЕ включается в подтверждённую
+границу) и BLOCKED-диагностика на N0 усилена полным инвентарём дерева;
+см. раздел «CORRECTION R5-A» в конце отчёта.
 
 ---
 
@@ -356,3 +360,194 @@ ZIP `SAMSUNG_V4_H7_6_R5_IMPLEMENTATION.zip` — только новые файл
 ложное подтверждение целостности истории.** Ни один случай
 неопределённости не маскируется успехом; RECOVERY_COMPLETE в R5
 не существует ни в одном исходе.
+
+---
+
+# CORRECTION R5-A — N-07(v) STATUS SEMANTICS + COMPLETE BLOCKED INVENTORY
+
+**Baseline коррекции:** `db72b9570eb5916be095322dada4259f468f5f4d`
+(HEAD совпадает, дерево чистое до правок). Коррекция закрывает РОВНО
+две проблемы поставки R5-IMPLEMENTATION-01; архитектура не
+расширялась, поставка R5 не переписывалась.
+
+## A-1. Что было исправлено
+
+**CORRECTION A — N-07(v): кандидат больше НЕ подтверждается
+преждевременно.** Раньше кандидат частичного ACK поколения G,
+прошедший N2–N4, попадал в отчёт как подтверждённая граница G
+(confirmed_generation=G, next=G+1, границы — кандидата). Теперь
+(семантически корректно, полный каскад N-07(в) — N2–N6, R5 выполняет
+только N2–N4):
+
+* N2–N4-проверка кандидата СОХРАНЕНА как ДИАГНОСТИЧЕСКАЯ
+  (cascade_passed=True в partial_ack_candidate) — «результат проверки
+  нельзя переименовывать в полное принятие»;
+* confirmed_generation остаётся равным предыдущему подтверждённому
+  поколению K = G−1 (при K=0 — нулевые границы Q2);
+* next_generation = G (поколение кандидата, НЕ G+1);
+* per_journal_boundaries — confirmed_boundary ack(K), НЕ кандидата;
+* partial_ack_candidate отдельно несёт поколение и диагностический
+  результат; honest_statements явно фиксируют: N2–N4 пройдены;
+  полный каскад N2–N6 НЕ выполнен; кандидат НЕ принят как
+  подтверждённое поколение; RECOVERY_COMPLETE не эмитируется;
+  продолжение записи после принятия частичного ACK НЕ разрешается
+  этим результатом R5 (решение владельца — план §19.7);
+* различение трёх состояний сохранено: подтверждённая граница K /
+  кандидат G, прошедший N2–N4 / полное принятие N-07(v) — за
+  пределами R5; новое значение RecoveryOutcome НЕ добавлено (закрытый
+  перечнь РОВНО {RECOVERY_COMPLETE, RECOVERY_BLOCKED});
+* R4-A и строгий parse_canonical_bytes НЕ изменены; финальный `
+`
+  НЕ дописывается, ACK на диске НЕ меняется (проверено тестом CA1).
+
+**CORRECTION B — полный инвентарь при RECOVERY_BLOCKED на N0.**
+Раньше отказ N0 (неизвестный артефакт/структура) до возврата
+DiscoveryReport оставлял BLOCKED-отчёт с инвентарём только корня.
+Теперь discovery сохраняет частично собранный инвентарь и передаёт
+его в BLOCKED-отчёт:
+
+* ОДНА реализация обхода (`inventory_storage_tree`) обслуживает и
+  успешный discovery, и BLOCKED-диагностику (вторая независимая
+  реализация не создана);
+* обход собирает: корень; journals/; три каталога журналов; metadata/;
+  acks/; snapshots/ (только имена, содержимое НЕ читается — B-4);
+  incidents/ (содержимое — ТОЛЬКО нормативная диагностика повреждённой
+  записи, A-3); обход продолжается после первого нарушения — собирается
+  максимум доступного; порядок фиксированный, имена сортированные
+  (детерминизм);
+* недоступный каталог (OSError) и отсутствующий ОБЯЗАТЕЛЬНЫЙ каталог
+  раскладки честно помечаются в НОВОМ поле StorageInventory.
+  `uninventoried_paths` — НЕ подменяются пустым «успешно
+  инвентаризированным» списком (необязательная область incidents/
+  отсутствует нормативно и не помечается);
+* исходная причина BLOCKED и её H76-код сохранены (B-28N/B-37N/B-01N);
+  диагностический отказ инвентаризации НЕ превращается в успешный
+  результат; не выход за корень; ноль созданий/изменений/удалений.
+
+## A-2. Изменённые файлы
+
+Production (`durable_persistence/recovery/`, 5 из 10 модулей):
+
+| Файл | Изменение |
+|---|---|
+| `engine.py` | CORRECTION A: подтверждённая граница/next/границы от K; диагностическая семантика N4 при кандидате; CORRECTION B: приём частичного инвентаря в BLOCKED-отчёт |
+| `report.py` | CORRECTION A: build_boundary_report(confirmed_generation, next_generation); обязательные формулировки кандидата (5 пунктов) |
+| `results.py` | CORRECTION A: docstrings RecoveryReport/PartialAckCandidateInfo (K/G-различение); CORRECTION B: поле StorageInventory.uninventoried_paths (значение по умолчанию — без изменения существующих конструкторов) |
+| `discovery.py` | CORRECTION B: полный обход дерева с фиксированным порядком, сбор нарушений/недоступных/неинвентаризируемых путей, прикрепление частичного инвентаря к исключениям (recovery_partial_inventory) |
+| `tail_classification.py` | CORRECTION A: формулировка N-07(в) в закрытой таблице — диагностический статус N2–N4 в R5 |
+
+Тесты (`verification/h7_6_r5/`): `test_ack_chain.py` (C24 обновлён
+под CORRECTION A), `test_tail_classification.py` (F_N07(в) обновлён),
+НОВЫЙ `test_correction_r5a.py` (14 тестов CA1–CA5, CB1–CB9).
+Ни один существующий тест не ослаблен; ожидания обновлены РОВНО под
+исправленную нормативную семантику.
+
+## A-3. Новые тесты (test_correction_r5a.py — 14)
+
+CORRECTION A (§5 ТЗ коррекции): CA1 — кандидат G: confirmed=K,
+next=G, границы K, кандидат отдельно, RECOVERY_COMPLETE отсутствует,
+формулировки отчёта, байты ACK не изменены; CA2 — чистая граница без
+кандидата не изменила поведение (confirmed=2/next=3); CA3 — отказ
+каскада кандидата → BLOCKED B-33N; CA4 — кандидат при K=0 (confirmed=0,
+next=1, нулевые границы); CA5 — артефакты за поколением кандидата →
+хвост B-31N.
+
+CORRECTION B (§5 ТЗ коррекции): CB1 — неизвестный файл в корне
+(инвентарь: ВСЕ записи корня + metadata/acks собраны); CB2 — в
+journals/; CB3 — внутри одного из трёх журналов (валидные имена
+сегментов собраны до отказа); CB4 — в metadata/; CB5 — в acks/;
+CB6 — НЕдоступный вложенный каталог (fault-injection os.listdir):
+честная пометка в uninventoried_paths, НЕ выдан за пустой успешно
+инвентаризированный; остальные поддеревья собраны; CB7 — отсутствующий
+обязательный каталог (B-01N сохранён, «metadata» помечен);
+CB8 — детерминизм BLOCKED-отчёта; CB9 — read-only регрессия на
+BLOCKED-пути N0 (дерево байт-идентично, write API не вызывались).
+
+Read-only регрессия существующих проверок повторена в полном составе:
+G57/G58/G59 (write API/хэши/новые файлы), G62/G63 (AST-аудит
+production R5: ноль write-операций, `open` — только `rb`; ноль
+запрещённых импортов), существующая проверка N-07(v) (C24–C27, C24b).
+
+## A-4. Результаты регрессии (фактические)
+
+```
+python3 -m pytest verification/h7_6_r5 -q  → 96 passed            (0 failed)
+python3 -m pytest verification/h7_6_r4 -q  → 210 passed, 3 skipped
+python3 -m pytest verification/h7_6_r3 -q  → 250 passed, 9 skipped, 2 failed
+python3 -m pytest verification/h7_6_r2 -q  → 102 passed, 9 skipped, 2 failed
+```
+
+* **R5:** 96 passed = 82 исходных (включая C24/F_N07(в), обновлённые
+  РОВНО под CORRECTION A) + 14 новых CA/CB. Ни один тест не ослаблен.
+* **skipped REAL_WINDOWS_ONLY:** 3 в r4 (windows_integration), по 9 в
+  r2/r3/r4-наборах — НЕ считаются пройденными Windows-тестами.
+* **Известные прежние whitelist-коллизии (4, все — ДО коррекции,
+  доказано на чистом db72b95 через `git stash`):**
+  1. `h7_6_r2 …TestTW7ExternalModificationContext::
+     test_boundary_no_recovery_in_r2` — скан recovery-токенов
+     (R4-файлы + нормативный предмет R5);
+  2. `h7_6_r2 …TestStructuralForbiddenAPIs::
+     test_no_forbidden_tokens_in_production_sources` — РОВНО ОДНО
+     срабатывание ('durable_persistence/recovery/discovery.py',
+     '.tmp'): упоминание шаблона *.tmp в DOCSTRING гейта N0
+     (документ 2 §1.2); список нарушений идентичен до/после коррекции
+     (сравнено `git stash` → -vv → pop); код не использует .tmp;
+  3. `h7_6_r3 …TestStructuralNoFutureStages::
+     test_no_trading_or_broker_imports` — 3 записи flush/segment_store.py
+     → audit_ledger (R4-композиции digest);
+  4. `h7_6_r3 …TestStructuralNoFutureStages::
+     test_no_future_stage_directories_created` — замороженный R3-скан
+     ожидает ровно {platform, storage}; фактические каталоги включают
+     flush (R4) и recovery (R5) — нормативные этапы, поставленные
+     позже R3; '__pycache__' — артефакт прогона тестов (в поставку не
+     входит).
+* **Новые ошибки:** НЕ обнаружены (набор отказов идентичен чистому
+  baseline; CORRECTION R5-A не добавила ни одного нарушения в сканы —
+  списки совпадают поэлементно).
+
+## A-5. Подтверждение неизменности защищённых путей
+
+`git status --porcelain` относительно db72b95: изменены ТОЛЬКО
+разрешённые пути — 5 файлов `durable_persistence/recovery/**` +
+2 теста + 1 новый тест + настоящий отчёт (`verification/h7_6_r5/**`).
+НЕ изменены: durable_persistence/platform/** (R2), storage/** (R3),
+flush/** (R4/R4-A), H2 validators, virtual_execution/virtual_position/
+audit_ledger/execution_audit_glue, предыдущие verification-пакеты,
+Stage 0 и Owner Ratification. Никаких новых исключений, H76-кодов,
+публичных enum-значений или состояний не добавлено.
+
+## A-6. Подтверждение read-only инварианта (после коррекции)
+
+* AST-аудит G63: все 10 production-модулей — ноль write-операций,
+  `open` только `rb`/`r`; G62: ноль запрещённых импортов;
+* рантайм G57/G57-эквивалент CB9: `FakeWindowsApi.create_calls` не
+  меняется (валидный, BLOCKED и N0-BLOCKED прогоны);
+* байтовая идентичность G58/G59/CB9: дерево хранилища идентично
+  до/после, никаких новых файлов/каталогов;
+* N-07(v): ack на диске не исправляется, `
+` не дописывается (CA1).
+
+## A-7. SHA256 изменённых/новых файлов коррекции
+
+```
+durable_persistence/recovery/discovery.py            784978dc94acd74e6c3174c00a03f2d86cdea055f8d97cd30ae35d1ef0200dd2
+durable_persistence/recovery/engine.py               5bc23b6565b8e8fd7f9180bff681887e845b7a26f54c6e54f4d1ddc339504406
+durable_persistence/recovery/report.py               6a54bfaff17ce30fb7dc9bc59789d6db7082baff195c0f565eda3bc12ced9efa
+durable_persistence/recovery/results.py              02852a0e960c754eb51594a59054382f45de349ba1b8232bc289a36febbbe2d5
+durable_persistence/recovery/tail_classification.py  d5ebb5c7a05ec24c543e688d0c8b8389d354c6c63dda463b865809a8039ac72a
+verification/h7_6_r5/test_ack_chain.py               459e2ba13a6d9a31454912d27cd57718ef109aab3a5b51d8ceac828c3ea83e35
+verification/h7_6_r5/test_tail_classification.py     d866ada44304852f4ba46fce09798e49a81f653a043054d39d93b921a9e37742
+verification/h7_6_r5/test_correction_r5a.py          c8feb669431ef80ed2ea375bb2393ba3552f647375c77dfd6f104ea57b82a3f0
+```
+SHA256 финализированного отчёта — в протоколе поставки (не включается
+в собственную таблицу). Неизменённые модули R5 (errors.py,
+metadata_bind.py, segment_inventory.py, __init__.py, ack_chain.py) —
+SHA256 из §14 без изменений.
+
+## A-8. Запреты — подтверждение
+
+commit/push/PR/merge не выполнялись; baseline задним числом не
+менялся; R2/R3/R4 не тронуты; R6/R7 не реализованы; вопрос
+N-07(v)/R4-A не решён за владельца (план §19.7 в силе); продолжение
+записи после частичного ACK не разрешено; автоматическое
+восстановление/очистка/truncate/repair отсутствуют.

@@ -160,16 +160,16 @@ def test_C23_non_canonical_bytes_b33n(make_cycle, fake_api):
 def test_C24_partial_ack_only_final_newline_lost(make_cycle, fake_api):
     """C24: N-07(в) — утрачен ТОЛЬКО финальный newline: зонд §7.3
     (строгий парсер R4-A над raw + b'\\n') успешен → N2–N4-часть
-    каскада пройдена → валидированная COMPLETE-граница G; кандидат
-    зафиксирован отдельно; RECOVERY_COMPLETE НЕ эмитируется; файл НЕ
-    исправляется на диске."""
+    каскада пройдена ДИАГНОСТИЧЕСКИ; кандидат зафиксирован отдельно;
+    подтверждённая граница остаётся K=G−1 (CORRECTION R5-A §3);
+    RECOVERY_COMPLETE НЕ эмитируется; файл НЕ исправляется на диске."""
     cycle = _two_cycle_storage(make_cycle, "r5-c24")
     drop_final_newline(cycle.root_path, "acks", "ack-000002.json")
     after_truncation = tree_snapshot(cycle.root_path)
     report = run_recovery(cycle.root_path, RECOVER_EXISTING, api=fake_api)
     assert report.boundary_validated is True
-    assert report.confirmed_generation == 2
-    assert report.next_generation == 3
+    assert report.confirmed_generation == 1
+    assert report.next_generation == 2
     assert report.outcome is None
     assert report.partial_ack_candidate is not None
     assert report.partial_ack_candidate.generation == 2
@@ -177,6 +177,16 @@ def test_C24_partial_ack_only_final_newline_lost(make_cycle, fake_api):
     assert [c.case_id for c in report.classification if c.applicable] \
         == ["N-07"]
     assert any("§19.7" in s for s in report.honest_statements)
+    # границы отчёта — подтверждённой границы K=1 (ack-000001), НЕ
+    # кандидата G=2 (CORRECTION R5-A §3 п.4)
+    confirmed_ack = read_json(cycle.root_path, "acks", "ack-000001.json")
+    for key in ("pj", "ej", "aj"):
+        entry = confirmed_ack["confirmed_boundary"][key]
+        assert report.per_journal_boundaries[key] == (
+            entry["last_record_index"],
+            entry["last_segment_name"],
+            entry["last_segment_digest"],
+        )
     # файл НЕ исправлен recovery-движком: байты РОВНО как после
     # усечения (write-once; документ 2 §9)
     after = tree_snapshot(cycle.root_path)

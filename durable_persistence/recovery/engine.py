@@ -30,6 +30,7 @@
 # расширяется).
 
 import os
+from typing import Tuple
 
 from durable_persistence.storage.format_manifest import (
     SUPPORTED_STORAGE_SCHEMA_VERSION,
@@ -156,7 +157,7 @@ def _initialization_diagnostics_report(root_path, intent, entries):
         inventory=StorageInventory(
             root_entries=tuple(entries) if entries is not None else (),
             journals_entries=(),
-            segment_names={},
+            segment_names={key: () for key in ("pj", "ej", "aj")},
             metadata_names=(),
             ack_names=(),
             snapshot_names=(),
@@ -233,6 +234,10 @@ class _RunState:
         self.stage = "STARTUP"
         self.gate = None
         self.discovery = None
+        # CORRECTION R5-A §4: частично собранный инвентарь discovery,
+        # прикреплённый к исключению при отказе N0 (полный инвентарь
+        # в BLOCKED-диагностике).
+        self.partial_inventory = None
         self.confirmed_generation = None
         self.candidate = None
         self.tail_segment_names = ()
@@ -256,6 +261,13 @@ def _recover_existing(root_path, *, api):
         progress = getattr(exc, "recovery_progress", None)
         if progress is not None:
             state.counters = progress
+        # CORRECTION R5-A §4: частично собранный инвентарь discovery
+        # (при отказе N0 до возврата DiscoveryReport) попадает в
+        # BLOCKED-отчёт; исходная причина отказа и её H76-код
+        # сохраняются.
+        partial = getattr(exc, "recovery_partial_inventory", None)
+        if partial is not None:
+            state.partial_inventory = partial
         if not case_ids:
             case_ids = _default_case_ids(state, exc)
         return _blocked_report(state, error_entry_for(state.stage, exc),
@@ -277,24 +289,35 @@ def _default_case_ids(state, exc):
 
 
 def _blocked_report(state, entry, case_ids, case_notes):
-    """BLOCKED-отчёт: полный инвентарь (discovery, если достигнут;
-    иначе минимальный read-only перечень корня), классификация
-    N-01…N-17, владельческая диагностика (документ 5 §3)."""
+    """BLOCKED-отчёт: ПОЛНЫЙ инвентарь артефактов (документ 5 §3;
+    CORRECTION R5-A §4): discovery, если достигнут; иначе частично
+    собранный discovery-инвентарь, прикреплённый к исключению; иначе
+    минимальный read-only перечень корня. Исходная причина отказа и её
+    H76-код сохраняются; недоступные/неинвентаризируемые поддеревья
+    помечены честно (uninventoried_paths), НЕ подменяются пустыми
+    списками."""
+    partial_warnings: Tuple[str, ...] = ()
     if state.discovery is not None:
         inventory = state.discovery.inventory
+    elif state.partial_inventory is not None:
+        inventory, partial_warnings = state.partial_inventory
     else:
         try:
             entries = sorted(os.listdir(state.root_path))
         except OSError:
             entries = ()
+            uninventoried = (".",)
+        else:
+            uninventoried = ()
         inventory = StorageInventory(
             root_entries=tuple(entries),
             journals_entries=(),
-            segment_names={},
+            segment_names={key: () for key in ("pj", "ej", "aj")},
             metadata_names=(),
             ack_names=(),
             snapshot_names=(),
             incident_names=(),
+            uninventoried_paths=uninventoried,
         )
     candidate_info = None
     if state.candidate is not None:
@@ -310,7 +333,7 @@ def _blocked_report(state, entry, case_ids, case_notes):
         counters=state.counters,
         classification=build_classification(
             tuple(case_ids or ()), notes_by_case=case_notes or {}),
-        warnings=tuple(state.warnings),
+        warnings=tuple(state.warnings) + tuple(partial_warnings),
         error_entry=entry,
         owner_diagnostics=(),
         partial_ack_candidate=candidate_info,
@@ -375,7 +398,8 @@ def _run_protocol(root_path, state, *, api):
             ack_indices.append(parsed)
     chain = verify_ack_chain(root_path, sorted(ack_indices))
     state.counters = GateCounters(
-        acks_checked=len(chain.documents),
+        acks_checked=len(chain.documents) + (
+            1 if chain.candidate is not None else 0),
         metadata_checked=0,
         segments_checked=0,
     )
@@ -401,7 +425,12 @@ def _run_protocol(root_path, state, *, api):
         segments_checked=0,
     )
 
-    # N4: сегменты подтверждённых перечней + границы + инвентарь хвоста.
+    # N4: сегменты перечней 1..K + ДИАГНОСТИЧЕСКАЯ проверка кандидата
+    # N-07(в) (план §7.3) + границы + инвентарь хвоста.
+    # boundary_generation — ДИАГНОСТИЧЕСКАЯ граница верификации: для
+    # чистой цепочки совпадает с подтверждённой K; при кандидате —
+    # поколение кандидата G (его N2–N4-проверка диагностическая и НЕ
+    # расширяет подтверждённую границу — CORRECTION R5-A, §3).
     state.gate = "N4"
     ack_documents_for_n4 = chain.documents
     metadata_documents_for_n4 = metadata_documents
@@ -428,8 +457,8 @@ def _run_protocol(root_path, state, *, api):
     state.tail_metadata_names = _tail_metadata_names(
         discovery.inventory.metadata_names, boundary_generation)
 
-    # 3e/§7 N4: артефакты за границей → неподтверждённый хвост
-    # (H76-B-31N; Mode N строгий; авто-отбрасывание запрещено).
+    # 3e/§7 N4: артефакты за границей верификации → неподтверждённый
+    # хвост (H76-B-31N; Mode N строгий; авто-отбрасывание запрещено).
     tail_names = tuple(sorted(
         tuple(state.tail_segment_names)
         + tuple(f"{_METADATA_DIR}/{name}"
@@ -446,7 +475,7 @@ def _run_protocol(root_path, state, *, api):
             _entry_of(
                 stage=state.stage,
                 exc=AckStateUnprovableError(
-                    "unconfirmed tail beyond the confirmed boundary "
+                    "unconfirmed tail beyond the verified boundary "
                     f"{boundary_generation}: artifacts "
                     f"{list(tail_names)} (H76-B-31N; document 2 §7 N4/"
                     "§8; automatic fallback is prohibited; owner "
@@ -457,11 +486,22 @@ def _run_protocol(root_path, state, *, api):
         )
 
     # --- валидированная COMPLETE-граница (план §3.3 прим. 1) ------------
-    per_journal_boundaries = {}
-    if ack_documents_for_n4:
-        final_ack = ack_documents_for_n4[-1]
+    # CORRECTION R5-A §3: подтверждённая граница — K
+    # (chain.confirmed_generation). Кандидат N-07(в), прошедший
+    # N2–N4, НЕ включается в подтверждённую границу: его результат
+    # сохраняется отдельно в partial_ack_candidate (диагностическая
+    # проверка; полный каскад N2–N6 не выполнен; полное принятие —
+    # за пределами R5).
+    confirmed_generation = chain.confirmed_generation
+    if chain.candidate is not None:
+        next_generation = chain.candidate.generation
+    else:
+        next_generation = chain.confirmed_generation + 1
+    if chain.documents:
+        confirmed_ack = chain.documents[-1]
+        per_journal_boundaries = {}
         for key in ("pj", "ej", "aj"):
-            entry = final_ack["confirmed_boundary"][key]
+            entry = confirmed_ack["confirmed_boundary"][key]
             per_journal_boundaries[key] = (
                 entry["last_record_index"],
                 entry["last_segment_name"],
@@ -472,6 +512,7 @@ def _run_protocol(root_path, state, *, api):
         # Q2 для всех трёх журналов (план §14.3: повторный recovery
         # после явной инициализации → валидированная COMPLETE-граница
         # вакуумно).
+        per_journal_boundaries = {}
         for key in ("pj", "ej", "aj"):
             per_journal_boundaries[key] = (-1, None, None)
     if chain.candidate is not None:
@@ -479,9 +520,11 @@ def _run_protocol(root_path, state, *, api):
         case_notes = {
             "N-07": (
                 "подслучай (в): кандидат частичного ACK поколения "
-                f"{chain.candidate.generation:06d} прошёл N2–N4-часть "
-                "каскада; валидированная COMPLETE-граница "
-                f"{boundary_generation}; терминальное принятие — полный "
+                f"{chain.candidate.generation:06d} прошёл "
+                "N2–N4-часть каскада ДИАГНОСТИЧЕСКИ; подтверждённая "
+                f"граница остаётся K={confirmed_generation}; кандидат "
+                "НЕ принят как подтверждённое поколение (полный каскад "
+                "N2–N6 не выполнен); терминальное принятие — полный "
                 "протокол (R6/R7); продолжение записи — решение "
                 "владельца (план §19.7)"),
         }
@@ -493,12 +536,12 @@ def _run_protocol(root_path, state, *, api):
     else:
         case_ids = ("N-01", "N-08", "N-16")
         case_notes = {
-            "N-01": f"чистая граница K={boundary_generation}",
-            "N-08": f"чистая граница K={boundary_generation}",
-            "N-16": f"чистая граница K={boundary_generation}; окна "
+            "N-01": f"чистая граница K={confirmed_generation}",
+            "N-08": f"чистая граница K={confirmed_generation}",
+            "N-16": f"чистая граница K={confirmed_generation}; окна "
                     "N-01/N-08/N-16 локально неразличимы (L-9); "
                     "координированная утрата поколения "
-                    f"{boundary_generation + 1} локально неотличима "
+                    f"{confirmed_generation + 1} локально неотличима "
                     "(OD-NEW-2 ACCEPT OPTION α)",
         }
         candidate_info = None
@@ -507,7 +550,8 @@ def _run_protocol(root_path, state, *, api):
         root_path=root_path,
         inventory=discovery.inventory,
         counters=state.counters,
-        boundary_generation=boundary_generation,
+        confirmed_generation=confirmed_generation,
+        next_generation=next_generation,
         per_journal_boundaries=per_journal_boundaries,
         classification=build_classification(
             case_ids, notes_by_case=case_notes),
