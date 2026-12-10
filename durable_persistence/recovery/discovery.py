@@ -104,6 +104,7 @@ from durable_persistence.flush.boundaries import (
 from durable_persistence.flush.serialization import parse_canonical_bytes
 from durable_persistence.recovery.errors import InvalidPathError
 from durable_persistence.recovery.errors import PathRedirectionError
+from durable_persistence.recovery.errors import PathUnavailableError
 from durable_persistence.recovery.errors import PersistenceError
 from durable_persistence.recovery.results import (
     DiscoveryReport,
@@ -234,25 +235,44 @@ def _posix_parents_no_redirection(path):
 
 
 def ensure_no_redirection_for_recovery(root_path):
-    """No-follow guard пути хранения для R5 (CORRECTION R5-C Fix B).
+    """No-follow guard пути хранения для R5 (CORRECTION R5-C Fix B;
+    CORRECTION R5-D — ПОРЯДОК ПРОВЕРОК).
 
-    Любая платформа: ПУБЛИЧНЫЙ R3 helper ensure_no_path_redirection
-    (контракт R3 — без изменений; Windows продолжает использовать
-    ровно его — ТЗ §4 п.7).
-    POSIX + абсолютный путь: ДОПОЛНИТЕЛЬНО приватная проверка каждого
-    существующего родительского компонента
-    (_posix_parents_no_redirection) — закрывает замечание аудита
-    R5-B. Относительный путь: только R3 helper (контракт R3 не
-    меняется — ТЗ §5 последний абзац).
+    POSIX + АБСОЛЮТНЫЙ путь (R5-D, замечание аудита R5-C): СНАЧАЛА
+    приватная проверка КАЖДОГО существующего родительского компонента
+    (_posix_parents_no_redirection, os.lstat без следования) — и
+    только ПОСЛЕ её успеха публичный R3 helper
+    ensure_no_path_redirection. Обоснование: lstat КОНЕЧНОГО пути в
+    R3 helper резолвит родительские symlink при поиске конечного
+    компонента (разрешение пути ядром), поэтому любой вызов R3 helper
+    по переадресованному абсолютному пути следовал бы по ссылкам ДО
+    проверки компонентов; R5-D устраняет этот порядок. При
+    обнаружении symlink родительским guard'ом R3 helper НЕ
+    вызывается вовсе. Семантика отсутствующих компонентов, ошибок и
+    существующих исключений НЕ изменена (те же СУЩЕСТВУЮЩИЕ классы
+    R3: PathRedirectionError / PathUnavailableError /
+    InvalidPathError; для пути, отказоносного для ОБОИХ guard'ов,
+    на POSIX теперь первым срабатывает компонентный отказ — то же
+    fail-closed семейство R3; см. отчёт R5-D §3).
+
+    Windows и относительные пути (R5-D: БЕЗ ИЗМЕНЕНИЙ): ПУБЛИЧНЫЙ R3
+    helper ensure_no_path_redirection — контракт R3 не меняется
+    (ТЗ R5-C §4 п.7); Windows-механика не затронута; R3 helper НЕ
+    удаляется и НЕ заменяется собственной реализацией.
 
     Возврат: None (путь безопасен для перечисления корня). Отказ:
     PathRedirectionError / PathUnavailableError / InvalidPathError —
     СУЩЕСТВУЮЩИЕ классы R3 (без новых исключений и H76-кодов).
     Ограничение TOCTOU: проверка не атомарна — между lstat компонента
     и последующим обращением возможна конкурентная подмена пути."""
-    ensure_no_path_redirection(root_path)
     if os.name == "posix" and os.path.isabs(root_path):
+        # CORRECTION R5-D: проверка родительских компонентов ПЕРВОЙ —
+        # до любого обращения R3 helper к конечному пути.
         _posix_parents_no_redirection(root_path)
+    # Штатный R3 helper — обе платформы: Windows — РОВНО он (поведение
+    # не изменено); POSIX — только после успешной компонентной
+    # проверки.
+    ensure_no_path_redirection(root_path)
 
 
 def _plain_regular_file(path):
