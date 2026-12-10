@@ -11,6 +11,15 @@
 **Ожидаемый baseline HEAD:** `5610b06f4e54a6852ad4f19461cea95a8a61fbf0`
 (branch `main`, cristal-hub/Samsung-V4-CORE) — подтверждён
 `git rev-parse HEAD` (см. §1)
+**Ревизия R5-0A:** корректировка плана по трём нормативным
+неоднозначностям независимого аудита (ТЗ R5-0A): ISSUE A — граница
+терминального исхода R5 (валидированная COMPLETE-граница, НЕ
+RecoveryOutcome.RECOVERY_COMPLETE); ISSUE B — частичный ACK N-07(в)
+без ослабления строгого парсера R4-A (новый §7.3); ISSUE C —
+INITIALIZE_NEW вне read-only recovery-движка (новый §14.3).
+Baseline R5-0A: `59b5a201680426f3c2f6f72a405b75861822b863` (§1).
+Изменённые разделы: шапка, §0, §1, §3.3, §4, §5, §7.1, §7.3 (новый),
+§14.3 (новый), §15, §16.2–§16.5, §17, §19.6 (новый), §20, §21, §22.
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
 NO AUTOMATIC EXECUTION ACTIVATION.
@@ -26,6 +35,15 @@ NO AUTOMATIC EXECUTION ACTIVATION.
 источников (Stage 0 — 14 документов, Implementation Specification —
 документы 1–8, Owner Ratification, решения владельца OD-NEW-1…5) и
 фактического кода R2/R3/R4 (проверено по исходникам, не по отчётам).
+Ревизия R5-0A (2026-12-10): повторная нормативная сверка по трём issues
+независимого аудита — ISSUE A (терминальный исход R5), ISSUE B
+(частичный ACK N-07(в)), ISSUE C (INITIALIZE_NEW вне движка); новые
+прочтения — документ 6 §R5/§R6/§R7, документ 5 §2/§3/§7, документ 2
+§1.2/§8 N-07, документ 3 §3.2/§3.2.1, RECOVERY_STATE_MACHINE §1/§2.9,
+RECOVERY_PROTOCOL §11, STORAGE_DESIGN §3.8, C-9 (Owner Ratification
+Checklist), serialization.py/ack_store.py/verify0.py (R4-A),
+initialize.py/discovery.py (R3); выводы — §3.3 прим. 1, §7.3, §14.3,
+§16.5, §19.6.
 
 Все остановочные условия ТЗ R5-0 §12 проверены — НИ ОДНО НЕ СРАБОТАЛО:
 
@@ -49,17 +67,19 @@ NO AUTOMATIC EXECUTION ACTIVATION.
 
 | Объект | Значение | Проверка |
 |---|---|---|
-| Ожидаемый владельцем baseline HEAD | `5610b06f4e54a6852ad4f19461cea95a8a61fbf0` | ТЗ R5-0 §0 |
-| Фактический HEAD локального клона | `5610b06f4e54a6852ad4f19461cea95a8a61fbf0` | `git rev-parse HEAD` — ТОЧНОЕ СОВПАДЕНИЕ; отклонение baseline отсутствует |
-| Родительские коммиты | `127ee6b1` (R4-A) → `5610b06f` (текущий HEAD) | `git log --oneline -3`: 5610b06 → 127ee6b → 3406b39 |
-| Рабочее дерево | чистое | `git status --porcelain` = пусто (до и после всех операций задачи) |
-| Файлы, созданные задачей | РОВНО ОДИН: `verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md` | `git status --porcelain` после создания: единственная запись `?? verification/h7_6_r5/` |
+| Ожидаемый владельцем baseline HEAD (ТЗ R5-0A §6) | `59b5a201680426f3c2f6f72a405b75861822b863` | ТЗ R5-0A §6 |
+| Фактический HEAD локального клона | `59b5a201680426f3c2f6f72a405b75861822b863` | `git rev-parse HEAD` — ТОЧНОЕ СОВПАДЕНИЕ; отклонение baseline отсутствует |
+| Родительские коммиты | `5610b06f` (план R5-0) → `59b5a20f` (текущий HEAD) | `git log --oneline`: 59b5a20 → 5610b06 → 127ee6b → 3406b39 |
+| Рабочее дерево | чистое | `git status --porcelain` = пусто (до начала правок R5-0A) |
+| Файлы, изменённые задачей R5-0A | РОВНО ОДИН: `verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md` | `git status --porcelain` после правок: единственная запись ` M verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md` |
 | Коммиты | 0 | commit/push/PR/merge запрещены и не выполнялись |
 
 Происхождение baseline: `127ee6b1` — поставка CORRECTION R4-A (строгие
 canonical bytes + закрытые схемы Mode N v1, отчёт ЧАСТЬ II
 `R4_IMPLEMENTATION_AUDIT_REPORT.md`); `5610b06f` — загрузка владельцем
-результатов R4-A в GitHub.
+результатов R4-A и плана R5-0; `59b5a20f` — текущая загрузка владельца
+(план R5-0 отслеживается в репозитории; задача R5-0A правит ЭТОТ файл,
+иные файлы не создаются и не изменяются).
 
 ---
 
@@ -176,7 +196,18 @@ STORAGE_DISCOVERY пусто → владельческая инициализа
 RECOVERY_COMPLETE с семантикой RECOVERED_EMPTY) —
 RECOVERY_STATE_MACHINE §1 bootstrap-ветка + документ 4 §1
 `init_storage` + документ 5 §3 Шаг 0; witness-000000 в Mode N НЕ
-существует (C-9); его появление → H76-B-28N.
+существует (C-9); его появление → H76-B-28N. [R5-0A, ISSUE C]:
+инициализация выполняется ТОЛЬКО явной владельческой командой
+`init_storage` (R3; mode ОБЯЗАН быть РАВЕН INITIALIZE_NEW; отказ при
+любых существующих артефактах) ВНЕ recovery-движка; «пустое
+хранилище само по себе не считается новым» (C-9, Owner Ratification
+Checklist); recovery-движок НИКОГДА не вызывает init_storage и НЕ
+создаёт/не изменяет файлы (§14.3). Терминальный RECOVERY_COMPLETE
+этой ветки достигается полным протоколом (RECOVERY_PROTOCOL §11
+п.1–6: слои recover() → RECOVERED_EMPTY — этап R6; сверка — R7); в
+R5-поставке движок завершает read-only валидацию инициализированного
+хранилища (валидированная COMPLETE-граница K=0) и НЕ эмитирует
+RecoveryOutcome.RECOVERY_COMPLETE (прим. 1).
 
 ### 3.3 Таблица состояний Mode N (нормативное заполнение)
 
@@ -188,14 +219,14 @@ RECOVERY_STATE_MACHINE §1 bootstrap-ветка + документ 4 §1
 | Состояние | Входные условия | Требуемые доказательства | Разрешённые операции (read-only) | RESUME | Владелец | Терминальность | Переходы | Типизированный исход |
 |---|---|---|---|---|---|---|---|---|
 | **STARTUP** (2.1) | Явный intent владельца `bootstrap_intent ∈ {INITIALIZE_NEW, RECOVER_EXISTING}` (Correction C; авто-выбор запрещён — C-9); путь хранилища; конфигурации | Аргументы владельца полны | Валидация аргументов; ЗАПРЕЩЕНО касаться хранилища, читать окружение/сеть, включать execution_enabled, авто-инициализация | нет | да (intent обязателен) | нетерм. | → STORAGE_DISCOVERY; дефект аргументов → завершение с диагностикой ДО входа в протокол | диагностика запуска (вне H76-кодов) |
-| **STORAGE_DISCOVERY** (2.2; гейты N0/N1) | STARTUP пройден | Инвентаризация по ЗАКРЫТОМУ перечню шаблонов (документ 2 §1.2); паспорт MODE_N_V1; witness-артефакт → H76-B-28N; intent RECOVER_EXISTING + пусто → H76-B-34N/35N; голова ACK-цепочки | Чтение каталогов/имён; отчёт discovery с перечнем orphan-хвоста; СОЗДАНИЕ/УДАЛЕНИЕ/ПЕРЕИМЕНОВАНИЕ ЗАПРЕЩЕНЫ (Stage 0 §2.2) | нет | нет (автоматически) | нетерм. | → FORMAT_VALIDATION (непустое с границей) либо RECOVERY_COMPLETE (только после явной владельческой инициализации); отказы H76-B-01/02/06/07/16/17/28/29/31/32/33/34/35/37 → RECOVERY_BLOCKED | UnknownArtifactError (B-28N), PersistenceFormatError (B-01N), StorageInitRefusedError-семантика (B-34N/35N), AckStateUnprovableError (B-31N) |
+| **STORAGE_DISCOVERY** (2.2; гейты N0/N1) | STARTUP пройден | Инвентаризация по ЗАКРЫТОМУ перечню шаблонов (документ 2 §1.2); паспорт MODE_N_V1; witness-артефакт → H76-B-28N; intent RECOVER_EXISTING + пусто → H76-B-34N/35N; голова ACK-цепочки | Чтение каталогов/имён; отчёт discovery с перечнем orphan-хвоста; СОЗДАНИЕ/УДАЛЕНИЕ/ПЕРЕИМЕНОВАНИЕ ЗАПРЕЩЕНЫ (Stage 0 §2.2) | нет | нет (автоматически) | нетерм. | [R5-0A] → FORMAT_VALIDATION (непустое хранилище; включая повторный recovery после явной владельческой инициализации, K=0); пусто + RECOVER_EXISTING → RECOVERY_BLOCKED (H76-B-34N/35N); пусто + intent INITIALIZE_NEW → владельческая диагностика ДО входа в протокол (инициализация — отдельная команда владельца `init_storage`, R3; движок НЕ мутирует — §14.3); переход в RECOVERY_COMPLETE из DISCOVERY в R5-поставке НЕ выполняется (терминальный исход — полный протокол, прим. 1); отказы H76-B-01/02/06/07/16/17/28/29/31/32/33/34/35/37 → RECOVERY_BLOCKED | UnknownArtifactError (B-28N), PersistenceFormatError (B-01N), StorageInitRefusedError-семантика (B-34N/35N), AckStateUnprovableError (B-31N) |
 | **FORMAT_VALIDATION** (2.3) | discovery получен; граница определена | Версии: storage_schema_version=1, профиль MODE_N_V1, segment/meta/ack schema_version=1; journal_id согласован с каталогом; flush_phase ∈ {EJ, PJ, AJ}; SUPPORTED_INPUT_VERSIONS (SCHEMA_VERSIONING §2) | Чтение полей версий/фаз; содержимое записей НЕ читается (кроме версий) | нет | нет | нетерм. | → INTEGRITY_VALIDATION; H76-B-03/04/05/09 → RECOVERY_BLOCKED | PersistenceFormatError (B-01N); структурный отказ — ChainCorruptionError-семантика |
 | **INTEGRITY_VALIDATION** (2.4; гейты N2/N3/N4) | версии поддерживаемы | N2: ack-цепочка 1..K непрерывна; каждый ack — строгий canonical parse + ЗАКРЫТАЯ схема ACK v1 (6 полей), ack_index==flush_generation==G, prev_ack_sha256 == ack_content_sha256(G−1), G=1 → prev==null; N3: metadata-bind каждого ack (существование, canonical content hash == metadata_content_sha256, flush_generation==G, prev_metadata_sha256); N4: все сегменты metadata-перечней существуют, огибающие/segment_digest/prev_segment_digest валидны, record_index-границы непрерывны, ЗАКРЫТАЯ схема segment v1 (14 полей); никаких перечневых артефактов сверх границ K | Чтение + перерасчёт хешей/digest'ов; мутаций нет; «продолжить с повреждённой части» ЗАПРЕЩЕНО (Stage 0 §2.4) | нет | нет | нетерм. | → JOURNAL_RECONSTRUCTION; H76-B-08…18/22/31/32/33 → RECOVERY_BLOCKED | ChainCorruptionError / ChainGapError / ChainBranchError (B-33N), ConfirmedArtifactMissingError (B-32N), AckStateUnprovableError (B-31N) |
 | **JOURNAL_RECONSTRUCTION** (2.5; N5 — реализация R6) | все ПОДТВЕРЖДЁННЫЕ сегменты валидны | restore_records (OD-H76-1; контракт документ 4 §4; разрешение OD-NEW-3 выдано — исполнение ТОЛЬКО на этапе R6) трёх журналов до границ K в порядке pj→ej→aj; verify_continuity; per-record record_sha256; дайджест-сверка digest() | Инжекция ТОЛЬКО подтверждённых verbatim-записей в СОЗДАННЫЕ ПУСТЫМИ журналы через restore API; re-index/пересортировка/догрузка orphan'ов ЗАПРЕЩЕНЫ (Stage 0 §2.5) | нет | нет | нетерм. | → POSITION_RECONSTRUCTION при `engine.recovery_status ∈ {RECOVERED, RECOVERED_EMPTY}`; H76-B-10/11/19/26 → RECOVERY_BLOCKED | RestoreRefusedError / RestoreDigestError (журнальный словарь) |
 | **POSITION_RECONSTRUCTION** (2.6; N5 — R6) | EJ/PJ/AJ восстановлены; движок RECOVERED | публичный `vpm.recover()` — replay ТОЛЬКО собственного PJ; оба водяных знака независимо (R11); reset anchors; slot re-registration (OD-H76-2; OD-NEW-3; R6) — в Mode N slot identities НЕ читаются из metadata v1 (см. §19.1) | re-registration + публичный recover; приватные мутации VPM ЗАПРЕЩЕНЫ; приравнивание applied←confirmed ЗАПРЕЩЕНО (R11) | нет | нет | нетерм. | → AUDIT_RECONSTRUCTION при `vpm.recovery_status ∈ {RECOVERED, RECOVERED_EMPTY}`; H76-B-18/20/25/28 → RECOVERY_BLOCKED | журнальный словарь ошибок |
 | **AUDIT_RECONSTRUCTION** (2.7; N5/ledger — R6) | VPM RECOVERED | публичный `ledger.recover()` — replay собственного AJ; `verify_chain() == VERIFIED` (H76-C-7); AJ НЕ реконструируется из EJ (L-21, JOURNAL_OWNERSHIP §2.3) | публичный recover; пересборка chain мимо recover() ЗАПРЕЩЕНА | нет | нет | нетерм. | → CROSS_LAYER_VERIFICATION; H76-B-19/23 → RECOVERY_BLOCKED | AUDIT_CHAIN_BROKEN-семантика (H76-B-23) |
 | **CROSS_LAYER_VERIFICATION** (2.8; N6 — R7) | все три слоя восстановлены независимо | glue `deliver()` → РОВНО RECONCILED (H76-C-6); ДВУСТОРОННЯЯ классифицированная сверка EJ↔PJ по таблицам RECOVERY_PROTOCOL §8.1/8.2 (гейты H76-C-5a FILL / 5b RESET / 5c диагностический); RESET-классификация §9; RecoverySession E1–E6/K2a при непустых incomplete_fills; гейты ЯКОРНЫЕ, НЕ порядковые (L-1) | полный replay + reconcile; односторонняя сверка ЗАПРЕЩЕНА; обработка НОВЫХ событий до COMPLETE ЗАПРЕЩЕНА | нет | RecoverySession — программный; исходы E4 (Outcome 3) — честные | нетерм. | → RECOVERY_COMPLETE при условиях RECOVERY_PROTOCOL §11 п.1–9; H76-B-21/22/24/27 → RECOVERY_BLOCKED; rids с Outcome 3 остаются заблокированными (честный исход, НЕ провал гейта) | RECONCILE_NOT_RECONCILED (B-24), якорные H76-B-21/22 |
-| **RECOVERY_COMPLETE** (2.9) | все гейты зелёные; отчёт сформирован | условия RECOVERY_PROTOCOL §11 п.1–9 (Mode N: ACK-цепочка верифицирована — witness-связки неприменимы; гейт инициализации H76-C-15 пройден) | все публичные верификационные API; владельческий flush-цикл (flush_after_recovery — C-4); создание снимков; продолжение через СУЩЕСТВУЮЩИЕ механизмы | **RESUME-гейт честно БЛОКИРУЕТ продолжение эпох (EPOCH_CONTINUATION_UNAVAILABLE — OD-H76-3 DEFER_PENDING_EVIDENCE; C-3; L-18); верификационные и audit-функции полностью доступны** | да (владелец продолжает) | ТЕРМИНАЛЬНОЕ (успех) | автоматическая активация исполнения ЗАПРЕЩЕНА | RecoveryOutcome.RECOVERY_COMPLETE (документ 4 §3) + отчёт {confirmed_generation=K, next=K+1, счётчики} (документ 5 §3 Шаг 6) |
+| **RECOVERY_COMPLETE** (2.9) | все гейты зелёные; отчёт сформирован | условия RECOVERY_PROTOCOL §11 п.1–9 (Mode N: ACK-цепочка верифицирована — witness-связки неприменимы; гейт инициализации H76-C-15 пройден) | все публичные верификационные API; владельческий flush-цикл (flush_after_recovery — C-4); создание снимков; продолжение через СУЩЕСТВУЮЩИЕ механизмы | **RESUME-гейт честно БЛОКИРУЕТ продолжение эпох (EPOCH_CONTINUATION_UNAVAILABLE — OD-H76-3 DEFER_PENDING_EVIDENCE; C-3; L-18); верификационные и audit-функции полностью доступны** | да (владелец продолжает) | ТЕРМИНАЛЬНОЕ (успех) | автоматическая активация исполнения ЗАПРЕЩЕНА | RecoveryOutcome.RECOVERY_COMPLETE (документ 4 §3) + отчёт {confirmed_generation=K, next=K+1, счётчики} (документ 5 §3 Шаг 6). [R5-0A] Состояние НЕ достижимо в R5-поставке (прим. 1): условия §11 п.1–6 требуют этапы R6/R7 |
 | **RECOVERY_BLOCKED** (2.10) | ЛЮБАЯ причина H76-B-* в состояниях 2.2–2.8 (включая B-34N/B-35N) | полный инвентарь артефактов в диагностике (документ 5 §3; документ 6 §R5 «BLOCKED-диагностика с инвентарём») | диагностический отчёт; владельческий разбор; НОВОЕ восстановление с нуля (владелец → STARTUP с ЯВНЫМ intent); TRUNC-1 (усечение хвоста, ЯВНО, с incident record); RST-1; INIT-1 | нет | ДА (единственный путь разблокировки) | ТЕРМИНАЛЬНОЕ (до владельческого действия) | → STARTUP (только владелец, новая попытка с нуля); → RECOVERY_COMPLETE ЗАПРЕЩЁН без явного recovery path (B-3); авто-ретраи/авто-исправления/частичное восстановление ЗАПРЕЩЕНЫ | типизированная ошибка закрытой модели (H76-B-xxN) + диагностический отчёт; RecoveryOutcome-семантика BLOCKED |
 
 Примечания:
@@ -206,6 +237,28 @@ RECOVERY_STATE_MACHINE §1 bootstrap-ветка + документ 4 §1
    состояния STARTUP, STORAGE_DISCOVERY, FORMAT_VALIDATION,
    INTEGRITY_VALIDATION и подготовку классификации; переходы в
    состояния 2.5–2.8 возможны только после поставки R6/R7 (§16.2).
+   **[R5-0A, ISSUE A — семантика результата R5]** Терминальное
+   состояние RECOVERY_COMPLETE требует РОВНО условий RECOVERY_PROTOCOL
+   §11 п.1–9 — включая восстановление трёх журналов и статусы слоёв
+   {RECOVERED, RECOVERED_EMPTY} (п.1–2, этап R6) и двустороннюю
+   сверку/RecoverySession (п.3–6, этап R7). Поэтому R5-поставка НЕ
+   эмитирует RecoveryOutcome.RECOVERY_COMPLETE НИ В ОДНОМ случае —
+   включая чистую границу, координированную утрату поколения (случай
+   (b) A-4), пустое инициализированное хранилище и N-07(в). Успешный
+   результат R5 — **валидированная COMPLETE-граница** (термин
+   acceptance документ 6 §R5: «РОВНО предсказанный исход
+   (COMPLETE-граница/код BLOCKED)»; «полный путь» restore-требующих
+   состояний — R7): машина остановлена в состоянии INTEGRITY_VALIDATION
+   (пройдено) с верифицированной границей K; отчёт несёт классификацию
+   N-01…N-17 и нормативный исход ПОЛНОГО протокола как отложенное поле
+   («после поставки R6/R7»). RecoveryOutcome (документ 4 §3) эмитируется
+   R5-поставкой ТОЛЬКО значением RECOVERY_BLOCKED. flush_after_recovery
+   остаётся недоступным до поставки полного протокола (документ 4 §3:
+   «допустим ТОЛЬКО после RecoveryOutcome.RECOVERY_COMPLETE»); первый
+   flush на свежем хранилище — обычный цикл FlushCoordinator, НЕ
+   flush_after_recovery. Никаких новых состояний/исключений/H76-кодов
+   не вводится: позиция машины выражается СУЩЕСТВУЮЩИМИ нормативными
+   именами состояний (§3.2), результат — отчётная структура (§16.3).
 2. RECOVERY_COMPLETE с деградацией: Stage 0 RECOVERY_PROTOCOL §11 —
    подстатус отчёта RECOVERY_COMPLETE_WITH_DEGRADATION (НЕ третье
    состояние машины); в Mode N применяется как честная фиксация
@@ -228,16 +281,22 @@ N0–N7), RECOVERY_STATE_MACHINE §1/§3 (граф переходов). Блок
 flowchart TD
     A["STARTUP<br/>intent: INITIALIZE_NEW / RECOVER_EXISTING (C-9)"] -->|"аргументы валидны"| B["STORAGE_DISCOVERY<br/>N0: закрытый перечень имён; witness-артефакт → B-28N<br/>N1: пустое хранилище + RECOVER_EXISTING → B-34N/35N"]
     B -->|"инвентарь + голова ACK K"| C["FORMAT_VALIDATION<br/>версии/профиль MODE_N_V1; flush_phase ∈ {EJ,PJ,AJ}"]
+    B -->|"пусто + RECOVER_EXISTING"| X7["RECOVERY_BLOCKED<br/>H76-B-34N («пустое ≠ новое» — C-9; §14.3)"]
+    B -->|"пусто + intent INITIALIZE_NEW"| BO["владельческая диагностика ДО входа в протокол:<br/>инициализация — ЯВНАЯ отдельная команда init_storage (R3, C-9)<br/>движок НЕ мутирует; повторный recovery после инициализации"]
+    BO -.->|"повторный запуск (новая попытка)"| A
+    X7 --> O
     C -->|"версии поддерживаемы"| D["INTEGRITY_VALIDATION"]
     D --> D2["N2: ACK-цепочка 1..K непрерывна<br/>закрытая схема ACK v1 (6 полей)<br/>ack_index == flush_generation; prev_ack_sha256"]
     D2 --> D3["N3: metadata-bind каждого ack<br/>canonical content hash; prev_metadata_sha256"]
     D3 --> D4["N4: сегменты metadata-перечней существуют<br/>огибающие/digest/prev-цепочки; границы record_index<br/>артефакты сверх границ K → неподтверждённый хвост"]
     D4 -->|"хвост G=K+1 (сегменты/metadata/ack G без ack G)"| X1["RECOVERY_BLOCKED<br/>H76-B-31N (Mode N строгий; авто-отбрасывание запрещено)<br/>полный инвентарь артефактов в диагностике"]
-    D4 -->|"все границы чисты"| E["JOURNAL_RECONSTRUCTION (N5 — R6)<br/>restore_records pj→ej→aj до границ K<br/>verify_continuity; per-record record_sha256"]
+    D4 -->|"все границы чисты — R5-поставка<br/>(гейты N0–N4 зелёные)"| R5RES["R5-РЕЗУЛЬТАТ: валидированная COMPLETE-граница K<br/>машина в INTEGRITY_VALIDATION (пройдено)<br/>классификация N-01…N-17 + отчёт с инвентарём<br/>RecoveryOutcome.RECOVERY_COMPLETE НЕ эмитируется<br/>flush_after_recovery не разблокирован (док.4 §3)"]
+    R5RES -.->|"после поставки R6/R7 — продолжение машины<br/>(новый запуск полного протокола)"| E
+    D4 -->|"полный протокол (после поставки R6/R7)"| E["JOURNAL_RECONSTRUCTION (N5 — R6)<br/>restore_records pj→ej→aj до границ K<br/>verify_continuity; per-record record_sha256"]
     E --> F["POSITION_RECONSTRUCTION (N5 — R6)<br/>vpm.recover() — позиционное состояние РОВНО из PJ"]
     F --> G["AUDIT_RECONSTRUCTION (N5 — R6)<br/>ledger.recover(); verify_chain() == VERIFIED"]
     G --> H["CROSS_LAYER_VERIFICATION (N6 — R7)<br/>deliver() → РОВНО RECONCILED<br/>ДВУСТОРОННЯЯ сверка EJ↔PJ (8.1/8.2; H76-C-5a/5b/5c)<br/>RESET-классификация R1–R7; RecoverySession E1–E6/K2a<br/>гейты ЯКОРНЫЕ, НЕ порядковые (L-1)"]
-    H -->|"все гейты зелёные"| I["RECOVERY_COMPLETE на границе K<br/>next = K+1; flush_after_recovery разрешён (C-4)<br/>RESUME-гейт: EPOCH_CONTINUATION_UNAVAILABLE (L-18)"]
+    H -->|"все гейты зелёные — полный протокол<br/>(после поставки R6/R7)"| I["RECOVERY_COMPLETE на границе K<br/>next = K+1; flush_after_recovery разрешён (C-4)<br/>RESUME-гейт: EPOCH_CONTINUATION_UNAVAILABLE (L-18)"]
     B -->|"неизвестный/чужой артефакт"| X2["RECOVERY_BLOCKED<br/>H76-B-28N / B-01N / B-37N"]
     C -->|"версия не поддерживается"| X2
     D2 -->|"разрыв/ветвление/невалидный ack"| X3["RECOVERY_BLOCKED<br/>H76-B-33N"]
@@ -266,10 +325,11 @@ OD-NEW-2 ACCEPT OPTION α):
   (ТЕХНИЧЕСКИ ОБНАРУЖИМ).
 * Случай (b) — поколение K утрачено КООРДИНИРОВАННО (ack + metadata +
   сегменты вместе) → хранилище выглядит как чистая граница K−1 →
-  RECOVERY_COMPLETE на K−1 (ПРИНЦИПИАЛЬНО НЕОБНАРУЖИМ, L-9).
-  Формулировка отчёта обязательна: «граница верифицирована», а НЕ
-  «история не утрачивалась» (документ 5 §10.2; документ 6 §R5
-  acceptance).
+  [R5-0A] валидированная COMPLETE-граница K−1 (ПРИНЦИПИАЛЬНО
+  НЕОБНАРУЖИМ, L-9); нормативный исход ПОЛНОГО протокола —
+  RECOVERY_COMPLETE на K−1 (после R6/R7). Формулировка отчёта
+  обязательна: «граница верифицирована», а НЕ «история не утрачивалась»
+  (документ 5 §10.2; документ 6 §R5 acceptance).
 
 ---
 
@@ -284,7 +344,7 @@ read-only прецедент).
 
 | Что обнаруживает R5 | Как (нормативный механизм) | Источник |
 |---|---|---|
-| Последний подтверждённый ACK (голова K) | `AckStore.read_head()` — голова по фактическим именам acks/ (OD-NEW-1: нумерация = позиция цепочки); K=0 → пустая цепочка; затем ПОЛНАЯ непрерывность 1..K — гейт N2 (R4 проверяет только голову; docstring read_head и отчёт R4 §10 п.5 явно откладывают N2 к R5) | документ 2 §4, §7 N2; OD-NEW-1 |
+| Последний подтверждённый ACK (голова K) | `AckStore.read_head()` — голова по фактическим именам acks/ (OD-NEW-1: нумерация = позиция цепочки); K=0 → пустая цепочка; затем ПОЛНАЯ непрерывность 1..K — гейт N2 (R4 проверяет только голову; docstring read_head и отчёт R4 §10 п.5 явно откладывают N2 к R5); [R5-0A] если голова существует, но строгий parse отказал, read_head поднимает ChainCorruptionError (ack_store.py) — R5 различает нормативного кандидата частичного ACK (§7.3) и повреждение (B-33N) по raw-байтам головы; голова-кандидат определяется инвентарём имён N0 | документ 2 §4, §7 N2; OD-NEW-1 |
 | Последний подтверждённый metadata | metadata-bind гейт N3: для каждого ack(G) существует metadata-<G>.json; canonical content hash == metadata_content_sha256; flush_generation==G; prev_metadata_sha256 == hash(G−1) | документ 2 §7 N3 |
 | Все сегменты, на которые ссылается подтверждённый metadata | N4: каждый сегмент metadata-перечня существует; content/огибающие/segment_digest/prev_segment_digest валидны; record_index-границы непрерывны (сквозная непрерывность каждого журнала — Stage 0 RECOVERY_PROTOCOL §4 п.3–7 в Mode N-сужении) | документ 2 §7 N4; Stage 0 §4 |
 | Неподтверждённые артефакты-кандидаты после последнего ACK | Инвентаризация по именам: любые сегменты/metadata/ack поколения G=K+1 (и выше — внешняя порча выявляется N4-инвентарём) при голове K → неподтверждённый хвост. ЧАСТИЧНЫЕ файлы финальных имён (окно W-β): имя ≤ K → hash-несовпадение → H76-B-33N; имя > K → часть хвоста → H76-B-31N; частичный ACK — только через полный каскад N2–N6 | документ 2 §1.2, §7 N4, §8; документ 3 §3.2/3.2.1 |
@@ -452,16 +512,16 @@ RECOVERY_BLOCKED; automatic fallback is prohibited»).
 
 ### 7.1 Закрытая таблица классификации хвоста (документ 2 §8, N-01…N-17)
 
-| # | Состояние при краше | Durable факты | Исход R5 |
+| # | Состояние при краше | Durable факты | Нормативный исход полного протокола (документ 2 §8) → R5-результат [R5-0A] |
 |---|---|---|---|
-| N-01 | до начала записи артефактов G | только ack(K=G−1) | RECOVERY_COMPLETE на G−1; next = G |
+| N-01 | до начала записи артефактов G | только ack(K=G−1) | полный протокол: RECOVERY_COMPLETE на G−1; R5-результат: валидированная COMPLETE-граница G−1, next = G (RecoveryOutcome.RECOVERY_COMPLETE не эмитируется — прим. 1 §3.3) |
 | N-02 | после PJ-сегмента, до EJ | сегмент PJ G без ack G | хвост → H76-B-31N → BLOCKED; владелец: TRUNC-1/RST-1 |
 | N-03 | после EJ-сегмента, до AJ | PJ+EJ G без ack G | H76-B-31N → BLOCKED |
 | N-04 | после AJ-сегмента, до METADATA | PJ+EJ+AJ G без ack G | H76-B-31N → BLOCKED |
 | N-05 | во время записи metadata (W-β) | сегменты G + metadata частична (финальное имя) | ack G отсутствует → хвост → H76-B-31N → BLOCKED |
 | N-06 | после METADATA, до ACK | сегменты+metadata G без ack G | H76-B-31N → BLOCKED (metadata НЕ подтверждение) |
-| N-07 | во время записи ACK (W-β) | артефакты G + ack с финальным именем: отсутствует / частичен / полон | (а) ack отсутствует → хвост → H76-B-31N → BLOCKED; (б) частичный/невалидный ack → H76-B-33N → BLOCKED; (в) полный валидный ack (утрачен только финальный `\n`) → полный каскад N2–N6: все bind-хеши и сегменты верифицированы → RECOVERY_COMPLETE на G; любой отказ каскада → H76-B-33N → BLOCKED |
-| N-08 | после ACK_COMMIT, до следующего цикла | полный цикл G подтверждён | RECOVERY_COMPLETE на G |
+| N-07 | во время записи ACK (W-β) | артефакты G + ack с финальным именем: отсутствует / частичен / полон | (а) ack отсутствует → хвост → H76-B-31N → BLOCKED; (б) частичный/невалидный ack → H76-B-33N → BLOCKED; (в) полный валидный ack (утрачен только финальный `\n`) → полный каскад N2–N6 [R5-0A: в R5-поставке выполняется N2–N4-часть каскада по кандидату §7.3; терминальное принятие (RECOVERY_COMPLETE на G) — полный протокол после R6/R7, т.к. «все записи верифицированы» — RECOVERY_PROTOCOL §11 п.1; любой отказ уже на N2–N4 → H76-B-33N → BLOCKED] |
+| N-08 | после ACK_COMMIT, до следующего цикла | полный цикл G подтверждён | полный протокол: RECOVERY_COMPLETE на G; R5-результат: валидированная COMPLETE-граница G (RecoveryOutcome.RECOVERY_COMPLETE не эмитируется) |
 | N-09 | ACK-файл G отсутствует, прочее на месте | = N-06 | H76-B-31N → BLOCKED (локальная неразличимость «не был записан»/«был и утрачен» — L-9; Mode N строгий) |
 | N-10 | ACK существует, повреждён | хвост/содержимое искажено | H76-B-33N → BLOCKED |
 | N-11 | разрыв ACK-цепочки (нет ack j, j<K) | дыра в серии | H76-B-33N → BLOCKED |
@@ -469,15 +529,17 @@ RECOVERY_BLOCKED; automatic fallback is prohibited»).
 | N-13 | ACK указывает на отсутствующую metadata | подтверждённый объект утрачен | H76-B-32N → BLOCKED (нереконструируемо; RST-1) |
 | N-14 | metadata существует, digest не совпадает | доказательство повреждено | H76-B-33N → BLOCKED |
 | N-15 | сегменты G без ACK (в т.ч. «сегменты+metadata есть») | = N-02/N-06 | H76-B-31N → BLOCKED |
-| N-16 | предыдущий ACK есть, следующий отсутствует, артефактов сверх него НЕТ | чистая граница | RECOVERY_COMPLETE на K |
+| N-16 | предыдущий ACK есть, следующий отсутствует, артефактов сверх него НЕТ | чистая граница | полный протокол: RECOVERY_COMPLETE на K; R5-результат: валидированная COMPLETE-граница K (RecoveryOutcome.RECOVERY_COMPLETE не эмитируется) |
 | N-17 | повреждение/потеря единственного storage domain целиком | домен недоступен/пуст | IO-отказ → H76-B-37N → BLOCKED; пуст при RECOVER_EXISTING → H76-B-34N → BLOCKED; владельческая запись о стирании → H76-B-35N-путь (RECOVERED_EMPTY только через INITIALIZE_NEW); полная потеря НЕОТЛИЧИМА от нового хранилища (L-11) |
 
 Дополнительная строка документ 5 §4 (координированная утрата
 поколения K: ack+metadata+сегменты удалены согласованно) — локально
-НЕОТЛИЧИМА от чистой границы K−1 → RECOVERY_COMPLETE на K−1
+НЕОТЛИЧИМА от чистой границы K−1 → полный протокол: RECOVERY_COMPLETE
+на K−1; R5-результат: валидированная COMPLETE-граница K−1
 (OD-NEW-2 ACCEPT OPTION α: фундаментальное ограничение Mode N v1;
 вне-полосный журнал поколений НЕ вводится; формулировки отчёта —
-документ 5 §10.2).
+документ 5 §10.2: «граница верифицирована», НЕ «история не
+утрачивалась»).
 
 ### 7.2 Owner-facing исходы хвоста (закрытый перечень)
 
@@ -491,6 +553,89 @@ recovery-алгоритмом до применения), INIT-1 (только �
 хранилища или после владельческой записи о стирании). Никаких
 автоматических/программных путей (кроме перезапуска recovery с нуля)
 — документ 5 §7.
+
+### 7.3 Частичный ACK без финального `\n` — нормативный специальный случай и совместимость со строгим парсером R4-A (ISSUE B, R5-0A)
+
+**1. Нормативные тексты (цитаты по существу).**
+
+* Документ 2 §1: «Все файлы — canonical JSON + `\n`, записываются
+  ТОЛЬКО примитивом» — каноническая форма ВКЛЮЧАЕТ финальный `\n`.
+* Документ 2 §1.2: «**Частичный ACK** — специальный случай (валидный
+  parse возможен только при утрате финального `\n`): принимается
+  только при полном каскаде N2–N6 (документ 3 §3.2.1); иначе
+  H76-B-33N. Никакой частичный файл не может стать подтверждённой
+  записью без верифицированного содержимого».
+* Документ 2 §8 N-07(в): «полный валидный ack (утрачен только
+  финальный `\n`) → каскад N2–N6: если ВСЕ bind-хеши и сегменты
+  верифицированы → RECOVERY_COMPLETE на G (подтверждение по
+  верифицированному содержимому, документ 3 §3.2.1); любой отказ
+  каскада → H76-B-33N → BLOCKED».
+* Документ 3 §3.2.1: «Канонический документ — одна строка JSON + `\n`;
+  усечение даёт валидный JSON только если утрачен исключительно
+  финальный `\n`. Такой ack проходит parse, но recovery принимает его
+  ТОЛЬКО после полного каскада N2–N6: цепочка prev, bind metadata
+  (content-hash), все сегменты и все записи верифицированы.
+  Подтверждение основано на ФАКТИЧЕСКИ верифицированном содержимом, а
+  не на факте возврата вызова; «ложной» подтверждённой истории не
+  возникает ни в одном окне».
+
+Вывод: нормативный текст ТРЕБУЕТ специального пути приёма для ACK,
+у которого утрачен исключительно финальный `\n` — при условии полного
+каскада. Это НЕ другой crash-window случай: N-07 — окно W-β записи
+ACK (документ 3 §3.2), подслучай (в).
+
+**2. Факт R4-A (проверено по исходникам).** `serialization.py`
+`parse_canonical_bytes`: требует РОВНО один финальный `\n`
+(«artifact does not end with the normative '\n' terminator (partial
+file semantics; classification is R5)»), запрет внутренних `\n`,
+строгий JSON без дубликатов/NaN, ПОБАЙТОВАЯ каноничность
+`canonical_bytes(parsed) == raw` (ТЗ CORRECTION R4-A §3). Докстринг
+(шапка файла, описание и текст отказа) ТРИ раза фиксирует делегирование:
+«утрата финального "\n" = частичный файл (классификация — R5, не
+R4)». `AckStore.read_head`/`read_ack_document`/`resolve_prev_ack_sha256`
+и `verify0.py` читают ТОЛЬКО через строгий парсер — отказ головы →
+ChainCorruptionError. Т.е. R4-A НЕ ослаблен и R5-путём не ослабляется:
+классификация частичного файла нормативно и архитектурно принадлежит
+R5.
+
+**3. Решение R5 — нормативный специальный путь БЕЗ ослабления и БЕЗ
+обхода строгого парсера.**
+
+1. Обычный путь: каждое чтение ack/metadata/segment —
+   `parse_canonical_bytes` как есть (§6.5).
+2. Специальный путь N-07: если строгий parse ack-файла отказал, R5
+   проверяет нормативное условие кандидата: raw — bytes, декодируется
+   UTF-8, НЕ заканчивается `\n`, не содержит внутренних `\n`, И
+   `parse_canonical_bytes(raw + b"\n")` УСПЕШЕН. Зонд использует РОВНО
+   тот же строгий парсер R4-A над дополненной формой: успех возможен
+   ТОЛЬКО если тело — байт-в-байт точная H2-каноническая форма
+   документа (canonical_json(doc) == raw), т.е. никакая более слабая
+   канонизация не вводится, ни один байт содержимого не прощается.
+3. Принятие кандидата — ТОЛЬКО через полный каскад (документ 2 §1.2;
+   документ 3 §3.2.1): цепочка prev, закрытая схема ACK v1, bind
+   metadata, все сегменты и все записи верифицированы. В R5-поставке
+   выполняется N2–N4-часть каскада; терминальное принятие
+   (RECOVERY_COMPLETE на G) — полный протокол после R6/R7 (ISSUE A,
+   §3.3 прим. 1); любой отказ уже на N2–N4 → H76-B-33N → BLOCKED.
+4. Любой иной отказ parse (усечённое содержимое, неканоничные байты,
+   лишний/внутренний `\n`, дубликаты, NaN) → H76-B-33N → BLOCKED.
+5. Никаких новых исключений, H76-кодов, ослабления `flush/errors.py`,
+   правок R4-A/R4-тестов; ни один ACK не «чинится» и не переписывается.
+
+Механика discovery: `AckStore.read_head()` при частичной голове
+поднимает ChainCorruptionError — R5 различает кандидата §7.3 и
+повреждение по raw-байтам головы (инвентарь имён N0 даёт
+голову-кандидат; §5 строка 1).
+
+**4. Сфера действия.** Специальный путь применяется ТОЛЬКО к
+ack-файлам в recovery-классификации R5 и ТОЛЬКО к форме «точная
+каноническая форма минус финальный `\n`»; поверх кандидата стоят ВСЕ
+обычные гейты. Подтверждение — исключительно по верифицированному
+содержимому (документ 3 §3.2.1); «ложной» подтверждённой истории не
+возникает.
+
+Следствие для владельца после приёма частичного ACK (не блокер R5) —
+§19.6.
 
 ---
 
@@ -778,6 +923,52 @@ R5 выполняет ТОЛЬКО read-only N0-классификацию ша�
 Это определение выведено из нормативных текстов; новых владельческих
 решений не требует (замечание владельцу — §19.5).
 
+### 14.3 INITIALIZE_NEW и read-only recovery-движок — разделение операций (ISSUE C, R5-0A)
+
+Нормативные источники: C-9 (Owner Ratification Checklist: «Явная
+INITIALIZE_NEW / init_storage, отказ при любых существующих артефактах,
+запрет авто-переинициализации. … Пустое хранилище само по себе не
+считается новым»); документ 4 §1 (`init_storage`); документ 5 §3
+Шаг 0 (intent обязателен; авто-выбор запрещён) и §7 п.3 (INIT-1 —
+только для реально нового хранилища или после владельческой записи о
+стирании); RECOVERY_STATE_MACHINE §1 bootstrap-ветка (rev. Correction
+C: ТОЛЬКО через явную владельческую инициализацию; автоматический
+bootstrap удалён) + §2.1/§2.2; Stage 0 STORAGE_DESIGN §3.8 п.1–2;
+факт кода R3: `durable_persistence/storage/initialize.py` —
+`init_storage(directory, *, mode, api=None)`, mode ОБЯЗАН быть РАВЕН
+константе INITIALIZE_NEW, отказ при любых существующих артефактах
+(«initialization refuses and does not modify existing artifacts»).
+
+| Операция | Кто исполняет | Поверхность | Мутации хранилища |
+|---|---|---|---|
+| Создание нового хранилища (INITIALIZE_NEW) | ТОЛЬКО владелец, ЯВНО | `init_storage(directory, mode="INITIALIZE_NEW")` — R3 API, отдельная команда ВНЕ recovery-движка | да — ТОЛЬКО этой командой |
+| Read-only discovery/recovery существующего хранилища | recovery-движок R5 | `durable_persistence/recovery/` (гейты N0–N4) | НЕТ — ноль мутаций (§16.4 п.1) |
+| Отказ RECOVER_EXISTING при пустом корне | recovery-движок R5 (гейт N1) | H76-B-34N → RECOVERY_BLOCKED | нет |
+| Повторный recovery после явной инициализации | владелец запускает повторно | гейты N0–N4 вакуумно (K=0) → валидированная COMPLETE-граница (§3.3 прим. 1) | нет |
+
+Правила (обязательные):
+
+1. Recovery Engine НИКОГДА не вызывает `init_storage`; НИКАКОГО
+   авто-INIT, авто-создания каталогов/паспорта (C-9; документ 5 §7:
+   «Автоматические/программные пути (кроме перезапуска recovery с
+   нуля) ЗАПРЕЩЕНЫ»; §16.4 п.1).
+2. intent INITIALIZE_NEW в recovery-движке НЕ превращается в скрытый
+   побочный эффект recover(): пусто → владельческая диагностика до
+   входа в протокол («инициализация — явная команда init_storage»);
+   НЕ пусто → отказ bootstrap-ветки («инициализация запрещена при
+   существующих артефактах» — C-9). В обоих случаях хранилище
+   байт-идентично.
+3. «Пустое хранилище само по себе не считается новым» (C-9): движок
+   никогда не ВЫВОДИТ «новое хранилище» из пустоты — решение только
+   за явной владельческой командой.
+4. Команда инициализации вынесена ЗА пределы read-only классификатора
+   структурно: `init_storage` принадлежит `durable_persistence/storage/`
+   (R3, поставлен); recovery-движок — новый субпакет
+   `durable_persistence/recovery/` без вызовов write-поверхностей
+   (§16.4 п.1–2).
+5. Тест-матрица проверяет все случаи раздельно (§17 строки 1a–1d),
+   включая байт-идентичность при read-only recovery (строка 26).
+
 ---
 
 ## 15. ТИПИЗИРОВАННАЯ КАРТА ОТКАЗОВ/РЕЗУЛЬТАТОВ (ТЗ R5-0 §9)
@@ -797,7 +988,7 @@ R5 выполняет ТОЛЬКО read-only N0-классификацию ша�
 | Повреждённый incident record | DISCOVERY (N0) | отклонение структуры шаблона | ПРЕДУПРЕЖДЕНИЕ в отчёте — НЕ BLOCKED (A-3, документ 5 §9.1 п.3) | н/д | да (владелец решает) | да |
 | Разрыв ACK-цепочки 1..K | INTEGRITY_VALIDATION (N2) | отсутствует ack j, j ≤ K | ChainGapError → BLOCKED (H76-B-33N) | да | да (RB-3/RST-1) | да |
 | Ветвление ACK (два файла одного G) | INTEGRITY_VALIDATION (N2) | конфликт write-once | ChainBranchError → BLOCKED (H76-B-33N) | да | да | да |
-| Невалидный/частичный ack (имя ≤ K) | INTEGRITY_VALIDATION (N2) | parse/schema/hash отказ | ChainCorruptionError → BLOCKED (H76-B-33N); частичный валидный ack — только полный каскад N2–N6 (документ 3 §3.2.1) | да | да (RB-3) | да |
+| Невалидный/частичный ack (имя ≤ K) | INTEGRITY_VALIDATION (N2) | parse/schema/hash отказ | ChainCorruptionError → BLOCKED (H76-B-33N); частичный ack (утрачен только финальный `\n`) — нормативный специальный случай: ТОЛЬКО полный каскад N2–N6 (документ 2 §1.2; документ 3 §3.2.1); в R5-поставке — N2–N4-часть каскада (§7.3), терминальное принятие — полный протокол | да | да (RB-3) | да |
 | ack_index != flush_generation | INTEGRITY_VALIDATION (N2) | тождество документа | ChainCorruptionError → BLOCKED (H76-B-33N) | да | да | да |
 | prev_ack_sha256 не разрешается (G>1) / не null (G=1) | INTEGRITY_VALIDATION (N2) | hash-сверка | ChainCorruptionError → BLOCKED (H76-B-33N) | да | да | да |
 | metadata G отсутствует при целом ack G | INTEGRITY_VALIDATION (N3) | ссылка ack не разрешается | ConfirmedArtifactMissingError → BLOCKED (H76-B-32N) | да | да (RB-4/RST-1; потеря неисправима без копии) | да |
@@ -834,6 +1025,20 @@ R5 выполняет ТОЛЬКО read-only N0-классификацию ша�
 4. RESUME запрещён в каждой строке, где состояние не достигло
    RECOVERY_COMPLETE; при достижении COMPLETE — RESUME остаётся
    заблокированным гейтом L-18 (см. §11).
+5. [R5-0A, ISSUE A] RecoveryOutcome.RECOVERY_COMPLETE НЕ входит в
+   результаты R5-поставки ни в одной строке: терминальный исход
+   полного протокола (RECOVERY_PROTOCOL §11 п.1–6) эмитируется только
+   после поставки R6/R7. Строки с исходом BLOCKED — R5-исполнимы;
+   строки с терминальным «полный протокол» — R5-результат
+   «валидированная COMPLETE-граница» (§3.3 прим. 1); строки
+   CROSS_LAYER_VERIFICATION / AUDIT_RECONSTRUCTION / снимки /
+   RecoverySession — проверки этапов R6/R7 (§17).
+6. [R5-0A, ISSUE B] Частичный ACK (утрачен ТОЛЬКО финальный `\n`) —
+   нормативный специальный случай (документ 2 §1.2; документ 3
+   §3.2.1): ТОЛЬКО через полный каскад N2–N6; в R5-поставке
+   выполняется N2–N4-часть (§7.3); ЛЮБОЕ иное байтовое отклонение →
+   ChainCorruptionError → BLOCKED (H76-B-33N). Строгий парсер R4-A не
+   ослабляется и не обходится (§7.3 п.3).
 
 ---
 
@@ -861,7 +1066,7 @@ verification/h7_6_r5/»). Согласованность с существующ
 | Metadata-bind (N3) | **R5** | `metadata_bind.py` |
 | Сегментная целостность/инвентарь/границы (N4) | **R5** | `segment_inventory.py` |
 | Классификация хвоста N-01…N-17 + сводная классификация | **R5** | `tail_classification.py` |
-| Recovery state machine (STARTUP/DISCOVERY/FORMAT/INTEGRITY + передача в R6/R7-состояния) | **R5** | `engine.py` (машина состояний, переходы, отчёт) |
+| Recovery state machine (STARTUP/DISCOVERY/FORMAT/INTEGRITY; результат R5-поставки: валидированная COMPLETE-граница \| RECOVERY_BLOCKED; передача в R6/R7-состояния — после их поставки) | **R5** | `engine.py` (машина состояний, переходы, отчёт) |
 | BLOCKED-диагностика с инвентарём; отчёт RECOVERY_COMPLETE | **R5** | `report.py` |
 | Типизированные РЕЗУЛЬТАТЫ (RecoveryOutcome и отчётные структуры — dataclass, НЕ исключения) | **R5** | `results.py` |
 | RESUME-гейт (EPOCH_CONTINUATION_UNAVAILABLE) | **R5** | `resume_gate.py` |
@@ -880,11 +1085,19 @@ durable_persistence/recovery/
                          # storage.errors); НИ ОДНОГО нового класса
                          # исключений (ТЗ §9; R4-A §25)
   results.py             # типизированные РЕЗУЛЬТАТЫ (frozen dataclass):
-                         # RecoveryOutcome {RECOVERY_COMPLETE, RECOVERY_BLOCKED}
-                         # (имя нормативно закреплено документом 4 §3),
-                         # DiscoveryReport, RecoveryReport
-                         # {confirmed_generation, next_generation, счётчики,
-                         #  degradation-пометки, inventory}; НЕ исключения
+                         # RecoveryOutcome — ЗАКРЫТЫЙ тип полного протокола
+                         # (документ 4 §3); [R5-0A] в R5-поставке
+                         # эмитируется ТОЛЬКО RECOVERY_BLOCKED;
+                         # RECOVERY_COMPLETE не эмитируется (терминальное
+                         # — после R6/R7, §3.3 прим. 1). DiscoveryReport,
+                         # RecoveryReport {confirmed_generation,
+                         #  next_generation, счётчики, классификация
+                         #  N-01…N-17, states_executed, states_pending
+                         #  (R6/R7), full_protocol_outcome — отложенное
+                         #  нормативное поле, degradation-пометки,
+                         #  inventory, честные формулировки документ 5
+                         #  §10.2}; НЕ исключения; НИКАКИХ новых публичных
+                         #  состояний/enum-значений
   discovery.py           # N0/N1: read-only инвентаризация по закрытому
                          # перечню документ 2 §1.2; голова ACK; пустое
                          # хранилище/Intent; переиспользует
@@ -904,17 +1117,26 @@ durable_persistence/recovery/
                          # resolve_prev_segment_state, list_segment_names
   tail_classification.py # закрытая классификация N-01…N-17 + частичные
                          # файлы (имя ≤ K / имя > K; документ 3 §3.2/3.2.1)
-  engine.py              # машина состояний: STARTUP → STORAGE_DISCOVERY →
-                         # FORMAT_VALIDATION → INTEGRITY_VALIDATION →
-                         # (передача в N5/N6-стадии R6/R7) →
-                         # RECOVERY_COMPLETE | RECOVERY_BLOCKED;
-                         # детерминизм; прерванный recovery — с нуля
+  engine.py              # машина состояний [R5-0A]: STARTUP →
+                         # STORAGE_DISCOVERY → FORMAT_VALIDATION →
+                         # INTEGRITY_VALIDATION → результат R5-поставки:
+                         # валидированная COMPLETE-граница |
+                         # RECOVERY_BLOCKED; переход в состояния 2.5–2.8
+                         # и терминальный RECOVERY_COMPLETE — ТОЛЬКО в
+                         # полном протоколе после поставки R6/R7
+                         # (RECOVERY_PROTOCOL §11); детерминизм;
+                         # прерванный recovery — с нуля
                          # (RECOVERY_STATE_MACHINE §5)
   report.py              # BLOCKED-диагностика с ПОЛНЫМ инвентарём артефактов;
                          # отчёт RECOVERY_COMPLETE {K, next=K+1, счётчики,
                          # честные формулировки документ 5 §10.2}
-  resume_gate.py         # RESUME-элигибность: сбор доказательств §11;
-                         # исход v1 — EPOCH_CONTINUATION_UNAVAILABLE (L-18)
+  resume_gate.py         # [R5-0A упрощение — §16.5 п.8(i)] переносится в
+                         # этап, впервые достигающий RECOVERY_COMPLETE
+                         # (R6/R7): RESUME-гейт исполняется в терминальном
+                         # состоянии (RECOVERY_STATE_MACHINE §2.9),
+                         # которого R5-поставка не достигает; в R5 RESUME
+                         # недоступен по построению; исход v1 —
+                         # EPOCH_CONTINUATION_UNAVAILABLE (L-18)
 ```
 
 Тесты будущего этапа: `verification/h7_6_r5/` (документ 6 §R5) —
@@ -935,6 +1157,41 @@ durable_persistence/recovery/
 5. Ноль мутаций защищённых пакетов (roadmap §0; R6-исключение
    касаются ТОЛЬКО этапа R6 при его авторизованном запуске).
 
+### 16.5 Проверка простоты и отсутствия лишней сложности (ТЗ R5-0A §3) [R5-0A]
+
+Сверка после трёх исправлений (ответы — по пунктам; ни одно
+упрощение не меняет нормативных контрактов и не касается R2/R3/R4):
+
+1. Дублирование функций R3/R4 — НЕТ: все модули — оркестрация над
+   существующими поверхностями (§6.5); единственный функциональный
+   пробел R4 (полная непрерывность 1..K) нормативно отложен к N2/R5
+   (docstring `read_head`; отчёт R4 §10 п.5).
+2. Новые классы/исключения вне закрытой модели — НЕТ: errors.py —
+   РЕЭКСПОРТ; результаты — frozen dataclass-отчёты (не состояния
+   машины, не исключения); RecoveryOutcome переиспользуется как
+   закрытый тип (документ 4 §3) без новых значений.
+3. R5 реализует функции R6/R7 — НЕТ: N5/N6 — только модель и границы
+   передачи (§16.2); никакой restore/reconcile-логики (прим. 1 §3.3).
+4. Автоматическая починка/восстановление хвоста — НЕТ (§7.2, §14.1,
+   §16.4 п.1; авто-INIT запрещён — §14.3).
+5. IncidentRecordStore — НЕ создаётся (§14.2; нормативный срок —
+   R9/ND-3).
+6. Новый ACK-протокол — НЕТ (§12, последняя строка таблицы).
+7. Расширение закрытой схемы Mode N v1 — НЕТ (§19.1 п.3).
+8. Необязательные абстракции — предложения по упрощению реализации:
+   (i) resume_gate.py переносится в этап, впервые достигающий
+   COMPLETE (§16.3) — в R5-поставке он был бы мёртвым кодом (машина
+   не достигает терминального состояния); (ii) tail_classification.py
+   допускается реализовать как часть report.py (классификация
+   потребляется только отчётом) — решение этапа реализации,
+   нормативных возражений нет; (iii) errors.py допускается заменить
+   прямыми импортами из flush.errors/storage.errors (прецедент —
+   прямые импорты в ack_store.py); (iv) DiscoveryReport/RecoveryReport
+   — РОВНО поля acceptance документ 6 §R5 + честные формулировки
+   документ 5 §10.2, никаких телеметрий и plugin-точек;
+   последовательность гейтов фиксированная (RECOVERY_STATE_MACHINE §5:
+   детерминизм, никаких «стратегий классификации»).
+
 ---
 
 ## 17. ТЕСТ-МАТРИЦА (ТЗ R5-0 §10) — ДИЗАЙН, БЕЗ РЕАЛИЗАЦИИ
@@ -945,12 +1202,21 @@ durable_persistence/recovery/
 трём подслучаям; BLOCKED→COMPLETE без явного path невозможен;
 случай (b) A-4 → COMPLETE на K−1 с формулировкой «граница
 верифицирована»). ФАЙЛЫ ТЕСТОВ НЕ СОЗДАЮТСЯ настоящей задачей.
+[R5-0A, ISSUE A] «Предсказанный исход» R5-поставки — РОВНО ОДИН из:
+валидированная COMPLETE-граница (машина в INTEGRITY_VALIDATION;
+классификация + нормативный исход полного протокола как отложенное
+поле) ИЛИ RECOVERY_BLOCKED (код + инвентарь). RecoveryOutcome.
+RECOVERY_COMPLETE не утверждается ни одним тестом R5 (§3.3 прим. 1);
+«полный путь» restore-требующих состояний — R7 (документ 6 §R5).
 
 | # | Тест (ТЗ §10) | Синтез состояния | Ожидаемое состояние/результат/ошибка | Может ли измениться хранилище? |
 |---|---|---|---|---|
-| 1 | Пустое новое хранилище | пустой корень + intent INITIALIZE_NEW | путь инициализации (init_storage) → RECOVERED_EMPTY-семантика RECOVERY_COMPLETE; witness-артефактов нет (C-9) | да — ТОЛЬКО явной владельческой init-командой (вне recovery-движка) |
-| 2 | Валидное подтверждённое поколение | полный цикл G=1 через FlushCoordinator | RECOVERY_COMPLETE на K=1; next=2 | нет |
-| 3 | Несколько валидных поколений | циклы G=1..3 | RECOVERY_COMPLETE на K=3; next=4; N2-цепочка 1..3 зелёная | нет |
+| 1a | Пустой корень + RECOVER_EXISTING | пустой корень (нет storage_format.json) | H76-B-34N → RECOVERY_BLOCKED (roadmap §R5; «пустое ≠ новое» — C-9); хранилище байт-идентично | нет |
+| 1b | Пустой корень + intent INITIALIZE_NEW в recovery-движке | пустой корень | НИКАКОЙ инициализации движком (C-9; §14.3): владельческая диагностика до входа в протокол — «инициализация — явная команда init_storage (R3)»; хранилище байт-идентично | нет |
+| 1c | Явная владельческая init_storage (R3, ВНЕ движка) | (i) пустой корень → создание (initialize.py: mode РАВЕН INITIALIZE_NEW); (ii) непустой корень → отказ без модификаций (C-9) | (i) хранилище создано; (ii) отказ init, артефакты нетронуты | да — ТОЛЬКО явной владельческой init-командой R3 (вне recovery-движка) |
+| 1d | Повторный recovery после инициализации | intent RECOVER_EXISTING на инициализированном хранилище | гейты N0–N4 вакуумно (K=0) → валидированная COMPLETE-граница K=0, классификация N-17 (RECOVERED_EMPTY-семантика); RecoveryOutcome.RECOVERY_COMPLETE НЕ эмитируется (полный протокол — R6/R7); witness-артефактов нет (C-9) | нет |
+| 2 | Валидное подтверждённое поколение | полный цикл G=1 через FlushCoordinator | гейты N0–N4 зелёные → валидированная COMPLETE-граница K=1, next=2; нормативный исход полного протокола (после R6/R7): RECOVERY_COMPLETE на K=1; RecoveryOutcome.RECOVERY_COMPLETE НЕ эмитируется | нет |
+| 3 | Несколько валидных поколений | циклы G=1..3 | валидированная COMPLETE-граница K=3, next=4; N2-цепочка 1..3 зелёная; терминальный исход — полный протокол (R6/R7) | нет |
 | 4 | Отсутствует ACK | ack-000002.json удалён владельцем в синтетике | N2 разрыв → ChainGapError → BLOCKED (H76-B-33N) | нет |
 | 5 | Отсутствует metadata, на которую ссылается ACK | metadata-000002.json отсутствует | N3 → ConfirmedArtifactMissingError → BLOCKED (H76-B-32N) | нет |
 | 6 | Отсутствует сегмент, на который ссылается metadata | сегмент удалён | N4 → ConfirmedArtifactMissingError → BLOCKED (H76-B-32N) | нет |
@@ -959,7 +1225,7 @@ durable_persistence/recovery/
 | 9 | Разрыв prev-цепочки ACK | prev_ack_sha256 G указывает на чужой hash | N2 → ChainCorruptionError → BLOCKED (H76-B-33N) | нет |
 | 10 | Разрыв prev-цепочки metadata | prev_metadata_sha256 не разрешается | N3 → ChainCorruptionError → BLOCKED (H76-B-33N) | нет |
 | 11 | Несовпадение segment_digest | изменён records-состав (по необходимости пересчитан content_sha256) | N4 → ChainCorruptionError → BLOCKED (H76-B-33N) | нет |
-| 12 | Неподтверждённый хвост после валидного ACK | сегменты/metadata G=K+1 без ack G | N4 → AckStateUnprovableError → BLOCKED (H76-B-31N); хвост в отчёте | нет |
+| 12 | Неподтверждённый хвост после валидного ACK (= N-07(а)/N-02/N-06) | сегменты/metadata G=K+1 без ack G | N4 → AckStateUnprovableError → BLOCKED (H76-B-31N); хвост в отчёте | нет |
 | 13 | Частичные артефакты следующего поколения | частичный файл финального имени имени > K | H76-B-31N → BLOCKED; имя ≤ K с битым содержимым → H76-B-33N → BLOCKED (документ 3 §3.2) | нет |
 | 14 | Конфликтующие истории PJ/EJ | fill_applied без identity-равного PJ-перехода (в подтверждённой истории) | N6/R7 → H76-B-21 → BLOCKED | нет |
 | 15 | Несмежные record_index | дыра в середине EJ-истории | N4 → INDEX_DISCONTINUITY-семантика → BLOCKED (H76-B-14/22) | нет |
@@ -976,16 +1242,31 @@ durable_persistence/recovery/
 | 26 | Хранилище байт-идентично после read-only классификации | любой из тестов 1–23 | SHA-256 всего дерева до/после идентичны (read-only proof) | нет |
 | 27 | Повторный discovery детерминирован | два запуска на одном синтетике | идентичные отчёты/классификации (RECOVERY_STATE_MACHINE §5) | нет |
 | 28 | Нет live/broker/execution API | структурный скан | ни одного импорта/вызова broker/live/execution-активации; EXECUTION не активируется | нет |
+| 29 | N-07(б): частичный/невалидный ack G | усечение задело содержимое ack G (байты кроме финального `\n` искажены) | строгий parse отказ; зонд §7.3 не проходит (тело не канонично) → H76-B-33N → BLOCKED | нет |
+| 30 | N-07(в): ack G полный валидный, утрачен ТОЛЬКО финальный `\n` | артефакты G + ack G без последнего `\n` (байт-в-байт каноничное тело) | кандидат частичного ACK (§7.3: зонд parse_canonical_bytes(raw+b"\n") успешен) → каскад N2–N4 зелёный → валидированная COMPLETE-граница (нормативный полный протокол после R6/R7: RECOVERY_COMPLETE на G); RecoveryOutcome.RECOVERY_COMPLETE НЕ эмитируется | нет |
+| 31 | N-07(в) с отказом каскада | ack G без `\n`, но metadata-bind/сегменты G повреждены | кандидат → каскад N2–N4 отказывает → H76-B-33N → BLOCKED («принимается только при полном каскаде» — документ 2 §1.2) | нет |
 
 Дополнительные нормативные acceptance-пункты R5 (документ 6 §R5),
 покрываемые матрицей: BLOCKED→COMPLETE без явного path невозможен
 (негативный тест к строкам 4–23); пустое хранилище + RECOVER_EXISTING
-→ B-34N (строка 1 в варианте intent); недоступный том → B-37N
-(эмуляция IO-отказа); случай (b) A-4 → COMPLETE на K−1 с формулировкой
-«граница верифицирована» (документ 5 §10.2); частичные файлы финальных
-имён → B-31N/B-33N по диапазону имени (строка 13); witness-артефакт →
-B-28N; ветвление ack → B-33N; подмена сегмента под валидным metadata →
-B-33N на N4; unknown-имя → B-28N.
+→ B-34N (строка 1a); недоступный том → B-37N (эмуляция IO-отказа);
+случай (b) A-4 → валидированная COMPLETE-граница K−1 с формулировкой
+«граница верифицирована»; нормативный исход полного протокола —
+RECOVERY_COMPLETE на K−1 после R6/R7 (документ 5 §10.2); частичные
+файлы финальных имён → B-31N/B-33N по диапазону имени (строка 13);
+N-07 по ВСЕМ трём подслучаям — строки 12 (а), 29 (б), 30/31 (в)
+(roadmap §R5); witness-артефакт → B-28N; ветвление ack → B-33N;
+подмена сегмента под валидным metadata → B-33N на N4; unknown-имя →
+B-28N.
+
+[R5-0A] Исполнимость строк матрицы по этапам: строки 1a–1d, 2–13, 15,
+19, 26–31 — R5-исполнимы (гейты N0–N4 + read-only инварианты); строки
+14, 16, 17, 18, 20, 21, 22, 23, 24, 25 — проверки этапов R6/R7
+(поверх восстановленного состояния: restore, cross-layer, снимки,
+RESUME-якоря, RecoverySession); их нормативные ожидания не изменены —
+этап исполнения следует документу 6 §R5 («кроме требующих restore —
+их полный путь в R7»). Хранилище байт-идентично во ВСЕХ строках,
+исполняемых R5 (строка 26 — read-only proof).
 
 ---
 
@@ -1109,13 +1390,35 @@ Incident-персистентность: определение принадле
 расширение scope этапа R5 и требует отдельного явного разрешения
 владельца (L-20; roadmap §0: перечень разрешённых файлов этапа).
 
+### 19.6 Следствие ратифицированных текстов после приёма частичного ACK (ISSUE B; не блокер R5)
+
+Если частичный ACK (N-07(в), §7.3) принят ПОЛНЫМ протоколом (после
+R6/R7), файл ack-<G>.json остаётся на диске без финального `\n`
+(write-once; recovery не переписывает — §16.4 п.1). Последующий
+flush-цикл поколения G+1 разрешает prev через
+`AckStore.resolve_prev_ack_sha256(G+1)` → строгий
+`parse_canonical_bytes` (ack_store.py: «does not resolve (strict
+canonical JSON)») → ChainCorruptionError → цикл fail-closed. Это
+СТРОГОЕ следствие ратифицированных текстов (документ 3 §3.2.1 —
+«подтверждение основано на ФАКТИЧЕСКИ верифицированном содержимом»;
+документ 2 §9 — никакого автоматического отбрасывания/переписывания;
+R4-A заморожен), а НЕ дефект R5-плана: R5 read-only и не затрагивает
+write-путь. Владельческие пути без изменения защищённых пакетов:
+TRUNC-1 поколения G (частичный ack удаляется владельцем ВМЕСТЕ с
+поколением G как с неподтверждённым — хранилище возвращается к
+границе G−1, поколение G переподтверждается новым циклом) либо
+отдельное владельческое решение по данному случаю (вне v1-автоматики).
+Замечание владельцу; R5-планирование не блокирует (§19.4 остаётся в
+силе).
+
 ---
 
 ## 20. ЯВНОЕ ЗАЯВЛЕНИЕ О НЕИЗМЕННОСТИ PRODUCTION-КОДА И ТЕСТОВ
 (ТЗ R5-0 §11 п.18)
 
-Настоящая задача создала РОВНО ОДИН файл:
-`verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md`.
+Задача R5-0 создала, задача R5-0A изменяет РОВНО ОДИН файл:
+`verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md` (план; НИКАКОГО кода и
+НИКАКИХ тестов).
 
 * Производственный код НЕ изменялся и НЕ создавался: ни один файл в
   `durable_persistence/**`, `virtual_execution/**`,
@@ -1131,10 +1434,11 @@ Incident-персистентность: определение принадле
 * НИКАКИХ commit/push/PR/merge; поставка — файл + ZIP владельцу
   (§22).
 
-Механическое доказательство: `git status --porcelain` после создания
-плана показывает единственную запись `?? verification/h7_6_r5/`;
-`git diff --stat` (отслеживаемые файлы) пуст. Полная побайтовая сверка
-защищённых поверхностей с HEAD `5610b06f…` выполняется скриптом
+Механическое доказательство: `git status --porcelain` после правок
+R5-0A показывает единственную запись ` M verification/h7_6_r5/
+R5_ARCHITECTURE_PLAN.md`; `git diff --name-only` не содержит ничего
+другого; `git diff --check` чист. Полная побайтовая сверка защищённых
+поверхностей с HEAD `59b5a20f…` (baseline R5-0A) выполняется скриптом
 доказательства при поставке (git ls-tree + hash-object) — итог в
 протоколе поставки.
 
@@ -1153,15 +1457,17 @@ Incident-персистентность: определение принадле
 | Граница пакета требует правки R2/R3/R4 | не сработало | §16.1 — новый субпакет |
 | Требуется владельческое решение | не сработало | §0 п.8; §19.5 — только необязательное замечание |
 
-Планирование R5-0 ЗАВЕРШЕНО; реализация НЕ начата; R6 НЕ начинается.
+Планирование R5-0 ЗАВЕРШЕНО и скорректировано задачей R5-0A
+(ISSUE A/B/C — §3.3 прим. 1, §7.3, §14.3, §16.5, §19.6); реализация
+НЕ начата; R6/R7 НЕ начинаются.
 
 ---
 
-## 22. ПОСТАВКА (ТЗ §13)
+## 22. ПОСТАВКА (ТЗ R5-0A §8)
 
 1. `verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md` — настоящий файл
-   (единственный файл задачи).
-2. ZIP `SAMSUNG_V4_H7_6_R5_TASK_0_ARCHITECTURE_PLAN.zip` — содержит
+   (единственный ИЗМЕНЁННЫЙ файл задачи R5-0A).
+2. ZIP `SAMSUNG_V4_H7_6_R5_0A_PLAN_CORRECTION.zip` — содержит
    ТОЛЬКО настоящий файл; путь внутри архива — от корня репозитория
    (`verification/h7_6_r5/R5_ARCHITECTURE_PLAN.md`); без wrapper-папки;
    без кэшей/venv/`.git`/`__pycache__`/`.pytest_cache`; без полного
