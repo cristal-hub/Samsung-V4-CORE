@@ -28,6 +28,7 @@ FLUSH_DIR = os.path.join(
 PRODUCTION_FILES = (
     "__init__.py",
     "serialization.py",
+    "schemas.py",
     "errors.py",
     "boundaries.py",
     "journal_sources.py",

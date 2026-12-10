@@ -15,7 +15,11 @@
 #     §6.5 (Q1) — семантика <n> и journal_local_generation; §6.6 (Q2) —
 #     утверждённая форма нулевой границы; §8.1 п.3/п.7 (0B) — проверка
 #     хвоста неподтверждённого поколения и резолюция подтверждённых
-#     границ.
+#     границ;
+#   * ТЗ CORRECTION R4-A §5/§6 (ЗАДАЧИ C/D) — закрытые схемы metadata v1
+#     и ACK v1 применяются также к ПРЕДУЩИМ ПОДТВЕРЖДЁННЫМ документам,
+#     используемым для разрешения цепочки (read_confirmed_metadata_document,
+#     resolve_confirmed_state, resolve_prev_segment_state).
 #
 # Модуль ТОЛЬКО читает и вычисляет: никаких записей, изменений,
 # удалений, recovery-классификации (R5).
@@ -31,6 +35,12 @@ from durable_persistence.storage.format_manifest import (
     METADATA_DIRNAME,
 )
 from durable_persistence.flush.serialization import parse_canonical_bytes
+from durable_persistence.flush.schemas import (
+    METADATA_JOURNAL_ENTRY_FIELDS,
+    validate_ack_schema,
+    validate_metadata_schema,
+    validate_segment_schema,
+)
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (
     canonical_sha256,
 )
@@ -256,6 +266,16 @@ def read_confirmed_metadata_document(root_path, generation):
         raise ChainCorruptionError(
             f"confirmed metadata {metadata_name(generation)} does not "
             f"parse as strict canonical JSON: {exc}") from exc
+    # ЗАКРЫТАЯ СХЕМА metadata v1 предыдущего подтверждённого документа
+    # (ТЗ CORRECTION R4-A §5, ЗАДАЧА C: проверки применяются к предыдущему
+    # подтверждённому metadata, используемому для разрешения цепочки —
+    # pre-flight resolve_confirmed_state, сборка prev-связей, carry-forward).
+    try:
+        validate_metadata_schema(document)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"confirmed metadata {metadata_name(generation)} violates "
+            f"the closed metadata v1 schema: {exc}") from exc
     if document.get("flush_generation") != generation:
         raise ChainCorruptionError(
             f"confirmed metadata {metadata_name(generation)} declares "
@@ -309,6 +329,17 @@ def resolve_confirmed_state(root_path, head):
         raise ChainCorruptionError(
             f"ack head {ack_name(last_ack_index)} does not parse as "
             f"strict canonical JSON: {exc}") from exc
+    # ЗАКРЫТАЯ СХЕМА ACK v1 головы подтверждённой цепочки (ТЗ CORRECTION
+    # R4-A §6, ЗАДАЧА D п.3: resolve_confirmed_state; точное множество 6
+    # полей, тождество ack_index == flush_generation == K, hex64-формы,
+    # точный состав confirmed_boundary).
+    try:
+        validate_ack_schema(ack_document,
+                            expected_generation=last_ack_index)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"ack head {ack_name(last_ack_index)} violates the closed "
+            f"ack v1 schema: {exc}") from exc
     if ack_document.get("ack_index") != last_ack_index or \
             ack_document.get("flush_generation") != last_ack_index:
         raise ChainCorruptionError(
@@ -462,6 +493,18 @@ def resolve_prev_segment_state(root_path, key, generation,
         raise ChainCorruptionError(
             f"previous segment {previous_name} of journal {key!r} does "
             f"not resolve (strict canonical JSON): {exc}") from exc
+    # ЗАКРЫТАЯ СХЕМА segment v1 Mode N предыдущего ПОДТВЕРЖДЁННОГО
+    # сегмента цепочки (ТЗ CORRECTION R4-A §4/§11: предыдущие
+    # подтверждённые документы проходят те же строгие проверки).
+    # Ленивый импорт перечня 14 полей: segment_store импортирует
+    # boundaries (запрет цикла импорта на верхнем уровне).
+    from durable_persistence.flush.segment_store import SEGMENT_FIELDS
+    try:
+        validate_segment_schema(document, segment_fields=SEGMENT_FIELDS)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"previous segment {previous_name} of journal {key!r} "
+            f"violates the closed segment v1 schema: {exc}") from exc
     local_generation = document.get("journal_local_generation")
     if isinstance(local_generation, bool) or \
             not isinstance(local_generation, int) or local_generation < 1:

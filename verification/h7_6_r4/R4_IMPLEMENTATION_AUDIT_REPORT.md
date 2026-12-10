@@ -1,22 +1,25 @@
 # SAMSUNG V4 CORE — H7.6 / R4 — ОТЧЁТ О РЕАЛИЗАЦИИ И АУДИТЕ
 # R4_IMPLEMENTATION_AUDIT_REPORT.md
 # FlushCoordinator + ACK_COMMIT (реализация R4 по принятому плану
-# R4_IMPLEMENTATION_PLAN.md, ревизия Task 0B)
+# R4_IMPLEMENTATION_PLAN.md, ревизия Task 0B) + CORRECTION R4-A
+# (СТРОГИЕ CANONICAL BYTES + ЗАКРЫТЫЕ СХЕМЫ MODE N v1)
 
 **Проект:** SAMSUNG V4 CORE — H7.6
 **Стадия:** R4 — Production implementation + isolated tests +
-architecture verification (TASK R4-IMPLEMENTATION-01)
+architecture verification (TASK R4-IMPLEMENTATION-01);
+ЧАСТЬ II — CORRECTION R4-A (см. §20–§30 ниже)
 **Дата:** 2026-12-10 (Europe/Moscow)
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
 NO AUTOMATIC EXECUTION ACTIVATION.
-**Статус:** РЕАЛИЗАЦИЯ ВЫПОЛНЕНА; собственный набор R4 зелёный;
-защищённые поверхности НЕ изменены (SHA-256-доказательство);
-регрессия R2/R3 зелёная КРОМЕ трёх структурных whitelist-тестов,
+**Статус:** РЕАЛИЗАЦИЯ ВЫПОЛНЕНА; CORRECTION R4-A ВЫПОЛНЕНА;
+собственный набор R4 зелёный (210 passed + 45 новых тестов R4-A);
+защищённые поверхности НЕ изменены (SHA-256-доказательство, §10/§29);
+регрессия R2/R3 зелёная КРОМЕ тех же трёх структурных whitelist-тестов,
 коллидирующих с владелец-авторизованным scope R4 (блокеры B-1/B-2/B-3
-— §17; честный отчёт вместо «формально зелёных тестов»).
+— §8/§17; отделённый владельческий вопрос по ТЗ R4-A §9).
 **Исполнение:** GLM НЕ выполнял commit/push/PR/merge; все изменения
-передаются владельцу (ZIP + перечень файлов — §19).
+передаются владельцу (ZIP + перечень файлов — §13/§30).
 
 ---
 
@@ -512,3 +515,417 @@ TestTW7ExternalModificationContext::test_boundary_no_recovery_in_r2`**
   непосредственно в корень репозитория) + перечень файлов архива.
 * Рабочая копия исполнителя: `/home/z/my-project/work/h76_r4_impl_ws`
   (HEAD `d06e6ed` + план Task 0B + 25 новых файлов).
+
+---
+---
+
+# ЧАСТЬ II — CORRECTION R4-A: СТРОГИЕ CANONICAL BYTES + ЗАКРЫТЫЕ СХЕМЫ
+# MODE N v1 (ТЗ CORRECTION R4-A, baseline 127ee6b1)
+
+## 20. BASELINE И ИТОГОВЫЙ HEAD РАБОЧЕЙ КОПИИ (ТЗ R4-A §10 п.1)
+
+| Объект | Значение | Проверка |
+|---|---|---|
+| Ожидаемый владельцем baseline HEAD | `127ee6b1e58ee3c2fdfa97cae1c074a8f1151ab5` | ТЗ CORRECTION R4-A §1 |
+| Фактический HEAD рабочей копии | `127ee6b1e58ee3c2fdfa97cae1c074a8f1151ab5` | `git rev-parse HEAD` — СОВПАДАЕТ ПОБАЙТОВО |
+| Происхождение рабочей копии | свежий клон `https://github.com/cristal-hub/Samsung-V4-CORE.git` + checkout `127ee6b1`; `git status --porcelain` до начала работ — ЧИСТ | 2026-12-10 |
+| Реконсиляция с предыдущей реализацией | дельта `d06e6ed → 127ee6b1` (локально измеренная) = РОВНО поставка R4-IMPLEMENTATION-01: 10 модулей `durable_persistence/flush/`, `R4_IMPLEMENTATION_AUDIT_REPORT.md`, ревизия `R4_IMPLEMENTATION_PLAN.md`, 14 тестовых файлов + conftest + `__init__` — все файлы ПОБАЙТОВО идентичны локальной поставке R4-01 (`diff -r --brief` — 0 расхождений) | ТЗ R4-A §1 п.3: отклонений baseline НЕТ — сверка выполнена ДО начала работ |
+| Итоговое состояние рабочей копии | HEAD `127ee6b1` (не изменялся) + 10 изменённых/новых файлов в разрешённых путях (§21) | `git status --porcelain` |
+
+Прочие проверки ТЗ R4-A §1:
+
+| Проверка | Результат |
+|---|---|
+| Текущая реализация R4 прочитана ПОЛНОСТЬЮ | все 10 модулей `durable_persistence/flush/`; тестовый набор `verification/h7_6_r4/` |
+| Нормативные источники прочитаны ПОЛНОСТЬЮ | MODE_N_ACK_AND_METADATA_PROTOCOL.md (документ 2, §1–§10); H7_6_API_AND_DATA_CONTRACTS.md (документ 4, §6 — закрытая модель ошибок); R4_IMPLEMENTATION_PLAN.md §6 (схемы), §7.1 (canonical bytes), §8.6 (VERIFY-0), §9 (модель ошибок); H2 validators/canonical.py + validators/persistence.py (по исходному коду) |
+| Нормативных противоречий НЕ обнаружено | STOP-условие §11 ТЗ R4-A не активировалось; архитектурные решения за владельца вне объёма НЕ принимались |
+
+## 21. ТОЧНЫЙ СПИСОК ИЗМЕНЁННЫХ ФАЙЛОВ (ТЗ R4-A §10 п.2)
+
+Ровно 11 файлов (10 в ZIP поставки + 1 отчёт; НИКАКИЕ другие пути не
+затронуты — `git status --porcelain` + SHA-256-доказательство §29):
+
+| # | Файл | Статус | Суть изменения |
+|---|---|---|---|
+| 1 | `durable_persistence/flush/serialization.py` | изменён (+53/−7) | ЗАДАЧА A: побайтовая проверка каноничности в `parse_canonical_bytes` (§22) |
+| 2 | `durable_persistence/flush/schemas.py` | НОВЫЙ (397 строк) | внутренний модуль закрытых схем Mode N v1 (разрешён ТЗ R4-A §2 п.4): константы полей + три валидатора (§23) |
+| 3 | `durable_persistence/flush/verify0.py` | изменён (+119/−34) | ЗАДАЧИ B/C/D: закрытые схемы segment/metadata/ack во всех точках VERIFY-0 (§23) |
+| 4 | `durable_persistence/flush/boundaries.py` | изменён (+45/−2) | ЗАДАЧИ C/D: закрытые схемы для ПРЕДЫДУЩИХ подтверждённых документов (§24) |
+| 5 | `durable_persistence/flush/ack_store.py` | изменён (+84/−12) | ЗАДАЧА D: закрытая схема ACK во ВСЕХ точках чтения + defense-in-depth перед записью (§23.4) |
+| 6 | `durable_persistence/flush/metadata_store.py` | изменён (+51/−21) | ЗАДАЧА C: единый источник METADATA_FIELDS (реэкспорт, публичный API сохранён) + defense-in-depth перед записью |
+| 7 | `verification/h7_6_r4/test_canonical_strictness.py` | НОВЫЙ (12 тестов) | ТЗ R4-A §8.1 |
+| 8 | `verification/h7_6_r4/test_closed_schemas.py` | НОВЫЙ (33 теста) | ТЗ R4-A §8.2–8.4 + дрейф-гварды |
+| 9 | `verification/h7_6_r4/test_ack_store.py` | изменён (1 тест) | механическая адаптация байтов `test_read_head_gap_visible_at_head_level` к строгому парсеру (§26.4) |
+| 10 | `verification/h7_6_r4/test_negative_constraints.py` | изменён (+1 строка) | `"schemas.py"` добавлен в `PRODUCTION_FILES` структурного grep-аудита — новый модуль под тем же структурным контролем |
+| 11 | `verification/h7_6_r4/R4_IMPLEMENTATION_AUDIT_REPORT.md` | изменён | настоящий отчёт (ЧАСТЬ II) |
+
+Публичный API R4 НЕ изменён: `flush/__init__.py` не тронут (`__all__`
+— те же 28 имён; тест `test_flush_surface_exports_only_documented_api`
+зелёный); константы `METADATA_FIELDS`/`ACK_FIELDS` остаются
+импортируемыми из `metadata_store`/`ack_store` (теперь реэкспорт из
+`schemas.py` — единственный источник); перечни полей сегмента остаются
+в `segment_store.py` (файл ЗАЩИЩЁН и не изменялся).
+
+## 22. ЧТО ИЗМЕНЕНО В CANONICAL PARSER (ТЗ R4-A §10 п.3)
+
+`durable_persistence/flush/serialization.py::parse_canonical_bytes` —
+после ВСЕХ прежних строгих проверок (вход bytes; UTF-8; ровно один
+финальный `\n`; запрет внутренних `\n`; запрет дублирующихся ключей;
+запрет NaN/Infinity; отказ на trailing-данных; корневой JSON-объект)
+добавлена финальная ПОБАЙТОВАЯ проверка каноничности
+(ТЗ R4-A §3):
+
+```
+canonical = canonical_bytes(document)   # существующий H2 canonical_json + "\n"
+if canonical != bytes(raw):
+    raise ValueError("artifact bytes are not the exact H2 canonical encoding ...")
+```
+
+* Сравнение ПОБАЙТОВОЕ: `canonical_bytes(parsed_document) ==
+  original_raw_bytes` — дословно формула ТЗ R4-A §3.
+* Используется СУЩЕСТВУЮЩИЙ `canonical_bytes` (H2
+  `canonical_json`: sort_keys, компактные разделители, ensure_ascii,
+  allow_nan=False) — алгоритм H2 НЕ копируется, собственной
+  альтернативной канонизации НЕ вводится (ТЗ R4-A §3 «Не копировать
+  алгоритм H2. Использовать существующий canonical_json через текущий
+  canonical_bytes»).
+* Отказ повторной сериализации (напр., переполнение float → inf,
+  отбракованный validate_json_value) — тоже ValueError (fail-closed).
+* Тем самым парсер ОБЯЗАН отклонять: пробелы/отступы, отсутствующие
+  в H2 canonical JSON; неправильный порядок ключей; неканонические
+  разделители; альтернативное представление Unicode (литеральный
+  UTF-8 вне \uXXXX-экранирования ensure_ascii); иные формы чисел
+  (`1e2`, `1.50`, `-0`, `0.10`); leading/trailing whitespace;
+  любые другие parseable-но-неканонические байты.
+* Все прежние ограничения СОХРАНЕНЫ (перечень выше); все прежние
+  точки вызова получают строгость автоматически (verify0, boundaries,
+  ack_store — единственные потребители `parse_canonical_bytes`,
+  ВНЕ flush-пакета потребителей НЕТ — проверено grep по репозиторию).
+
+## 23. ГДЕ ПРОВЕРЯЕТСЯ ТОЧНАЯ СХЕМА SEGMENT/METADATA/ACK (ТЗ R4-A §10 п.4)
+
+Единый источник — внутренний модуль `durable_persistence/flush/schemas.py`
+(листовой; НЕ импортирует другие модули flush-пакета — циклы импорта
+исключены; константы `SEGMENT_FIELDS` остаются в защищённом
+`segment_store.py` и передаются валидатору параметром `segment_fields`).
+Каждый валидатор поднимает ValueError с точным описанием нарушения;
+перевод в закрытую модель ошибок — обязанность вызывающего (план §9;
+новых публичных исключений НЕТ — ТЗ R4-A §7).
+
+### 23.1 Segment v1 — ЗАКРЫТАЯ 14-полевая схема (ТЗ R4-A §4, ЗАДАЧА B)
+
+Точка: `Verify0._verify_journal` (verify0.py) — СРАЗУ ПОСЛЕ строгого
+парса, ДО любой дальнейшей проверки документа (до H2-штампа):
+`validate_segment_schema(document, segment_fields=SEGMENT_FIELDS)` →
+отказ → `VerifyFailedError` («segment violates the closed segment v1
+schema (exactly 14 fields): …»).
+
+Проверяется:
+* точное совпадение множества ключей с `SEGMENT_FIELDS` (РОВНО 14) —
+  отсутствие ЛЮБЫХ дополнительных и пропущенных полей (включая
+  `storage_created_at_utc` и любые time/UUID/witness-поля — их
+  появление структурно невозможно);
+* `segment_schema_version == 1` (int, bool НЕ маскирует);
+* корректные типы и положительные значения generation-счётчиков:
+  `journal_local_generation` ≥ 1, `flush_generation` ≥ 1 (int, без
+  bool);
+* типы границ: `first_record_index`/`last_record_index` ≥ 0 (int,
+  без bool); `record_count` ≥ 1; `records` — непустой список объектов;
+* закрытые словари `journal_id` ∈ {POSITION_JOURNAL, EXECUTION_JOURNAL,
+  AUDIT_JOURNAL}, `flush_phase` ∈ {PJ, EJ, AJ};
+* digest-поля: `first/last_record_sha256`, `segment_digest`,
+  `content_sha256` — hex64; `prev_segment_digest` — «GENESIS» или
+  hex64 (Stage 0 §3.2 п.6; единственное использование «GENESIS»);
+* 8-полевая verbatim-огибающая КАЖДОЙ записи (JOURNAL_OWNERSHIP §2):
+  прежняя проверка точного состава заменена на ПОЛНУЮ
+  `validate_record_envelope` (та же проверка состава + типы значений:
+  record_index — int без bool, kind/source — str,
+  runtime_instance_id/event_time/processing_timestamp — str или None,
+  record_sha256 — hex64 слоя, payload — JSON-значение).
+* ВСЕ прежние проверки СОХРАНЕНЫ (H2-штамп verify_document_stamp,
+  пересчёт segment_digest по композиции digest() ИСТОЧНИКА,
+  envelope/границы/смежность, prev_segment_digest-цепочка,
+  carry-forward, принадлежность циклу) — ничего не удалено.
+* Дополнительно (ТЗ R4-A §11 «все предыдущие подтверждённые документы
+  проходят те же строгие проверки»): предыдущий ПОДТВЕРЖДЁННЫЙ сегмент
+  цепочки журнала проверяется той же закрытой схемой в
+  `boundaries.resolve_prev_segment_state` → `ChainCorruptionError`.
+
+### 23.2 Metadata v1 — ЗАКРЫТАЯ 4-полевая схема (ТЗ R4-A §5, ЗАДАЧА C)
+
+Валидатор `validate_metadata_schema` (schemas.py). Точки применения:
+1. Новый metadata(G) в VERIFY-0: `Verify0._verify` — сразу после
+   парса, ДО дальнейших проверок → `VerifyFailedError`.
+2. ПРЕДЫДУЩИЙ подтверждённый metadata(K) при разрешении цепочки:
+   `boundaries.read_confirmed_metadata_document` → `ChainCorruptionError`
+   (через него читаются: pre-flight резолюция границ
+   `resolve_confirmed_state`, prev-связь `MetadataStore.write_metadata`,
+   резолюция prev-сегментов `resolve_prev_segment_state`).
+3. VERIFY-0 читает metadata(G-1) собственной точкой
+   `Verify0._read_previous_metadata` → `VerifyFailedError`.
+4. Defense-in-depth записи: `MetadataStore.write_metadata` проверяет
+   собранный документ ДО `durable_write_once` → ValueError (R4 никогда
+   не записывает schema-невалидный metadata; запись НЕ выполняется).
+
+Проверяется: ровно 4 поля верхнего уровня (`meta_schema_version`,
+`flush_generation`, `prev_metadata_sha256`, `journals`) — точное
+множество, никаких дополнительных/пропущенных; `meta_schema_version ==
+1` (без bool); `flush_generation` — положительный int (без bool);
+`prev_metadata_sha256` — null при G=1 / hex64 при G>1; `journals` —
+РОВНО ключи pj/ej/aj; запись журнала — РОВНО {segments,
+last_record_index, last_segment_digest}; segments — список 0/1
+элементов (D1); `last_record_index` — int без bool, ≥ -1;
+`last_segment_digest` — null ТОГДА И ТОЛЬКО ТОГДА, когда граница
+нулевая (−1, Q2), иначе hex64 (carry-forward/сегмент цикла); перечень
+сегмента при нулевой границе — противоречие → отказ; запись сегмента
+— РОВНО {segment_name, segment_digest, first_record_index,
+last_record_index} с типами (name — непустая строка, digest — hex64,
+границы — int ≥ 0 без bool). ВСЕ правила carry-forward и нулевой
+границы Q2 СОХРАНЕНЫ (проверки `_verify_carry_forward`,
+`zero_metadata_journal_entry` — без изменений).
+
+### 23.3 ACK v1 — ЗАКРЫТАЯ 6-полевая схема (ТЗ R4-A §6, ЗАДАЧА D)
+
+Валидатор `validate_ack_schema(document, expected_generation)`
+(schemas.py). Применяется во ВСЕХ точках, где R4 использует ранее
+записанный ACK как подтверждённый артефакт:
+
+| # | Точка | Файл | Ожидаемое поколение | Ошибка |
+|---|---|---|---|---|
+| 1 | `AckStore.read_head()` (голова цепочки) | ack_store.py | head_index (из имени файла) | ChainCorruptionError — ПОСЛЕ проверки разрыва по именам (ChainGapError сохраняет приоритет) |
+| 2 | Чтение предыдущего ACK для `prev_ack_sha256`: `AckStore.resolve_prev_ack_sha256` | ack_store.py | generation − 1 | ChainCorruptionError |
+| 3 | Чтение предыдущего ACK при сборке ACK_COMMIT: `AckStore.commit_ack` | ack_store.py | generation − 1 | ChainCorruptionError |
+| 4 | `resolve_confirmed_state()` (резолюция подтверждённого состояния, pre-flight §8.1 п.7) | boundaries.py | last_ack_index | ChainCorruptionError |
+| 5 | Проверка предыдущего ACK в VERIFY-0: `Verify0._verify_prev_ack` | verify0.py | generation − 1 | VerifyFailedError |
+| 6 | Carry-forward имён сегментов в VERIFY-0: `Verify0._carried_segment_names` (читает ack(G−1)) | verify0.py | generation − 1 | VerifyFailedError |
+| 7 | Defense-in-depth записи: собранный ACK перед `durable_write_once` | ack_store.py | generation | ValueError (ничего не записывается) |
+
+Обязательные инварианты (ТЗ R4-A §6): точное множество РОВНО 6 полей
+(`ack_schema_version`, `ack_index`, `flush_generation`,
+`metadata_content_sha256`, `confirmed_boundary`, `prev_ack_sha256`) —
+дополнительные поля (включая witness-подобные) не принимаются даже
+при корректных остальных значениях; `ack_schema_version == 1` (без
+bool); `ack_index == flush_generation == expected_generation`
+(тождество документ 2 §3); `metadata_content_sha256` — hex64;
+`prev_ack_sha256` — null для G=1, hex64 для G>1; `confirmed_boundary`
+— РОВНО ключи pj/ej/aj; запись границы — РОВНО {last_record_index,
+last_segment_name, last_segment_digest}; `last_record_index` — int
+(bool НЕ допускается), ≥ −1; `last_segment_name`/`last_segment_digest`
+— строка или null СОГЛАСНО правилам Q2/carry-forward: null тогда и
+только тогда, когда `last_record_index == −1` (нулевая граница), иначе
+имя — непустая строка, digest — hex64. Witness НЕ введён.
+
+## 24. ГДЕ ПРОВЕРЯЕТСЯ СХЕМА ПРЕДЫДУЩИХ ПОДТВЕРЖДЁННЫХ ДОКУМЕНТОВ (ТЗ R4-A §10 п.5)
+
+| Документ | Точки чтения | Валидатор | Ошибка |
+|---|---|---|---|
+| metadata(K) подтверждённый | `read_confirmed_metadata_document` (boundaries.py) — потребители: pre-flight `resolve_confirmed_state`; prev-связь `MetadataStore.write_metadata`; `resolve_prev_segment_state` (confirmed_metadata=None) | `validate_metadata_schema` | ChainCorruptionError |
+| metadata(G−1) в VERIFY-0 | `Verify0._read_previous_metadata` | `validate_metadata_schema` | VerifyFailedError |
+| ACK-голова K | `AckStore.read_head`; `resolve_confirmed_state` | `validate_ack_schema` | ChainCorruptionError |
+| ACK(G−1) предыдущий | `resolve_prev_ack_sha256`; `commit_ack`; `Verify0._verify_prev_ack`; `Verify0._carried_segment_names` | `validate_ack_schema` | ChainCorruptionError / VerifyFailedError |
+| предыдущий ПОДТВЕРЖДЁННЫЙ сегмент журнала | `resolve_prev_segment_state` (boundaries.py) | `validate_segment_schema` | ChainCorruptionError |
+
+Принцип: НИ ОДИН ранее записанный артефакт не используется как
+подтверждённое состояние без прохождения закрытой схемы своего
+поколения v1.
+
+## 25. ЕДИНАЯ КЛАССИФИКАЦИЯ ОТКАЗОВ (ТЗ R4-A §7 — СОХРАНЕНА)
+
+Закрытая модель ошибок R4 НЕ расширена:
+* ValueError — нарушение предусловия вызова (как прежде; плюс новый
+  случай: defense-in-depth отказ сборки segment/metadata/ACK перед
+  записью — R4 никогда не записывает schema-невалидный артефакт);
+* ChainCorruptionError — неразрешимая/повреждённая предыдущая
+  подтверждённая цепочка (теперь и при нарушении ЗАКРЫТОЙ СХЕМЫ
+  подтверждённых metadata/ACK/segment предыдущих поколений —
+  «предыдущая цепочка не разрешается», план §9);
+* VerifyFailedError — нарушение схемы/canonical bytes при VERIFY-0
+  (текущий цикл и предыдущие документы в фазе 5a);
+* ConfirmedArtifactMissingError — без изменений;
+* НИКАКИХ новых публичных исключений, НИКАКИХ новых H76-кодов;
+  `flush/errors.py` НЕ изменялся; ошибка схемы НИКОГДА не маскируется
+  как успешная проверка; auto-retry/auto-repair/auto-delete/rename/
+  overwrite/recovery НЕ добавлены (проверено структурным grep-набором —
+  §9 плана, тесты группы 21 зелёные).
+
+## 26. НОВЫЕ ТЕСТЫ И ИХ РЕЗУЛЬТАТЫ (ТЗ R4-A §10 п.6; §8 ТЗ)
+
+### 26.1 `test_canonical_strictness.py` — 12 тестов (ТЗ R4-A §8.1)
+
+| Тест | Покрывает |
+|---|---|
+| `test_canonical_bytes_pass_the_strict_parser` | ПОЗИТИВ: корректные байты canonical_bytes (unicode, вложенность, float, bool, big int) проходят парсер |
+| `test_full_artifact_bytes_from_real_flush_pass_parser` | байты РЕАЛЬНЫХ артефактов цикла (metadata/ack/сегмент) проходят строгий парсер |
+| `test_parser_rejects_space_after_separator` | JSON с пробелами в разделителях |
+| `test_parser_rejects_indentation_and_multiline` | JSON с отступами/переносами/табуляциями |
+| `test_parser_rejects_wrong_key_order` | неправильный порядок ключей (+ позитив: каноническая форма того же документа проходит) |
+| `test_parser_rejects_alternative_unicode_representation` | альтернативное Unicode-представление (литеральный UTF-8) |
+| `test_parser_rejects_alternative_unicode_escaped_vs_literal_nested` | смешанный документ: не-ASCII в одном поле |
+| `test_parser_rejects_non_canonical_numeric_forms` | `1e2`, `1E2`, `1.50`, `-0`, `0.10`, `100.000` |
+| `test_parser_rejects_leading_and_trailing_whitespace` | пробельные обрамления |
+| `test_parser_rejects_parseable_but_non_canonical_nested_forms` | `{ }`, `[1, 2]`, `\/`, `\u0061` |
+| `test_parser_byte_comparison_is_exact_even_for_equal_semantics` | побайтовая точность при семантическом равенстве |
+| `test_strict_parser_rejects_non_canonical_bytes_of_tampered_artifact` | подмена неканоническими байтами |
+
+### 26.2 `test_closed_schemas.py` — 33 теста (ТЗ R4-A §8.2–8.4)
+
+Дрейф-гварды и позитив (5): идентичность перечней schemas↔stores;
+ровно 14 нормативных полей сегмента; закрытые словари journal_id/
+flush_phase; закрытые составы записей; РЕАЛЬНЫЕ документы циклов G=1..2
+проходят все три закрытые схемы.
+
+Segment v1 (7): дополнительное поле + ПРАВИЛЬНО пересчитанный H2-штамп →
+VerifyFailedError по СХЕМЕ (§8.2 ключевой сценарий); отсутствие
+обязательного поля (journal_local_generation) с пересчитанным штампом;
+time-поле storage_created_at_utc; witness-подобное поле; дополнительное
+поле внутри verbatim-записи (8-полевая огибающая); матрица типов
+валидатора (24 случая: bool-маскировка int, неположительные счётчики,
+не-hex64 digest-поля, GENESIS-форма prev_segment_digest, лишнее/
+пропущенное поле, неполный segment_fields).
+
+Metadata v1 (8): §8.3 ключевой сценарий — дополнительное поле с
+РАССЧАННЫМ ДЛЯ ИЗМЕНЁННОГО ДОКУМЕНТА ожидаемым canonical content hash →
+VERIFY-0 всё равно отклоняет ПО СХЕМЕ; предыдущий подтверждённый
+metadata с дополнительным полем → ChainCorruptionError в pre-flight
+(ноль эффектов, флаг НЕ ставится); схема предыдущего metadata во ВСЕХ
+точках чтения (read_confirmed_metadata_document, write_metadata
+prev-связь, resolve_prev_segment_state); неизвестный/отсутствующий
+ключ journals; лишнее/отсутствующее поле записи журнала; лишнее поле
+записи сегмента; матрица типов (bool-маскировка, Q2-согласованность
+нулевой границы, −1 с перечнем сегментов, 2 записи в segments);
+prev_metadata_sha256 не-hex64 при G>1.
+
+ACK v1 (13): §8.4 ключевой сценарий — дополнительное поле ACK, когда
+hash предыдущего ACK рассчитан УЖЕ для изменённого документа →
+VerifyFailedError по СХЕМЕ; дополнительное поле (witness-подобное) на
+read_head; отсутствующее обязательное поле; неверный ack_schema_version
+(2/True/"1"/null); нарушение тождества ack_index == flush_generation;
+лишний ключ confirmed_boundary («xj»); дополнительное поле записи
+границы; матрица типов (bool-маскировка last_record_index, «0»-строка,
+не-строка last_segment_name, не-hex64 digest, null-имя при index ≥ 0,
+не-null имя при нулевой границе, не-hex64 metadata_content_sha256,
+не-hex64/null prev_ack_sha256, hex64 prev при G=1); prev_ack_sha256
+null при G>1; схема ACK во ВСЕХ точках подтверждённого состояния
+(read_head, resolve_prev_ack_sha256, resolve_confirmed_state, flush
+pre-flight с нулём эффектов, commit_ack prev-чтение); prev-ACK в
+VERIFY-0; write-side защита commit_ack (Q2-нарушающая граница не
+записывается); сводка «НИ ОДИН schema-нарушающий ACK не становится
+подтверждённым состоянием» (4 мутации × 3 точки потребления).
+
+### 26.3 Результат
+
+`verification/h7_6_r4/test_canonical_strictness.py` — 12 passed;
+`verification/h7_6_r4/test_closed_schemas.py` — 33 passed.
+
+### 26.4 Механическая адаптация одного прежнего теста (задокументирована)
+
+`test_ack_store.py::test_read_head_gap_visible_at_head_level` — тест
+писал головной ACK-файл РУЧНО сконструированными байтами
+`{"ack_schema_version":1,"ack_index":2,"flush_generation":2}` (порядок
+ключей НЕ канонический). Новый строгий парсер (ТЗ R4-A §3) отклоняет
+эти байты ДО проверки разрыва. Цель теста (ChainGapError — разрыв
+серии, видимый на уровне головы) СОХРАНЕНА: байты заменены на ТОЧНО
+канонические `{"ack_index":2,"ack_schema_version":1,"flush_generation":2}`
+(тот же документ; sort_keys-порядок H2); семантика «разрыв по именам
+проверяется read_head до schema-проверки содержимого головы» — без
+изменений производства. Ни один другой прежний тест не требовал
+изменений; ВСЕ прежние позитивные тесты зелёные (§27).
+
+## 27. ПОЛНЫЙ РЕЗУЛЬТАТ НАБОРА R4 (ТЗ R4-A §10 п.7)
+
+```
+python3 -m pytest verification/h7_6_r4 -q
+210 passed, 3 skipped in 2.23s
+```
+
+* 165 прежних тестов R4-01 — ВСЕ зелёные (сохранены: PRE-FLIGHT,
+  fault injection, write-once, цепочки, VERIFY-0, 50 поколений,
+  незавершённые циклы, пустые дельты, негативные структурные
+  ограничения);
+* 45 новых тестов R4-A (§26) — ВСЕ зелёные;
+* 3 skipped — ТОЛЬКО `test_windows_integration.py` (REAL_WINDOWS_ONLY;
+  §28).
+
+## 28. РЕГРЕССИЯ R2/R3 И REAL_WINDOWS_ONLY (ТЗ R4-A §10 п.8–9)
+
+R2/R3 regression (ТЗ R4-A §10 п.8):
+
+```
+python3 -m pytest verification/h7_6_r2 verification/h7_6_r3 -q
+3 failed, 353 passed, 18 skipped in 1.18s
+```
+
+ЕДИНСТВЕННЫЕ 3 отказа — ТЕ ЖЕ САМЫЕ структурные whitelist-коллизии
+B-1/B-2/B-3, зафиксированные в ЧАСТИ I (§8/§17) и ПРИЗНАННЫЕ владельцем
+отдельным владельческим вопросом (ТЗ R4-A §9: «Три уже зафиксированных
+структурных whitelist-коллизии остаются отдельным владельческим
+вопросом»). Сверка с baseline: ПОБАЙТОВО тот же набор из 3 тестов
+(`test_boundary_no_recovery_in_r2`; `test_no_future_stage_directories_
+created`; `test_no_trading_or_broker_imports`) — НИ ОДНОГО нового
+отказа регрессия R4-A не принесла. Детальный разбор (намерение
+whitelist-тестов НЕ нарушено) — ЧАСТЬ I §8/§17 без изменений.
+
+Полное дерево верификации (дополнительно, сверх ТЗ):
+
+```
+python3 -m pytest verification/h7_6_r2 verification/h7_6_r3 \
+                   verification/h7_6_r4 verification/h7_5_gate2_pre -q
+3 failed, 652 passed, 21 skipped in 9.09s
+```
+
+(те же 3 известных отказа; h7_5_gate2_pre — 42 passed, 0 failed).
+
+REAL_WINDOWS_ONLY (ТЗ R4-A §10 п.9): **NOT RUN** — исполнение на
+Linux (Python 3.12.16); 3 теста
+`verification/h7_6_r4/test_windows_integration.py` пропущены маркером
+`windows_integration` (os.name != 'nt') с явной причиной
+REAL_WINDOWS_ONLY; фактический результат на реальном Windows —
+отдельное обязательство владельца (прецедент ЧАСТИ I §6).
+
+## 29. ПОДТВЕРЖДЕНИЕ НЕИЗМЕННОСТИ ЗАЩИЩЁННЫХ ФАЙЛОВ (ТЗ R4-A §10 п.10)
+
+Механическая побайтовая сверка РАБОЧЕЙ КОПИИ с git HEAD
+`127ee6b1e58ee3c2fdfa97cae1c074a8f1151ab5` (скрипт-доказательство:
+git ls-tree HEAD + git hash-object каждого файла):
+
+| Поверхность | Файлов сверено | Расхождений |
+|---|---|---|
+| `durable_persistence/platform/**` (R2) | в составе 784 | 0 |
+| `durable_persistence/storage/**` (R3) | в составе 784 | 0 |
+| `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/**` (H2 validators — не изменяются) | в составе 784 | 0 |
+| `01_DOCUMENTATION/**` (Stage 0, Implementation Specification, Owner Ratification, H2–H7.5) | в составе 784 | 0 |
+| `verification/h7_6_r2/**`, `verification/h7_6_r3/**`, `verification/h7_5_gate2_pre/**` (старые тесты) | в составе 784 | 0 |
+| `audit_ledger/**`, `virtual_execution/**`, `virtual_position/**`, `decision_engine/**`, `decision_stream/**`, `risk_gate/**`, `signal_interpretation/**`, `runtime_orchestration/**`, `execution_audit_glue/**`, `candidate/**` (стратегическая/торговая логика и слои) | в составе 784 | 0 |
+| **ИТОГО защищённых файлов сверено с HEAD** | **784** | **0** |
+
+Изменённые/новые файлы рабочей копии — РОВНО 10 из перечня §21
+(отчёт — 11-й, обновлён этим же изменением); файлов вне разрешённого
+списка ТЗ R4-A §2 — 0. `flush/coordinator.py`, `flush/segment_store.py`,
+`flush/journal_sources.py`, `flush/errors.py`, `flush/__init__.py` —
+НЕ изменялись.
+
+## 30. ПОСТАВКА (ТЗ R4-A §10; ZIP)
+
+* commit/push/PR/merge НЕ выполнялись.
+* ZIP: `SAMSUNG_V4_H7_6_R4_CORRECTION_A.zip` — ТОЛЬКО новые/изменённые
+  файлы R4 (РОВНО 11 файлов §21, включая обновлённый настоящий отчёт;
+  полный перечень архива — `R4_A_CORRECTION_ZIP_FILELIST.txt`); БЕЗ полного
+  репозитория; БЕЗ `.git`, `__pycache__`, `.pytest_cache`, `venv`;
+  архив распаковывается НЕПОСРЕДСТВЕННО в корень репозитория; БЕЗ
+  wrapper-папок; НЕИЗМЕНЁННЫЕ файлы в архив НЕ включены.
+* Рабочая копия исполнителя: `/home/z/my-project/work/h76_r4a_ws`
+  (HEAD `127ee6b1` + перечисленные изменения).
+
+## 31. СООТВЕТСТВИЕ КРИТЕРИЯМ ЗАВЕРШЕНИЯ (ТЗ R4-A §11)
+
+| Критерий | Статус |
+|---|---|
+| Парсер действительно принимает только точные H2 canonical bytes | ВЫПОЛНЕНО (§22; 12 тестов §26.1) |
+| Segment v1 проверяется по закрытой 14-полевой схеме | ВЫПОЛНЕНО (§23.1) |
+| Metadata v1 проверяется по закрытой 4-полевой схеме | ВЫПОЛНЕНО (§23.2) |
+| ACK v1 проверяется по закрытой 6-полевой схеме | ВЫПОЛНЕНО (§23.3) |
+| Все предыдущие подтверждённые документы проходят те же строгие проверки | ВЫПОЛНЕНО (§24) |
+| Тесты доказывают отказ даже при корректно пересчитанных хешах изменённых документов | ВЫПОЛНЕНО (§26.2: пересчитанный H2-штамп сегмента; пересчитанный canonical content hash metadata; пересчитанный hash предыдущего ACK) |
+| Существующий протокол flush и ACK_COMMIT НЕ изменён | ВЫПОЛНЕНО: `coordinator.py` НЕ изменялся; порядок фаз/PRE-FLIGHT/VERIFY-0/ACK_COMMIT — прежние; публичный API прежний |
+| R2/R3 и все защищённые стадии нетронуты | ВЫПОЛНЕНО (§29: 784 файла, 0 расхождений) |
+| Нормативных противоречий НЕ обнаружено / R5 не начата | ВЫПОЛНЕНО; recovery/replay/restore/retention/rotation/truncation/Witness НЕ добавлены |

@@ -137,11 +137,17 @@ def test_read_head_non_file_entry_unknown_artifact(make_cycle):
 def test_read_head_gap_visible_at_head_level(make_cycle):
     """Разрыв серии, видимый на уровне головы: ack-000002 существует,
     ack-000001 отсутствует → ChainGapError (полная непрерывность —
-    гейт N2, R5)."""
+    гейт N2, R5).
+
+    Байты головы — ТОЧНО канонические (CORRECTION R4-A §3: строгий
+    парсер принимает только H2 canonical bytes; порядок ключей
+    ack_index < ack_schema_version < flush_generation — sort_keys H2).
+    Разрыв серии проверяется read_head ПО ИМЕНАМ до schema-проверки
+    содержимого головы."""
     cycle = make_cycle()
     acks_dir = os.path.join(cycle.root.path, "acks")
     with open(os.path.join(acks_dir, "ack-000002.json"), "wb") as handle:
-        handle.write(b'{"ack_schema_version":1,"ack_index":2,'
+        handle.write(b'{"ack_index":2,"ack_schema_version":1,'
                      b'"flush_generation":2}\n')
     with pytest.raises(ChainGapError):
         cycle.ack_store.read_head()

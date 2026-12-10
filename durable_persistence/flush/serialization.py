@@ -14,11 +14,24 @@
 #   * документ 2 §1.2 — строгий парс при перечитывании: запрет
 #     дублирующихся ключей, запрет NaN/Infinity, отказ на
 #     trailing-данных; утрата финального "\n" = частичный файл
-#     (классификация — R5, не R4).
+#     (классификация — R5, не R4);
+#   * ТЗ CORRECTION R4-A §3 (ЗАДАЧА A) — «ДЕЙСТВИТЕЛЬНО строгий
+#     canonical JSON»: после строгого разбора документ
+#     ПОВТОРНО сериализуется существующим H2 canonical_json (через
+#     canonical_bytes) и сравнивается С ИСХОДНЫМИ БАЙТАМИ ПОБАЙТОВО.
+#     Расхождение → отказ. Тем самым парсер принимает ТОЛЬКО точные
+#     байты H2-канонической формы: пробелы/отступы, иной порядок
+#     ключей, неканонические разделители, альтернативное
+#     Unicode-представление (литеральный UTF-8 вместо \uXXXX), иные
+#     формы чисел — всё, что разбирается как JSON, но не совпадает
+#     побайтово с результатом H2 canonical serializer, — ОТКЛОНЯЕТСЯ.
 #
-# Собственная канонизация ЗАПРЕЩЕНА планом (§7.1): сериализация —
-# дословно принятый H2 canonical_json (sort_keys, компактные разделители,
-# ensure_ascii, запрет NaN/Infinity — fail-closed).
+# Собственная канонизация ЗАПРЕЩЕНА планом (§7.1) и ТЗ R4-A §3
+# («никакой собственной альтернативной канонизации»; «Не копировать
+# алгоритм H2»): сериализация — дословно принятый H2 canonical_json
+# (sort_keys, компактные разделители, ensure_ascii, запрет NaN/Infinity
+# — fail-closed); проверка каноничности = ПОБАЙТОВОЕ сравнение с
+# повторной сериализацией тем же принятым слоем H2.
 
 import json
 
@@ -66,7 +79,8 @@ def _object_pairs_no_duplicates(pairs):
 
 
 def parse_canonical_bytes(raw):
-    """Строгий разбор байтов артефакта (план §7.1; документ 2 §1.2).
+    """Строгий разбор байтов артефакта (план §7.1; документ 2 §1.2;
+    ТЗ CORRECTION R4-A §3 — ЗАДАЧА A).
 
     Проверки (любое нарушение — ValueError; вызывающие компоненты R4
     переводят отказ в закрытую модель ошибок по плану §9 —
@@ -81,7 +95,15 @@ def parse_canonical_bytes(raw):
       * json.loads СТРОГО: запрет дублирующихся ключей
         (object_pairs_hook), запрет NaN/Infinity (parse_constant),
         отказ на trailing-данных (стандартное поведение json.loads);
-      * результат — JSON-объект (артефакты Mode N — объекты).
+      * результат — JSON-объект (артефакты Mode N — объекты);
+      * ПОБАЙТОВАЯ каноничность (R4-A §3): документ повторно
+        сериализуется существующим H2 canonical_json (через
+        canonical_bytes) и сравнивается С ИСХОДНЫМИ байтами; любое
+        parseable-но-неканоническое представление (пробелы/отступы,
+        иной порядок ключей, неканонические разделители, альтернативное
+        Unicode-представление, иные формы чисел) — отказ. Никакой
+        собственной альтернативной канонизации: используется РОВНО
+        принятый слой H2.
     """
     if not isinstance(raw, (bytes, bytearray)):
         raise ValueError(
@@ -114,4 +136,23 @@ def parse_canonical_bytes(raw):
         raise ValueError(
             "artifact must be a JSON object; got "
             f"{type(document).__name__}")
+    # ТЗ CORRECTION R4-A §3: canonical_bytes(parsed_document) ==
+    # original_raw_bytes — побайтовое сравнение; парсер принимает
+    # ТОЛЬКО точные H2 canonical bytes.
+    try:
+        canonical = canonical_bytes(document)
+    except Exception as exc:  # fail-closed: повторная сериализация
+        # невозможна (например, переполнение float → inf) — байты не
+        # канонические
+        raise ValueError(
+            "artifact bytes are not the exact H2 canonical encoding "
+            f"(re-serialization refused): {exc}") from exc
+    if canonical != bytes(raw):
+        raise ValueError(
+            "artifact bytes are not the exact H2 canonical encoding of "
+            "the parsed document (canonical_bytes(document) != raw "
+            "bytes); parseable-but-non-canonical JSON variants — "
+            "whitespace, indentation, key order, separators, "
+            "alternative Unicode representation, alternative numeric "
+            "forms — are rejected (CORRECTION R4-A §3)")
     return document

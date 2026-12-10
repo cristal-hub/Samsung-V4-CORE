@@ -51,8 +51,19 @@ from durable_persistence.flush.errors import (
 from durable_persistence.flush.serialization import parse_canonical_bytes
 from durable_persistence.flush.segment_store import (
     GENESIS,
+    SEGMENT_FIELDS,
     SEGMENT_SCHEMA_VERSION,
     compute_segment_digest,
+)
+from durable_persistence.flush.journal_sources import (
+    validate_record_envelope,
+)
+from durable_persistence.flush.schemas import (
+    METADATA_JOURNAL_ENTRY_FIELDS,
+    METADATA_SEGMENT_ENTRY_FIELDS,
+    validate_ack_schema,
+    validate_metadata_schema,
+    validate_segment_schema,
 )
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (
     canonical_sha256,
@@ -63,17 +74,12 @@ from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.persistence import (
 
 __all__ = ["Verify0"]
 
-_SEGMENT_ENTRY_FIELDS = frozenset({
-    "segment_name", "segment_digest", "first_record_index",
-    "last_record_index",
-})
-_JOURNAL_ENTRY_FIELDS = frozenset({
-    "segments", "last_record_index", "last_segment_digest",
-})
-_RECORD_FIELDS = frozenset({
-    "record_index", "kind", "source", "runtime_instance_id", "event_time",
-    "payload", "record_sha256", "processing_timestamp",
-})
+# Закрытые составы полей схем Mode N v1 (CORRECTION R4-A) — единый
+# источник: durable_persistence/flush/schemas.py (листовой модуль);
+# 8-полевая огибающая записи — JOURNAL_OWNERSHIP §2 (journal_sources,
+# validate_record_envelope). Перечень 14 полей сегмента —
+# segment_store.SEGMENT_FIELDS (импортирован выше; segment_store —
+# единственный источник перечня).
 
 
 def _read_bytes(path):
@@ -169,6 +175,17 @@ class Verify0:
             self._fail(f"metadata does not parse as strict canonical "
                        f"JSON: {exc}")
 
+        # ЗАКРЫТАЯ СХЕМА metadata v1 (ТЗ CORRECTION R4-A §5, ЗАДАЧА C):
+        # точное множество ключей РОВНО 4 поля верхнего уровня, точные
+        # составы journals / записей журналов / записей сегментов и типы
+        # — ДО любой дальнейшей проверки документа. Дополнительные поля
+        # не принимаются даже при корректных остальных значениях.
+        try:
+            validate_metadata_schema(metadata_document)
+        except ValueError as exc:
+            self._fail(f"metadata violates the closed metadata v1 "
+                       f"schema: {exc}")
+
         # 6. Принадлежность циклу: flush_generation == G.
         if metadata_document.get("meta_schema_version") != 1:
             self._fail(
@@ -259,6 +276,16 @@ class Verify0:
             self._fail(
                 f"confirmed metadata {metadata_name(generation - 1)} "
                 f"does not parse as strict canonical JSON: {exc}")
+        # ЗАКРЫТАЯ СХЕМА metadata v1 для ПРЕДЫДУЩЕГО подтверждённого
+        # документа (ТЗ CORRECTION R4-A §5: проверки применяются не
+        # только к новому metadata в VERIFY-0, но и к предыдущему
+        # подтверждённому metadata, используемому для разрешения цепочки).
+        try:
+            validate_metadata_schema(document)
+        except ValueError as exc:
+            self._fail(
+                f"confirmed metadata {metadata_name(generation - 1)} "
+                f"violates the closed metadata v1 schema: {exc}")
         if document.get("flush_generation") != generation - 1:
             self._fail(
                 f"confirmed metadata {metadata_name(generation - 1)} "
@@ -269,10 +296,10 @@ class Verify0:
     def _verify_journal(self, *, key, entry, generation,
                         previous_metadata):
         if not isinstance(entry, Mapping) or \
-                frozenset(entry) != _JOURNAL_ENTRY_FIELDS:
+                frozenset(entry) != METADATA_JOURNAL_ENTRY_FIELDS:
             self._fail(
                 f"metadata journals.{key} must contain exactly "
-                f"{sorted(_JOURNAL_ENTRY_FIELDS)}")
+                f"{sorted(METADATA_JOURNAL_ENTRY_FIELDS)}")
         segments = entry["segments"]
         if not isinstance(segments, list):
             self._fail(f"metadata journals.{key}.segments must be a list")
@@ -292,10 +319,10 @@ class Verify0:
 
         segment_entry = segments[0]
         if not isinstance(segment_entry, Mapping) or \
-                frozenset(segment_entry) != _SEGMENT_ENTRY_FIELDS:
+                frozenset(segment_entry) != METADATA_SEGMENT_ENTRY_FIELDS:
             self._fail(
                 f"metadata journals.{key}.segments[0] must contain "
-                f"exactly {sorted(_SEGMENT_ENTRY_FIELDS)}")
+                f"exactly {sorted(METADATA_SEGMENT_ENTRY_FIELDS)}")
 
         # 1. Существование + строгий парс сегмента (с диска).
         journal_dir = ensure_component_directory(
@@ -312,6 +339,21 @@ class Verify0:
         except ValueError as exc:
             self._fail(f"segment does not parse as strict canonical "
                        f"JSON: {exc}")
+
+        # ЗАКРЫТАЯ СХЕМА segment v1 Mode N (ТЗ CORRECTION R4-A §4,
+        # ЗАДАЧА B) — ДО любой дальнейшей проверки документа: точное
+        # множество ключей РОВНО SEGMENT_FIELDS (14), отсутствие любых
+        # дополнительных/пропущенных полей (включая любые time-поля —
+        # Q3: отсутствие storage_created_at_utc вытекает из точного
+        # множества), segment_schema_version == 1, корректные типы и
+        # положительные значения generation-счётчиков, закрытые словари
+        # journal_id/flush_phase, типы границ и digest-полей.
+        try:
+            validate_segment_schema(document,
+                                    segment_fields=SEGMENT_FIELDS)
+        except ValueError as exc:
+            self._fail(f"segment violates the closed segment v1 schema "
+                       f"(exactly {len(SEGMENT_FIELDS)} fields): {exc}")
 
         # 2. Штамп H2 каждого сегмента (tamper-evidence файла).
         try:
@@ -340,23 +382,26 @@ class Verify0:
                 f"segment flush_phase must be "
                 f"{FLUSH_PHASE_BY_KEY[key]!r}; got "
                 f"{document.get('flush_phase')!r}")
-        # Q3/документ 2 §9 п.2: никаких time-полей в артефактах.
-        if "storage_created_at_utc" in document:
-            self._fail(
-                "segment must NOT contain storage_created_at_utc "
-                "(Q3: segment v1 Mode N has exactly 14 fields, no "
-                "time fields)")
+        # Q3/документ 2 §9 п.2: никакие time-поля невозможны СТРУКТУРНО —
+        # точное множество ключей SEGMENT_FIELDS (закрытая схема выше)
+        # не содержит ни storage_created_at_utc, ни иных time/UUID/
+        # witness-полей; любое дополнительное поле отклонено схемой.
 
         records = document.get("records")
         if not isinstance(records, list) or not records:
             self._fail("segment records must be a non-empty list of "
                        "verbatim journal records")
         for record in records:
-            if not isinstance(record, Mapping) or \
-                    frozenset(record) != _RECORD_FIELDS:
+            # 8-полевая verbatim-огибающая (JOURNAL_OWNERSHIP §2) —
+            # точный состав + типы значений (record_index — int без bool,
+            # kind/source — str, record_sha256 — hex64, payload — JSON)
+            # (ТЗ CORRECTION R4-A §4: закрытая схема сегмента).
+            try:
+                validate_record_envelope(record)
+            except ValueError as exc:
                 self._fail(
                     "segment records must carry the exact 8-field "
-                    "journal envelope (JOURNAL_OWNERSHIP §2)")
+                    f"journal envelope (JOURNAL_OWNERSHIP §2): {exc}")
         first_index = records[0]["record_index"]
         last_index = records[-1]["record_index"]
         if document.get("record_count") != len(records):
@@ -431,7 +476,7 @@ class Verify0:
         else:
             prev_entry = previous_metadata.get("journals", {}).get(key)
             if not isinstance(prev_entry, Mapping) or \
-                    frozenset(prev_entry) != _JOURNAL_ENTRY_FIELDS:
+                    frozenset(prev_entry) != METADATA_JOURNAL_ENTRY_FIELDS:
                 self._fail(
                     f"confirmed metadata-{generation - 1:06d}.journals."
                     f"{key} violates the metadata v1 journal entry "
@@ -463,7 +508,7 @@ class Verify0:
             self._fail("internal: G>1 without confirmed metadata(G-1)")
         prev_entry = previous_metadata.get("journals", {}).get(key)
         if not isinstance(prev_entry, Mapping) or \
-                frozenset(prev_entry) != _JOURNAL_ENTRY_FIELDS:
+                frozenset(prev_entry) != METADATA_JOURNAL_ENTRY_FIELDS:
             self._fail(
                 f"confirmed metadata-{generation - 1:06d}.journals.{key} "
                 "violates the metadata v1 journal entry schema")
@@ -567,6 +612,16 @@ class Verify0:
             self._fail(
                 f"confirmed ack {ack_name(generation - 1)} does not "
                 f"parse as strict canonical JSON: {exc}")
+        # ЗАКРЫТАЯ СХЕМА ACK v1 предыдущего подтверждённого ACK
+        # (ТЗ CORRECTION R4-A §6, ЗАДАЧА D: все точки, где R4 использует
+        # ранее записанный ACK как подтверждённый артефакт).
+        try:
+            validate_ack_schema(document,
+                                expected_generation=generation - 1)
+        except ValueError as exc:
+            self._fail(
+                f"confirmed ack {ack_name(generation - 1)} violates the "
+                f"closed ack v1 schema: {exc}")
         boundary = document.get("confirmed_boundary")
         if not isinstance(boundary, Mapping) or \
                 tuple(sorted(boundary)) != SORTED_JOURNAL_KEYS:
@@ -602,6 +657,18 @@ class Verify0:
             self._fail(
                 f"confirmed ack {ack_name(generation - 1)} does not "
                 f"parse as strict canonical JSON: {exc}")
+        # ЗАКРЫТАЯ СХЕМА ACK v1 предыдущего подтверждённого ACK
+        # (ТЗ CORRECTION R4-A §6, ЗАДАЧА D п.4: проверка предыдущего ACK
+        # в VERIFY-0; точное множество 6 полей, тождество
+        # ack_index == flush_generation == G-1, hex64-формы prev-связей,
+        # точный состав confirmed_boundary и типов значений).
+        try:
+            validate_ack_schema(document,
+                                expected_generation=generation - 1)
+        except ValueError as exc:
+            self._fail(
+                f"confirmed ack {ack_name(generation - 1)} violates the "
+                f"closed ack v1 schema: {exc}")
         if document.get("ack_index") != generation - 1 or \
                 document.get("flush_generation") != generation - 1:
             self._fail(

@@ -12,7 +12,15 @@
 #   * документ 2 §6 фаза 4 — перечень СЕГМЕНТОВ ЦИКЛА G (НЕ cumulative);
 #     пустая дельта → segments = [], boundary — carry-forward;
 #   * R4_IMPLEMENTATION_PLAN.md §4.2 (API), §6.2 (полная схема + пример),
-#     §6.6 (carry-forward и нулевая граница Q2), §8.2 (фаза 4 ВСЕГДА).
+#     §6.6 (carry-forward и нулевая граница Q2), §8.2 (фаза 4 ВСЕГДА);
+#   * ТЗ CORRECTION R4-A §5 (ЗАДАЧА C) — ЗАКРЫТАЯ схема metadata v1:
+#     РОВНО 4 поля верхнего уровня; journals — РОВНО pj/ej/aj; запись
+#     журнала — РОВНО {segments, last_record_index,
+#     last_segment_digest}; запись сегмента — РОВНО {segment_name,
+#     segment_digest, first_record_index, last_record_index}; точная
+#     проверка состава ключей и типов (единый источник —
+#     durable_persistence/flush/schemas.py); никакие дополнительные
+#     поля не принимаются даже при корректных остальных значениях.
 #
 # Границы: prev_metadata_sha256 — canonical content hash ФАКТИЧЕСКОГО
 # файла metadata-<G-1>.json (G>1); G=1 → null (НЕ строка "GENESIS" —
@@ -33,6 +41,11 @@ from durable_persistence.flush.boundaries import (
     read_confirmed_metadata_document,
     zero_metadata_journal_entry,
 )
+from durable_persistence.flush.schemas import (
+    METADATA_FIELDS,
+    METADATA_JOURNAL_ENTRY_FIELDS,
+    validate_metadata_schema,
+)
 from durable_persistence.flush.serialization import canonical_bytes
 
 __all__ = ["META_SCHEMA_VERSION", "METADATA_FIELDS", "MetadataStore"]
@@ -40,23 +53,12 @@ __all__ = ["META_SCHEMA_VERSION", "METADATA_FIELDS", "MetadataStore"]
 META_SCHEMA_VERSION = 1
 
 # РОВНО 4 поля верхнего уровня metadata v1 Mode N (документ 2 §2; план
-# §6.2); journals — ровно ключи pj/ej/aj; запись журнала — ровно
-# {segments, last_record_index, last_segment_digest}; никаких time/
-# profile/witness-полей (документ 2 §9 п.1–2).
-METADATA_FIELDS = (
-    "meta_schema_version",
-    "flush_generation",
-    "prev_metadata_sha256",
-    "journals",
-)
-
-_SEGMENT_ENTRY_FIELDS = frozenset({
-    "segment_name", "segment_digest", "first_record_index",
-    "last_record_index",
-})
-_JOURNAL_ENTRY_FIELDS = frozenset({
-    "segments", "last_record_index", "last_segment_digest",
-})
+# §6.2; ТЗ CORRECTION R4-A §5); journals — ровно ключи pj/ej/aj; запись
+# журнала — ровно {segments, last_record_index, last_segment_digest};
+# никаких time/profile/witness-полей (документ 2 §9 п.1–2). Перечень
+# полей — ЕДИНЫЙ источник durable_persistence/flush/schemas.py
+# (реэкспорт сохраняет публичную поверхность: METADATA_FIELDS
+# импортируется из этого модуля тестами и планом §4.2).
 
 
 def _validate_generation(generation):
@@ -168,7 +170,8 @@ class MetadataStore:
             if previous_document is not None:
                 previous_entry = previous_document["journals"][key]
                 if not isinstance(previous_entry, Mapping) or \
-                        frozenset(previous_entry) != _JOURNAL_ENTRY_FIELDS:
+                        frozenset(previous_entry) != \
+                        METADATA_JOURNAL_ENTRY_FIELDS:
                     raise ChainCorruptionError(
                         f"confirmed metadata-{generation - 1:06d}.json "
                         f"journals.{key} violates the metadata v1 "
@@ -189,6 +192,16 @@ class MetadataStore:
             "prev_metadata_sha256": prev_metadata_sha256,
             "journals": journals,
         }
+        # Defense-in-depth (ТЗ CORRECTION R4-A §5): собранный metadata
+        # обязан удовлетворять ЗАКРЫТОЙ схеме metadata v1 ДО записи — R4
+        # никогда не записывает schema-невалидный metadata (отказ сборки —
+        # стандартный ValueError; запись НЕ выполняется).
+        try:
+            validate_metadata_schema(document)
+        except ValueError as exc:
+            raise ValueError(
+                "assembled metadata violates the closed metadata v1 "
+                f"schema; nothing is written: {exc}") from exc
         payload = canonical_bytes(document)
         metadata_dir = self._metadata_directory()
         durable_write_once(

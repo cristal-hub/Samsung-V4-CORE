@@ -17,7 +17,14 @@
 #   * R4_IMPLEMENTATION_PLAN.md §4.2 (API), §7.2 (формулы), §9 (модель
 #     ошибок: UnknownArtifactError — имена acks/ вне шаблона;
 #     ChainCorruptionError — голова/prev не разрешаются;
-#     ChainGapError — разрыв на уровне головы).
+#     ChainGapError — разрыв на уровне головы);
+#   * ТЗ CORRECTION R4-A §6 (ЗАДАЧА D) — ЗАКРЫТАЯ схема ACK v1 проверяется
+#     при ВСЕХ точках чтения ранее записанного ACK как подтверждённого
+#     артефакта: read_head, чтение предыдущего ACK для prev_ack_sha256
+#     (resolve_prev_ack_sha256 + commit_ack), resolve_confirmed_state,
+#     VERIFY-0 и carry-forward (verify0); дополнительные поля не
+#     принимаются даже при корректных остальных значениях; witness
+#     не вводится.
 #
 # Границы: ACK пишется ТОЛЬКО после успешного VERIFY-0 (координатор,
 # §8.6); AckStore не ретраит, не удаляет, не имитирует независимое
@@ -39,6 +46,11 @@ from durable_persistence.flush.boundaries import (
     ensure_component_directory,
     parse_ack_name,
 )
+from durable_persistence.flush.schemas import (
+    ACK_BOUNDARY_ENTRY_FIELDS,
+    ACK_FIELDS,
+    validate_ack_schema,
+)
 from durable_persistence.flush.serialization import canonical_bytes, \
     parse_canonical_bytes
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (
@@ -51,20 +63,14 @@ __all__ = ["ACK_SCHEMA_VERSION", "ACK_FIELDS", "BoundaryHead",
 ACK_SCHEMA_VERSION = 1
 
 # РОВНО 6 полей верхнего уровня ACK v1 Mode N (документ 2 §3; план
-# §6.3): witness_content_sha256 отсутствует СТРУКТУРНО; сентинел- и
-# time-полей нет; собственного хеша в документе нет (без самоссылки).
-ACK_FIELDS = (
-    "ack_schema_version",
-    "ack_index",
-    "flush_generation",
-    "metadata_content_sha256",
-    "confirmed_boundary",
-    "prev_ack_sha256",
-)
+# §6.3; ТЗ CORRECTION R4-A §6): witness_content_sha256 отсутствует
+# СТРУКТУРНО; сентинел- и time-полей нет; собственного хеша в документе
+# нет (без самоссылки). Перечень полей — ЕДИНЫЙ источник
+# durable_persistence/flush/schemas.py (реэкспорт сохраняет публичную
+# поверхность: ACK_FIELDS импортируется из этого модуля тестами и
+# планом §4.2).
 
-_BOUNDARY_ENTRY_FIELDS = frozenset({
-    "last_record_index", "last_segment_name", "last_segment_digest",
-})
+_BOUNDARY_ENTRY_FIELDS = ACK_BOUNDARY_ENTRY_FIELDS
 
 
 @dataclass(frozen=True)
@@ -192,6 +198,21 @@ class AckStore:
                     f"{ack_name(head_index)} exists but "
                     f"{ack_name(head_index - 1)} is missing "
                     "(H76-B-33N; full chain continuity — gate N2, R5)")
+        # ЗАКРЫТАЯ СХЕМА ACK v1 головы (ТЗ CORRECTION R4-A §6, ЗАДАЧА D
+        # п.1: AckStore.read_head): точное множество РОВНО 6 полей,
+        # ack_schema_version == 1, тождество ack_index == flush_generation
+        # == head_index (проверка ниже дублирует его как defense-in-depth),
+        # hex64-формы prev-связей (null при G=1), точный состав
+        # confirmed_boundary и типы значений. Дополнительные поля (включая
+        # witness-подобные) не принимаются даже при корректных остальных
+        # значениях. Разрыв серии проверен ВЫШЕ по именам (без чтения
+        # содержимого).
+        try:
+            validate_ack_schema(document, expected_generation=head_index)
+        except ValueError as exc:
+            raise ChainCorruptionError(
+                f"ack head {ack_name(head_index)} violates the closed "
+                f"ack v1 schema: {exc}") from exc
         return BoundaryHead(
             last_ack_index=head_index,
             ack_name=ack_name(head_index),
@@ -216,11 +237,21 @@ class AckStore:
                 f"previous ack {ack_name(generation - 1)} is missing; "
                 "the previous chain does not resolve (H76-B-33N)")
         try:
-            _, content_hash = read_ack_document(previous_path)
+            document, content_hash = read_ack_document(previous_path)
         except ValueError as exc:
             raise ChainCorruptionError(
                 f"previous ack {ack_name(generation - 1)} does not "
                 f"resolve (strict canonical JSON): {exc}") from exc
+        # ЗАКРЫТАЯ СХЕМА ACK v1 предыдущего подтверждённого ACK (ТЗ
+        # CORRECTION R4-A §6, ЗАДАЧА D п.2: чтение предыдущего ACK для
+        # prev_ack_sha256).
+        try:
+            validate_ack_schema(document,
+                                expected_generation=generation - 1)
+        except ValueError as exc:
+            raise ChainCorruptionError(
+                f"previous ack {ack_name(generation - 1)} violates the "
+                f"closed ack v1 schema: {exc}") from exc
         return content_hash
 
     def commit_ack(self, generation, *, metadata_content_sha256,
@@ -278,11 +309,22 @@ class AckStore:
                     "missing at ACK assembly; the previous chain does "
                     "not resolve (H76-B-33N)")
             try:
-                _, prev_ack_sha256 = read_ack_document(previous_path)
+                prev_document, prev_ack_sha256 = \
+                    read_ack_document(previous_path)
             except ValueError as exc:
                 raise ChainCorruptionError(
                     f"previous ack {ack_name(generation - 1)} does not "
                     f"resolve (strict canonical JSON): {exc}") from exc
+            # ЗАКРЫТАЯ СХЕМА ACK v1 предыдущего подтверждённого ACK (ТЗ
+            # CORRECTION R4-A §6, ЗАДАЧА D п.2: чтение предыдущего ACK
+            # при сборке ACK_COMMIT).
+            try:
+                validate_ack_schema(prev_document,
+                                    expected_generation=generation - 1)
+            except ValueError as exc:
+                raise ChainCorruptionError(
+                    f"previous ack {ack_name(generation - 1)} violates "
+                    f"the closed ack v1 schema: {exc}") from exc
 
         document = {
             "ack_schema_version": ACK_SCHEMA_VERSION,
@@ -292,6 +334,16 @@ class AckStore:
             "confirmed_boundary": boundary,
             "prev_ack_sha256": prev_ack_sha256,
         }
+        # Defense-in-depth (ТЗ CORRECTION R4-A §6): собранный ACK обязан
+        # удовлетворять ЗАКРЫТОЙ схеме ACK v1 ДО записи — R4 никогда не
+        # записывает schema-невалидный ACK (отказ сборки — стандартный
+        # ValueError предусловия вызова; запись НЕ выполняется).
+        try:
+            validate_ack_schema(document, expected_generation=generation)
+        except ValueError as exc:
+            raise ValueError(
+                "assembled ACK violates the closed ack v1 schema; nothing "
+                f"is written: {exc}") from exc
         payload = canonical_bytes(document)
         acks_dir = self._acks_directory()
         durable_write_once(
