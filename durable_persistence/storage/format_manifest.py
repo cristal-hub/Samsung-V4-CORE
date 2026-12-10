@@ -11,12 +11,33 @@
 # истины о торговых событиях. По решению владельца (Q1) применяется
 # ИСКЛЮЧИТЕЛЬНО нормативная схема §3.4, без добавления полей.
 #
-# НОРМАТИВНАЯ СХЕМА (Stage 0 §3.4, версия 1):
+# Correction R3-C (2026-12-10) — нормативное выравнивание паспорта и
+# раскладки (решения владельца D1/D2 по отчёту
+# R4_NORMATIVE_RECONCILIATION_REPORT.md, находки F-1/F-2):
+#   1) значение константы flush_order приведено к ратифицированному
+#      порядку фаз Mode N (B-1; документ 2 §6; Stage 0 H76-DV-1
+#      rev. C): PJ → EJ → AJ. journal_ids НЕ менялся (другое поле:
+#      перечень журналов, не порядок фаз); семиполевая схема,
+#      версия схемы (1), stamp_algorithm, canonicalizer и штамп H2
+#      НЕ менялись;
+#   2) раскладка каталогов дополнена нормативным ACK-каталогом
+#      "acks" (точное расположение и наименование — документ 2 §1:
+#      <storage_root>/acks/, ack-<G>.json; Stage 0 §3.1 — то же
+#      расположение) в создаваемую init-структуру; записи "acks" и
+#      "incidents" (документ 2 §1/§1.2; документ 4 §2: каталог
+#      incidents создаётся лениво первой incident-записью — init
+#      его НЕ создаёт) добавлены в допустимые записи корня
+#      discovery. Никаких ack-файлов, incident-файлов, сегментов,
+#      metadata-файлов и заглушек будущих компонентов R3-C не
+#      создаёт.
+#
+# НОРМАТИВНАЯ СХЕМА (Stage 0 §3.4, версия 1; значение flush_order —
+# по ратифицированному порядку фаз Mode N, Correction R3-C):
 # {
 #   "storage_schema_version": 1,
 #   "journal_ids": ["EXECUTION_JOURNAL", "POSITION_JOURNAL",
 #                   "AUDIT_JOURNAL"],
-#   "flush_order": ["EXECUTION_JOURNAL", "POSITION_JOURNAL",
+#   "flush_order": ["POSITION_JOURNAL", "EXECUTION_JOURNAL",
 #                   "AUDIT_JOURNAL"],
 #   "stamp_algorithm": "content_sha256 (H2 validators.persistence)",
 #   "canonicalizer": "validators.canonical.canonical_json",
@@ -83,7 +104,9 @@ __all__ = [
     "JOURNAL_DIRECTORIES",
     "JOURNALS_ALLOWED_ENTRIES",
     "METADATA_DIRNAME",
+    "ACKS_DIRNAME",
     "SNAPSHOTS_DIRNAME",
+    "INCIDENTS_DIRNAME",
     "build_manifest_document",
     "canonical_manifest_bytes",
     "parse_manifest_bytes",
@@ -91,6 +114,9 @@ __all__ = [
 ]
 
 # --- нормативные поля схемы §3.4 --------------------------------------------
+# Correction R3-C: семиполевая схема §3.4 сохранена БЕЗ изменений
+# (никаких новых полей паспорта); изменено ТОЛЬКО значение константы
+# flush_order (D1) и раскладочные константы каталогов (D2).
 
 MANIFEST_FILENAME = "storage_format.json"
 
@@ -106,7 +132,12 @@ STORAGE_CREATED_AT_UTC_KEY = "storage_created_at_utc"
 SUPPORTED_STORAGE_SCHEMA_VERSION = 1
 
 JOURNAL_IDS = ("EXECUTION_JOURNAL", "POSITION_JOURNAL", "AUDIT_JOURNAL")
-FLUSH_ORDER = ("EXECUTION_JOURNAL", "POSITION_JOURNAL", "AUDIT_JOURNAL")
+# Correction R3-C (D1): ратифицированный порядок фаз Mode N —
+# PJ → EJ → AJ (документ 2 §6, B-1; Stage 0 H76-DV-1 rev. C;
+# JOURNAL_OWNERSHIP §2.1: «причинный порядок PJ → EJ обеспечивается
+# порядком фаз flush-цикла»). journal_ids намеренно остался без
+# изменений: это перечень журналов, а не порядок фаз.
+FLUSH_ORDER = ("POSITION_JOURNAL", "EXECUTION_JOURNAL", "AUDIT_JOURNAL")
 STAMP_ALGORITHM = "content_sha256 (H2 validators.persistence)"
 CANONICALIZER = "validators.canonical.canonical_json"
 
@@ -125,10 +156,21 @@ _REQUIRED_KEYS = frozenset({
 # нормативную структуру ДАННЫХ; реализация будущих модулей (R4–R9) и
 # файлы-заглушки журналов не создаются. Runtime-код R3 каталоги не
 # создаёт: создание — только в initialize.py по явной команде.
+#
+# Correction R3-C (D2): в создаваемую раскладку добавлен нормативный
+# ACK-каталог "acks" — точное расположение и наименование документа 2
+# §1 (<storage_root>/acks/, порядок перечисления Stage 0 §3.1:
+# journals → metadata → acks → snapshots). Каталог "incidents"
+# (документ 2 §1; владельческий журнал решений) — ДОПУСТИМАЯ запись
+# корня discovery, но НЕ создаётся init: по документу 4 §2 он
+# создаётся лениво первой incident-записью, init_storage его НЕ
+# создаёт. Никаких файлов внутри acks/incidents R3 не создаёт.
 
 JOURNALS_DIRNAME = "journals"
 METADATA_DIRNAME = "metadata"
+ACKS_DIRNAME = "acks"
 SNAPSHOTS_DIRNAME = "snapshots"
+INCIDENTS_DIRNAME = "incidents"
 
 EXECUTION_JOURNAL_DIRNAME = "execution_journal"
 POSITION_JOURNAL_DIRNAME = "position_journal"
@@ -141,22 +183,34 @@ JOURNAL_DIRECTORIES = (
 )
 
 # Порядок создания каталогов инициализации (строго один раз каждый).
+# Correction R3-C: ACK-каталог создаётся явной командой INITIALIZE_NEW
+# в нормативном расположении (корень, имя "acks"), между metadata и
+# snapshots (порядок перечисления Stage 0 §3.1). incidents/ здесь
+# ОТСУТСТВУЕТ намеренно (документ 4 §2: ленивое создание первой
+# incident-записью).
 STORAGE_LAYOUT_DIRECTORIES = (
     (JOURNALS_DIRNAME,),
     (JOURNALS_DIRNAME, EXECUTION_JOURNAL_DIRNAME),
     (JOURNALS_DIRNAME, POSITION_JOURNAL_DIRNAME),
     (JOURNALS_DIRNAME, AUDIT_JOURNAL_DIRNAME),
     (METADATA_DIRNAME,),
+    (ACKS_DIRNAME,),
     (SNAPSHOTS_DIRNAME,),
 )
 
 # Допустимые записи корня хранилища при обнаружении (прочие —
 # конфликтующие артефакты; discovery их не исправляет).
+# Correction R3-C: добавлены "acks" (обязательный каталог раскладки;
+# отсутствие после инициализации — частичная инициализация/повреждение)
+# и "incidents" (необязательная владельческая область; наличие НЕ
+# означает реализации incident management в R3).
 ROOT_ALLOWED_ENTRIES = frozenset({
     MANIFEST_FILENAME,
     JOURNALS_DIRNAME,
     METADATA_DIRNAME,
+    ACKS_DIRNAME,
     SNAPSHOTS_DIRNAME,
+    INCIDENTS_DIRNAME,
 })
 
 # Допустимые записи каталога journals при обнаружении.

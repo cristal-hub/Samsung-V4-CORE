@@ -47,6 +47,15 @@ from durable_persistence.storage import (
 
 pytestmark = pytest.mark.h7_6_r3
 
+# Correction R3-C (2026-12-10): ратифицированный порядок фаз Mode N —
+# PJ → EJ → AJ (документ 2 §6, B-1); прежний порядок EJ → PJ → AJ
+# стал НЕнормативным и отклоняется валидацией. Подробный набор тестов
+# выравнивания — verification/h7_6_r3/test_r3c_normative_alignment.py.
+R3C_FLUSH_ORDER = ["POSITION_JOURNAL", "EXECUTION_JOURNAL",
+                   "AUDIT_JOURNAL"]
+OLD_FLUSH_ORDER = ["EXECUTION_JOURNAL", "POSITION_JOURNAL",
+                   "AUDIT_JOURNAL"]
+
 CREATED_AT = "2026-12-09T12:00:00Z"
 
 ALL_KEYS = frozenset({
@@ -254,8 +263,14 @@ class TestValidateManifest:
             validate_manifest_document(document)
 
     @pytest.mark.parametrize("wrong", [
-        ["POSITION_JOURNAL", "EXECUTION_JOURNAL", "AUDIT_JOURNAL"],
+        # Correction R3-C: прежний порядок EJ → PJ → AJ теперь
+        # НЕнормативен; усечённый/расширенный перечень отклоняется как
+        # и прежде.
+        OLD_FLUSH_ORDER,
         ["EXECUTION_JOURNAL", "POSITION_JOURNAL"],
+        ["EXECUTION_JOURNAL", "POSITION_JOURNAL", "AUDIT_JOURNAL",
+         "EXTRA"],
+        ["POSITION_JOURNAL", "EXECUTION_JOURNAL"],
     ])
     def test_wrong_flush_order_rejected(self, wrong):
         document = dict(_valid_stamped())

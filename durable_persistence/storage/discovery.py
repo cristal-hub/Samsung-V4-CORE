@@ -28,9 +28,27 @@
 # инициализация; неизвестные конфликтующие артефакты.
 #
 # Граница инспекции структуры: проверяются записи КОРНЯ и записи
-# каталога journals; содержимое каталогов журналов, metadata и
-# snapshots не инспектируется — это семантика будущих этапов (R4–R5),
-# и discovery R3 не начинает их реализацию.
+# каталога journals; содержимое каталогов журналов, metadata, acks,
+# snapshots и incidents не инспектируется — это семантика будущих
+# этапов (R4–R5), и discovery R3 не начинает их реализацию.
+#
+# Correction R3-C (2026-12-10) — нормативное выравнивание раскладки
+#   (решения владельца D1/D2 по отчёту
+#   R4_NORMATIVE_RECONCILIATION_REPORT.md, находка F-2):
+#   * "acks" — ОБЯЗАТЕЛЬНЫЙ каталог раскладки (точное расположение и
+#     наименование — документ 2 §1: <storage_root>/acks/; Stage 0
+#     §3.1 — то же): входит в reparse-границу R3-B через
+#     STORAGE_LAYOUT_DIRECTORIES и в проверку обязательных каталогов;
+#   * "incidents" — ДОПУСТИМАЯ, НЕОБЯЗАТЕЛЬНАЯ владельческая область
+#     корня (документ 2 §1/§1.2; документ 4 §2: каталог создаётся
+#     лениво первой incident-записью, init_storage его НЕ создаёт):
+#     discovery её НЕ требует, НЕ создаёт и НЕ инспектирует
+#     содержимое; при наличии — обязан быть каталогом (файл с этим
+#     именем — отказ fail-closed) и входит в reparse-границу
+#     (отсутствующий компонент пропускается — см. root.py R3-B);
+#     наличие incidents/ НЕ означает реализации incident management
+#     в R3 (шаблон incident-<n:06d>.json — предмет гейта N0 будущих
+#     этапов, не R3).
 #
 # Correction R3-B (2026-12-10) — граница reparse-объектов:
 #   os.path.isdir() проходит ссылки (документировано), поэтому без
@@ -57,6 +75,8 @@ from durable_persistence.storage.errors import (
     StructureInvalidError,
 )
 from durable_persistence.storage.format_manifest import (
+    ACKS_DIRNAME,
+    INCIDENTS_DIRNAME,
     JOURNALS_ALLOWED_ENTRIES,
     JOURNALS_DIRNAME,
     MANIFEST_FILENAME,
@@ -131,12 +151,18 @@ def discover_storage(directory, *, api=None):
       2. корень существует и является каталогом;
       3. паспорт существует в корне; отсутствует — отказ;
       4. записи корня входят в допустимый набор; прочие — конфликт;
-      5. (Correction R3-B) граница reparse-объектов для ВСЕХ
-         нормативных каталогов (journals + три журнала, metadata,
-         snapshots) ДО любых обращений через них: переадресованный
-         нормативный каталог — PathRedirectionError;
-      6. нормативные каталоги существуют и являются каталогами
-         (неполнота — частичная инициализация — отказ);
+      5. (Correction R3-B; расширено R3-C) граница reparse-объектов
+         для ВСЕХ нормативных каталогов (journals + три журнала,
+         metadata, acks, snapshots) и для необязательной владельческой
+         области incidents (если присутствует; отсутствующий
+         компонент пропускается) ДО любых обращений через них:
+         переадресованный каталог — PathRedirectionError;
+      6. (Correction R3-C) обязательные нормативные каталоги
+         существуют и являются каталогами (journals + три журнала,
+         metadata, acks, snapshots; неполнота — частичная
+         инициализация — отказ); необязательная incidents при
+         наличии обязана быть каталогом (файл — отказ), при
+         отсутствии — норма;
       7. записи каталога journals входят в допустимый набор;
       8. паспорт читается и проходит строгую проверку схемы §3.4
          (версия РАНЬШЕ содержательных проверок; штамп H2; точные
@@ -186,18 +212,41 @@ def discover_storage(directory, *, api=None):
     # пропускаются здесь и обрабатываются нормативным путём ниже
     # (частичная инициализация); обнаруженная переадресация —
     # PathRedirectionError.
+    # Correction R3-C: раскладка включает acks (STORAGE_LAYOUT_
+    # DIRECTORIES); incidents добавлена отдельным компонентом —
+    # необязательная область проверяется на переадресацию только при
+    # наличии (отсутствующий компонент lstat пропускает нормативно).
     ensure_no_path_redirection(
         root.path,
-        relative_parts=tuple(STORAGE_LAYOUT_DIRECTORIES),
+        relative_parts=(tuple(STORAGE_LAYOUT_DIRECTORIES)
+                        + ((INCIDENTS_DIRNAME,),)),
     )
 
-    for dirname in (JOURNALS_DIRNAME, METADATA_DIRNAME, SNAPSHOTS_DIRNAME):
+    # Correction R3-C: обязательные каталоги раскладки — journals +
+    # три журнала, metadata, acks, snapshots. Отсутствие acks —
+    # частичная инициализация или повреждение раскладки (отказ).
+    for dirname in (JOURNALS_DIRNAME, METADATA_DIRNAME, ACKS_DIRNAME,
+                    SNAPSHOTS_DIRNAME):
         target = os.path.join(root.path, dirname)
         if not os.path.isdir(target):
             raise StructureInvalidError(
                 f"expected storage directory {dirname!r} is missing "
                 f"or not a directory in {root.path!r} (partial "
                 "initialization or damaged layout; spec §7.1)")
+
+    # Correction R3-C: incidents — необязательная владельческая
+    # область (документ 4 §2: создаётся лениво первой incident-
+    # записью). Discovery её НЕ требует, НЕ создаёт, НЕ исправляет и
+    # содержимое НЕ инспектирует; при наличии объект обязан быть
+    # каталогом (файл/иный объект с этим именем — отказ fail-closed;
+    # переадресация уже отклонена reparse-границей выше).
+    incidents_target = os.path.join(root.path, INCIDENTS_DIRNAME)
+    if os.path.exists(incidents_target) and \
+            not os.path.isdir(incidents_target):
+        raise StructureInvalidError(
+            f"optional owner area {INCIDENTS_DIRNAME!r} exists in "
+            f"{root.path!r} but is not a directory; discovery refuses "
+            "and does not modify it")
 
     journals_path = os.path.join(root.path, JOURNALS_DIRNAME)
     try:

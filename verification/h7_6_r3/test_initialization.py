@@ -51,7 +51,8 @@ class TestSuccessfulInit:
         root = init_storage(path, mode=INITIALIZE_NEW, api=fake_api)
         assert isinstance(root, StorageRoot)
         assert sorted(os.listdir(path)) == [
-            "journals", "metadata", "snapshots", MANIFEST_FILENAME]
+            "acks", "journals", "metadata", "snapshots",
+            MANIFEST_FILENAME]
         assert sorted(os.listdir(os.path.join(path, "journals"))) == [
             "audit_journal", "execution_journal", "position_journal"]
         for journal in ("audit_journal", "execution_journal",
@@ -59,6 +60,9 @@ class TestSuccessfulInit:
             assert os.listdir(os.path.join(path, "journals",
                                            journal)) == []
         assert os.listdir(os.path.join(path, "metadata")) == []
+        # Correction R3-C: ACK-каталог создаётся пустым (никаких
+        # ack-файлов при инициализации);
+        assert os.listdir(os.path.join(path, "acks")) == []
         assert os.listdir(os.path.join(path, "snapshots")) == []
 
     def test_no_journal_file_stubs_created(self, fake_api,
@@ -162,9 +166,10 @@ class TestReInitialization:
         with pytest.raises(AlreadyInitializedError):
             init_storage(path, mode=INITIALIZE_NEW, api=fake_api)
         # раскладка уже создана и сохраняется как есть (§6.3);
-        # паспорта нет; никакого отката:
+        # паспорта нет; никакого отката (Correction R3-C: acks входит
+        # в раскладку):
         assert sorted(os.listdir(path)) == [
-            "journals", "metadata", "snapshots"]
+            "acks", "journals", "metadata", "snapshots"]
         assert not os.path.exists(os.path.join(path,
                                                MANIFEST_FILENAME))
         assert fake_api.create_calls == 1
@@ -311,4 +316,5 @@ class TestRealWindowsIntegration:
         assert found.storage_root.volume_root.startswith("C:") or \
             found.storage_root.volume_root[0:2].isalpha()
         assert sorted(os.listdir(root_path)) == [
-            MANIFEST_FILENAME, "journals", "metadata", "snapshots"]
+            MANIFEST_FILENAME, "acks", "journals", "metadata",
+            "snapshots"]

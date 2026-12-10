@@ -96,8 +96,9 @@ class TestSuccessfulDiscovery:
         path = _prepare_store(fake_api, storage_scope)
         before = _tree_state(path)
         # защитный якорь: состояние непусто и соответствует раскладке
+        # (Correction R3-C: acks входит в обязательную раскладку)
         assert before["."] == (
-            ["journals", "metadata", "snapshots"],
+            ["acks", "journals", "metadata", "snapshots"],
             [MANIFEST_FILENAME])
         calls_after_init = fake_api.sequence()
         discover_storage(path, api=fake_api)
