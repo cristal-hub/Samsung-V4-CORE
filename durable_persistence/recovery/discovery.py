@@ -2,6 +2,7 @@
 # SAMSUNG V4 CORE — H7.6 — R5 — READ-ONLY DISCOVERY (ГЕЙТЫ N0/N1)
 # CORRECTION R5-A §4 — ПОЛНЫЙ ИНВЕНТАРЬ ПРИ BLOCKED НА N0
 # CORRECTION R5-B — NO-FOLLOW INVENTORY (SYMLINK/JUNCTION/REPARSE)
+# CORRECTION R5-C — FIX B: NO-FOLLOW GUARD КОМПОНЕНТОВ POSIX-ПУТИ
 #
 # Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 # NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
@@ -101,6 +102,7 @@ from durable_persistence.flush.boundaries import (
     parse_ack_name,
 )
 from durable_persistence.flush.serialization import parse_canonical_bytes
+from durable_persistence.recovery.errors import InvalidPathError
 from durable_persistence.recovery.errors import PathRedirectionError
 from durable_persistence.recovery.errors import PersistenceError
 from durable_persistence.recovery.results import (
@@ -108,7 +110,8 @@ from durable_persistence.recovery.results import (
     StorageInventory,
 )
 
-__all__ = ["inventory_storage_tree", "discover_for_recovery"]
+__all__ = ["inventory_storage_tree", "discover_for_recovery",
+           "ensure_no_redirection_for_recovery"]
 
 # Дополнительные закрытые шаблоны гейта N0 (документ 2 §1.2); шаблоны
 # сегментов/metadata/ack переиспользуются из boundaries (R4).
@@ -142,6 +145,114 @@ _WALK_ORDER = (
 def _read_bytes(path):
     with open(path, "rb") as handle:
         return handle.read()
+
+
+# --- CORRECTION R5-C — FIX B: no-follow guard компонентов POSIX-пути ----------
+#
+# Замечание аудита R5-B (ТЗ R5-C §1 п.2): на POSIX публичный R3 helper
+# ensure_no_path_redirection проверяет путь КАК ДАН (lstat полного
+# пути) и компоненты корня в Windows-каноническом разложении
+# (_windows_path_components строится на ntpath.splitdrive) —
+# родительские компоненты АБСОЛЮТНОГО POSIX-пути ("/a/b/root")
+# полностью не проверялись. R3 НЕ изменяется (protected path; ТЗ §4
+# п.8): R5 добавляет НЕБОЛЬШОЙ ПРИВАТНЫЙ helper (ТЗ §4 — «допускается
+# небольшой приватный helper в R5») поверх того же публичного
+# контракта R3, без новой подсистемы доступа к файловой системе и
+# без дублирования реализации R3 (план §16.3: перечень модулей
+# закрыт — helper размещён в существующем модуле).
+#
+# Контракт (ТЗ R5-C §4):
+#   * Windows: публичный R3 helper ensure_no_path_redirection — БЕЗ
+#     изменений (п.7);
+#   * POSIX (абсолютный путь): тот же R3 helper + проверка КАЖДОГО
+#     СУЩЕСТВУЮЩЕГО компонента от корня ФС до storage root через
+#     os.lstat, БЕЗ следования (п.1-2);
+#   * обнаруженная переадресация (stat.S_ISLNK либо ненулевой
+#     st_reparse_tag — ЛЮБОЙ reparse-объект) → СУЩЕСТВУЮЩЕЕ
+#     исключение R3 PathRedirectionError (новых классов/кодов нет —
+#     §3 п.7); перечисление storage root НЕ начинается (п.3-4);
+#   * FileNotFoundError — компонент отсутствует: пройти его нельзя,
+#     переадресацией быть не может; проверка завершается
+#     (нормативный путь отсутствия корня — StorageRootNotFoundError);
+#   * прочие ошибки — fail-closed СУЩЕСТВУЮЩИМИ
+#     PathUnavailableError/InvalidPathError (п.5); '.'/'..' —
+#     fail-closed: их промежуточная резолюция выполняется ядром и
+#     может пройти по ссылке, гарантия «без следования» для таких
+#     путей не обеспечивается — честный отказ;
+#   * строковые эвристики (startswith/realpath/normpath как
+#     «доказательство внутри root») НЕ используются (п.6); разложение
+#     пути — чисто лексическое (split по '/');
+#   * TOCTOU: проверка НЕ атомарна (шапка R3-B); абсолютная защита
+#     НЕ заявляется.
+
+def _posix_parents_no_redirection(path):
+    """Проверка КАЖДОГО существующего компонента АБСОЛЮТНОГО
+    POSIX-пути от корня ФС ("/") до storage root включительно через
+    os.lstat, БЕЗ следования по ссылкам и reparse-объектам
+    (документированное поведение os.lstat; st_reparse_tag у
+    результата lstat присутствует на Windows, на POSIX отсутствует —
+    getattr-проверка безопасна на обеих платформах).
+
+    FileNotFoundError на любом префиксе — компонент отсутствует,
+    дальше не адресуется — проверка завершается. Прочие ошибки —
+    fail-closed. Возврат: None. Отказ: PathRedirectionError
+    (переадресация), PathUnavailableError (ошибка lstat / '.'/'..'),
+    InvalidPathError (недопустимые для платформы символы) — все
+    СУЩЕСТВУЮЩИЕ классы R3, mapping H76-B-37N — engine."""
+    parts = [p for p in path.split("/") if p]
+    if "." in parts or ".." in parts:
+        raise PathUnavailableError(
+            "posix path component guard refuses paths with '.'/'..' "
+            "components: their intermediate resolution is performed "
+            "by the kernel and may follow a link, so a no-follow "
+            f"guarantee cannot be provided for {path!r}")
+    for i in range(1, len(parts) + 1):
+        prefix = "/" + "/".join(parts[:i])
+        try:
+            st = os.lstat(prefix)
+        except FileNotFoundError:
+            # компонент отсутствует — его нельзя пройти; путь не
+            # переадресован; последующие компоненты не адресуются
+            return
+        except ValueError as exc:
+            raise InvalidPathError(
+                "posix path component guard: path contains characters "
+                "that are not valid for the platform: "
+                f"{path!r}: {exc}") from exc
+        except OSError as exc:
+            # fail-closed: неопределённость не маскируется успехом
+            raise PathUnavailableError(
+                "posix path component guard could not inspect path "
+                f"component {prefix!r}: {exc}") from exc
+        if stat_module.S_ISLNK(st.st_mode) or \
+                getattr(st, "st_reparse_tag", 0) != 0:
+            raise PathRedirectionError(
+                "posix path parent component is a link/junction/mount "
+                "point/reparse point; following it could redirect "
+                "recovery outside the storage root; the path was NOT "
+                f"followed: {prefix!r}")
+
+
+def ensure_no_redirection_for_recovery(root_path):
+    """No-follow guard пути хранения для R5 (CORRECTION R5-C Fix B).
+
+    Любая платформа: ПУБЛИЧНЫЙ R3 helper ensure_no_path_redirection
+    (контракт R3 — без изменений; Windows продолжает использовать
+    ровно его — ТЗ §4 п.7).
+    POSIX + абсолютный путь: ДОПОЛНИТЕЛЬНО приватная проверка каждого
+    существующего родительского компонента
+    (_posix_parents_no_redirection) — закрывает замечание аудита
+    R5-B. Относительный путь: только R3 helper (контракт R3 не
+    меняется — ТЗ §5 последний абзац).
+
+    Возврат: None (путь безопасен для перечисления корня). Отказ:
+    PathRedirectionError / PathUnavailableError / InvalidPathError —
+    СУЩЕСТВУЮЩИЕ классы R3 (без новых исключений и H76-кодов).
+    Ограничение TOCTOU: проверка не атомарна — между lstat компонента
+    и последующим обращением возможна конкурентная подмена пути."""
+    ensure_no_path_redirection(root_path)
+    if os.name == "posix" and os.path.isabs(root_path):
+        _posix_parents_no_redirection(root_path)
 
 
 def _plain_regular_file(path):
@@ -237,13 +348,18 @@ def inventory_storage_tree(root_path):
                           # инвентаризация невозможна — честная пометка
     warnings = []
 
-    # CORRECTION R5-B §5.4: reparse-граница КОРНЯ и каждого компонента
-    # пути — ПЕРЕД любым перечислением. Переадресованный корень НЕ
-    # листится: R3-исключение PathRedirectionError пробрасывается КАК
-    # ЕСТЬ (классификация R3 сохраняется, §6.7), к нему прикрепляется
-    # частичный инвентарь с честной пометкой "." (нечего перечислять).
+    # CORRECTION R5-B §5.4 + CORRECTION R5-C Fix B: reparse-граница
+    # КОРНЯ и КАЖДОГО компонента пути — ПЕРЕД любым перечислением.
+    # Windows: публичный R3 helper ensure_no_path_redirection; POSIX:
+    # тот же helper + приватная проверка родительских компонентов
+    # (приватный helper в этом модуле — замечание аудита
+    # R5-B Fix B). Переадресованный
+    # корень НЕ листится: R3-исключение PathRedirectionError
+    # пробрасывается КАК ЕСТЬ (классификация R3 сохраняется, §6.7), к
+    # нему прикрепляется частичный инвентарь с честной пометкой "."
+    # (нечего перечислять).
     try:
-        ensure_no_path_redirection(root_path)
+        ensure_no_redirection_for_recovery(root_path)
     except PathRedirectionError as exc:
         inventory = StorageInventory(
             root_entries=(),

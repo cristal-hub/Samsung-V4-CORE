@@ -39,7 +39,6 @@ from durable_persistence.storage.initialize import INITIALIZE_NEW
 from durable_persistence.storage.errors import (
     StorageRootNotFoundError,
 )
-from durable_persistence.storage.root import ensure_no_path_redirection
 from durable_persistence.flush.boundaries import (
     parse_ack_name,
     parse_metadata_name,
@@ -50,9 +49,13 @@ from durable_persistence.flush.errors import (
     PersistenceFormatError,
     StorageUnavailableError,
 )
+from durable_persistence.recovery.errors import PathRedirectionError
 from durable_persistence.recovery.errors import PersistenceError
 from durable_persistence.recovery.ack_chain import verify_ack_chain
-from durable_persistence.recovery.discovery import discover_for_recovery
+from durable_persistence.recovery.discovery import (
+    discover_for_recovery,
+    ensure_no_redirection_for_recovery,
+)
 from durable_persistence.recovery.metadata_bind import (
     verify_candidate_bind,
     verify_metadata_bind,
@@ -102,12 +105,12 @@ class PersistenceErrorBundle(Exception):
 def _read_root_entries(root_path):
     """Read-only перечень записей корня; отказ IO → домен недоступен
     (H76-B-37N-семантика, документ 2 §8 N-17: «недоступен (IO)»).
-    CORRECTION R5-B §5.4: reparse-граница корня и компонентов пути
-    (публичный read-only helper R3-B) ДО перечисления —
-    переадресованный корень (symlink/junction/reparse point) НЕ
-    листится; PathRedirectionError R3 пробрасывается КАК ЕСТЬ
+    CORRECTION R5-B §5.4 + CORRECTION R5-C Fix B: no-follow guard пути
+    (публичный R3 helper + POSIX-компоненты) ДО перечисления —
+    переадресованный корень/родитель (symlink/junction/reparse point)
+    НЕ листится; PathRedirectionError R3 пробрасывается КАК ЕСТЬ
     (классификация R3 сохраняется; mapping H76-B-37N — engine)."""
-    ensure_no_path_redirection(root_path)
+    ensure_no_redirection_for_recovery(root_path)
     try:
         return sorted(os.listdir(root_path))
     except OSError as exc:
@@ -116,13 +119,33 @@ def _read_root_entries(root_path):
             f"unavailable (H76-B-37N): {exc}") from exc
 
 
-def _initialization_diagnostics_report(root_path, intent, entries):
+def _initialization_diagnostics_report(root_path, intent, entries,
+                                       redirection_note=None):
     """Владельческая диагностика для intent INITIALIZE_NEW (план
     §14.3, ISSUE C): движок НИКОГДА не вызывает init_storage и не
     создаёт артефакты; пусто → «инициализация — явная команда
     init_storage»; не пусто → «инициализация запрещена при
-    существующих артефактах» (C-9). Хранилище байт-идентично."""
-    if entries is None:
+    существующих артефактах» (C-9). Хранилище байт-идентично.
+    CORRECTION R5-C (Fix A п.6): переадресованный корень НЕ
+    превращается в сообщение об успешно пустом каталоге — entries
+    принудительно None, состояние честно помечается, причина
+    переадресации сохраняется в diagnostics (redirection_note);
+    при redirection_note=None поведение/формат БЕЗ ИЗМЕНЕНИЙ
+    (R5-A/R5-B регрессии не затронуты). Новых исключений/кодов нет."""
+    if redirection_note is not None:
+        state_note = ("корень переадресован — содержимое НЕ "
+                      "перечислялось")
+        diagnostics = (
+            "INITIALIZE_NEW — ЯВНАЯ команда владельца вне "
+            "recovery-движка: init_storage(directory, "
+            "mode=INITIALIZE_NEW) (R3; документ 4 §1; C-9). "
+            f"Корень {root_path!r} переадресован "
+            "(symlink/junction/reparse point): перечисление "
+            "содержимого НЕ выполнялось; отчёт НЕ утверждает, что "
+            "корень пуст; исходная классификация R3 сохранена.",
+            redirection_note,
+        )
+    elif entries is None:
         state_note = "корень не существует (или нечитаем)"
         diagnostics = (
             "INITIALIZE_NEW — ЯВНАЯ команда владельца вне "
@@ -218,17 +241,34 @@ def run_recovery(root_path, intent, *, api=None):
 
     if intent == INITIALIZE_NEW:
         entries = None
-        if os.path.isdir(root_path):
-            try:
-                # CORRECTION R5-B §5.4: reparse-граница корня ДО
-                # перечисления; переадресованный корень не листится
-                # (PathRedirectionError R3 → честная пометка).
-                ensure_no_path_redirection(root_path)
-                entries = sorted(os.listdir(root_path))
-            except (OSError, PersistenceError):
-                entries = None
+        redirection_note = None
+        # CORRECTION R5-C (Fix A, ТЗ §3 п.1-4): no-follow проверка
+        # пути ПЕРЕД os.path.isdir — при переадресации ни isdir, ни
+        # listdir/scandir, ни открытие содержимого НЕ выполняются;
+        # при успешной проверке только затем существование/тип
+        # каталога, и только после этого перечисление корня (п.5:
+        # формат диагностики сохранён; п.6: переадресованный путь НЕ
+        # превращается в «успешно пустой каталог»; п.7: новых
+        # исключений/кодов/RecoveryOutcome нет — PathRedirectionError
+        # R3 классифицируется в diagnostics честной пометкой).
+        try:
+            ensure_no_redirection_for_recovery(root_path)
+        except PathRedirectionError as exc:
+            entries = None
+            redirection_note = (
+                "причина: компонент пути корня является "
+                "symlink/junction/mount point/reparse point "
+                "(no-follow guard R5-C/R3-B); путь не следован: "
+                f"{exc}")
+        else:
+            if os.path.isdir(root_path):
+                try:
+                    entries = sorted(os.listdir(root_path))
+                except OSError:
+                    entries = None
         return _initialization_diagnostics_report(
-            root_path, intent, entries)
+            root_path, intent, entries,
+            redirection_note=redirection_note)
 
     return _recover_existing(root_path, api=api)
 
@@ -314,10 +354,11 @@ def _blocked_report(state, entry, case_ids, case_notes):
         inventory, partial_warnings = state.partial_inventory
     else:
         try:
-            # CORRECTION R5-B §5.4: reparse-граница корня ДО
-            # перечисления; переадресованный корень не листится —
-            # честная пометка «неинвентаризируем», не пустой список.
-            ensure_no_path_redirection(state.root_path)
+            # CORRECTION R5-B §5.4 + R5-C Fix B: no-follow guard пути
+            # ДО перечисления; переадресованный корень/родитель не
+            # листится — честная пометка «неинвентаризируем», не
+            # пустой список.
+            ensure_no_redirection_for_recovery(state.root_path)
             entries = sorted(os.listdir(state.root_path))
         except (OSError, PersistenceError):
             entries = ()
@@ -369,6 +410,13 @@ def _states_up_to(stage):
 def _run_protocol(root_path, state, *, api):
     # --- STORAGE_DISCOVERY (гейты N0/N1; документ 5 §3 Шаги 0–2) ------
     state.stage = "STORAGE_DISCOVERY"
+    # CORRECTION R5-C (главный принцип ТЗ §10): никакой операции,
+    # СЛЕДУЮЩЕЙ по переадресованному пути, до проверки его компонентов
+    # — no-follow guard (публичный R3 helper + POSIX-компоненты)
+    # выполняется ДО os.path.isdir, который следует ссылкам.
+    # Отсутствующие компоненты guard пропускает нормативно
+    # (StorageRootNotFoundError ниже не изменён).
+    ensure_no_redirection_for_recovery(root_path)
     if not os.path.isdir(root_path):
         raise PersistenceErrorBundle(
             _domain_missing_entry(state.stage, root_path),
