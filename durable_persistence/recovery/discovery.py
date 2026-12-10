@@ -1,6 +1,7 @@
 # durable_persistence/recovery/discovery.py
 # SAMSUNG V4 CORE — H7.6 — R5 — READ-ONLY DISCOVERY (ГЕЙТЫ N0/N1)
 # CORRECTION R5-A §4 — ПОЛНЫЙ ИНВЕНТАРЬ ПРИ BLOCKED НА N0
+# CORRECTION R5-B — NO-FOLLOW INVENTORY (SYMLINK/JUNCTION/REPARSE)
 #
 # Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 # NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION /
@@ -9,10 +10,10 @@
 # Нормативные источники:
 #   * MODE_N_ACK_AND_METADATA_PROTOCOL.md §1.2 (документ 2) — закрытый
 #     перечень допустимых шаблонов имён; ЛЮБОЙ другой файл/имя в
-#     дерево-зоне (включая *.tmp/*.bak/~ и witness-подобные) —
-#     неизвестный артефакт → UnknownArtifactError (H76-B-28N);
-#     повреждённый incident record → предупреждение, НЕ BLOCKED
-#     (Correction A-3; документ 5 §9.1 п.3);
+#     дерево-зоне (включая временные/backup-суффиксы и
+#     witness-подобные) — неизвестный артефакт → UnknownArtifactError
+#     (H76-B-28N); повреждённый incident record → предупреждение, НЕ
+#     BLOCKED (Correction A-3; документ 5 §9.1 п.3);
 #   * документ 5 §3 Шаг 1: «RECOVERY_BLOCKED с кодом и ПОЛНЫМ
 #     инвентарём артефактов в диагностике» — CORRECTION R5-A §4:
 #     при отказе N0 отчёт содержит МАКСИМАЛЬНО полный безопасно
@@ -21,31 +22,67 @@
 #     «успешно инвентаризированным» списком; исходная причина BLOCKED
 #     и её H76-код сохраняются; диагностический отказ инвентаризации
 #     НЕ превращается в успешный результат;
-#   * документ 2 §7 N0/N1; документ 2 §4/OD-NEW-1 — голова ACK;
-#   * план §5 (discovery), §16.3 (модуль), §6.5 (переиспользование),
-#     §13 (снимки — только имена в N0–N4).
+#   * Correction R3-B (durable_persistence/storage/root.py) — граница
+#     reparse-объектов; документ 2 §7 N0/N1; документ 2 §4/OD-NEW-1 —
+#     голова ACK; план §5 (discovery), §16.3 (модуль), §6.5
+#     (переиспользование), §13 (снимки — только имена в N0–N4).
+#
+# CORRECTION R5-B — NO-FOLLOW INVENTORY (SYMLINK/JUNCTION/REPARSE):
+#   * перед перечислением ЛЮБОГО каталога (корень и каждое поддерево)
+#     и открытием ЛЮБОЙ записи выполняется reparse-граница через
+#     ПУБЛИЧНЫЙ read-only helper R3 ensure_no_path_redirection —
+#     os.lstat НЕ проходит ни ссылки, ни reparse-объекты; отказ по
+#     ЛЮБОМУ ненулевому st_reparse_tag (symlink, junction, точка
+#     монтирования, иной reparse-объект — перечень stat.IO_REPARSE_TAG_*
+#     не исчерпывающий, поэтому проверяется ноль-тег) и по
+#     stat.S_ISLNK; os.path.isdir()/os.path.isfile() НЕ считаются
+#     проверками безопасности — они следуют ссылкам;
+#   * переадресованный корень/поддерево НЕ перечисляются: путь честно
+#     помечается (uninventoried_paths), содержимое внешнего каталога
+#     НЕ читается; классификация переадресации остаётся ЗА R3
+#     (discover_storage проверяет те же поддеревья тем же helper'ом
+#     ДО любых обращений и штатно поднимает PathRedirectionError →
+#     H76-B-37N); исходное R3-исключение не маскируется;
+#   * запись, не являющаяся обычным файлом без переадресации
+#     (symlink/junction/reparse/каталог), НЕ открывается, НЕ читается,
+#     digest её содержимого НЕ вычисляется — существующая
+#     классификация неизвестных артефактов (H76-B-28N), новые коды не
+#     вводятся;
+#   * ограничение TOCTOU (документировано и в шапке R3-B): проверка
+#     НЕ атомарна — между lstat и listdir/open возможна конкурентная
+#     подмена пути; redirect уровня буквы диска (subst) не
+#     обнаруживается; сложная новая подсистема файлового доступа НЕ
+#     добавляется — максимально консервативная проверка в пределах
+#     текущей архитектуры.
 #
 # Переиспользование (план §6.5 — запрет дублирования):
 #   * discover_storage (R3) — паспорт/reparse-граница/раскладка;
-#   * ACK_NAME_PATTERN/METADATA_NAME_PATTERN/SEGMENT_NAME_PATTERN,
-#     list_segment_names (R4 boundaries) — закрытые шаблоны имён;
+#   * ensure_no_path_redirection (Correction R3-B,
+#     durable_persistence/storage/root.py) — ПУБЛИЧНЫЙ read-only
+#     helper границы reparse-объектов, тот же контракт, что
+#     использует R3;
+#   * ACK_NAME_PATTERN/METADATA_NAME_PATTERN/SEGMENT_NAME_PATTERN
+#     (R4 boundaries) — закрытые шаблоны имён;
 #   * parse_canonical_bytes (R4-A) — строгий парс incident records
 #     (только диагностика повреждения; вне verify-гейтов — A-3).
 #
 # Границы: ТОЛЬКО чтение (ни одной записи/удаления/переименования,
-# ни одного создания каталога); не выходить за корень хранилища;
-# порядок — только по именам/поколениям (B-2); содержимое снимков НЕ
-# читается (B-4; план §13); содержимое incidents читается ТОЛЬКО для
-# нормативной диагностики повреждённой записи (A-3); ОДНА реализация
-# обхода обслуживает и успешный discovery, и частичный инвентарь
-# BLOCKED-отчёта (никакой второй независимой реализации — CORRECTION
-# R5-A §4).
+# ни одного создания каталога); не выходить за корень хранилища
+# (включая переадресации через symlink/junction/reparse); порядок —
+# только по именам/поколениям (B-2); содержимое снимков НЕ читается
+# (B-4; план §13); содержимое incidents читается ТОЛЬКО для
+# нормативной диагностики повреждённой записи (A-3) и ТОЛЬКО после
+# no-follow-проверки записи; ОДНА реализация обхода обслуживает и
+# успешный discovery, и частичный инвентарь BLOCKED-отчёта (никакой
+# второй независимой реализации — CORRECTION R5-A §4).
 
 import os
 import re
+import stat as stat_module
 from typing import Tuple
 
 from durable_persistence.storage.discovery import discover_storage
+from durable_persistence.storage.root import ensure_no_path_redirection
 from durable_persistence.storage.format_manifest import (
     ACKS_DIRNAME,
     INCIDENTS_DIRNAME,
@@ -61,10 +98,10 @@ from durable_persistence.flush.boundaries import (
     JOURNAL_KEYS,
     METADATA_NAME_PATTERN,
     SEGMENT_NAME_PATTERN,
-    list_segment_names,
     parse_ack_name,
 )
 from durable_persistence.flush.serialization import parse_canonical_bytes
+from durable_persistence.recovery.errors import PathRedirectionError
 from durable_persistence.recovery.errors import PersistenceError
 from durable_persistence.recovery.results import (
     DiscoveryReport,
@@ -107,6 +144,34 @@ def _read_bytes(path):
         return handle.read()
 
 
+def _plain_regular_file(path):
+    """No-follow проверка записи (CORRECTION R5-B §5.1/§7): os.lstat
+    НЕ проходит ни символические ссылки, ни reparse-объекты
+    (документированное поведение; st_reparse_tag у результата lstat на
+    Windows — с версии 3.8). Отказ по ЛЮБОМУ ненулевому
+    st_reparse_tag (symlink, junction, точка монтирования, иной
+    reparse-объект — перечень stat.IO_REPARSE_TAG_* не исчерпывающий,
+    поэтому проверяется ноль-тег) и по stat.S_ISLNK — тот же контракт,
+    что у публичного helper'а R3-B _reject_if_reparse.
+
+    True — обычный файл без переадресации; False —
+    symlink/junction/reparse point/каталог/иной не-обычный-файл
+    объект (НЕ открывается, НЕ читается, digest НЕ вычисляется);
+    None — ошибка lstat (честная пометка недоступности, не
+    «неизвестный артефакт»). os.path.isfile() НЕ используется: он
+    следует ссылкам и не различает reparse-объекты.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if stat_module.S_ISLNK(st.st_mode) or \
+            getattr(st, "st_reparse_tag", 0) != 0 or \
+            not stat_module.S_ISREG(st.st_mode):
+        return False
+    return True
+
+
 def _attach_partial_inventory(exc, inventory, warnings):
     """CORRECTION R5-A §4: частично собранный инвентарь прикрепляется
     к СУЩЕСТВУЮЩЕМУ исключению закрытой модели (атрибут экземпляра;
@@ -118,18 +183,32 @@ def _attach_partial_inventory(exc, inventory, warnings):
 
 def inventory_storage_tree(root_path):
     """Инвентаризация по закрытому перечню документ 2 §1.2 (гейт N0)
-    — ПОЛНЫЙ безопасно получаемый обход дерева (CORRECTION R5-A §4).
+    — ПОЛНЫЙ безопасно получаемый обход дерева (CORRECTION R5-A §4)
+    БЕЗ следования по ссылкам/reparse-объектам (CORRECTION R5-B §5).
 
     Порядок обхода фиксированный (_WALK_ORDER): journals/ → три
     каталога журналов → metadata/ → acks/ → snapshots/ → incidents/.
     Обход НЕ останавливается на первом нарушении: собираются имена
-    ВСЕХ доступных поддеревьев (детерминированно, сортированные);
-    сообщаемой причиной остаётся ПЕРВОЕ нарушение в порядке обхода.
+    ВСЕХ безопасно доступных поддеревьев (детерминированно,
+    сортированные); сообщаемой причиной остаётся ПЕРВОЕ нарушение в
+    порядке обхода.
 
-    * имя вне закрытого шаблона (или не-файловая запись) → нарушение
-      (UnknownArtifactError, H76-B-28N, в конце обхода);
-    * OSError при листинге каталога → «недоступен» → честная пометка
-      (PathUnavailableError в конце обхода, H76-B-37N-семантика);
+    * reparse-граница КОРНЯ и компонентов пути — ПЕРЕД любым
+      перечислением (§5.4): PathRedirectionError R3 — КАК ЕСТЬ, ничего
+      не листится;
+    * reparse-граница КАЖДОГО поддерева — ДО его перечисления (§5.1):
+      переадресованный каталог НЕ листится, честно помечается в
+      uninventoried_paths, классификация переадресации остаётся ЗА R3
+      discover_storage (§6) — R5 не подменяет её общей ошибкой;
+    * имя вне закрытого шаблона → нарушение (UnknownArtifactError,
+      H76-B-28N, в конце обхода);
+    * запись, не являющаяся обычным файлом без переадресации
+      (symlink/junction/reparse/каталог), по lstat БЕЗ следования
+      (§7): НЕ открывается, НЕ читается, digest НЕ вычисляется —
+      нарушение H76-B-28N (существующая классификация, новые коды не
+      вводятся);
+    * OSError/lstat-ошибка при листинге/инспекции → «недоступен» →
+      честная пометка (PathUnavailableError в конце обхода, B-37N);
     * отсутствие ОБЯЗАТЕЛЬНОГО каталога раскладки / каталог,
       оказавшийся файлом → честная пометка uninventoried
       (структурная классификация — discover_storage R3);
@@ -138,23 +217,46 @@ def inventory_storage_tree(root_path):
 
     Содержимое снимков НЕ читается (B-4); содержимое incident records
     читается ТОЛЬКО для диагностики повреждения (неканонические байты
-    → предупреждение, НЕ BLOCKED — Correction A-3).
+    → предупреждение, НЕ BLOCKED — Correction A-3) и ТОЛЬКО после
+    no-follow-проверки записи.
 
     Успех → (StorageInventory с uninventoried_paths=(), warnings).
-    Отказ → UnknownArtifactError/PathUnavailableError с прикреплённым
+    Отказ → PathRedirectionError (R3, как есть) /
+    UnknownArtifactError/PathUnavailableError с прикреплённым
     частичным инвентарём (recovery_partial_inventory = (inventory,
-    warnings)). ТОЛЬКО чтение; никаких изменений дерева.
-    """
+    warnings)). ТОЛЬКО чтение; никаких изменений дерева. Ограничение
+    TOCTOU: проверка не атомарна (шапка модуля; шапка R3-B)."""
     from durable_persistence.recovery.errors import (
         PathUnavailableError,
         UnknownArtifactError,
     )
 
     violations = []       # детерминированный порядок обхода
-    unavailable = []      # OSError при листинге (каталог недоступен)
-    uninventoried = []    # отсутствует/не-каталог: инвентаризация
-                          # невозможна — честная пометка
+    unavailable = []      # OSError/lstat-ошибка (недоступно, честно)
+    uninventoried = []    # отсутствует/не-каталог/переадресация:
+                          # инвентаризация невозможна — честная пометка
     warnings = []
+
+    # CORRECTION R5-B §5.4: reparse-граница КОРНЯ и каждого компонента
+    # пути — ПЕРЕД любым перечислением. Переадресованный корень НЕ
+    # листится: R3-исключение PathRedirectionError пробрасывается КАК
+    # ЕСТЬ (классификация R3 сохраняется, §6.7), к нему прикрепляется
+    # частичный инвентарь с честной пометкой "." (нечего перечислять).
+    try:
+        ensure_no_path_redirection(root_path)
+    except PathRedirectionError as exc:
+        inventory = StorageInventory(
+            root_entries=(),
+            journals_entries=(),
+            segment_names={key: () for key in JOURNAL_KEYS},
+            metadata_names=(),
+            ack_names=(),
+            snapshot_names=(),
+            incident_names=(),
+            uninventoried_paths=(".",),
+        )
+        _attach_partial_inventory(exc, inventory, warnings)
+        raise
 
     try:
         root_entries = sorted(os.listdir(root_path))
@@ -184,10 +286,36 @@ def inventory_storage_tree(root_path):
                 "inventory belongs to the owner; gate N0, R5)")
 
     def _list_dir(relative, *, required):
-        """sorted(os.listdir) поддерева; OSError → недоступен (честная
-        пометка), отсутствие/не-каталог → uninventoried: обязательный
-        каталог раскладки — всегда; необязательный (incidents) — только
-        если на его месте не-каталог."""
+        """sorted(os.listdir) поддерева — ТОЛЬКО после reparse-границы
+        (CORRECTION R5-B §5.1): переадресация → путь НЕ перечисляется,
+        честно помечается, классификация остаётся за R3
+        (discover_storage проверяет те же поддеревья тем же helper'ом
+        и штатно поднимает PathRedirectionError); OSError/ошибка
+        reparse-аудита → недоступен (честная пометка); отсутствие/
+        не-каталог → uninventoried: обязательный каталог раскладки —
+        всегда; необязательный (incidents) — только если на его месте
+        не-каталог."""
+        # §5.1: проверка ДО any isdir/listdir — без следования.
+        try:
+            ensure_no_path_redirection(
+                root_path, relative_parts=(relative,))
+        except PathRedirectionError as exc:
+            uninventoried.append("/".join(relative))
+            warnings.append(
+                "directory NOT inventoried (link/junction/reparse "
+                "redirection detected BEFORE listing; the path was NOT "
+                "followed and its contents were NOT read; honest "
+                "marking, NOT presented as an empty inventory; R3 "
+                "discover_storage classifies the redirection): "
+                f"{'/'.join(relative)!r}: {exc}")
+            return None
+        except PathUnavailableError as exc:
+            unavailable.append("/".join(relative))
+            warnings.append(
+                "directory could not be inventoried (reparse boundary "
+                "audit failed; reported honestly, NOT presented as an "
+                f"empty inventory): {'/'.join(relative)!r}: {exc}")
+            return None
         target = os.path.join(root_path, *relative)
         if not os.path.isdir(target):
             if os.path.lexists(target):
@@ -224,11 +352,29 @@ def inventory_storage_tree(root_path):
         collected = []
         for entry in listing:
             full = os.path.join(root_path, *relative, entry)
-            if SEGMENT_NAME_PATTERN.match(entry) is None or \
-                    not os.path.isfile(full):
+            if SEGMENT_NAME_PATTERN.match(entry) is None:
                 violations.append(
                     "journal directory contains a name outside the "
                     f"closed segment template: {'/'.join(relative)}/"
+                    f"{entry!r} (H76-B-28N)")
+                continue
+            # CORRECTION R5-B §7: no-follow — symlink/junction/reparse
+            # НЕ открываются, НЕ читаются, digest НЕ вычисляется;
+            # существующая классификация неизвестных артефактов.
+            plain = _plain_regular_file(full)
+            if plain is None:
+                unavailable.append("/".join(relative + (entry,)))
+                warnings.append(
+                    "entry could not be inspected (lstat failed; "
+                    "reported honestly, NOT presented as an inventoried "
+                    f"artifact): {'/'.join(relative)}/{entry!r}")
+                continue
+            if plain is False:
+                violations.append(
+                    "journal directory contains a name outside the "
+                    f"closed segment template (or a non-plain-file "
+                    "entry — symlink/junction/reparse point is NOT "
+                    f"followed and NOT read): {'/'.join(relative)}/"
                     f"{entry!r} (H76-B-28N)")
                 continue
             collected.append(entry)
@@ -242,13 +388,33 @@ def inventory_storage_tree(root_path):
         collected = []
         for entry in listing:
             full = os.path.join(root_path, *relative, entry)
-            if pattern.match(entry) is None or not os.path.isfile(full):
+            if pattern.match(entry) is None:
                 violations.append(
                     f"{where} contains a name outside the closed "
-                    f"template {pattern.pattern!r} (or a non-file "
-                    f"entry): {'/'.join(relative)}/{entry!r} "
+                    f"template {pattern.pattern!r}: "
+                    f"{'/'.join(relative)}/{entry!r} "
                     "(H76-B-28N; no automatic removal; the inventory "
                     "belongs to the owner; gate N0, R5)")
+                continue
+            # CORRECTION R5-B §7: no-follow — запись-не-обычный-файл
+            # (symlink/junction/reparse/каталог) НЕ открывается и НЕ
+            # читается; безопасные сведения — только о самом факте.
+            plain = _plain_regular_file(full)
+            if plain is None:
+                unavailable.append("/".join(relative + (entry,)))
+                warnings.append(
+                    "entry could not be inspected (lstat failed; "
+                    "reported honestly, NOT presented as an inventoried "
+                    f"artifact): {'/'.join(relative)}/{entry!r}")
+                continue
+            if plain is False:
+                violations.append(
+                    f"{where} contains a name outside the closed "
+                    f"template {pattern.pattern!r} (or a non-plain-file "
+                    "entry — symlink/junction/reparse point is NOT "
+                    f"followed and NOT read): {'/'.join(relative)}/"
+                    f"{entry!r} (H76-B-28N; no automatic removal; the "
+                    "inventory belongs to the owner; gate N0, R5)")
                 continue
             collected.append(entry)
         return tuple(collected)

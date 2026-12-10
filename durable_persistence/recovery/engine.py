@@ -39,6 +39,7 @@ from durable_persistence.storage.initialize import INITIALIZE_NEW
 from durable_persistence.storage.errors import (
     StorageRootNotFoundError,
 )
+from durable_persistence.storage.root import ensure_no_path_redirection
 from durable_persistence.flush.boundaries import (
     parse_ack_name,
     parse_metadata_name,
@@ -100,7 +101,13 @@ class PersistenceErrorBundle(Exception):
 
 def _read_root_entries(root_path):
     """Read-only перечень записей корня; отказ IO → домен недоступен
-    (H76-B-37N-семантика, документ 2 §8 N-17: «недоступен (IO)»)."""
+    (H76-B-37N-семантика, документ 2 §8 N-17: «недоступен (IO)»).
+    CORRECTION R5-B §5.4: reparse-граница корня и компонентов пути
+    (публичный read-only helper R3-B) ДО перечисления —
+    переадресованный корень (symlink/junction/reparse point) НЕ
+    листится; PathRedirectionError R3 пробрасывается КАК ЕСТЬ
+    (классификация R3 сохраняется; mapping H76-B-37N — engine)."""
+    ensure_no_path_redirection(root_path)
     try:
         return sorted(os.listdir(root_path))
     except OSError as exc:
@@ -213,8 +220,12 @@ def run_recovery(root_path, intent, *, api=None):
         entries = None
         if os.path.isdir(root_path):
             try:
+                # CORRECTION R5-B §5.4: reparse-граница корня ДО
+                # перечисления; переадресованный корень не листится
+                # (PathRedirectionError R3 → честная пометка).
+                ensure_no_path_redirection(root_path)
                 entries = sorted(os.listdir(root_path))
-            except OSError:
+            except (OSError, PersistenceError):
                 entries = None
         return _initialization_diagnostics_report(
             root_path, intent, entries)
@@ -303,8 +314,12 @@ def _blocked_report(state, entry, case_ids, case_notes):
         inventory, partial_warnings = state.partial_inventory
     else:
         try:
+            # CORRECTION R5-B §5.4: reparse-граница корня ДО
+            # перечисления; переадресованный корень не листится —
+            # честная пометка «неинвентаризируем», не пустой список.
+            ensure_no_path_redirection(state.root_path)
             entries = sorted(os.listdir(state.root_path))
-        except OSError:
+        except (OSError, PersistenceError):
             entries = ()
             uninventoried = (".",)
         else:
