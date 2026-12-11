@@ -364,3 +364,236 @@ def test_header_only_file_with_underflow_prefix_has_no_dataset(source,
         source.load([spec])
     assert isinstance(err.value, DataSourceRecordError)
     assert err.value.reason_code == UNDERFLOW_REASON
+
+
+# --- HE-1-B: Unicode-десятичные нули и ненулевые значения -----------------------
+#
+# _NUMBER_SHAPE допускает через \d ЛЮБЫЕ Unicode-десятичные цифры
+# (категория Nd), и float() принимает их равнозначно ASCII (например,
+# float("٠") == 0.0, float("١e-9999") == 0.0). Нулевость мантиссы
+# обязана определяться ЧИСЛОВЫМ значением цифры, а не несовпадением с
+# ASCII-символом "0". Проверяется публичный путь загрузки
+# (HistoricalDataSource.load), не только закрытый помощник.
+
+# Нулевые и одинарные цифры четырёх алфавитных семейств Nd (все
+# допускаются текущей _NUMBER_SHAPE; проверяется точная эквивалентность
+# unicodedata.decimal и \d):
+UNICODE_ZERO_FAMILIES = ["٠", "०", "০", "０"]        # арабско-индийские,
+# деванагари, бенгальские, полноширинные
+UNICODE_ONE_FAMILIES = ["١", "१", "১", "１"]
+
+
+@pytest.mark.parametrize("zero_char", UNICODE_ZERO_FAMILIES)
+def test_he1_b_unicode_zero_volume_accepted(source, tmp_path, zero_char):
+    """Unicode-ноль (например, '٠') — genuine нулевое значение:
+    float(zero_char) == 0.0 и helper классифицирует его как ноль —
+    НЕ underflow, объём принимается."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,{zero_char}"]
+    dataset = _load_single(source, tmp_path, rows=rows)
+    bar = dataset.bars(FIGI_A)[0]
+    assert bar.volume == 0.0
+    assert math.copysign(1.0, bar.volume) == 1.0
+
+
+@pytest.mark.parametrize("zero_char", UNICODE_ZERO_FAMILIES)
+def test_he1_b_unicode_zero_with_fraction_and_exponent_accepted(
+        source, tmp_path, zero_char):
+    """'٠.٠' и '٠e-9999' — нулевая мантисса в Unicode-цифрах:
+    НЕ underflow, принимаются как ноль."""
+    for value in (f"{zero_char}.{zero_char}", f"{zero_char}e-9999"):
+        rows = [f"{TS0},100.0,102.0,99.0,101.0,{value}"]
+        dataset = _load_single(source, tmp_path, rows=rows)
+        assert dataset.bars(FIGI_A)[0].volume == 0.0
+
+
+@pytest.mark.parametrize("zero_char", UNICODE_ZERO_FAMILIES)
+def test_he1_b_unicode_negative_zero_accepted(source, tmp_path,
+                                              zero_char):
+    """'-٠.٠' — отрицательный Unicode-ноль: НЕ underflow, существующий
+    контракт volume >= 0 допускает его; знак сохраняется как есть."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,-{zero_char}.{zero_char}"]
+    dataset = _load_single(source, tmp_path, rows=rows)
+    bar = dataset.bars(FIGI_A)[0]
+    assert bar.volume == 0.0
+    assert math.copysign(1.0, bar.volume) == -1.0
+
+
+def test_he1_b_unicode_zero_price_reaches_h3_validator_unchanged(
+        source, tmp_path):
+    """Настоящий нулевой price в Unicode-цифрах НЕ считается underflow
+    и доходит до ПРИНЯТОГО валидатора H.3 без изменений (прежний
+    reason_code неположительной цены)."""
+    rows = [f"{TS0},٠,102.0,99.0,101.0,1000.0"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == "h3_bar_validation_failed"
+
+
+@pytest.mark.parametrize("one_char", UNICODE_ONE_FAMILIES)
+def test_he1_b_unicode_nonzero_underflow_rejected(source, tmp_path,
+                                                  one_char):
+    """Unicode-ненулевое значение, исчезающее при float-конверсии
+    (например, '١e-9999' -> 0.0), — типизированный отказ
+    float_underflow с локализацией."""
+    rows = [f"{TS0},{one_char}e-9999,102.0,99.0,101.0,1000.0"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == UNDERFLOW_REASON
+    assert err.line_number == 2
+    assert err.figi == FIGI_A
+    message = str(err)
+    assert "uflow.csv:2:open" in message
+    assert f"{one_char}e-9999" in message
+
+
+@pytest.mark.parametrize("one_char", UNICODE_ONE_FAMILIES)
+def test_he1_b_unicode_negative_nonzero_underflow_rejected(
+        source, tmp_path, one_char):
+    """'-١e-9999' -> float -0.0: отказ float_underflow."""
+    rows = [f"{TS0},-{one_char}e-9999,102.0,99.0,101.0,1000.0"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == UNDERFLOW_REASON
+
+
+@pytest.mark.parametrize("one_char", UNICODE_ONE_FAMILIES)
+def test_he1_b_unicode_nonzero_volume_underflow_rejected(
+        source, tmp_path, one_char):
+    """Unicode-ненулевое значение в volume, которое H.3 принял бы как
+    «неотрицательный объём 0.0», — молчаливая потеря запрещена:
+    отказ ДО валидатора H.3."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,{one_char}e-9999"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == UNDERFLOW_REASON
+    assert "uflow.csv:2:volume" in str(err)
+
+
+def test_he1_b_mixed_ascii_and_unicode_nonzero_underflow_rejected(
+        source, tmp_path):
+    """Смешанная мантисса '1٠e-9999' (ASCII '1' + Unicode '٠') —
+    ненулевое значение (единичный разряд): float -> 0.0 — отказ."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,1٠e-9999"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == UNDERFLOW_REASON
+
+
+def test_he1_b_unicode_nonzero_representable_value_accepted(
+        source, tmp_path):
+    """Unicode-ненулевое ПРЕДСТАВИМОЕ значение ('１e10' -> 10000000000.0,
+    '١.١' -> 1.1) принимается: guard не отклоняет представимые значения
+    только из-за Unicode-цифр."""
+    rows = [f"{TS0},１e10,１e10,１e10,１e10,١.١"]
+    dataset = _load_single(source, tmp_path, rows=rows)
+    bar = dataset.bars(FIGI_A)[0]
+    assert bar.open == 1e10
+    assert bar.close == 1e10
+    assert bar.volume == 1.1
+
+
+@pytest.mark.parametrize("bad_value", ["٢,٥", " ٢.٥", "١_٠٠٠", "٥e،",
+                                       "true", "نان"])
+def test_he1_b_unicode_restrictions_unchanged(source, tmp_path,
+                                              bad_value):
+    """Прежние запреты parser не ослаблены и для Unicode-значений:
+    формы вне _NUMBER_SHAPE отклоняются прежним invalid_number
+    (не float_underflow); подмена bool не допускается."""
+    rows = [f'{TS0},"{bad_value}",102.0,99.0,101.0,1000.0']
+    err = _expect_record_error(source, tmp_path, rows=rows,
+                               filename="strict.csv")
+    assert err.reason_code == "invalid_number"
+
+
+# --- HE-1-B: ASCII-поведение HE-1-A сохранено (точная сверка) -------------------
+
+
+@pytest.mark.parametrize("zero_value", ["0", "0.0", "-0.0", "0e-9999"])
+def test_he1_b_ascii_zero_still_not_underflow(source, tmp_path,
+                                              zero_value):
+    """ASCII-ноль любого представления — прежнее поведение: НЕ
+    underflow (принимается в volume)."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,{zero_value}"]
+    dataset = _load_single(source, tmp_path, rows=rows,
+                           filename="ascii.csv")
+    assert dataset.bars(FIGI_A)[0].volume == 0.0
+
+
+@pytest.mark.parametrize("underflow_value", ["1e-9999", "-1e-9999"])
+def test_he1_b_ascii_underflow_still_rejected(source, tmp_path,
+                                              underflow_value):
+    """ASCII-ненулевые значения, исчезающие при float-конверсии, —
+    прежний отказ float_underflow."""
+    rows = [f"{TS0},{underflow_value},102.0,99.0,101.0,1000.0"]
+    err = _expect_record_error(source, tmp_path, rows=rows,
+                               filename="ascii.csv")
+    assert err.reason_code == UNDERFLOW_REASON
+
+
+@pytest.mark.parametrize("normal_value,field", [
+    ("1e-10", "open"), ("1e10", "high"), ("0.000001", "close"),
+    ("5e-324", "volume"),
+])
+def test_he1_b_ascii_representable_values_still_accepted(
+        source, tmp_path, normal_value, field):
+    """Обычные представимые значения продолжают приниматься (ТЗ HE-1-B
+    §4 C): значения подставляются в поле с соблюдением геометрии OHLC."""
+    numbers = {"open": "100.0", "high": "102.0", "low": "99.0",
+               "close": "101.0", "volume": "1000.0"}
+    if field == "open":
+        numbers.update(open=normal_value, high="2.0", low=normal_value,
+                       close="1.0")
+    elif field == "high":
+        numbers.update(high=normal_value)
+    elif field == "close":
+        numbers.update(open=normal_value, low=normal_value,
+                       close=normal_value)
+    else:
+        numbers.update(volume=normal_value)
+    rows = [f"{TS0},{numbers['open']},{numbers['high']},{numbers['low']},"
+            f"{numbers['close']},{numbers['volume']}"]
+    dataset = _load_single(source, tmp_path, rows=rows,
+                           filename="ascii.csv")
+    bar = dataset.bars(FIGI_A)[0]
+    assert getattr(bar, field) == float(normal_value)
+
+
+def test_he1_b_helper_digit_value_matches_unicodedata_decimal():
+    """Эквивалентность способа определения нулевости мантиссы
+    (int(ch) для одного символа) классу \\d / unicodedata.decimal:
+    * для символов с decimal-свойством (категория Nd — класс \\d в
+      _NUMBER_SHAPE) значения совпадают;
+    * для символов вне класса ('.', '-', надстрочные '²', дроби '½',
+      римские 'Ⅻ' и пр.) — «не цифра» в обоих случаях (int даёт
+      ValueError, unicodedata.decimal(ch, None) даёт None);
+    * для полных строк нулевость == отсутствие цифр со значением != 0.
+    Тем самым исключён и ловушка str.isdigit(): '²'.isdigit() равно
+    True, но '²' не входит в \\d и в decimal-класс, и helper обязан
+    давать False. Проверка синтаксиса _NUMBER_SHAPE не менялась."""
+    import unicodedata
+    from historical_engine.data_source import _decimal_text_is_nonzero
+    samples = ["0", "1", "5", "9", ".", "-", "e", "E", "²", "½", "Ⅻ",
+               "٠", "١", "٩", "٠", "२", "९", "০", "১", "０", "１", "٣"]
+    for ch in samples:
+        expected = unicodedata.decimal(ch, None)
+        helper_result = _decimal_text_is_nonzero(ch)
+        assert helper_result == (expected is not None and expected != 0), \
+            f"{ch!r}: helper={helper_result}, decimal={expected}"
+    full_strings = ["٠.٠", "0.0", "-٠.٠", "١e5", "1٠٠", "-٩", "０.０",
+                    "०e-9999", "12.34", "-1e-9999"]
+    for s in full_strings:
+        # экспонента не влияет на нулевость десятичного значения
+        # (0 * 10^k == 0; задокументированное правило helper'а), поэтому
+        # независимая эталонная проверка тоже смотрит только мантиссу
+        mantissa = s.split("e")[0].split("E")[0]
+        expected_nonzero = any(
+            unicodedata.decimal(ch, None) not in (None, 0)
+            for ch in mantissa)
+        assert _decimal_text_is_nonzero(s) == expected_nonzero, \
+            f"{s!r}: helper={_decimal_text_is_nonzero(s)}"
+
+
+def test_he1_b_superscript_like_digits_still_outside_shape(source,
+                                                           tmp_path):
+    """Символы с isdigit()==True, но БЕЗ decimal-свойства ('²' —
+    надстрочная двойка), не входят в \\d _NUMBER_SHAPE: parser
+    отклоняет их прежним invalid_number (helper их никогда не видит,
+    т.к. shape-проверка срабатывает раньше)."""
+    rows = [f"{TS0},100.0,102.0,99.0,101.0,²"]
+    err = _expect_record_error(source, tmp_path, rows=rows)
+    assert err.reason_code == "invalid_number"
