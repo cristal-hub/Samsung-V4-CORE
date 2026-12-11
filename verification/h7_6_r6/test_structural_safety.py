@@ -107,7 +107,19 @@ class TestReplayStructuralSafety:
     def test_no_forbidden_calls_ast(self):
         """AST: replay.py не содержит вызовов дисковых мутаций,
         init/write-поверхностей, N6/N7-операций, сети/процессов
-        (read-only инвариант; отсутствие N6/N7-логики)."""
+        (read-only инвариант; отсутствие N6/N7-логики).
+
+        R6-B: чтение подтверждённых артефактов переведено на
+        no-follow гейт — os.open(fd-уровень) с ЕДИНСТВЕННЫМ
+        flags-аргументом _GATED_OPEN_FLAGS (модульная константа
+        replay.py: O_RDONLY + getattr-дополнения O_NOFOLLOW/O_BINARY/
+        O_NONBLOCK с 0-фолбэком; НИКАКИХ write-флагов — состав
+        закреплён runtime-тестом
+        test_gated_open_flags_are_read_only в test_r6b_no_follow.py;
+        builtin open() в replay.py — ТОЛЬКО open(fd, "rb") уже
+        открытого гейтом дескриптора, повторного прохода по пути
+        нет). Защитная интенция теста сохранена: os.open — только
+        с pinned read-only константой; builtin open() — только rb."""
         tree = _replay_tree()
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
@@ -120,17 +132,30 @@ class TestReplayStructuralSafety:
                     f"запрещённый вызов {name!r} в replay.py "
                     f"(строка {node.lineno})")
                 if name == "open":
-                    mode_args = list(node.args[1:])
-                    modes = [getattr(arg, "value", None)
-                             for arg in mode_args]
-                    modes += [getattr(kw.value, "value", None)
-                              for kw in node.keywords
-                              if kw.arg == "mode"]
-                    for mode in modes:
-                        assert isinstance(mode, str) and \
-                            all(ch in "rb" for ch in mode), (
-                            "open() в replay.py — только чтение "
-                            f"(mode={mode!r}, строка {node.lineno})")
+                    if isinstance(node.func, ast.Name):
+                        mode_args = list(node.args[1:])
+                        modes = [getattr(arg, "value", None)
+                                 for arg in mode_args]
+                        modes += [getattr(kw.value, "value", None)
+                                  for kw in node.keywords
+                                  if kw.arg == "mode"]
+                        for mode in modes:
+                            assert isinstance(mode, str) and \
+                                all(ch in "rb" for ch in mode), (
+                                "open() в replay.py — только чтение "
+                                f"(mode={mode!r}, строка {node.lineno})")
+                    else:
+                        # R6-B: os.open(fd-уровень) — ТОЛЬКО с
+                        # единственным flags-аргументом
+                        # _GATED_OPEN_FLAGS (read-only константа;
+                        # состав закреплён runtime-тестом).
+                        assert len(node.args) == 2 and \
+                            isinstance(node.args[1], ast.Name) and \
+                            node.args[1].id == "_GATED_OPEN_FLAGS" and \
+                            not node.keywords, (
+                            "os.open() в replay.py — только чтение через "
+                            "pinned _GATED_OPEN_FLAGS "
+                            f"(строка {node.lineno})")
 
     def test_no_forbidden_imports_ast(self):
         """AST: replay.py импортирует только stdlib + закрытые
@@ -149,10 +174,15 @@ class TestReplayStructuralSafety:
                     f"запрещённый импорт из {node.module!r} в replay.py")
 
     def test_only_read_open_calls(self):
-        """Все open() в replay.py — только чтение (rb-режим;
-        бинарное чтение canonical bytes)."""
+        """Все builtin open() в replay.py — только чтение (rb-режим;
+        бинарное чтение canonical bytes). R6-B: builtin open() —
+        ТОЛЬКО open(fd, "rb") уже открытого no-follow гейтом
+        дескриптора (первый аргумент — fd, НЕ строковый путь);
+        os.open — только с pinned _GATED_OPEN_FLAGS (см.
+        test_no_forbidden_calls_ast)."""
         tree = _replay_tree()
         open_calls = 0
+        os_open_calls = 0
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and \
                     isinstance(node.func, ast.Name) and \
@@ -164,7 +194,27 @@ class TestReplayStructuralSafety:
                 assert mode == "rb", (
                     f"open() в replay.py обязан быть 'rb'; получено "
                     f"{mode!r} (строка {node.lineno})")
+                # R6-B: первый аргумент builtin open() — НЕ строковый
+                # путь (дескриптор, уже проверенный no-follow гейтом);
+                # путь-open в replay.py отсутствует по определению.
+                first = node.args[0]
+                assert not isinstance(first, ast.Constant) or \
+                    not isinstance(first.value, str), (
+                    "builtin open() в replay.py НЕ открывает пути "
+                    "(только fd, уже проверенный no-follow гейтом "
+                    f"R6-B; строка {node.lineno})")
+            elif isinstance(node, ast.Call) and \
+                    isinstance(node.func, ast.Attribute) and \
+                    node.func.attr == "open":
+                os_open_calls += 1
+                assert len(node.args) == 2 and \
+                    isinstance(node.args[1], ast.Name) and \
+                    node.args[1].id == "_GATED_OPEN_FLAGS", (
+                    "os.open() в replay.py — только с pinned "
+                    "_GATED_OPEN_FLAGS "
+                    f"(строка {node.lineno})")
         assert open_calls >= 1
+        assert os_open_calls >= 1
 
     def test_no_new_exception_classes_in_replay(self):
         """ReplayResult/JournalReplayEvidence — единственные классы

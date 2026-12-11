@@ -82,8 +82,9 @@
 #   * содержимое сегмента: публичной read-поверхности содержимого
 #     сегмента в R3/R4/R5 НЕ существует (N4-верификатор R5 проверяет и
 #     НЕ экспортирует содержимое; SegmentStore пишет, но не читает).
-#     Поэтому здесь чтение (open "rb" + строгий canonical parse через
-#     flush-поверхность parse_canonical_bytes) с ПОВТОРНОЙ проверкой
+#     Поэтому здесь чтение (no-follow гейт + open fd + строгий
+#     canonical parse через flush-поверхность parse_canonical_bytes)
+#     с ПОВТОРНОЙ проверкой
 #     КАЖДОГО восстанавливаемого сегмента по чек-листу N4-верификатора
 #     R5 (segment_inventory._verify_listed_segment): закрытая схема
 #     сегмента, штамп H2, пересчёт segment_digest (композиция digest()
@@ -95,6 +96,26 @@
 #     журнала; записи передаются в restore_records ТОЛЬКО после
 #     успешного завершения ВСЕХ проверок журнала; никакой сортировки
 #     записей (сокрытие нарушений исходного порядка запрещено).
+#   * NO-FOLLOW ГЕЙТ R6-B (TASK R6-B §2/§3): каждый ПОДТВЕРЖДЁННЫЙ
+#     артефакт, который R6 читает напрямую с диска (сегменты, ack(K);
+#     metadata 1..K — гейт ПЕРЕД публичным R4-ридером), проходит
+#     перед открытием lstat-гейт no-follow семантики R3-B/R5:
+#     os.lstat() (НЕ os.path.isfile, который проходит ссылки и не
+#     является security gate), ТОЛЬКО stat.S_ISREG; stat.S_ISLNK и
+#     любой ненулевой st_reparse_tag (symlink, junction, mount point,
+#     иной reparse-объект) — fail-closed; отказ lstat — fail-closed
+#     (не «отсутствие проверки»); отклонённый объект НЕ открывается,
+#     НЕ читается и его digest НЕ вычисляется. TOCTOU между гейтом и
+#     open: POSIX — os.open с O_NOFOLLOW (атомарный no-follow финального
+#     компонента) + post-open fstat-сверка идентичности (st_ino, st_dev)
+#     с lstat-результатом; Windows — O_NOFOLLOW недоступен в os.open,
+#     компенсация — lstat-гейт + post-open fstat-сверка идентичности
+#     (file index); АТОМАРНАЯ no-follow гарантия на Windows НЕ
+#     заявляется (честно задокументированное окно). Классификация —
+#     только СУЩЕСТВУЮЩИЕ классы закрытой модели (PathRedirectionError/
+#     StorageUnavailableError/InvalidPathError/
+#     ConfirmedArtifactMissingError; mapping H76-B-37N — закрытый словарь
+#     report.py); НИКАКИХ новых публичных ошибок/кодов/enum/состояний.
 #
 # ФОРМУЛЫ ДАЙДЖЕСТОВ НЕ ИЗМЕНЯЮТСЯ (R-04; CODE-VERIFIED):
 #   * дайджест-сверка journal.digest() выполняется против независимого
@@ -109,7 +130,9 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import os
+import stat as stat_module
 from typing import Any, Mapping, Optional, Tuple
 
 from durable_persistence.flush import parse_canonical_bytes
@@ -121,6 +144,7 @@ from durable_persistence.flush.boundaries import (
     JOURNALS_DIRNAME,
     ack_name,
     ensure_component_directory,
+    metadata_name,
     parse_segment_name,
     read_confirmed_metadata_document,
 )
@@ -141,12 +165,20 @@ from durable_persistence.flush.segment_store import (
     SEGMENT_FIELDS,
     compute_segment_digest,
 )
-from durable_persistence.storage.format_manifest import ACKS_DIRNAME
+from durable_persistence.storage.format_manifest import (
+    ACKS_DIRNAME,
+    METADATA_DIRNAME,
+)
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (
     canonical_sha256,
 )
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.persistence import (
     verify_document_stamp,
+)
+from durable_persistence.recovery.errors import (
+    InvalidPathError,
+    PathRedirectionError,
+    StorageUnavailableError,
 )
 from durable_persistence.recovery.results import (
     ErrorEntry,
@@ -213,8 +245,8 @@ def _h76_code_for(error: BaseException, stage: str) -> Optional[str]:
         return "H76-B-21N"
     if name == "AckStateUnprovableError":
         return "H76-B-31N"
-    if name == "StorageUnavailableError":
-        return "H76-B-37N"
+    if name in ("StorageUnavailableError", "PathRedirectionError"):
+        return "H76-B-37N"  # закрытый mapping report.py (R3-B/R5-C)
     if name == "PersistenceFormatError":
         return "H76-B-01N"
     if name == "UnknownArtifactError":
@@ -391,6 +423,178 @@ def _confirmed_boundary_entry(recovery_report, journal_key: str):
     return entry[0], entry[1], entry[2]
 
 
+# --- R6-B: no-follow гейты подтверждённых артефактов ------------------------
+# Семантика R3-B/R5 (storage/root.py._reject_if_reparse; прецедент
+# ensure_no_path_redirection): os.lstat() НЕ проходит ссылки и reparse-
+# объекты; stat.S_ISLNK — символьная ссылка; ЛЮБОЙ ненулевой
+# st_reparse_tag — symlink, junction (IO_REPARSE_TAG_MOUNT_POINT),
+# точка монтирования тома, иной reparse-объект (перечень
+# stat.IO_REPARSE_TAG_* не исчерпывающий — проверяется ноль-тег, а не
+# membership). os.path.isfile() как security gate ЗАПРЕЩЁН (следует
+# ссылкам). Отклонённый объект не открывается, не читается; digest
+# отклонённого объекта не вычисляется. Классификация — только
+# существующие классы закрытой модели (документ 4 §6; report.py).
+
+# Флаги gated-open replay.py (R6-B): ТОЛЬКО чтение (O_RDONLY) плюс
+# платформенные no-follow/бинарные/неблокирующие дополнения с 0-
+# фолбэком; НИКАКИХ write-флагов (O_WRONLY/O_RDWR/O_CREAT/O_TRUNC/
+# O_APPEND исключены составом константы; runtime- и AST-тесты
+# закрепляют состав — read-only инвариант §4.4).
+_GATED_OPEN_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)   # POSIX: атомарный no-follow
+    | getattr(os, "O_BINARY", 0)     # Windows: бинарный режим fd
+    | getattr(os, "O_NONBLOCK", 0)   # POSIX: FIFO-подмена не блокирует
+)
+
+
+def _no_follow_lstat_gate(path: str, what: str):
+    """Ядро lstat-гейта R6-B: конечный объект пути обязан НЕ быть
+    переадресацией (symlink/junction/mount point/reparse point).
+
+    Возврат None — объект ОТСУТСТВУЕТ (классификация отсутствия —
+    ответственность вызывающей стороны: сегменты/ack(K) —
+    ConfirmedArtifactMissingError, как прежде os.path.isfile → False;
+    metadata 1..K — существующая классификация R4-ридера без
+    изменений). Прочие отказы lstat — fail-closed: ValueError →
+    InvalidPathError (прецедент root.py), OSError →
+    StorageUnavailableError (H76-B-37N; отказ lstat НЕ трактуется как
+    отсутствие проверки или разрешение на чтение — TASK R6-B §2 п.4)."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        raise InvalidPathError(
+            f"{what} path is not valid on this platform; the no-follow "
+            "gate refuses an uninspectable path (R6-B; R3-B precedent): "
+            f"{path!r}: {exc}") from exc
+    except OSError as exc:
+        raise StorageUnavailableError(
+            f"{what} could not be inspected at replay time; the "
+            "no-follow gate fails closed on lstat refusal (R6-B; "
+            f"H76-B-37N): {path!r}: {exc}") from exc
+    if stat_module.S_ISLNK(st.st_mode) or \
+            getattr(st, "st_reparse_tag", 0) != 0:
+        raise PathRedirectionError(
+            f"{what} is a symlink/junction/mount point/reparse point "
+            "at replay time; following it is forbidden by the "
+            "no-follow gate (R6-B; R3-B/R5 semantics, H76-B-37N): "
+            f"{path!r}")
+    return st
+
+
+def _gate_confirmed_regular_file(path: str, what: str):
+    """Гейт ПОЛНОГО чтения подтверждённого артефакта (сегменты, ack(K)):
+    отсутствие → ConfirmedArtifactMissingError (классификация R6-A
+    сохранена — прежде os.path.isfile → False); не-регулярность
+    (каталог/FIFO/устройство) → ConfirmedArtifactMissingError (та же
+    прежняя ветка os.path.isfile → False); переадресация →
+    PathRedirectionError (R6-B). Возвращает lstat-результат регулярного
+    файла для post-open сверки идентичности."""
+    st = _no_follow_lstat_gate(path, what)
+    if st is None:
+        raise ConfirmedArtifactMissingError(
+            f"{what} is missing at replay time: {path!r} (H76-B-32N; "
+            "the R5-validated boundary does not resolve at replay read "
+            "time)")
+    if not stat_module.S_ISREG(st.st_mode):
+        raise ConfirmedArtifactMissingError(
+            f"{what} is not a regular file at replay time: {path!r} "
+            "(H76-B-32N; the R5-validated boundary does not resolve "
+            "at replay read time)")
+    return st
+
+
+def _assert_opened_matches_gate(path: str, what: str, gated, opened) -> None:
+    """TOCTOU-сверка R6-B: открытый дескриптор обязан ссылаться на ТОТ
+    ЖЕ объект, что прошёл lstat-гейт — (st_ino, st_dev). На Windows
+    st_ino — file index (CPython заполняет для lstat/fstat), st_dev —
+    volume serial. Сверка честно пропускается, если идентичность
+    сравнить невозможно (st_ino == 0 на какой-либо стороне;
+    документированная деградация — POSIX O_NOFOLLOW при этом всё равно
+    гарантирует no-follow финального компонента). Подмена объекта между
+    lstat и open — fail-closed."""
+    if getattr(gated, "st_ino", 0) == 0 or \
+            getattr(opened, "st_ino", 0) == 0:
+        return
+    if (opened.st_ino, opened.st_dev) != (gated.st_ino, gated.st_dev):
+        raise PathRedirectionError(
+            f"{what} changed identity between the no-follow gate and "
+            "open (TOCTOU swap detected; R6-B fail-closed, "
+            f"H76-B-37N): {path!r}")
+
+
+def _read_regular_file_nofollow(path: str, what: str) -> bytes:
+    """Чтение исходных байтов подтверждённого артефакта через no-follow
+    гейт (R6-B; TASK R6-B §2/§3): lstat-гейт → os.open с _GATED_OPEN_FLAGS
+    (POSIX — O_NOFOLLOW, атомарный no-follow финального компонента;
+    Windows — флаг недоступен, компенсация — lstat-гейт + post-open
+    fstat) → fstat ОТКРЫТОГО объекта (fstat не следует ссылкам):
+    запрет S_ISLNK/st_reparse_tag, обязательность S_ISREG, сверка
+    идентичности (st_ino, st_dev) с lstat-результатом → чтение через
+    builtin open(fd, "rb") ОТКРЫТОГО дескриптора (повторного прохода
+    по пути НЕТ — проследовать по ссылке невозможно; паритет с
+    open(path, "rb") R6-A по бинарному режиму).
+    Отказы open — закрытая модель (FileNotFoundError →
+    ConfirmedArtifactMissingError; ELOOP → PathRedirectionError —
+    O_NOFOLLOW отказал следовать; прочие OSError →
+    StorageUnavailableError). Read-фаза (fd) — raw OSError:
+    классификация read-фазы — ответственность вызывающей стороны
+    (прецедент «read failed» R6-A)."""
+    gated = _gate_confirmed_regular_file(path, what)
+    try:
+        fd = os.open(path, _GATED_OPEN_FLAGS)
+    except FileNotFoundError as exc:
+        raise ConfirmedArtifactMissingError(
+            f"{what} is missing at replay time: {path!r} (H76-B-32N; "
+            "TOCTOU between the no-follow gate and open)") from exc
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise PathRedirectionError(
+                f"{what} resolved to a symlink at open time; O_NOFOLLOW "
+                "refused to follow (no-follow gate R6-B, H76-B-37N): "
+                f"{path!r}") from exc
+        raise StorageUnavailableError(
+            f"{what} could not be opened at replay time (no-follow "
+            f"gate R6-B; fail-closed, H76-B-37N): {path!r}: {exc}"
+        ) from exc
+    try:
+        opened = os.fstat(fd)
+        if stat_module.S_ISLNK(opened.st_mode) or \
+                getattr(opened, "st_reparse_tag", 0) != 0:
+            raise PathRedirectionError(
+                f"{what} opened object is a symlink/reparse point "
+                "(post-open fstat; no-follow gate R6-B, H76-B-37N): "
+                f"{path!r}")
+        if not stat_module.S_ISREG(opened.st_mode):
+            raise ConfirmedArtifactMissingError(
+                f"{what} opened object is not a regular file at replay "
+                f"time: {path!r} (H76-B-32N)")
+        _assert_opened_matches_gate(path, what, gated, opened)
+        with open(fd, "rb") as handle:
+            fd = None  # владение fd передано контекстному менеджеру
+            return handle.read()
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _gate_confirmed_metadata_path(root_path: str, generation: int) -> None:
+    """R6-B: гейт ПЕРЕД публичным R4-чтением metadata(generation)
+    (TASK R6-B §3: metadata(K), которую R6 переоткрывает через
+    read_confirmed_metadata_document, защищена тем же минимальным
+    no-follow гейтом). ТОЛЬКО запрет переадресации: отсутствие/
+    не-регулярность классифицирует сам R4-ридер (существующая
+    классификация R4 сохранена без изменений — задача не расширяется
+    на неиспользуемые пути); гейт — только чтение, сам ничего не
+    открывает."""
+    metadata_dir = ensure_component_directory(root_path, METADATA_DIRNAME)
+    path = os.path.join(metadata_dir, metadata_name(generation))
+    _no_follow_lstat_gate(path,
+                          f"confirmed metadata-{generation:06d}.json")
+
+
 def _reverify_confirmed_anchor(root_path: str, confirmed_generation: int,
                                metadata_documents, recovery_report) -> None:
     """R6-A: повторная проверка ЯКОРЯ подтверждённых данных в момент
@@ -414,7 +618,11 @@ def _reverify_confirmed_anchor(root_path: str, confirmed_generation: int,
     остаётся R5-валидированным якорем). K == 0 — нулевая форма Q2:
     metadata/ack отсутствуют, проверять нечего. Отказы — закрытая
     модель: ConfirmedArtifactMissingError (H76-B-32N),
-    ChainCorruptionError (H76-B-33N)."""
+    ChainCorruptionError (H76-B-33N). Чтение ack(K) — через no-follow
+    гейт R6-B (TASK R6-B §3): lstat-гейт до открытия, отказ lstat —
+    fail-closed, symlink/junction/reparse — PathRedirectionError;
+    read-фаза fd — StorageUnavailableError (H76-B-37N; прежде raw
+    OSError покидала run_replay — теперь закрытая модель, BLOCKED)."""
     if confirmed_generation == 0:
         return
     for generation in range(2, confirmed_generation + 1):
@@ -432,14 +640,16 @@ def _reverify_confirmed_anchor(root_path: str, confirmed_generation: int,
                 "fail-closed)")
     acks_dir = ensure_component_directory(root_path, ACKS_DIRNAME)
     path = os.path.join(acks_dir, ack_name(confirmed_generation))
-    if not os.path.isfile(path):
-        raise ConfirmedArtifactMissingError(
-            f"confirmed ack head {ack_name(confirmed_generation)} is "
-            f"missing at replay time: {path!r} (H76-B-32N; the "
-            "R5-validated boundary does not resolve at replay read "
-            "time)")
-    with open(path, "rb") as handle:
-        raw = handle.read()
+    # R6-B: no-follow гейт (os.path.isfile как security gate запрещён:
+    # следует ссылкам; отказ lstat — fail-closed; отклонённый объект
+    # не открывается и не читается).
+    try:
+        raw = _read_regular_file_nofollow(
+            path, f"confirmed ack head {ack_name(confirmed_generation)}")
+    except OSError as exc:
+        raise StorageUnavailableError(
+            f"confirmed ack head {ack_name(confirmed_generation)} read "
+            f"failed at replay time (H76-B-37N): {exc}") from exc
     try:
         document = parse_canonical_bytes(raw)
     except ValueError as exc:
@@ -497,7 +707,9 @@ def _reverify_segment(root_path: str, journal_key: str, journal_dir: str,
     измениться, в том числе РАННИЙ сегмент при неизменном последнем).
     Порядок проверок (fail-closed на каждом шаге; никакого «продолжения
     с частично проверенного»):
-      1) исходные байты с диска;
+      1) no-follow гейт (R6-B) и исходные байты с диска (через
+         гейт: lstat → os.open O_NOFOLLOW → fstat-сверка → fd);
+         отклонённый объект не открывается/не читается;
       2) строгий canonical parse (parse_canonical_bytes R4-A);
       3) закрытая схема сегмента v1 — РОВНО 14 полей
          (validate_segment_schema R4-A);
@@ -529,12 +741,15 @@ def _reverify_segment(root_path: str, journal_key: str, journal_dir: str,
     нормализации)."""
     name = seg_entry["segment_name"]
     path = os.path.join(journal_dir, name)
-    if not os.path.isfile(path):
-        raise ConfirmedArtifactMissingError(
-            f"confirmed segment {name!r} of journal {journal_key!r} is "
-            f"missing at replay time: {path!r} (H76-B-32N; the "
-            "R5-validated boundary does not resolve at replay read "
-            "time)")
+    # R6-B: no-follow гейт до открытия (os.path.isfile как security
+    # gate запрещён: следует ссылкам). Отсутствие/не-регулярность —
+    # ConfirmedArtifactMissingError (классификация прежней ветки
+    # isfile → False сохранена); symlink/junction/reparse —
+    # PathRedirectionError; отказ lstat — fail-closed (не «отсутствие
+    # проверки»); отклонённый объект не открывается, не читается,
+    # его digest не вычисляется.
+    _gate_confirmed_regular_file(
+        path, f"confirmed segment {name!r} of journal {journal_key!r}")
     parsed = parse_segment_name(name)
     if parsed is None or parsed[0] != generation:
         raise ChainCorruptionError(
@@ -542,8 +757,8 @@ def _reverify_segment(root_path: str, journal_key: str, journal_dir: str,
             f"generation {generation} of journal {journal_key!r} "
             "(H76-B-33N)")
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
+        raw = _read_regular_file_nofollow(
+            path, f"confirmed segment {name!r} of journal {journal_key!r}")
     except OSError as exc:
         raise ChainCorruptionError(
             f"confirmed segment {name!r} of journal {journal_key!r} "
@@ -811,9 +1026,12 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
 
     Порядок строго детерминирован: R6-1 предусловие (+ R6-A:
     перепроверка якоря подтверждённых данных — metadata prev-связи,
-    ack(K), bind, границы R5) → R6-2 PJ (+ R6-A: повторная проверка
-    КАЖДОГО сегмента против подтверждённых перечней metadata; restore
-    — только после всех проверок журнала) →
+    ack(K), bind, границы R5; + R6-B: no-follow гейты КАЖДОГО
+    читаемого подтверждённого артефакта — metadata 1..K перед
+    R4-ридером и ack(K) при чтении якоря) → R6-2 PJ (+ R6-A:
+    повторная проверка КАЖДОГО сегмента против подтверждённых
+    перечней metadata через no-follow гейт R6-B; restore — только
+    после всех проверок журнала) →
     R6-3 EJ (исходный порядок конкатенации поколений) → R6-4 AJ →
     R6-5 пост-проверки → R6-6 engine_factory(EJ) + config identity +
     engine.recover() → R6-7 slot re-registration + vpm.recover()
@@ -955,6 +1173,10 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
     try:
         metadata_documents = []
         for generation in range(1, confirmed_generation + 1):
+            # R6-B: no-follow гейт metadata(generation) перед публичным
+            # R4-ридером (переадресация — fail-closed; отсутствие/
+            # не-регулярность классифицирует сам R4 без изменений).
+            _gate_confirmed_metadata_path(root_path, generation)
             metadata_documents.append(
                 read_confirmed_metadata_document(root_path, generation))
         _reverify_confirmed_anchor(root_path, confirmed_generation,
