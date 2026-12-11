@@ -1,12 +1,13 @@
 # historical_engine/tests/test_event_ordering.py
-# SAMSUNG V4 — HISTORICAL ENGINE, TASK HE-2. Порядок событий (ТЗ §12.B).
+# SAMSUNG V4 — HISTORICAL ENGINE, TASK HE-2 (+ коррекция HE-2-A).
+# Порядок событий (ТЗ §12.B + §5.2 HE-2-A).
 #
 # Документированное правило (event_driver.py, шапка): глобальный порядок
-# = (event_time как мгновение UTC, instrument_id). Ключ совпадает с
-# каноническим merge-ключом runtime deterministic_stream_merge
-# (event_loop.py:113-121). Доставка — строго последовательная,
-# синглтон-батчами; никакой атомарности нескольких инструментов в один
-# момент не заявляется (ТЗ §5).
+# = (event_time как мгновение UTC, FIGI лексикографически). FIGI — из
+# ПРОВЕРЕННОЙ штатной привязки HistoricalDataset ↔ InstrumentDirectory.
+# Доставка — строго последовательная, синглтон-батчами; никакой
+# атомарности нескольких инструментов в один момент не заявляется (ТЗ §5).
+# КОРРЕКЦИЯ HE-2-A: tie-breaker — канонический FIGI (было instrument_id).
 
 from historical_engine.clock import SimulationClock
 from historical_engine.data_source import InstrumentFileSpec
@@ -105,20 +106,28 @@ def test_multi_instrument_interleaved_by_time(source, data_dir):
 
 # --- одинаковое время: стабильный tiebreak ----------------------------------------
 
-def test_equal_time_tiebreak_by_instrument_id(source, data_dir):
-    """Одинаковая сетка у двух инструментов: при равном event_time
-    порядок = лексикографический instrument_id; одинаков при каждом
-    запуске (стабильный, явно задокументированный)."""
+def test_equal_time_tiebreak_by_canonical_figi(source, data_dir):
+    """Коррекция HE-2-A: одинаковая сетка у двух инструментов — при
+    равном event_time порядок = лексикографический FIGI из проверенной
+    привязки. Для conftest-набора FIGI_A < FIGI_B, поэтому A первая
+    (здесь порядок FIGI и instrument_id совпадает; ПОКАЗАТЕЛЬНЫЙ
+    ПРОТИВОРЕЧАЩИЙ случай — test_he2_a_figi_tiebreaker.py)."""
     dataset = build_dataset(source, data_dir, rows_a=3, rows_b=3,
                             shift_b=False)  # сетки совпадают: равные времена
     sink = RecordingSink()
-    make_driver(dataset, sink).run()
+    driver = make_driver(dataset, sink)
+    report = driver.run()
+    assert FIGI_A < FIGI_B  # условие теста: FIGI A лексикографически раньше
     order = observed_order(sink)
     for index in range(3):
         first = order[2 * index]
         second = order[2 * index + 1]
         assert first[0] == second[0]  # один и тот же event_time
-        assert first[1] == INST_A and second[1] == INST_B
+        assert first[1] == INST_A and second[1] == INST_B  # по FIGI
+    assert report.ordering_rule.startswith("(parse_event_time(event_time), figi)")
+    # figi в записях отчёта: на каждом равном времени FIGI_A перед FIGI_B
+    figis = [record.figi for record in report.events]
+    assert figis == [FIGI_A, FIGI_B] * 3
 
 
 def test_equal_time_order_independent_of_spec_order(source, data_dir):

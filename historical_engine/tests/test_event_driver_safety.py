@@ -28,6 +28,7 @@ from historical_engine.clock import (
 from historical_engine.event_driver import (
     EventDriverClockError,
     EventDriverDeliveryError,
+    EventDriverRuntimeRejectionError,
     HistoricalEventDriver,
 )
 from runtime_orchestration.dispatcher import EventDispatcher
@@ -157,26 +158,41 @@ def make_driver(dataset, sink, *, clock=None) -> HistoricalEventDriver:
 
 def test_delivery_through_real_sequential_event_loop_and_dispatcher(
         source, data_dir):
-    """Реальная штатная цепочка runtime: SequentialEventLoop ->
-    EventDispatcher. Экземпляр под ключ не зарегистрирован — runtime
-    ЧЕСТНО фиксирует NO_INSTANCE_FOR_KEY (fail-closed адресации);
-    транспорт драйвера при этом корректен: события доставлены в
-    sink/runtime, исходы обработки остаются отчётностью runtime."""
+    """КОРРЕКЦИЯ HE-2-A, сценарий A: реальная штатная цепочка runtime
+    SequentialEventLoop -> EventDispatcher, получатель не
+    зарегистрирован. Runtime честно возвращает
+    NO_INSTANCE_FOR_KEY; драйвер ОБЯЗАН распознать отказ обработки:
+    первый event передан, прогон останавливается, статус НЕ DELIVERED,
+    второе событие НЕ передаётся, повторной доставки нет."""
     dataset = build_dataset(source, data_dir)
     sink = RecordingSink()
     sink._loop = SequentialEventLoop(
         dispatcher=EventDispatcher(instances={},
                                    run_registry=ExecutionRunRegistry()))
-    report = make_driver(dataset, sink).run()
-    assert report.status == "DELIVERED"
-    assert report.delivered_count == 2
-    assert len(sink.loop_results) == 2
-    assert all(result.processed_count == 1
-               for result in sink.loop_results)
-    assert all(outcome.reason_code == DISPATCH_REASON_NO_INSTANCE_FOR_KEY
-               for result in sink.loop_results
-               for outcome in result.outcomes)
-    assert all(result.has_failures for result in sink.loop_results)
+    driver = make_driver(dataset, sink)
+    with pytest.raises(EventDriverRuntimeRejectionError) as excinfo:
+        driver.run()
+    # первый event передан в реальный runtime, ровно одна попытка:
+    assert len(sink.batches) == 1
+    assert len(sink.loop_results) == 1
+    outcome = sink.loop_results[0].outcomes[0]
+    assert outcome.reason_code == DISPATCH_REASON_NO_INSTANCE_FOR_KEY
+    assert sink.loop_results[0].has_failures
+    # типизированный отказ несёт reason_code runtime:
+    assert excinfo.value.reason_codes == \
+        (DISPATCH_REASON_NO_INSTANCE_FOR_KEY,)
+    assert excinfo.value.event_id == sink.batches[0][0].event_id
+    # честный частичный отчёт: НЕ DELIVERED, ни одно событие не засчитано
+    report = driver.report
+    assert report.status == "STOPPED_RUNTIME_REJECTION"
+    assert report.delivered_count == 0
+    assert len(report.events) == 0  # 2 подготовлено, 0 обработано без отказа
+    assert report.prepared_event_count == 2
+    assert report.rejected_event_id == sink.batches[0][0].event_id
+    assert report.rejected_reason_codes == \
+        (DISPATCH_REASON_NO_INSTANCE_FOR_KEY,)
+    assert report.stop_error is not None
+    assert "повтор не выполняется" in report.stop_error
 
 
 def test_sink_exception_fails_closed_no_retry(source, data_dir):

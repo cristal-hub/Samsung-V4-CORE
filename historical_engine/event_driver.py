@@ -1,8 +1,9 @@
 # historical_engine/event_driver.py
-# SAMSUNG V4 — NEW STRATEGY ENGINE. HISTORICAL ENGINE, TASK HE-2.
-# HistoricalEventDriver — транспорт исторических событий закрытия свечей
-# в СУЩЕСТВУЮЩИЙ runtime (H3 RuntimeEvent / BAR_CLOSED через штатные
-# публичные компоненты H.5).
+# SAMSUNG V4 — NEW STRATEGY ENGINE. HISTORICAL ENGINE, TASK HE-2
+# (+ TARGETED CORRECTION HE-2-A: fail-closed runtime delivery,
+# canonical FIGI tie-breaker). HistoricalEventDriver — транспорт
+# исторических событий закрытия свечей в СУЩЕСТВУЮЩИЙ runtime (H3
+# RuntimeEvent / BAR_CLOSED через штатные публичные компоненты H.5).
 #
 # РЕЖИМ ПРОЕКТА: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
 # NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC
@@ -28,28 +29,31 @@
 # никакой persistence/resume/checkpoint (каждый запуск — отдельный
 # запуск с новым состоянием driver и clock).
 #
-# ПОРЯДОК СОБЫТИЙ (ТЗ §5; ЯВНО ЗАДОКУМЕНТИРОВАННОЕ ПРАВИЛО):
+# ПОРЯДОК СОБЫТИЙ (ТЗ HE-2 §5 + КОРРЕКЦИЯ HE-2-A §5; ЯВНО
+# ЗАДОКУМЕНТИРОВАННОЕ ПРАВИЛО):
 #   единый поток всех инструментов упорядочивается ключом
-#       (event_time как мгновение UTC, instrument_id),
+#       (event_time как мгновение UTC, FIGI лексикографически),
 #   оба компонента детерминированы:
 #     * event_time — ПРИНЯТАЯ функция H.3 parse_event_time (мгновение,
 #       независимое от точности долей секунды канонической строки);
-#     * instrument_id — привязка владельца из InstrumentDirectory (H.5,
-#       штатная привязка (figi, ticker) <-> instrument_id; snake_case).
-#   ПОЧЕМУ instrument_id, А НЕ FIGI: ТЗ §5 предлагает FIGI-порядок.
-#   Существующий runtime САМ переупорядочивает батчи каноническим
-#   алгоритмом deterministic_stream_merge (H.5 event_loop.py:124,
-#   ключ M(e):113-121), который начинаются ровно с
-#   (parse_event_time(event_time), instrument_id, ...). Порядок
-#   доставки HE-2 задан ТЕМ ЖЕ ключом, чтобы порядок передачи драйвера
-#   и фактический порядок обработки runtime СОВПАДАЛИ точно (иначе
-#   «порядок драйвера» был бы фикцией, которую runtime немедленно
-#   переставляет). FIGI-лексикографический порядок получается
-#   автоматически у любого владельца, чьи привязки сохраняют порядок
-#   figi -> instrument_id; фактический порядок фиксируется в отчёте
-#   доставки (figi и instrument_id на каждое событие). Никакого
-#   порядка обхода файловой системы, словаря, случайности и
-#   системного времени не существует.
+#     * FIGI — каноническая идентичность инструмента, полученная из
+#       ПРОВЕРЕННОЙ штатной привязки HistoricalDataset ↔
+#       InstrumentDirectory (поток собирается только после успешного
+#       require_instrument_id(figi, ticker)); FIGI НЕ выводится из
+#       имени файла и не берётся из порядка подачи spec'ов.
+#   КОРРЕКЦИЯ HE-2-A: tie-breaker восстановлен на FIGI (было
+#   instrument_id — несогласованное отклонение). Основание прежней
+#   правки («runtime сам переупорядочит по instrument_id») не
+#   действует: драйвер передаёт события ОТЕЛЬНЫМИ ПОСЛЕДОВАТЕЛЬНЫМИ
+#   синглтон-вызовами sink, поэтому runtime НЕ получает общего набора
+#   равновременных событий разных инструментов и НЕ выполняет
+#   межинструментальную сортировку сам — порядок драйвера и есть
+#   нормативный порядок обработки. Для tie-breaker НЕ используются:
+#   ticker, UID, instrument_id, порядок исходного списка файлов,
+#   порядок обхода словаря, порядок поступления инструментов в
+#   dataset, случайность, системное время. instrument_id остаётся в
+#   составе каждого события (контракт RuntimeEvent) и в отчёте
+#   доставки, но НЕ участвует в сортировке.
 #
 # ПОСЛЕДОВАТЕЛЬНОСТЬ И АТОМАРНОСТЬ (ТЗ §5): события передаются в
 # runtime ПО ОДНОМУ (синглтон-батч на вызов sink) строго друг за
@@ -74,20 +78,44 @@
 #   Второго источника баров, альтернативных DecisionEngine/RiskGate/
 #   ExecutionEngine, копий H3 runtime НЕ создаётся.
 #
-# ИНТЕГРАЦИЯ С RUNTIME (ТЗ §8): sink — ЕДИНСТВЕННАЯ точка доставки;
-# контракт sink: вызываемый объект, принимающий РОВНО ОДИН позиционный
-# аргумент — последовательность RuntimeEvent (синглтон-кортеж), и либо
-# выполняющий доставку, либо выбрасывающий исключение. Совместимые
-# штатные точки входа (выбор за владельцем):
+# ИНТЕГРАЦИЯ С RUNTIME (ТЗ §8 + КОРРЕКЦИЯ HE-2-A §4): sink —
+# ЕДИНСТВЕННАЯ точка доставки; контракт sink: вызываемый объект,
+# принимающий РОВНО ОДИН позиционный аргумент — последовательность
+# RuntimeEvent (синглтон-кортеж), и либо выполняющий доставку, либо
+# выбрасывающий исключение. Совместимые штатные точки входа (выбор за
+# владельцем):
 #   * ExecutionCompositionRoot.run (H.5/virtual_execution composition;
 #     mode по умолчанию "interleaved" — штатный режим драйвера;
 #     ExecutionConfig.execution_enabled по умолчанию False — драйвер
 #     НИКОГДА не включает исполнение сам);
 #   * SequentialEventLoop.run (H.5 event_loop) — единица порядка
 #     runtime.
-# Драйвер не интерпретирует результаты обработки runtime (исходы
-# диспетчера — отчётность самого runtime); отказом ДОСТАВКИ считается
-# только исключение, выброшенное sink'ом.
+# КОРРЕКЦИЯ HE-2-A (fail-closed delivery): успешный ВОЗВРАТ из sink —
+# НЕ доказательство успешной ОБРАБОТКИ события. Драйвер различает
+# три стадии: (1) событие передано sink; (2) sink принял событие
+# (вызов вернулся без исключения); (3) runtime ОБРАБОТАЛ событие
+# без отказа. Возвращаемое значение sink проверяется ПО СУЩЕСТВУЮЩИМ
+# публичным контрактам runtime (никаких выдуманных полей, никаких
+# приватных API):
+#   * None — простой sink (например, тестовый recording sink):
+#     сохраняется семантика приёма HE-2 (допустимые пользовательские
+#     sink-адаптеры не ломаются);
+#   * EventLoopResult (H.5 event_loop.py:90-98) — отказ при
+#     failed_count > 0 / has_failures / пустых исходах; reason_code
+#     каждого исхода — закрытый словарь DispatchOutcome
+#     (dispatcher.py:65-86; REASON_CODE_OK="OK"); закрытый словарь REASON_CODES — dispatcher.py;
+#   * ExecutionEngineResult (H.7.5 models.py:613-629) — отказ при
+#     halted или при отсутствии event_id события в delivered;
+#   * любой иной объект — семантика приёма HE-2 (результат не
+#     интерпретируется; исходы обработки остаются отчётностью
+#     runtime).
+# Отрицательный результат обработки = fail-closed: остановка потока,
+# следующие события НЕ передаются, автоматических повторов нет,
+# статус DELIVERED НЕ выставляется, отчёт честно фиксирует
+# STOPPED_RUNTIME_REJECTION + отклонённое событие и reason_code'ы
+# (типизированная ошибка EventDriverRuntimeRejectionError).
+# Отказом ДОСТАВКИ по-прежнему считается и исключение, выброшенное
+# sink'ом (STOPPED_DELIVERY_ERROR).
 #
 # ОШИБКИ (ТЗ §9): типизированные (класс EventDriverError и подклассы,
 # стиль HE-1); любые ошибки — fail-closed: поток останавливается,
@@ -115,7 +143,9 @@ from historical_engine.data_source import (
     HistoricalDataset,
 )
 from runtime_orchestration.bar_source import InMemoryBarSource
+from runtime_orchestration.dispatcher import REASON_CODE_OK
 from runtime_orchestration.errors import BarSourceError
+from runtime_orchestration.event_loop import EventLoopResult
 from runtime_orchestration.instrument_directory import InstrumentDirectory
 from strategy_runtime.events import (
     RuntimeEvent,
@@ -123,6 +153,7 @@ from strategy_runtime.events import (
     parse_event_time,
 )
 from strategy_runtime.identity import validate_execution_run_id
+from virtual_execution.models import ExecutionEngineResult
 
 __all__ = [
     "EventDriverError",
@@ -132,6 +163,7 @@ __all__ = [
     "EventDriverClockError",
     "EventDriverEventError",
     "EventDriverDeliveryError",
+    "EventDriverRuntimeRejectionError",
     "DeliveryRecord",
     "DeliveryReport",
     "HistoricalEventDriver",
@@ -180,6 +212,26 @@ class EventDriverDeliveryError(EventDriverError):
         self.index = index
 
 
+class EventDriverRuntimeRejectionError(EventDriverError):
+    """Runtime вернул ОТРИЦАТЕЛЬНЫЙ результат обработки события по
+    своему штатному публичному контракту (DispatchOutcome.reason_code
+    != "OK", EventLoopResult.has_failures / failed_count > 0 /
+    пустые исходы, ExecutionEngineResult.halted или отсутствие
+    event_id в delivered). Событие передано sink, НО обработано с
+    отказом: fail-closed — поток остановлен, следующие события не
+    передаются, автоматических повторов нет, DELIVERED не
+    выставляется (коррекция HE-2-A §4)."""
+
+    def __init__(self, message: str, *,
+                 reason_codes: Tuple[str, ...] = (),
+                 event_id: Optional[str] = None,
+                 index: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.reason_codes = tuple(reason_codes)
+        self.event_id = event_id
+        self.index = index
+
+
 # --- записи отчёта доставки ------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -210,7 +262,8 @@ class DeliveryReport:
     """
 
     status: str                    # "DELIVERED" | "STOPPED_CLOCK_ERROR" |
-                                   # "STOPPED_DELIVERY_ERROR"
+                                   # "STOPPED_DELIVERY_ERROR" |
+                                   # "STOPPED_RUNTIME_REJECTION" (HE-2-A)
     dataset_sha256: str
     bindings: Tuple[str, ...]      # "figi|ticker|instrument_id" отсортировано
     execution_run_id: str
@@ -218,11 +271,14 @@ class DeliveryReport:
     source_label: str
     ordering_rule: str
     prepared_event_count: int
-    delivered_count: int
+    delivered_count: int           # события, обработанные runtime БЕЗ
+                                   # отказа (передано+принято+обработано)
     first_event_time: Optional[str]
     last_event_time: Optional[str]
     clock_final_time: Optional[str]
     stop_error: Optional[str]
+    rejected_event_id: Optional[str]      # HE-2-A: отклонённое событие
+    rejected_reason_codes: Tuple[str, ...]  # HE-2-A: reason_code'ы runtime
     events: Tuple[DeliveryRecord, ...]
 
 
@@ -322,12 +378,18 @@ class HistoricalEventDriver:
 
     def _build_plan(self, dataset: HistoricalDataset,
                     directory: InstrumentDirectory) -> None:
-        """Сборка плана доставки из HistoricalDataset (ТЗ §4/§5).
+        """Сборка плана доставки из HistoricalDataset (ТЗ §4/§5 + §5.2
+        коррекции HE-2-A).
 
         Бары НЕ изменяются и НЕ пересортировываются на уровне данных:
         поток каждого инструмента собирается штатным InMemoryBarSource
         из баров HE-1 в их проверенной файловой хронологии; глобальный
-        порядок — слияние потоков по ключу (event_time, instrument_id).
+        порядок — слияние потоков по каноническому ключу
+        (event_time, FIGI): FIGI берётся ТОЛЬКО из ПРОВЕРЕННОЙ штатной
+        привязки (figi, ticker) -> instrument_id (InstrumentDirectory):
+        поток включается в план только после успешного
+        require_instrument_id, поэтому figi записи — идентичность
+        привязки, а не вывод из имени файла.
         """
         instrument_ids_by_figi: "dict[str, str]" = {}
         collected: "list[tuple[Any, DeliveryRecord]]" = []
@@ -367,15 +429,17 @@ class HistoricalEventDriver:
             raise EventDriverInputError(
                 "dataset: не собрано ни одного события BAR_CLOSED "
                 "(fail-closed)")
-        # Глобальный порядок (ТЗ §5; см. докстринг класса):
-        # (event_time как мгновение, instrument_id). Сортировка —
-        # чистая функция содержимого; никакого порядка обхода словаря/
-        # файловой системы, никакой случайности.
+        # Глобальный порядок (ТЗ HE-2 §5 + §5.2 коррекции HE-2-A):
+        # (event_time как мгновение, FIGI лексикографически). FIGI —
+        # из проверенной привязки (item[1].figi — идентичность потока,
+        # включённого после успешного require_instrument_id).
+        # Сортировка — чистая функция содержимого; никакого порядка
+        # обхода словаря/файловой системы, никакой случайности.
         try:
             collected.sort(
                 key=lambda item: (parse_event_time(
                     item[0].event_time,
-                    field_name="plan.event_time"), item[0].instrument_id))
+                    field_name="plan.event_time"), item[1].figi))
         except Exception as exc:
             raise EventDriverOrderError(
                 f"план: некорректная метка event_time в собранных "
@@ -465,7 +529,14 @@ class HistoricalEventDriver:
              события (ClockError -> fail-closed, событие НЕ передаётся);
           2. событие передаётся sink'у ОДНИМ синглтон-кортежем (отказ
              sink -> fail-closed, повтор НЕ выполняется);
-          3. доставка фиксируется в отчёте.
+          3. возвращённый sink'ом результат штатного runtime
+             проверяется по СУЩЕСТВУЮЩЕМУ публичному контракту
+             (коррекция HE-2-A: успешный возврат — НЕ доказательство
+             успешной обработки; EventLoopResult/ExecutionEngineResult
+             с отказом -> STOPPED_RUNTIME_REJECTION, следующие события
+             НЕ передаются, повторов нет);
+          4. событие фиксируется в отчёте как доставленное ТОЛЬКО при
+             успешной обработке runtime.
         Любая остановка фиксируется в отчёте честным status (никакого
         ложного COMPLETE); исключение пробрасывается владельцу.
         """
@@ -480,6 +551,8 @@ class HistoricalEventDriver:
         records: "list[DeliveryRecord]" = []
         status = "DELIVERED"
         stop_error: Optional[str] = None
+        rejected_event_id: Optional[str] = None
+        rejected_reason_codes: Tuple[str, ...] = ()
         try:
             for index, (event, record) in enumerate(self._plan):
                 # 1) часы — время именно этого события (ТЗ §6).
@@ -494,7 +567,7 @@ class HistoricalEventDriver:
                     raise EventDriverClockError(stop_error) from exc
                 # 2) доставка — РОВНО ОДНА попытка, без повторов.
                 try:
-                    self._runtime_sink((event,))
+                    sink_result = self._runtime_sink((event,))
                 except Exception as exc:
                     status = "STOPPED_DELIVERY_ERROR"
                     stop_error = (
@@ -505,6 +578,25 @@ class HistoricalEventDriver:
                     raise EventDriverDeliveryError(
                         stop_error, event_id=event.event_id,
                         index=index) from exc
+                # 3) КОРРЕКЦИЯ HE-2-A: результат штатного runtime
+                #    проверяется по его публичному контракту. Отсутствие
+                #    исключения НЕ эквивалентно успешной обработке.
+                reason_codes = self._runtime_result_rejections(
+                    sink_result, event)
+                if reason_codes:
+                    status = "STOPPED_RUNTIME_REJECTION"
+                    rejected_event_id = event.event_id
+                    rejected_reason_codes = reason_codes
+                    stop_error = (
+                        f"событие {event.event_id!r} (index {index}): "
+                        f"runtime вернул отрицательный результат "
+                        f"обработки (reason_code={'/'.join(reason_codes)}"
+                        f"); поток остановлен, следующие события не "
+                        "передаются, повтор не выполняется")
+                    raise EventDriverRuntimeRejectionError(
+                        stop_error, reason_codes=reason_codes,
+                        event_id=event.event_id, index=index)
+                # 4) запись — ТОЛЬКО после подтверждения обработки.
                 records.append(DeliveryRecord(
                     index=index, event_id=event.event_id,
                     event_type=event.event_type.value,
@@ -517,10 +609,52 @@ class HistoricalEventDriver:
                     low=record.low, close=record.close,
                     volume=record.volume))
         except EventDriverError:
-            self._finalize_report(records, status, stop_error)
+            self._finalize_report(records, status, stop_error,
+                                  rejected_event_id,
+                                  rejected_reason_codes)
             raise
-        self._finalize_report(records, status, stop_error)
+        self._finalize_report(records, status, stop_error,
+                              rejected_event_id, rejected_reason_codes)
         return self._report
+
+    def _runtime_result_rejections(
+            self, sink_result: Any, event: RuntimeEvent
+    ) -> "Tuple[str, ...]":
+        """Проверка результата штатного runtime ПО СУЩЕСТВУЮЩЕМУ
+        публичному контракту (HE-2-A §4.2; никаких выдуманных полей и
+        приватных API). Возвращает кортеж reason_code'ов отказа; пустой
+        кортеж — обработка без отказа.
+
+        * None — простой sink (семантика приёма HE-2 сохранена);
+        * EventLoopResult (H.5 event_loop.py:90-98) — отказ при
+          has_failures / failed_count > 0 / пустых исходах
+          (reason_code DispatchOutcome, закрытый словарь errors.py);
+        * ExecutionEngineResult (H.7.5 models.py:613-629) — отказ при
+          halted или при отсутствии event_id события в delivered
+          (halt_reason включается в reason_codes);
+        * иной объект — семантика приёма HE-2 (результат не
+          интерпретируется).
+        """
+        if sink_result is None:
+            return ()
+        if isinstance(sink_result, EventLoopResult):
+            outcomes = tuple(sink_result.outcomes)
+            if len(outcomes) != 1:
+                return (
+                    f"EXPECTED_SINGLE_OUTCOME_GOT_{len(outcomes)}",)
+            if sink_result.has_failures or sink_result.failed_count > 0 \
+                    or outcomes[0].reason_code != REASON_CODE_OK:
+                return (outcomes[0].reason_code,)
+            return ()
+        if isinstance(sink_result, ExecutionEngineResult):
+            rejections: "list[str]" = []
+            if sink_result.halted:
+                rejections.append(
+                    f"EXECUTION_HALTED:{sink_result.halt_reason}")
+            if event.event_id not in sink_result.delivered:
+                rejections.append("EVENT_NOT_IN_DELIVERED")
+            return tuple(rejections)
+        return ()
 
     # --- отчёт --------------------------------------------------------------
 
@@ -545,7 +679,10 @@ class HistoricalEventDriver:
         return self._bindings
 
     def _finalize_report(self, records: "list[DeliveryRecord]",
-                         status: str, stop_error: Optional[str]) -> None:
+                         status: str, stop_error: Optional[str],
+                         rejected_event_id: Optional[str] = None,
+                         rejected_reason_codes: Tuple[str, ...] = ()
+                         ) -> None:
         if self._report is not None:
             raise EventDriverStateError(
                 "internal: отчёт уже финализирован (fail-closed)")
@@ -571,12 +708,17 @@ class HistoricalEventDriver:
             last_event_time=last_time,
             clock_final_time=clock_final,
             stop_error=stop_error,
+            rejected_event_id=rejected_event_id,
+            rejected_reason_codes=rejected_reason_codes,
             events=tuple(records))
 
     _ordering_rule: str = (
-        "(parse_event_time(event_time), instrument_id); "
-        "равные event_time разных инструментов — по instrument_id "
-        "(совпадает с каноническим merge-ключом runtime "
-        "deterministic_stream_merge, event_loop.py:113-121); порядок "
-        "доставки синглтон-батчами строго последовательный; никакой "
-        "атомарной обработки нескольких инструментов не заявляется")
+        "(parse_event_time(event_time), figi); при равном event_time — "
+        "лексикографический FIGI из ПРОВЕРЕННОЙ штатной привязки "
+        "HistoricalDataset <-> InstrumentDirectory (коррекция HE-2-A); "
+        "tie-breaker НЕ использует ticker/UID/instrument_id/порядок "
+        "файлов/словаря/поступления; доставка синглтон-батчами строго "
+        "последовательная, runtime не получает общего набора "
+        "равновременных событий для собственной межинструментальной "
+        "сортировки; никакой атомарности нескольких инструментов не "
+        "заявляется")
