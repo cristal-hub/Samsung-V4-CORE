@@ -36,8 +36,23 @@
 #     RECOVERY_COMPLETE) — R7; в этом модуле ОТСУТСТВУЮТ.
 #   * Дисковое I/O: НОЛЬ мутаций — только чтение существующего
 #     хранилища и in-memory восстановление объектов (план §4.4).
-#   * N0–N4 НЕ дублируются: граница K, целостность и валидность
-#     приходят ТОЛЬКО из RecoveryReport R5 (потребление предусловия).
+#   * N0–N4 как ГЕЙТ-СТРУКТУРА (discovery, классификация случаев
+#     N-01…N-17, хвост, ACK-цепочка 1..K) НЕ дублируется: граница K
+#     и валидность приходят из RecoveryReport R5 (потребление
+#     предусловия). ИСКЛЮЧЕНИЕ — R6-A (точечная коррекция владельца,
+#     TASK R6-A §2): КАЖДЫЙ сегмент, используемый при восстановлении,
+#     проходит ПОВТОРНУЮ проверку в момент чтения R6 против
+#     подтверждённых данных R5/R4 (строгий canonical parse, закрытая
+#     схема, штамп H2, пересчёт segment_digest той же функцией R4,
+#     сверка с подтверждённой записью metadata соответствующего
+#     поколения, journal_id/flush_phase/поколения/границы записей,
+#     prev_segment_digest/journal_local_generation, сквозная
+#     непрерывность, подтверждённая граница R5). Основание:
+#     между R5 и R6 содержимое файла может измениться; полагаться
+#     только на факт прежней R5-проверки запрещено; валидированная
+#     R5-граница остаётся единственным источником ожидаемых digest
+#     и границ (fail-closed при любом несоответствии; никаких
+#     частичных восстановлений из непроверенных записей).
 #   * Кандидат N-07(v) НЕ смешивается с confirmed boundary: читаются
 #     ТОЛЬКО перечни metadata(1..K); K не двигается (досье §3 Q6;
 #     ack_chain.py:268–269).
@@ -55,17 +70,31 @@
 # обход, если для этого уже существует публичная read-поверхность»):
 #   * metadata(1..K) — read_confirmed_metadata_document (публичная
 #     read-поверхность R4; строгий canonical parse + закрытая схема);
+#   * ack(K) — чтение по закрытой схеме validate_ack_schema + bind
+#     metadata_content_sha256 == canonical_sha256(metadata(K)) + сверка
+#     confirmed_boundary с границами R5-отчёта (R6-A: якорь
+#     подтверждённых данных перепроверяется в момент чтения R6;
+#     используется ТОЛЬКО существующая контрактная поверхность R4-A —
+#     parse_canonical_bytes/validate_ack_schema/canonical_sha256;
+#     ACK-цепочка 1..K-1 НЕ обходится — N2 не дублируется);
 #   * каталоги/перечни — ensure_component_directory (публичная
 #     поверхность R4);
 #   * содержимое сегмента: публичной read-поверхности содержимого
 #     сегмента в R3/R4/R5 НЕ существует (N4-верификатор R5 проверяет и
 #     НЕ экспортирует содержимое; SegmentStore пишет, но не читает).
-#     Поэтому здесь МИНИМАЛЬНОЕ чтение (open + строгий canonical parse
-#     через flush-поверхность parse_canonical_bytes) БЕЗ повторения
-#     гейтов N4 (схема/штамп H2/segment_digest-пересчёт сегментов
-#     проверены R5; повторное исполнение N0–N4 запрещено планом §8.3
-#     п.1). Расхождение прочитанного с валидированной границей R5
-#     (TOCTOU/подмена между R5 и R6) классифицируется fail-closed.
+#     Поэтому здесь чтение (open "rb" + строгий canonical parse через
+#     flush-поверхность parse_canonical_bytes) с ПОВТОРНОЙ проверкой
+#     КАЖДОГО восстанавливаемого сегмента по чек-листу N4-верификатора
+#     R5 (segment_inventory._verify_listed_segment): закрытая схема
+#     сегмента, штамп H2, пересчёт segment_digest (композиция digest()
+#     ИСТОЧНИКА — compute_segment_digest R4; альтернативный алгоритм
+#     НЕ создаётся), сверка с подтверждённой записью metadata,
+#     prev-цепочка и границы (R6-A; TOCTOU между R5 и R6 —
+#     fail-closed). Проверка охватывает КАЖДЫЙ сегмент, включая
+#     первый и все промежуточные, а не только последний сегмент
+#     журнала; записи передаются в restore_records ТОЛЬКО после
+#     успешного завершения ВСЕХ проверок журнала; никакой сортировки
+#     записей (сокрытие нарушений исходного порядка запрещено).
 #
 # ФОРМУЛЫ ДАЙДЖЕСТОВ НЕ ИЗМЕНЯЮТСЯ (R-04; CODE-VERIFIED):
 #   * дайджест-сверка journal.digest() выполняется против независимого
@@ -85,10 +114,14 @@ from typing import Any, Mapping, Optional, Tuple
 
 from durable_persistence.flush import parse_canonical_bytes
 from durable_persistence.flush.boundaries import (
+    FLUSH_PHASE_BY_KEY,
     JOURNAL_DIRECTORY_BY_KEY,
+    JOURNAL_ID_BY_KEY,
     JOURNAL_KEYS,
     JOURNALS_DIRNAME,
+    ack_name,
     ensure_component_directory,
+    parse_segment_name,
     read_confirmed_metadata_document,
 )
 from durable_persistence.flush.errors import (
@@ -96,7 +129,25 @@ from durable_persistence.flush.errors import (
     ConfirmedArtifactMissingError,
     PersistenceError,
 )
-from durable_persistence.flush.segment_store import compute_segment_digest
+from durable_persistence.flush.journal_sources import (
+    validate_record_envelope,
+)
+from durable_persistence.flush.schemas import (
+    validate_ack_schema,
+    validate_segment_schema,
+)
+from durable_persistence.flush.segment_store import (
+    GENESIS,
+    SEGMENT_FIELDS,
+    compute_segment_digest,
+)
+from durable_persistence.storage.format_manifest import ACKS_DIRNAME
+from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (
+    canonical_sha256,
+)
+from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.persistence import (
+    verify_document_stamp,
+)
 from durable_persistence.recovery.results import (
     ErrorEntry,
     RecoveryOutcome,
@@ -321,39 +372,6 @@ _CHECKS_NOT_PERFORMED = (
 )
 
 
-def _read_segment_document(root_path: str, journal_key: str,
-                           segment_name: str) -> Mapping:
-    """Минимальное чтение ПОДТВЕРЖДЁННОГО сегмента (см. докстринг
-    модуля: публичной read-поверхности содержимого сегмента не
-    существует; гейты N4 не повторяются). Отказы — закрытая модель:
-    файл отсутствует → ConfirmedArtifactMissingError (H76-B-32N);
-    строгий canonical parse не разрешается → ChainCorruptionError
-    (H76-B-33N)."""
-    journal_dir = ensure_component_directory(
-        root_path, JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY[journal_key])
-    path = os.path.join(journal_dir, segment_name)
-    if not os.path.isfile(path):
-        raise ConfirmedArtifactMissingError(
-            f"confirmed segment {segment_name!r} of journal "
-            f"{journal_key!r} is missing: {path!r} (H76-B-32N; the "
-            "R5-validated boundary does not resolve at replay read "
-            "time)")
-    with open(path, "rb") as handle:
-        raw = handle.read()
-    try:
-        document = parse_canonical_bytes(raw)
-    except ValueError as exc:
-        raise ChainCorruptionError(
-            f"confirmed segment {segment_name!r} of journal "
-            f"{journal_key!r} does not parse as strict canonical JSON "
-            f"(H76-B-33N): {exc}") from exc
-    if not isinstance(document, Mapping):
-        raise ChainCorruptionError(
-            f"confirmed segment {segment_name!r} of journal "
-            f"{journal_key!r} is not a mapping (H76-B-33N)")
-    return document
-
-
 def _confirmed_boundary_entry(recovery_report, journal_key: str):
     """Граница R5 для журнала (confirmed_boundary ack(K); нулевая форма
     Q2 при K=0). Отсутствие записи — некорректный отчёт (fail-closed)."""
@@ -373,18 +391,304 @@ def _confirmed_boundary_entry(recovery_report, journal_key: str):
     return entry[0], entry[1], entry[2]
 
 
+def _reverify_confirmed_anchor(root_path: str, confirmed_generation: int,
+                               metadata_documents, recovery_report) -> None:
+    """R6-A: повторная проверка ЯКОРЯ подтверждённых данных в момент
+    чтения R6 (источник ожидаемых digest/границ для сегментной
+    перепроверки сам не должен быть подменён между R5 и R6):
+      1) prev-связи metadata 2..K: prev_metadata_sha256 ==
+         canonical_sha256(metadata(G-1)) — закрытое поле схемы v1,
+         сверка канонической функцией H2 (альтернативной нет);
+      2) ack(K): чтение исходных байтов, строгий canonical parse,
+         закрытая схема ACK v1 c тождеством
+         ack_index == flush_generation == K (validate_ack_schema R4-A);
+      3) привязка metadata(K): ack.metadata_content_sha256 ==
+         canonical_sha256(metadata(K)) (тот же bind, что в
+         resolve_confirmed_state R4);
+      4) confirmed_boundary ack(K) против границ RecoveryReport R5
+         (полная тройка per journal) — отчёт R5 соответствует голове
+         подтверждённой цепочки именно ЭТОГО хранилища.
+
+    ACK-цепочка 1..K-1 НЕ обходится и случаи N-01…N-17 НЕ
+    переклассифицируются (N2/N3-структура не дублируется; голова
+    остаётся R5-валидированным якорем). K == 0 — нулевая форма Q2:
+    metadata/ack отсутствуют, проверять нечего. Отказы — закрытая
+    модель: ConfirmedArtifactMissingError (H76-B-32N),
+    ChainCorruptionError (H76-B-33N)."""
+    if confirmed_generation == 0:
+        return
+    for generation in range(2, confirmed_generation + 1):
+        previous_document = metadata_documents[generation - 2]
+        document = metadata_documents[generation - 1]
+        link = document.get("prev_metadata_sha256")
+        actual = canonical_sha256(previous_document)
+        if link != actual:
+            raise ChainCorruptionError(
+                f"metadata prev-link does not resolve at replay time: "
+                f"metadata-{generation:06d}.prev_metadata_sha256 "
+                f"{link!r} != canonical hash of metadata-"
+                f"{generation - 1:06d} {actual!r} (H76-B-33N; storage "
+                "changed between R5 validation and replay — "
+                "fail-closed)")
+    acks_dir = ensure_component_directory(root_path, ACKS_DIRNAME)
+    path = os.path.join(acks_dir, ack_name(confirmed_generation))
+    if not os.path.isfile(path):
+        raise ConfirmedArtifactMissingError(
+            f"confirmed ack head {ack_name(confirmed_generation)} is "
+            f"missing at replay time: {path!r} (H76-B-32N; the "
+            "R5-validated boundary does not resolve at replay read "
+            "time)")
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    try:
+        document = parse_canonical_bytes(raw)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"confirmed ack head {ack_name(confirmed_generation)} does "
+            f"not parse as strict canonical JSON (H76-B-33N): "
+            f"{exc}") from exc
+    try:
+        validate_ack_schema(document,
+                            expected_generation=confirmed_generation)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"confirmed ack head {ack_name(confirmed_generation)} "
+            f"violates the closed ack v1 schema (H76-B-33N): "
+            f"{exc}") from exc
+    actual_metadata_hash = canonical_sha256(metadata_documents[-1])
+    if document.get("metadata_content_sha256") != actual_metadata_hash:
+        raise ChainCorruptionError(
+            f"confirmed metadata-{confirmed_generation:06d}.json does "
+            "not bind to the ack head at replay time: ack "
+            f"metadata_content_sha256 "
+            f"{document.get('metadata_content_sha256')!r} != canonical "
+            f"hash {actual_metadata_hash!r} (H76-B-33N; storage changed "
+            "between R5 validation and replay — fail-closed)")
+    boundaries = document.get("confirmed_boundary")
+    if not isinstance(boundaries, Mapping):
+        raise ChainCorruptionError(
+            f"confirmed ack head {ack_name(confirmed_generation)} "
+            "carries no confirmed_boundary mapping (H76-B-33N)")
+    for journal_key in JOURNAL_KEYS:
+        report_index, report_name, report_digest = \
+            _confirmed_boundary_entry(recovery_report, journal_key)
+        ack_entry = boundaries[journal_key]
+        ack_computed = (ack_entry.get("last_record_index"),
+                        ack_entry.get("last_segment_name"),
+                        ack_entry.get("last_segment_digest"))
+        if ack_computed != (report_index, report_name, report_digest):
+            raise ChainCorruptionError(
+                f"confirmed_boundary of the ack head "
+                f"{ack_name(confirmed_generation)} for journal "
+                f"{journal_key!r} {ack_computed!r} disagrees with the "
+                f"R5-validated boundary "
+                f"{(report_index, report_name, report_digest)!r} "
+                "(H76-B-33N; storage changed between R5 validation and "
+                "replay — fail-closed)")
+
+
+def _reverify_segment(root_path: str, journal_key: str, journal_dir: str,
+                      position: int, generation: int, seg_entry: Mapping,
+                      previous_document) -> Mapping:
+    """R6-A: ПОВТОРНАЯ проверка ОДНОГО сегмента, используемого при
+    восстановлении, относительно подтверждённых данных R5/R4 (чек-лист
+    N4-верификатора R5 — segment_inventory._verify_listed_segment —
+    применён к моменту чтения R6; между R5 и R6 содержимое файла могло
+    измениться, в том числе РАННИЙ сегмент при неизменном последнем).
+    Порядок проверок (fail-closed на каждом шаге; никакого «продолжения
+    с частично проверенного»):
+      1) исходные байты с диска;
+      2) строгий canonical parse (parse_canonical_bytes R4-A);
+      3) закрытая схема сегмента v1 — РОВНО 14 полей
+         (validate_segment_schema R4-A);
+      4) штамп содержимого H2 content_sha256 (verify_document_stamp);
+      5) тождество поколения/journal_id/flush_phase перечню metadata;
+      6) огибающая записей: закрытый 8-полевой конверт
+         (validate_record_envelope R4), record_count/first/last_
+         record_index против фактических записей, смежность
+         record_index В ИСХОДНОМ ПОРЯДКЕ (никакой сортировки),
+         first/last_record_sha256 против verbatim-значений;
+      7) пересчёт segment_digest по композиции digest() ИСТОЧНИКА
+         (compute_segment_digest R4 — альтернативный алгоритм НЕ
+         создаётся, R-04) и сверка с заявленным в сегменте;
+      8) сверка того же digest с ПОДТВЕРЖДЁННОЙ записью metadata
+         соответствующего поколения (источник ожидаемых digest —
+         подтверждённые перечни, проверенные R5; значения, прочитанные
+         из самих сегментов, доверии не подлежат);
+      9) prev_segment_digest (первый — "GENESIS"; далее — digest
+         предыдущего проверенного сегмента) и journal_local_generation
+         (consecutive, Q1);
+      10) границы metadata-перечня и сквозная непрерывность
+          record_index журнала (первый подтверждённый сегмент — с 0;
+          следующий — previous.last_record_index + 1;
+          INDEX_DISCONTINUITY-семантика H76-B-14/22);
+      11) сверка последнего сегмента с подтверждённой границей R5 —
+          в _restore_one_journal ПОСЛЕ всех сегментов, ПОЛНОЙ тройкой
+          (last_record_index, имя, digest).
+    Возвращает проверенный документ (записи — verbatim; никакой
+    нормализации)."""
+    name = seg_entry["segment_name"]
+    path = os.path.join(journal_dir, name)
+    if not os.path.isfile(path):
+        raise ConfirmedArtifactMissingError(
+            f"confirmed segment {name!r} of journal {journal_key!r} is "
+            f"missing at replay time: {path!r} (H76-B-32N; the "
+            "R5-validated boundary does not resolve at replay read "
+            "time)")
+    parsed = parse_segment_name(name)
+    if parsed is None or parsed[0] != generation:
+        raise ChainCorruptionError(
+            f"segment name {name!r} does not belong to the listing "
+            f"generation {generation} of journal {journal_key!r} "
+            "(H76-B-33N)")
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as exc:
+        raise ChainCorruptionError(
+            f"confirmed segment {name!r} of journal {journal_key!r} "
+            f"read failed (H76-B-33N): {exc}") from exc
+    try:
+        document = parse_canonical_bytes(raw)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"confirmed segment {name!r} of journal {journal_key!r} "
+            f"does not parse as strict canonical JSON (H76-B-33N): "
+            f"{exc}") from exc
+    if not isinstance(document, Mapping):
+        raise ChainCorruptionError(
+            f"confirmed segment {name!r} of journal {journal_key!r} is "
+            "not a mapping (H76-B-33N)")
+    try:
+        validate_segment_schema(document, segment_fields=SEGMENT_FIELDS)
+    except ValueError as exc:
+        raise ChainCorruptionError(
+            f"confirmed segment {name!r} of journal {journal_key!r} "
+            "violates the closed segment v1 schema "
+            f"(exactly {len(SEGMENT_FIELDS)} fields) (H76-B-33N): "
+            f"{exc}") from exc
+    try:
+        verify_document_stamp(document)
+    except Exception as exc:
+        raise ChainCorruptionError(
+            f"confirmed segment {name!r} of journal {journal_key!r} "
+            "content_sha256 stamp does not verify (tamper evidence, "
+            f"H2) (H76-B-33N): {exc}") from exc
+    if document["flush_generation"] != generation:
+        raise ChainCorruptionError(
+            f"segment {name!r} flush_generation "
+            f"{document['flush_generation']!r} != listing generation "
+            f"{generation} of journal {journal_key!r} (H76-B-33N)")
+    if document["journal_id"] != JOURNAL_ID_BY_KEY[journal_key]:
+        raise ChainCorruptionError(
+            f"segment {name!r} journal_id {document['journal_id']!r} != "
+            f"{JOURNAL_ID_BY_KEY[journal_key]!r} (H76-B-33N)")
+    if document["flush_phase"] != FLUSH_PHASE_BY_KEY[journal_key]:
+        raise ChainCorruptionError(
+            f"segment {name!r} flush_phase "
+            f"{document['flush_phase']!r} != "
+            f"{FLUSH_PHASE_BY_KEY[journal_key]!r} (H76-B-33N)")
+    records = document["records"]
+    for record in records:
+        try:
+            validate_record_envelope(record)
+        except ValueError as exc:
+            raise ChainCorruptionError(
+                f"segment {name!r} of journal {journal_key!r} records "
+                "must carry the exact 8-field journal envelope "
+                f"(H76-B-33N): {exc}") from exc
+    first_index = records[0]["record_index"]
+    last_index = records[-1]["record_index"]
+    if document["record_count"] != len(records):
+        raise ChainCorruptionError(
+            f"segment {name!r} record_count "
+            f"{document['record_count']!r} != len(records) "
+            f"{len(records)} (H76-B-33N)")
+    if document["first_record_index"] != first_index or \
+            document["last_record_index"] != last_index:
+        raise ChainCorruptionError(
+            f"segment {name!r} first/last_record_index disagree with "
+            f"its records (H76-B-33N)")
+    for record_position, record in enumerate(records):
+        expected_index = first_index + record_position
+        if record["record_index"] != expected_index:
+            raise ChainCorruptionError(
+                f"segment {name!r} records are not adjacent in original "
+                f"order: position {record_position} expected "
+                f"record_index {expected_index}, got "
+                f"{record['record_index']} (no sorting is ever applied "
+                "to mask the error) (INDEX_DISCONTINUITY; "
+                "H76-B-14/22-семантика)")
+    if document["first_record_sha256"] != records[0]["record_sha256"] \
+            or document["last_record_sha256"] != \
+            records[-1]["record_sha256"]:
+        raise ChainCorruptionError(
+            f"segment {name!r} first/last_record_sha256 disagree with "
+            f"the verbatim record values (H76-B-33N)")
+    recomputed = compute_segment_digest(journal_key, records)
+    if recomputed != document["segment_digest"]:
+        raise ChainCorruptionError(
+            f"segment {name!r} segment_digest mismatch: recomputed "
+            f"{recomputed!r}, declared "
+            f"{document['segment_digest']!r} (H76-B-33N)")
+    if recomputed != seg_entry["segment_digest"]:
+        raise ChainCorruptionError(
+            f"segment {name!r} segment_digest mismatch with the "
+            f"confirmed metadata-{generation:06d} listing: recomputed "
+            f"{recomputed!r}, metadata "
+            f"{seg_entry['segment_digest']!r} (H76-B-33N; storage "
+            "changed between R5 validation and replay — fail-closed)")
+    expected_prev = GENESIS if position == 0 \
+        else previous_document["segment_digest"]
+    if document["prev_segment_digest"] != expected_prev:
+        raise ChainCorruptionError(
+            f"segment {name!r} prev_segment_digest mismatch for "
+            f"journal {journal_key!r}: declared "
+            f"{document['prev_segment_digest']!r}, expected "
+            f"{expected_prev!r} (H76-B-33N)")
+    if document["journal_local_generation"] != position + 1:
+        raise ChainCorruptionError(
+            f"segment {name!r} journal_local_generation "
+            f"{document['journal_local_generation']!r} != "
+            f"{position + 1} (the confirmed segment sequence of "
+            f"journal {journal_key!r} must be consecutive; Q1) "
+            "(H76-B-33N)")
+    if seg_entry["first_record_index"] != first_index or \
+            seg_entry["last_record_index"] != last_index:
+        raise ChainCorruptionError(
+            f"metadata-{generation:06d}.journals.{journal_key}"
+            f".segments[0] boundary disagrees with the actual segment "
+            f"{name!r} (H76-B-33N)")
+    if position == 0 and first_index != 0:
+        raise ChainCorruptionError(
+            f"first confirmed segment of journal {journal_key!r} starts "
+            f"at record_index {first_index}; the journal history must "
+            "start at 0 (INDEX_DISCONTINUITY; H76-B-14/22-семантика)")
+    if position > 0 and first_index != \
+            previous_document["last_record_index"] + 1:
+        raise ChainCorruptionError(
+            f"segment {name!r} first_record_index {first_index} != "
+            "previous confirmed segment last_record_index + 1 "
+            f"({previous_document['last_record_index'] + 1}) for "
+            f"journal {journal_key!r} (INDEX_DISCONTINUITY; "
+            "H76-B-14/22-семантика)")
+    return document
+
+
 def _restore_one_journal(recovery_report, root_path: str, journal_key: str,
                          confirmed_generation: int,
                          metadata_documents, journal) \
         -> JournalReplayEvidence:
-    """R6-2/R6-3/R6-4 + R6-5 для ОДНОГО журнала: чтение ПОДТВЕРЖДЁННЫХ
-    сегментов (перечни metadata(1..K) — только до границы; кандидат
-    N-07(v) не читается), restore_records (публичный контракт C-1;
-    исходный порядок конкатенации сохраняется — никакой сортировки),
+    """R6-2/R6-3/R6-4 + R6-5 для ОДНОГО журнала: ПОВТОРНАЯ проверка
+    каждого подтверждённого сегмента (перечни metadata(1..K) — только
+    до границы; кандидат N-07(v) не читается) и ТОЛЬКО затем
+    restore_records (публичный контракт C-1; исходный порядок
+    конкатенации поколений сохраняется — никакой сортировки; restore
+    не вызывается, пока не завершены ВСЕ проверки этого журнала),
     пост-проверки N5 (verify_continuity; счётчик против границы R5;
-    segment-якорь R5; дайджест-сверка journal.digest() против
-    независимого пересчёта). Для EJ — дополнительно полный проход
-    verify_record (Stage 0 §5 п.2)."""
+    segment-якорь R5 полной тройкой; дайджест-сверка journal.digest()
+    против независимого пересчёта). Для EJ — дополнительно полный
+    проход verify_record (Stage 0 §5 п.2)."""
     boundary_index, boundary_name, boundary_digest = \
         _confirmed_boundary_entry(recovery_report, journal_key)
     # --- подтверждённые перечни сегментов журнала (metadata 1..K) ------
@@ -399,26 +703,34 @@ def _restore_one_journal(recovery_report, root_path: str, journal_key: str,
         segments = journals_entry[journal_key].get("segments")
         if segments:
             listings.append((generation, segments[0]))
+    journal_dir = ensure_component_directory(
+        root_path, JOURNALS_DIRNAME, JOURNAL_DIRECTORY_BY_KEY[journal_key])
     raw_records = []
     segment_names = []
-    last_segment = (None, None)
-    for generation, seg_entry in listings:
-        name = seg_entry.get("segment_name")
-        document = _read_segment_document(root_path, journal_key, name)
-        records = document.get("records")
-        if not isinstance(records, list):
-            raise ChainCorruptionError(
-                f"confirmed segment {name!r} of journal "
-                f"{journal_key!r} carries no records list (H76-B-33N)")
-        raw_records.extend(records)
-        segment_names.append(name)
-        last_segment = (name, document.get("segment_digest"))
-    # --- потребление границы R5: сверка с валидированным якорем -------
-    if last_segment != (boundary_name, boundary_digest):
+    previous_document = None
+    last_document = None
+    for position, (generation, seg_entry) in enumerate(listings):
+        # --- R6-A: повторная проверка КАЖДОГО сегмента (включая
+        # --- первый и все промежуточные) до передачи записей ----------
+        document = _reverify_segment(
+            root_path, journal_key, journal_dir, position, generation,
+            seg_entry, previous_document)
+        raw_records.extend(document["records"])
+        segment_names.append(seg_entry["segment_name"])
+        previous_document = document
+        last_document = document
+    # --- потребление границы R5: полная тройка (index, имя, digest) ---
+    computed_boundary = (last_document["last_record_index"],
+                         segment_names[-1],
+                         last_document["segment_digest"]) \
+        if last_document is not None else (-1, None, None)
+    if computed_boundary != (boundary_index, boundary_name,
+                             boundary_digest):
         raise ChainCorruptionError(
             f"journal {journal_key!r}: the last confirmed segment read "
-            f"at replay time {last_segment!r} disagrees with the "
-            f"R5-validated boundary {(boundary_name, boundary_digest)!r} "
+            f"at replay time {computed_boundary!r} disagrees with the "
+            "R5-validated boundary "
+            f"{(boundary_index, boundary_name, boundary_digest)!r} "
             "(H76-B-33N; storage changed between R5 validation and "
             "replay — fail-closed)")
     # --- R6-2/3/4: restore_records (публичный контракт C-1) ------------
@@ -497,13 +809,22 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
       * slot_identities — Mapping rid → SlotIdentity из конфигурации
         запуска владельца (C-2/OD-H76-2; register_slot_identity).
 
-    Порядок строго детерминирован: R6-1 предусловие → R6-2 PJ →
+    Порядок строго детерминирован: R6-1 предусловие (+ R6-A:
+    перепроверка якоря подтверждённых данных — metadata prev-связи,
+    ack(K), bind, границы R5) → R6-2 PJ (+ R6-A: повторная проверка
+    КАЖДОГО сегмента против подтверждённых перечней metadata; restore
+    — только после всех проверок журнала) →
     R6-3 EJ (исходный порядок конкатенации поколений) → R6-4 AJ →
     R6-5 пост-проверки → R6-6 engine_factory(EJ) + config identity +
     engine.recover() → R6-7 slot re-registration + vpm.recover()
     (РОВНО ОДИН вызов; vpm_recover_calls ∈ {0,1} — ED-30/H76-C-10) →
     R6-8 ledger.recover() + verify_chain() == VERIFIED (H76-C-7) →
-    R6-9 ReplayResult.
+    R6-9 ReplayResult. states_executed обновляется В МОМЕНТ
+    фактического завершения соответствующего этапа машины (2.5/2.6/2.7
+    — включая гейты статусов); при отказе этапа состояние не
+    добавляется; уже завершённые этапы сохраняются в отчёте (R6-A
+    Correction B; нормативный порядок и перечень состояний не
+    меняются).
 
     Отказы: любой отказ шага → детерминированный BLOCKED-результат с
     инвентарём (ErrorEntry: класс закрытой модели + код закрытого
@@ -629,11 +950,15 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
         ))
 
     # --- R6-2..R6-5: restore PJ → EJ → AJ + пост-проверки N5 -----------
+    # --- R6-A: якорь подтверждённых данных перепроверяется в момент
+    # --- чтения R6 (metadata prev-связи + ack(K) + bind + границы R5) --
     try:
         metadata_documents = []
         for generation in range(1, confirmed_generation + 1):
             metadata_documents.append(
                 read_confirmed_metadata_document(root_path, generation))
+        _reverify_confirmed_anchor(root_path, confirmed_generation,
+                                   metadata_documents, recovery_report)
     except Exception as exc:
         if not _is_closed_model_failure(exc):
             raise
@@ -666,7 +991,6 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
                 verify_chain_status=verify_chain_status,
                 last_audit=last_audit,
                 run_spec_anchor_check=run_spec_anchor_check)
-    states_executed.append(_STATE_JOURNAL)
 
     try:
         evidences["ej"] = _restore_one_journal(
@@ -805,6 +1129,13 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
             verify_chain_status=verify_chain_status,
             last_audit=last_audit,
             run_spec_anchor_check=run_spec_anchor_check)
+    # --- R6-A (Correction B): состояние 2.5 фиксируется ТОЛЬКО теперь —
+    # --- после фактического завершения ВСЕЙ операции этапа (restore
+    # --- PJ/EJ/AJ + пост-проверки + композиция движка + якорь
+    # --- конфигурации + engine.recover() + гейт статуса; машина §2.5
+    # --- «Успешный переход»); при отказе любого шага этапа состояние
+    # --- НЕ добавляется, уже добавленные состояния сохраняются
+    states_executed.append(_STATE_JOURNAL)
 
     # --- R6-7: машина 2.6 — slot re-registration + vpm.recover() -------
     try:
@@ -864,6 +1195,10 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
             verify_chain_status=verify_chain_status,
             last_audit=last_audit,
             run_spec_anchor_check=run_spec_anchor_check)
+    # --- R6-A (Correction B): состояние 2.6 фиксируется ТОЛЬКО после
+    # --- успешного завершения операции этапа (slot re-registration +
+    # --- vpm.recover() + гейт статуса; машина §2.6 «Успешный переход»)
+    states_executed.append(_STATE_POSITION)
 
     # --- R6-8: машина 2.7 — якоря + ledger.recover() + verify_chain ----
     if ledger.config_sha256 != audit_config_sha256:
@@ -926,7 +1261,27 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
             verify_chain_status=verify_chain_status,
             last_audit=last_audit,
             run_spec_anchor_check=run_spec_anchor_check)
-    verification = ledger.verify_chain()
+    # --- R6-A (Correction B): отказ verify_chain() — ТА ЖЕ закрытая
+    # --- модель, что и у остальных ветвей (прецедент ledger.recover()
+    # --- выше): классифицируется в BLOCKED-инварь С сохранением уже
+    # --- выполненных этапов/статусов; иные исключения (дефект
+    # --- программирования) передаются как есть. Раньше это
+    # --- пространство не имело обработки — отчёт терялся целиком.
+    try:
+        verification = ledger.verify_chain()
+    except Exception as exc:
+        if not _is_closed_model_failure(exc):
+            raise
+        _fail(exc, _STATE_AUDIT)
+        return _blocked_result(
+            recovery_report, errors, warnings, journals=dict(evidences),
+            states_executed=states_executed, engine_status=engine_status,
+            vpm_status=vpm_status, ledger_status=ledger_status,
+            vpm_recover_calls=vpm_recover_calls,
+            slot_registrations=slot_registrations,
+            verify_chain_status=verify_chain_status,
+            last_audit=last_audit,
+            run_spec_anchor_check=run_spec_anchor_check)
     verify_chain_status = verification.status
     if verify_chain_status != "VERIFIED":
         errors.append(ErrorEntry(
@@ -989,10 +1344,14 @@ def run_replay(recovery_report, *, vpm, ledger, execution_journal,
         run_spec_anchor_check = "VERIFIED_BY_CHAIN_RECORDS"
     else:
         run_spec_anchor_check = "NOT_APPLICABLE_EMPTY_JOURNAL"
+    # --- R6-A (Correction B): состояние 2.7 фиксируется ТОЛЬКО после
+    # --- успешного завершения операции этапа (якорь конфигурации
+    # --- аудита + ledger.recover() + гейт статуса +
+    # --- verify_chain == VERIFIED + run_spec-якорь по chain-записям;
+    # --- машина §2.7 «Успешный переход»)
+    states_executed.append(_STATE_AUDIT)
 
     # --- R6-9: результат N5 (validated; НЕ терминальная приёмка) -------
-    states_executed.append(_STATE_POSITION)
-    states_executed.append(_STATE_AUDIT)
     candidate = recovery_report.partial_ack_candidate
     warnings = []
     if candidate is not None:
