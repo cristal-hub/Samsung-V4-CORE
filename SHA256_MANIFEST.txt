@@ -1,50 +1,37 @@
-# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (GATE-9 POST)
-# Дата: 2026-12-07. База GATE-9 POST: f7c85fb6402a61a37257c12c0e3a0b68ad70884d (main; = d9d692ad + применение CORRECTION F владельцем).
+# SAMSUNG V4 — STAGE H7.5 — SHA256 MANIFEST (CORRECTION A)
+# Дата: 2026-12-06. База CORRECTION A: 768b0aed45198f02bffd075d6302a53ae0970313 (main; = baadaa3 + применение поставки IMPLEMENTATION V1 владельцем).
 # Формат: SHA-256  <путь относительно корня репозитория>.
-# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A/C/D/E/F и GATE-9 POST — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
-# GATE-9 POST — финальное интеграционное закрытие: сквозной ENTRY->EXIT (fixture-стратегия, санкционирована ТЗ §3: реальный подкласс DecisionEngine с сохранением P-17 identity; всё downstream реально), TOBL-PI-1 (полная 8-категорийная эквивалентность batch_post_pass <-> interleaved; единственное исключение — processing_timestamp V-9=B), TOBL-PI-2 (causal order fill_created->fill_applied->transition->advance по реальным EJ+PJ+wm_trace в обоих режимах; ED-8-отмена окна без ретроактивного исполнения; отказ apply -> fail-closed halt), TOBL-PI-3 (RESET x2 режима + composition-bound RecoverySession: E2 — РОВНО ОДИН vpm.recover + K2a + продолжение run(); E4-only — РОВНО НОЛЬ recover, Outcome 3; ED-31(B) вторая сессия запрещена), TOBL-PI-4 (полная sha256-цепочка decision->order->fill->price->transition для КАЖДОГО филла; exactly-once; both modes), детерминизм/негативы (§8 ТЗ). +2 записи (test_gate9_post.py, GATE_9_POST_ACCEPTANCE_REPORT.md); 42 записи. Отчёт: 01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/GATE_9_POST_ACCEPTANCE_REPORT.md.
-# CORRECTION B (база a4a219d): (1) диагностика assert'а watermark в PI-4 — order.get -> order_payload.get (NameError при провале больше не маскирует причину); (2) _apply_advance_order_defect — строгий per-event порядок связанных пар по фактическому контракту wm_trace (<=1 apply + <=1 advance на событие, exactly-once); частичные нарушения (min/max-дыра) обнаруживаются; +1 regression-тест частичного нарушения (312 итого); always-pass паттерны — 0; AST-аудит имён диагностик — 0 undefined.
-# CORRECTION A (база 692ae15): устранены два всегда-PASS assertion (PI-2 placeholder; PI-4 'or True'); PI-2 — реальные проверки конкретных fill_sha256 по record_index EJ + порядок apply->advance по единому пространству wm_trace (порядок МЕЖДУ журналами EJ<->PJ — NOT COVERED: нет общего witness, намеренно не утверждается); PI-4 — тест-онли верификатор _fill_chain_defect на реальных журналах (число/уникальность fill_created, ровно одно подтверждение, ровно один PJ-переход, сироты/дубликаты, ENTRY/EXIT отдельно и вместе); +7 мутационных негативов TestGate9ChainDefectDetection + позитивный контроль (доказательство живости проверок); восстановлен утраченный заголовок класса TestGate9PI4CrossJournalChain (структурная правка, покрытие не уменьшено).
+# Манифест покрывает ПОЛНУЮ поверхность поставки H7.5 (файлы V1 без изменений сохраняют хэши V1; изменённые/новые файлы CORRECTION A — текущие хэши). Сам SHA256_MANIFEST.txt в манифест не входит (самореферентность невозможна).
 # Пересчёт: sha256sum -c SHA256_MANIFEST.txt (из корня репозитория после распаковки ZIP в корень).
-f215d476e09be780db88d2a051612b2caad53ee657176c5e2aa30f6538f40ae4  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
-07eafb257a3ffd488f919f7224b4b67e85aae2899c5b7dd71ae8a9949894501e  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/GATE_9_POST_ACCEPTANCE_REPORT.md
-a015f9bf8a0c2abf2ca467d9c7cddd759272be35b053e9f5b6e163e3e3934c93  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
+ee53d632b79c6d66c08978d9e47363df074ab63a36ed659cb36cfb6f505f1e1a  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/COMPLIANCE_MATRIX.md
+9070312d2057aa435c40e359335eafbaae0211022e935bbf4509309962017bc8  01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_STAGE_H7_5/IMPLEMENTATION/PUBLIC_API_REFERENCE.md
 4d3511ac22daccb7fa5492aabdc6e1a5b179ca6ffd430dc07d0896a4e6fd5fd8  CORRECTION_AUDIT_REPORT.md
-1d19460a3e3c42c8294f62cfc476ba02437ef0aa8339cf938dceb9422e1c4ea0  CORRECTION_C_AUDIT_REPORT.md
-b61433602ee90d87f6937a26ce5833d85d9ae37e482d54da4dd5497ab8a8cc22  CORRECTION_D_AUDIT_REPORT.md
-632b1139c206eebf64192aabfc09516c6f690efa0d8f5b0b00308aa8469cbee2  CORRECTION_E_AUDIT_REPORT.md
-54a38ae72018d86f03776c605275e667ecd20c19cf3cc594a72c9cbb7ebf8379  CORRECTION_F_AUDIT_REPORT.md
-cfd269236534dcd4fa400e5b35ab2f85488679b258fb647513c667ea80a5bfcf  IMPLEMENTATION_CHANGELOG.md
-e4333f59f8facde40cc9c96fa5088178694a31b91d17ae911702b48526a9ee8e  IMPLEMENTATION_REPORT.md
+0878c57fe30dbb19a612ef2abe183567c0bf5ec782796c38589dcfd0f198ebcd  IMPLEMENTATION_CHANGELOG.md
+b4f9300fdeec0437cd1072958c160b5c867eafe0da69ecc65ce9503bb5d06ee3  IMPLEMENTATION_REPORT.md
 69d44ef5dd96fae40789a33d525f83bc29a825c25458891129865dda6b8eca6f  virtual_execution/__init__.py
-d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38  virtual_execution/composition.py
+294b2195141e0213aca9faa10868befe68ca7cf7edac4919b6f8d1465635e84d  virtual_execution/composition.py
 740fadfcd25844d1212285e658bf5a699aadc23ae800f1ca5fe86f89e0bce4bb  virtual_execution/dictionaries.py
-95fd19e28246795446fe6feb0ab43bfb86a0f494308dbe6725f29f756e124949  virtual_execution/engine.py
+66a15b314daa1afa021a70b074efcd29f3ef0edba54d7dc6ebc750a209cb510f  virtual_execution/engine.py
 19bfd9f20bae7c264936f1dd9ce0437ae16ef8b53459a80a98050b6148f7f285  virtual_execution/errors.py
 30a30712460a53378f0c7ba8c00b36a6a569fe33254fc95c9a6bfd1268562fb5  virtual_execution/identity.py
 bda06360c22cf9bfc64201fa245849de0c2aba0725a381fee3009660a6d2e6e9  virtual_execution/journal.py
 0475873dcc74d189b738f72fc04fdf10e799fd6154ef712c9ff5b3b64e9cb2c1  virtual_execution/lifecycle.py
 063ddd9b2ab3ce57babefb22a58408f6311c32c25adfcf01685db830148b9738  virtual_execution/models.py
 5f43ebadbb41d8e4ba4fd3e054d3695d85a09a3aaabf8310fc5a1ccc747ce5d1  virtual_execution/pricing.py
+e053333c97aeb7a6832c1f17dc79dfbec232ca21815d4034746678c81951c762  virtual_execution/validation.py
 1facd552f5fe59a437d09b942817b9ce95dc8224f74a9cc1cb19c835b6e5ff0e  virtual_execution/tests/conftest.py
 cf979a6880e7763fa889f877f86886168dcb690c3c11474d9934ef873fcadad2  virtual_execution/tests/stack.py
 74bb917b0e171340f54814e64ecf821dcfaef9158344da48715a593ffbebb28e  virtual_execution/tests/test_bar_evidence.py
 827fb373ea1e07f3ed461a62230ff5586f9440845e46a3a586f27a0d28de8d04  virtual_execution/tests/test_correction_b_contract.py
-0575e1c1cc198607c2068bf14df03c1fb0ae2c7a0007c96a6cc3a07fa550e1f4  virtual_execution/tests/test_correction_c.py
-2f2b04af03db5ca213a705c699d40d03adc8d8d17954066cdc516ba100e19c64  virtual_execution/tests/test_correction_d.py
-be8f8841b4219ef63c763f22fec05f95dfba77276ad717316194e9086e567578  virtual_execution/tests/test_correction_e.py
-2ab06cf996cd3aeb927b628763a0b8c942646d5f16c77ac944eb32a1ebcc90a9  virtual_execution/tests/test_correction_f.py
-1129a4a3f68d094da08bc16921619b819846c688b5e2acc6a996d10f46dfedce  virtual_execution/tests/test_engine_integration.py
-0f61e79b40861d85153b0fb8c266508c5db808a4c7980451e7780c1def80a9ab  virtual_execution/tests/test_execution_config.py
+9ececc854ae5707c1fcc1102d72451a07813706d88dce8b71167a70a6513a555  virtual_execution/tests/test_engine_integration.py
+05e013872df7b1ef81067107a51f787e5036bab8319f713fa075a2bc66690c9f  virtual_execution/tests/test_execution_config.py
 7e342998e912ad550acd8a0cb671613ddc20aa89a8edc9cbc5836d46f6996e05  virtual_execution/tests/test_execution_journal.py
 af85918e01334e671af67df273c7f14bdaa67d7960b0864b8c5307f7ce152c40  virtual_execution/tests/test_execution_price.py
 69511d478aba4fcb0450a6867ff8772cac05f13d321622a00016ce17d83c21da  virtual_execution/tests/test_execution_window.py
 4647d02e6e2134d6a9c572b77cb959beb2f2e4598aa147a463a6309a01ee7e84  virtual_execution/tests/test_fail_closed.py
 b4a43c7eb2eaf9a740da3f189b56888421eb602a124110495d633e717c748040  virtual_execution/tests/test_fill_handoff.py
 06f509eb0b7317f31152d9d1f28594678cf6067005fdebd9869cef17ac292934  virtual_execution/tests/test_foundation.py
-aeaaf980e16f18934ebc3b29b108cf513e4f67be6ddb4abddea9757436ffc2d6  virtual_execution/tests/test_gate9_post.py
-658645057d7b1f444539ec9f6a9ffad115a84ef9567385c318fcb2952353aa7c  virtual_execution/tests/test_order_lifecycle.py
-a0c8d534c7c788302729d8b9c99f75e4375af6f4395727bbf620bc5bdae03f4f  virtual_execution/tests/test_position_view_fail_closed.py
+d868b48948ee5f8520ad22f6f63a685b95b460c2b532ff94275828a974451b43  virtual_execution/tests/test_order_lifecycle.py
+46a0e622888bc2f81184ba8362b93978eb84df68a74c34825cf3cb4fdce8e636  virtual_execution/tests/test_position_view_fail_closed.py
 5c62f8a5414a3067aff3839e703041dda999f4cd2720d8b328cf8332196345f1  virtual_execution/tests/test_recovery.py
 8221d285f7545025a5099b03ddcf8b7fda042f0cca3a2211256c3975892a8ffd  virtual_execution/tests/test_reset_protocol.py
-e053333c97aeb7a6832c1f17dc79dfbec232ca21815d4034746678c81951c762  virtual_execution/validation.py
