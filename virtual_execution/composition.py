@@ -60,9 +60,10 @@ from decision_stream import ResetNotice
 from risk_gate import RiskVerdict
 from signal_interpretation import SignalRecord
 from virtual_position import (
-    PositionTransition,
-    PositionView,
-)
+    PositionInputError,      # CORRECTION C (ТЗ §3.1): типизированный
+    PositionTransition,      # перехват структурного отказа производства
+    PositionView,            # view (публичный экспорт virtual_position;
+)                            # read-only импорт ТИПА ошибки — VPM не меняется)
 
 from . import dictionaries as D
 from .engine import (
@@ -100,19 +101,25 @@ class VpmPositionStateSource:
     РОВНО публичных API VirtualPositionManager. Класс VirtualPositionManager
     НЕ импортируется (ED-19): менеджер внедряется duck-typed зависимостью.
 
-    Отображение отказов (§4.7.7; CORRECTION A — ЕДИНООБРАЗНО для ВСЕХ
-    публичных чтений источника; ни одно чтение не может дать
-    fail-open результат — исключение VPM НИКОГДА не превращается в
-    «нет позиции»/«0»/валидный ответ):
+    Отображение отказов (§4.7.7; CORRECTION C §3.1 — НОРМАТИВНАЯ таблица
+    классификации; ЕДИНООБРАЗНО для ВСЕХ публичных чтений источника;
+    ни одно чтение не может дать fail-open результат — исключение VPM
+    НИКОГДА не превращается в «нет позиции»/«0»/валидный ответ):
       * position_view(rid) == None → POSITION_VIEW_UNAVAILABLE (unknown
         rid [ФАКТ manager.py:1731-1732]);
-      * исключение position_view/portfolio_freshness (v1: >1 открытых
-        слотов — cut [ФАКТ manager.py:1749-1753]; иные структурные
-        отказы) → POSITION_VIEW_AMBIGUOUS (единый fail-closed код «view
-        не может быть произведён однозначно»; инцидент владельцу);
+      * PositionInputError (структурный отказ производства view: >1
+        открытых слотов [ФАКТ manager.py:1747-1753]) →
+        POSITION_VIEW_AMBIGUOUS («view не может быть произведён
+        однозначно»; произвольный слот НЕ выбирается — ED-28/U-9
+        DEFERRED; инцидент владельцу);
+      * НЕОЖИДАННОЕ исключение источника (RuntimeError и пр.) →
+        POSITION_VIEW_UNAVAILABLE («источник недоступен/исключение»;
+        §4.7.7 строка 5; CORRECTION C: НЕ смешивается с
+        неоднозначностью слота);
+      * невалидный тип/структура результата (не PositionView/
+        PortfolioView, чужой rid) → POSITION_VIEW_INVALID;
       * исключение прочих публичных чтений (is_applied/transition_for/
-        watermark-геттеры/anchor-геттеры) → POSITION_VIEW_UNAVAILABLE
-        («источник недоступен/исключение»; §4.7.7 строка 5).
+        watermark-геттеры/anchor-геттеры) → POSITION_VIEW_UNAVAILABLE.
     Все отказы — типизированный PositionStateSourceUnavailable с
     закрытой причиной POSITION_VIEW_*; исходное исключение сохраняется
     как __cause__ (диагностируемость; никакой потери причины)."""
@@ -138,13 +145,22 @@ class VpmPositionStateSource:
             return self._read_position_view(rid)
         except PositionStateSourceUnavailable:
             raise
-        except Exception as error:
-            # v1 cut: >1 открытых слотов [ФАКТ manager.py:1749-1753] и
-            # иные структурные отказы view → единый fail-closed код
-            # «view не может быть произведён однозначно» (§4.7.7);
+        except PositionInputError as error:
+            # CORRECTION C (§3.1 строка 4): структурный отказ
+            # производства view (PositionInputError: >1 открытых слотов
+            # [ФАКТ manager.py:1747-1751]) → POSITION_VIEW_AMBIGUOUS;
             # произвольный слот НЕ выбирается (ED-28/U-9 DEFERRED)
             raise self._typed_failure(
                 "POSITION_VIEW_AMBIGUOUS", "position_view", rid,
+                error)
+        except Exception as error:
+            # CORRECTION C (§3.1 строка 3): НЕОЖИДАННОЕ исключение
+            # источника → POSITION_VIEW_UNAVAILABLE («источник
+            # недоступен»; §4.7.7 строка 5). Неожиданное исключение НЕ
+            # классифицируется как неоднозначность слота (CORRECTION C:
+            # в Correction A единый маппинг был излишне широк).
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "position_view", rid,
                 error)
 
     def _read_position_view(self, rid: str) -> Optional[PositionView]:
@@ -155,19 +171,35 @@ class VpmPositionStateSource:
     def portfolio_freshness(self, rid: str) -> Mapping:
         try:
             view = self._vpm.portfolio_view(rid)
-            return view.freshness
         except PositionStateSourceUnavailable:
             raise
-        except Exception as error:
-            # структурный отказ portfolio_view (>1 открытых слотов —
-            # cut [ФАКТ manager.py:1769-1772]; иные структурные отказы)
-            # → единый fail-closed код неоднозначности (§4.7.7);
-            # unknown-rid отказ недостижим в санкционированных
-            # последовательностях: и движок, и glue-счётчик вызывают
-            # position_view(rid) ПЕРВЫМ (None → UNAVAILABLE раньше)
+        except PositionInputError as error:
+            # CORRECTION C (§3.1): структурный отказ portfolio_view
+            # (>1 открытых слотов [ФАКТ manager.py:1769-1772]) →
+            # POSITION_VIEW_AMBIGUOUS
             raise self._typed_failure(
                 "POSITION_VIEW_AMBIGUOUS", "portfolio_freshness", rid,
                 error)
+        except Exception as error:
+            # CORRECTION C (§3.1): неожиданное исключение источника →
+            # POSITION_VIEW_UNAVAILABLE. unknown-rid отказ недостижим в
+            # санкционированных последовательностях: и движок, и glue
+            # вызывают position_view(rid) ПЕРВЫМ (None → UNAVAILABLE
+            # раньше)
+            raise self._typed_failure(
+                "POSITION_VIEW_UNAVAILABLE", "portfolio_freshness", rid,
+                error)
+        # CORRECTION C (ТЗ §2.2 п.1): привязка снимка к rid — публичное
+        # поле PortfolioView.runtime_instance_id [ФАКТ model.py:667-700];
+        # envelope чужого экземпляра — структурно невалидный ответ
+        if getattr(view, "runtime_instance_id", None) != rid:
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"portfolio_view({rid!r}).runtime_instance_id "
+                f"{getattr(view, 'runtime_instance_id', None)!r} != "
+                "запрошенный rid — envelope чужого экземпляра "
+                "(CORRECTION C §2.2 п.1)")
+        return view.freshness
 
     def is_applied(self, rid: str, decision_sha256: str) -> bool:
         try:
@@ -308,12 +340,13 @@ class ExecutionCompositionRoot:
         self._recovery_session_open = False
         self._delivery_stopped = False
         self._reactivation_pending: list = []
-        # CORRECTION A: подряд идущие отказы чтения Position View per rid
-        # (сбрасываются УСПЕШНЫМ чтением; ≥2 подряд = «систематический
-        # отказ» §4.7.7 → fail-closed halt); состояние координатора —
-        # НЕ скрытое межпрогонное состояние исполнения (read-only
-        # диагностика; исполнение ордеров от него не зависит)
-        self._view_read_failures: dict = {}
+        # CORRECTION C §4: счётчик последовательных отказов Position View
+        # ведёт ЕДИНСТВЕННО ExecutionEngine (note_position_view_success/
+        # note_position_view_failure — per-rid изоляция, сброс успешным
+        # чтением, порог 2 → EXECUTION_BLOCKED). Composition root
+        # вызывает РОВНО публичные note-методы движка (никакого
+        # дублирующего счётчика glue; состояние не скрывается от
+        # инспекции: snapshot() движка и журнал отражают карантин).
         self._counters: dict = {}
         self._report: dict = {}
 
@@ -644,9 +677,49 @@ class ExecutionCompositionRoot:
         glue; шаг 5 verify; шаг 6 fail-closed. Отмена PENDING-ордеров —
         причиной RESET (НЕ EXECUTION_WINDOW_EXPIRED); fill-исходы —
         ТОЛЬКО через протокол трёх исходов с СОВМЕСТНЫМ доказательством
-        (собранным glue из публичных API)."""
+        (собранным glue из публичных API).
+
+        CORRECTION E (ТЗ §5): RESET для УЖЕ карантинного rid
+        (INV-20 EXECUTION_BLOCKED, локальный карантин Correction D) —
+        ЯВНЫЙ audit-only SKIP ВСЕГО протокола РОВНО здесь, ДО шага 1
+        (никакого частичного RESET): ни отмен ордеров, ни reset_cancelled
+        записи, ни apply_reset интерпретатора/gate, ни vpm.on_reset, ни
+        verify — состояние карантинного экземпляра НЕ изменяется,
+        карантин НЕ снимается (никакого reactivation), запись с причиной
+        EXECUTION_BLOCKED_QUARANTINE appended в отчёт и event-record.
+        Обоснование: (а) E-C — RESET карантинного rid не снимает
+        карантин, не ломает batch исключением, не вызывает глобальный
+        halt из-за факта локального карантина; (б) прежний код исполнял
+        полный протокол и halt'ил на post-on_reset проверке
+        Outcome-3-карантина — глобальная остановка РОВНО из-за факта
+        локального карантина (запрещено E-C); (в) skip ВСЕГО протокола
+        исключает молчаливый частичный RESET и автоснятие карантина.
+        Для НЕ-карантинных rid протокол исполняется полностью; глобальный
+        halt сохранён для НАСТОЯЩИХ глобальных нарушений (Outcome 3 при
+        resolve_incomplete_fill; consistency mismatch — R §5.3/шаг 6)."""
         engine = self._engine
         rid = notice.runtime_instance_id
+        if rid in engine.blocked_runtime_instances():
+            # CORRECTION E (ТЗ §5): карантинный rid — RESET не
+            # исполняется (audit-only; никакой мутации состояния;
+            # карантин сохраняется; снятие — только владелец)
+            skip = {
+                "runtime_instance_id": rid,
+                "event_id": notice.event_id,
+                "trigger": notice.trigger,
+                "stream_epoch_after": notice.stream_epoch_after,
+                "state_version_after": notice.state_version_after,
+                "reason": "EXECUTION_BLOCKED_QUARANTINE",
+                "note": "CORRECTION E: RESET-протокол не исполняется "
+                        "для rid в INV-20 EXECUTION_BLOCKED-карантине "
+                        "(локальный карантин Correction D): карантин "
+                        "сохранён, никакого частичного RESET, никакого "
+                        "автоматического восстановления исполнения; "
+                        "снятие карантина — только владелец",
+            }
+            self._report.setdefault("reset_skips", []).append(skip)
+            record["reset_skipped"] = dict(skip)
+            return
         evidence: dict = {}
         for fill in engine.incomplete_fills():
             if fill.runtime_instance_id != rid:
@@ -657,7 +730,12 @@ class ExecutionCompositionRoot:
         engine.on_reset(notice, fill_evidence=evidence or None)
         if rid in engine.blocked_runtime_instances():
             # Outcome 3 в составе RESET — владелец (R §5.3; RESET
-            # останавливается до вмешательства)
+            # останавливается до вмешательства). CORRECTION E: сюда
+            # попадают ТОЛЬКО rid, НЕ находившиеся в карантине ДО
+            # RESET-протокола (карантинные отсечены ранним skip) —
+            # это НАСТОЯЩЕЕ глобальное нарушение целостности
+            # (Outcome 3 при resolve_incomplete_fill), НЕ факт
+            # локального карантина Correction D.
             self._halt("RESET: Outcome 3 (EXECUTION_BLOCKED) при "
                        "разрешении незавершённых филлов — владелец")
             return
@@ -749,7 +827,9 @@ class ExecutionCompositionRoot:
         except PositionStateSourceUnavailable as unavailable:
             self._position_view_failure(signal, unavailable, record)
             return
-        self._view_read_failures[rid] = 0   # успешное чтение сбрасывает
+        # CORRECTION C §4: успешное чтение Position View сбрасывает
+        # счётчик последовательных отказов (движок, per-rid)
+        self._engine.note_position_view_success(rid)
         context = self._risk_context_factory({
             "risk_context_version": "risk_context_v1",
             "context_id": f"ctx_{signal.signal_sha256[:12]}",
@@ -854,48 +934,106 @@ class ExecutionCompositionRoot:
         freshness = self._position_source.portfolio_freshness(rid)
         confirmed = freshness.get("confirmed_watermark")
         if confirmed == "OPEN":
-            pass   # допустимая форма freshness [ФАКТ views.py:91-102]
-        elif isinstance(confirmed, (list, tuple)) and len(confirmed) == 2:
-            if int(confirmed[0]) != int(signal.stream_epoch):
-                raise PositionStateSourceUnavailable(
-                    "POSITION_VIEW_STALE",
-                    f"confirmed_watermark эпоха {confirmed[0]} != "
-                    f"сигнальная эпоха {signal.stream_epoch}")
-        else:
+            # CORRECTION C (ТЗ §2.5): confirmed_watermark == "OPEN" НЕ
+            # считается валидным для операции, требующей подтверждённой
+            # версии сигнала S (риск-фаза привязана к S — PD-16/F-1
+            # строгий): отсутствие подтверждения → fail-closed (§4.7.5
+            # п.3/п.4(i); CORRECTION C §2.7 тест 7)
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_STALE",
+                f'confirmed_watermark == "OPEN" при операции, требующей '
+                f"подтверждённой версии сигнала S "
+                f"({signal.stream_epoch}, {signal.state_version_after}) — "
+                "fail-closed (CORRECTION C §2.5)")
+        if not (isinstance(confirmed, (list, tuple)) and
+                len(confirmed) == 2):
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_INVALID",
                 f"freshness.confirmed_watermark {confirmed!r} вне "
                 "контрактной формы (\"OPEN\" | [epoch, version])")
+        # CORRECTION E (ТЗ §3): компоненты confirmed — РОВНО НАСТОЯЩИЕ
+        # int (bool НЕ является int; числовые строки не принимаются);
+        # никакой int()-нормализации, скрывающей исходный тип
+        confirmed_pair = _strict_wm_pair(
+            confirmed, "freshness.confirmed_watermark")
+        # CORRECTION C (ТЗ §2.3): ТОЧНОЕ равенство утверждённого
+        # watermark сигналу S — эпоха И версия (равенство НЕ заменяется
+        # сравнением <=; более новая версия НЕ принимается за
+        # эквивалентную старой; более старая отклоняется)
+        if confirmed_pair != \
+                (signal.stream_epoch, signal.state_version_after):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_STALE",
+                f"confirmed_watermark {confirmed_pair!r} "
+                f"!= сигнальный якорь S "
+                f"({signal.stream_epoch}, {signal.state_version_after}) — "
+                "точное равенство версии и эпохи (CORRECTION C §2.3)")
         view_epoch = view.stream_epoch
+        # CORRECTION E (ТЗ §3): view.stream_epoch — РОВНО НАСТОЯЩИЙ int
+        # (bool/строка/None → INVALID); CORRECTION C (ТЗ §2.7 тест 9):
+        # None при обязательной привязке — INVALID
+        _strict_epoch_value(view_epoch, "view.stream_epoch", required=True)
         epoch_floor = self._position_source.epoch_floor(rid)
-        if view_epoch is not None and epoch_floor is not None \
-                and int(view_epoch) != int(epoch_floor):
+        # CORRECTION D (ТЗ §4) + CORRECTION E: epoch_floor=None НЕ является
+        # допустимым пропуском проверки — отсутствующее обязательное поле
+        # привязки к сигнальной эпохе → INVALID (строгая форма —
+        # НАСТОЯЩИЙ int, не bool); СТРОГОЕ равенство
+        # view.stream_epoch == epoch_floor == сигнальная эпоха
+        _strict_epoch_value(epoch_floor, f"epoch_floor({rid!r})",
+                            required=True)
+        if view_epoch != epoch_floor:
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"view.stream_epoch {view_epoch} != epoch_floor "
                 f"{epoch_floor}")
-        if epoch_floor is not None and \
-                int(epoch_floor) != int(signal.stream_epoch):
+        if epoch_floor != signal.stream_epoch:
             raise PositionStateSourceUnavailable(
                 "POSITION_VIEW_STALE",
                 f"epoch_floor {epoch_floor} != сигнальная эпоха "
                 f"{signal.stream_epoch} (снимок другой эпохи)")
+        # CORRECTION E (ТЗ §3): RESET-якоря и applied_watermark
+        # проверяются в риск-фазе по контрактной форме ДО Risk Gate —
+        # снимок НЕ валиден только потому, что эпоха совпала;
+        # reset_seen — обязательный НАСТОЯЩИЙ bool; reset_version_anchor
+        # — None | НАСТОЯЩИЙ int; applied_watermark — None | [int, int]
+        applied = _strict_wm_pair(
+            self._position_source.applied_watermark(rid),
+            "applied_watermark")
+        _strict_reset_anchor(
+            self._position_source.reset_version_anchor(rid),
+            "reset_version_anchor")
+        _strict_reset_seen(freshness.get("reset_seen"))
         return confirmed_count
 
     def _position_view_failure(self, signal: SignalRecord,
                                unavailable: PositionStateSourceUnavailable,
                                record: Mapping) -> None:
-        """CORRECTION A: отказ чтения Position View на risk-фазе — РОВНО
-        §4.7.7: ордер НЕ создаётся; Risk Gate НЕ вызывается (никакого
-        фиктивного нуля); диагностическая audit-only запись
+        """CORRECTION A/C/D: отказ чтения Position View на risk-фазе —
+        РОВНО §4.7.7: ордер НЕ создаётся; Risk Gate НЕ вызывается
+        (никакого фиктивного нуля); диагностическая audit-only запись
         order_not_created(POSITION_VIEW_*) appended движком (ЕДИНСТВЕННЫЙ
         писатель журнала — публичный метод
-        ExecutionEngine.record_risk_phase_view_failure); исход наблюдаем
-        в детальном отчёте. Второй подряд отказ того же rid (без
-        успешного чтения между ними) = «систематический отказ» →
-        fail-closed halt доставки до владельческого разбора
-        (EXECUTION_BLOCKED-семантика §4.7.7; ED-26)."""
+        ExecutionEngine.record_risk_phase_view_failure).
+
+        CORRECTION D (ТЗ §3): систематический отказ (второй подряд отказ
+        ТОГО ЖЕ rid без успешного чтения между ними, порог ведёт движок)
+        = ЛОКАЛЬНЫЙ карантин экземпляра (INV-20 blocked_rids движка;
+        execution_blocked запись), НЕ глобальный halt композиции:
+        доставка продолжается, независимые rid обслуживаются в текущем
+        и последующих батчах. События карантинного rid не создают новых
+        решений исполнения/ордеров/филлов (window_skips /
+        order_creation_blocked в составе протокола события). Глобальный
+        _halt сохранён РОВНО для нарушений целостности композиции
+        (EVALUATION_ERROR fill-фазы, RESET Outcome 3, consistency
+        mismatch, отказ vpm.apply — ED-26). Никакого автоматического
+        снятия карантина; никаких retry/таймеров."""
         rid = signal.runtime_instance_id
+        # CORRECTION C §4: счётчик последовательных отказов и решение о
+        # «систематическом отказе» (порог 2) ведёт ЕДИНСТВЕННО движок —
+        # record_risk_phase_view_failure инкрементирует per-rid счётчик и
+        # при достижении порога ставит экземпляр в EXECUTION_BLOCKED-
+        # карантин (execution_blocked запись; INV-20). Диагностическая
+        # order_not_created запись appended движком ДО блокировки.
         self._engine.record_risk_phase_view_failure(
             signal, unavailable.reason, unavailable.detail)
         self._counters["orders_not_created"] += 1
@@ -910,15 +1048,28 @@ class ExecutionCompositionRoot:
             "event_id": signal.event_id,
             "reason": unavailable.reason,
         })
-        consecutive = self._view_read_failures.get(rid, 0) + 1
-        self._view_read_failures[rid] = consecutive
-        if consecutive >= 2:
-            self._halt(
-                "систематический отказ чтения Position View ("
-                f"{unavailable.reason}) для rid {rid!r}: "
-                "позиционные данные недоступны повторно без "
-                "успешного чтения между отказами — EXECUTION_BLOCKED-"
-                "семантика §4.7.7; владелец")
+        if rid in self._engine.blocked_runtime_instances():
+            # CORRECTION D (ТЗ §3): второй последовательный отказ ТОГО ЖЕ
+            # rid = систематический отказ → ЛОКАЛЬНЫЙ карантин rid
+            # (INV-20 blocked_rids движка). ГЛОБАЛЬНЫЙ halt НЕ
+            # выполняется: независимые rid продолжают обработку в
+            # текущем и последующих батчах; событие, вызвавшее карантин,
+            # завершает протокол штатно (risk-фаза — audit-only исход);
+            # последующие события карантинного rid обслуживаются путями
+            # window_skips/order_creation_blocked. Снятие карантина —
+            # ТОЛЬКО вмешательство владельца.
+            self._report.setdefault("position_view_quarantines",
+                                    []).append({
+                "runtime_instance_id": rid,
+                "event_id": signal.event_id,
+                "reason": unavailable.reason,
+                "note": "CORRECTION D: систематический отказ чтения "
+                        "Position View (два последовательных отказа без "
+                        "успешного чтения между ними) → ЛОКАЛЬНЫЙ "
+                        "EXECUTION_BLOCKED-карантин rid (INV-20); "
+                        "доставка продолжается; независимые rid "
+                        "обслуживаются; снятие — только владелец",
+            })
 
     # --- границы батча ----------------------------------------------------------------
 
@@ -958,6 +1109,78 @@ def _wm(value) -> Optional[list]:
     if value is None:
         return None
     return [int(value[0]), int(value[1])]
+
+
+# --- CORRECTION E (ТЗ §3): СТРОГИЕ контрактные формы якорей freshness ---
+# Единая семантика для ВСЕХ путей чтения Position View (glue risk-фаза,
+# движок capture/pre-flight, window gate): НАСТОЯЩИЙ int (bool НЕ
+# является int), числовые строки НЕ принимаются, никакой
+# int()-нормализации, скрывающей исходный тип. Классификация (§5):
+# неверный тип/структура/обязательное поле → POSITION_VIEW_INVALID.
+
+
+def _strict_epoch_value(value, name: str, *, required: bool):
+    """Контрактная форма эпохи — НАСТОЯЩИЙ int (не bool, не строка);
+    None допустим ТОЛЬКО там, где якорь необязателен (required=False);
+    обязательный None → POSITION_VIEW_INVALID."""
+    if value is None:
+        if required:
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"{name} отсутствует при обязательной привязке к "
+                "сигнальной/ордерной эпохе (CORRECTION E §3)")
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы НАСТОЯЩЕГО int "
+            "(bool НЕ является int; числовые строки не принимаются) — "
+            "CORRECTION E §3")
+    return value
+
+
+def _strict_wm_pair(value, name: str) -> Optional[tuple]:
+    """Контрактная форма watermark — None либо РОВНО [epoch, version]
+    из двух НАСТОЯЩИХ int (bool-компоненты и числовые строки
+    отвергаются; никакой int()-нормализации)."""
+    if value is None:
+        return None
+    if not (isinstance(value, (list, tuple)) and len(value) == 2):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы [epoch, version]")
+    for component in value:
+        if isinstance(component, bool) or not isinstance(component, int):
+            raise PositionStateSourceUnavailable(
+                "POSITION_VIEW_INVALID",
+                f"{name} {value!r}: компоненты обязаны быть НАСТОЯЩИМИ "
+                "int (bool НЕ является int; числовые строки не "
+                "принимаются) — CORRECTION E §3")
+    return (value[0], value[1])
+
+
+def _strict_reset_seen(value, name: str = "freshness.reset_seen") -> bool:
+    """reset_seen — ОБЯЗАТЕЛЬНЫЙ НАСТОЯЩИЙ bool; отсутствие ключа и
+    bool(value)-нормализация неизвестных значений запрещены."""
+    if not isinstance(value, bool):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} отсутствует или не НАСТОЯЩИЙ bool "
+            "(никакой bool(value)-нормализации) — CORRECTION E §3")
+    return value
+
+
+def _strict_reset_anchor(value, name: str) -> Optional[int]:
+    """reset_version_anchor — РОВНО None | НАСТОЯЩИЙ int (bool НЕ
+    является int)."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PositionStateSourceUnavailable(
+            "POSITION_VIEW_INVALID",
+            f"{name} {value!r} вне контрактной формы (None | НАСТОЯЩИЙ "
+            "int; bool НЕ является int) — CORRECTION E §3")
+    return value
 
 
 def gather_joint_fill_evidence(vpm: Any, fill: VirtualFill, *,
