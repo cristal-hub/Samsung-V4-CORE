@@ -1,0 +1,2247 @@
+{
+ "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+ "os_name": "posix",
+ "records": [
+  {
+   "checkpoint_id": "phase_1_pj_after_write_segment",
+   "repeat": 1,
+   "marker": "phase_1_pj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "phase_1_pj_after_write_segment",
+   "repeat": 2,
+   "marker": "phase_1_pj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "phase_1_pj_after_write_segment",
+   "repeat": 3,
+   "marker": "phase_1_pj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "phase_2_ej_after_write_segment",
+   "repeat": 1,
+   "marker": "phase_2_ej_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "phase_2_ej_after_write_segment",
+   "repeat": 2,
+   "marker": "phase_2_ej_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "phase_2_ej_after_write_segment",
+   "repeat": 3,
+   "marker": "phase_2_ej_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "phase_3_aj_after_write_segment",
+   "repeat": 1,
+   "marker": "phase_3_aj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "phase_3_aj_after_write_segment",
+   "repeat": 2,
+   "marker": "phase_3_aj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "phase_3_aj_after_write_segment",
+   "repeat": 3,
+   "marker": "phase_3_aj_after_write_segment",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "phase_4_metadata_after_write_metadata",
+   "repeat": 1,
+   "marker": "phase_4_metadata_after_write_metadata",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_4_metadata_after_write_metadata",
+   "repeat": 2,
+   "marker": "phase_4_metadata_after_write_metadata",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_4_metadata_after_write_metadata",
+   "repeat": 3,
+   "marker": "phase_4_metadata_after_write_metadata",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_5a_verify0_after_verify",
+   "repeat": 1,
+   "marker": "phase_5a_verify0_after_verify",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_5a_verify0_after_verify",
+   "repeat": 2,
+   "marker": "phase_5a_verify0_after_verify",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_5a_verify0_after_verify",
+   "repeat": 3,
+   "marker": "phase_5a_verify0_after_verify",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "phase_5b_ack_commit_after_commit_ack",
+   "repeat": 1,
+   "marker": "phase_5b_ack_commit_after_commit_ack",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "phase_5b_ack_commit_after_commit_ack",
+   "repeat": 2,
+   "marker": "phase_5b_ack_commit_after_commit_ack",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "phase_5b_ack_commit_after_commit_ack",
+   "repeat": 3,
+   "marker": "phase_5b_ack_commit_after_commit_ack",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "pj_segment.after_create_file_w",
+   "repeat": 1,
+   "marker": "pj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_create_file_w",
+   "repeat": 2,
+   "marker": "pj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_create_file_w",
+   "repeat": 3,
+   "marker": "pj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_write_file",
+   "repeat": 1,
+   "marker": "pj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_write_file",
+   "repeat": 2,
+   "marker": "pj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_write_file",
+   "repeat": 3,
+   "marker": "pj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_flush_file_buffers",
+   "repeat": 1,
+   "marker": "pj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_flush_file_buffers",
+   "repeat": 2,
+   "marker": "pj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_flush_file_buffers",
+   "repeat": 3,
+   "marker": "pj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_close_handle",
+   "repeat": 1,
+   "marker": "pj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_close_handle",
+   "repeat": 2,
+   "marker": "pj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "pj_segment.after_close_handle",
+   "repeat": 3,
+   "marker": "pj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-02",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 7
+  },
+  {
+   "checkpoint_id": "ej_segment.after_create_file_w",
+   "repeat": 1,
+   "marker": "ej_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_create_file_w",
+   "repeat": 2,
+   "marker": "ej_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_create_file_w",
+   "repeat": 3,
+   "marker": "ej_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_write_file",
+   "repeat": 1,
+   "marker": "ej_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_write_file",
+   "repeat": 2,
+   "marker": "ej_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_write_file",
+   "repeat": 3,
+   "marker": "ej_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_flush_file_buffers",
+   "repeat": 1,
+   "marker": "ej_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_flush_file_buffers",
+   "repeat": 2,
+   "marker": "ej_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_flush_file_buffers",
+   "repeat": 3,
+   "marker": "ej_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_close_handle",
+   "repeat": 1,
+   "marker": "ej_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_close_handle",
+   "repeat": 2,
+   "marker": "ej_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "ej_segment.after_close_handle",
+   "repeat": 3,
+   "marker": "ej_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-03",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 8
+  },
+  {
+   "checkpoint_id": "aj_segment.after_create_file_w",
+   "repeat": 1,
+   "marker": "aj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_create_file_w",
+   "repeat": 2,
+   "marker": "aj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_create_file_w",
+   "repeat": 3,
+   "marker": "aj_segment.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_write_file",
+   "repeat": 1,
+   "marker": "aj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_write_file",
+   "repeat": 2,
+   "marker": "aj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_write_file",
+   "repeat": 3,
+   "marker": "aj_segment.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_flush_file_buffers",
+   "repeat": 1,
+   "marker": "aj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_flush_file_buffers",
+   "repeat": 2,
+   "marker": "aj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_flush_file_buffers",
+   "repeat": 3,
+   "marker": "aj_segment.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_close_handle",
+   "repeat": 1,
+   "marker": "aj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_close_handle",
+   "repeat": 2,
+   "marker": "aj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "aj_segment.after_close_handle",
+   "repeat": 3,
+   "marker": "aj_segment.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 9
+  },
+  {
+   "checkpoint_id": "metadata.after_create_file_w",
+   "repeat": 1,
+   "marker": "metadata.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-05",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_create_file_w",
+   "repeat": 2,
+   "marker": "metadata.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-05",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_create_file_w",
+   "repeat": 3,
+   "marker": "metadata.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-05",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_write_file",
+   "repeat": 1,
+   "marker": "metadata.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_write_file",
+   "repeat": 2,
+   "marker": "metadata.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_write_file",
+   "repeat": 3,
+   "marker": "metadata.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_flush_file_buffers",
+   "repeat": 1,
+   "marker": "metadata.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_flush_file_buffers",
+   "repeat": 2,
+   "marker": "metadata.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_flush_file_buffers",
+   "repeat": 3,
+   "marker": "metadata.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_close_handle",
+   "repeat": 1,
+   "marker": "metadata.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_close_handle",
+   "repeat": 2,
+   "marker": "metadata.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "metadata.after_close_handle",
+   "repeat": 3,
+   "marker": "metadata.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-31N",
+   "r5_error_type": "AckStateUnprovableError",
+   "applicable_cases": [
+    "N-04",
+    "N-06",
+    "N-07",
+    "N-09",
+    "N-15"
+   ],
+   "r5_confirmed_generation": 1,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 10
+  },
+  {
+   "checkpoint_id": "ack.after_create_file_w",
+   "repeat": 1,
+   "marker": "ack.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-33N",
+   "r5_error_type": "ChainCorruptionError",
+   "applicable_cases": [
+    "N-07"
+   ],
+   "r5_confirmed_generation": null,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_create_file_w",
+   "repeat": 2,
+   "marker": "ack.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-33N",
+   "r5_error_type": "ChainCorruptionError",
+   "applicable_cases": [
+    "N-07"
+   ],
+   "r5_confirmed_generation": null,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_create_file_w",
+   "repeat": 3,
+   "marker": "ack.after_create_file_w",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": "RECOVERY_BLOCKED",
+   "r5_boundary_validated": false,
+   "r5_h76_code": "H76-B-33N",
+   "r5_error_type": "ChainCorruptionError",
+   "applicable_cases": [
+    "N-07"
+   ],
+   "r5_confirmed_generation": null,
+   "r5_next_generation": null,
+   "partial_ack_candidate": null,
+   "final_outcome": null,
+   "final_confirmed_generation": null,
+   "final_next_generation": null,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_write_file",
+   "repeat": 1,
+   "marker": "ack.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_write_file",
+   "repeat": 2,
+   "marker": "ack.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_write_file",
+   "repeat": 3,
+   "marker": "ack.after_write_file",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_flush_file_buffers",
+   "repeat": 1,
+   "marker": "ack.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_flush_file_buffers",
+   "repeat": 2,
+   "marker": "ack.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_flush_file_buffers",
+   "repeat": 3,
+   "marker": "ack.after_flush_file_buffers",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_close_handle",
+   "repeat": 1,
+   "marker": "ack.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_close_handle",
+   "repeat": 2,
+   "marker": "ack.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  },
+  {
+   "checkpoint_id": "ack.after_close_handle",
+   "repeat": 3,
+   "marker": "ack.after_close_handle",
+   "child_returncode": -9,
+   "kill_mechanism": "SIGKILL (subprocess.Popen.kill -> send_signal(SIGKILL))",
+   "boundary_k": {
+    "pj": 1,
+    "ej": 0,
+    "aj": 1
+   },
+   "r5_outcome": null,
+   "r5_boundary_validated": true,
+   "r5_h76_code": null,
+   "r5_error_type": null,
+   "applicable_cases": [
+    "N-01",
+    "N-08",
+    "N-16"
+   ],
+   "r5_confirmed_generation": 2,
+   "r5_next_generation": 3,
+   "partial_ack_candidate": null,
+   "final_outcome": "RECOVERY_COMPLETE",
+   "final_confirmed_generation": 2,
+   "final_next_generation": 3,
+   "storage_unchanged_after_recovery": true,
+   "artifact_count_after_kill": 11
+  }
+ ]
+}
