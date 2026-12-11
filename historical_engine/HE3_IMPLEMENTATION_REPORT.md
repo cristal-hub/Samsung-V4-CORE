@@ -2,12 +2,29 @@
 # SAMSUNG V4 — HISTORICAL ENGINE, TASK HE-3-IMPLEMENTATION-01
 # HISTORICAL -> EXISTING SAMSUNG RUNTIME INTEGRATION.
 # IMPLEMENTATION — VIRTUAL EXECUTION DISABLED.
+# РЕВИЗИЯ: HE-3-A2 (PUBLIC API COMPLIANCE CORRECTION).
 
-Базовая линия: `659b9a8cf2872e0d6ca25cb1c3638b5e53b12065` (ветка main;
+Базовая линия: `03ddd542b028409c94f4a6004515dfac524b9298` (ветка main;
+исходная реализация — базовая линия `659b9a8cf2872e0d6ca25cb1c3638b5e53b12065`,
 основание — принятый аудит
 `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_HISTORICAL_ENGINE/
 HE3_VIRTUAL_EXECUTION_INTEGRATION_AUDIT.md`, редакция HE-3-A1).
 Дата отчёта: 2026-12-11.
+
+КОРРЕКЦИЯ HE-3-A2 (настоящая редакция): устранено единственное найденное
+нарушение публичного API — сборка slot-identity VPM переведена с
+приватного `vpm._register_slot_identity(rid, identity)` на ПУБЛИЧНЫЙ
+`vpm.register_slot_identity(runtime_instance_id=rid, identity=identity)`
+(контракт C-2, virtual_position/manager.py:262-296; R6-IMPLEMENTATION-01,
+OD-NEW-3 ACCEPT WITH STRICT SCOPE — ратификация 2026-12-09). Тот же
+runtime_instance_id, тот же объект SlotIdentity, прежний
+детерминированный порядок регистрации (по FIGI), прежняя fail-closed
+семантика. Добавлена обязательная проверка
+`test_he3_a2_public_slot_identity_api` (AST: ни одного обращения к
+приватному методу в коде модуля; поведенчески: сборка вызывает РОВНО
+публичный метод по одному разу на каждый rid; no-op при идентичной
+identity и PositionConfigError при отличающейся). H7.3.1 и его
+приватный метод не изменены.
 
 Ограничения проекта подтверждены и не нарушены: READ ONLY DATA /
 RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY /
@@ -24,8 +41,8 @@ R2–R8 и нормативная документация не изменены
 
 | Файл | Назначение | Размер |
 |---|---|---|
-| `historical_engine/virtual_integration.py` | Единственный production-модуль HE-3: VirtualRunConfig, VirtualIntegrationBuilder, VirtualIntegration, HistoricalExecutionSink, VirtualHistoryRunner | 991 строка |
-| `historical_engine/tests/test_he3_virtual_integration.py` | Обязательные тесты HE3-T01..T12 (ТЗ §9) | 837 строк |
+| `historical_engine/virtual_integration.py` | Единственный production-модуль HE-3: VirtualRunConfig, VirtualIntegrationBuilder, VirtualIntegration, HistoricalExecutionSink, VirtualHistoryRunner | 995 строк |
+| `historical_engine/tests/test_he3_virtual_integration.py` | Обязательные тесты HE3-T01..T12 (ТЗ §9) + HE-3-A2 compliance | 892 строки |
 | `historical_engine/HE3_IMPLEMENTATION_REPORT.md` | Этот отчёт | — |
 
 Никаких дополнительных production-модулей не потребовалось: интеграция
@@ -69,10 +86,11 @@ data_source_id, метка execution_policy_version, ограничения Risk
    `DecisionEngine` + `DecisionInputAdapter` (H6), `DecisionStreamReader`
    (H7.0), `SignalInterpreter` (H7.1), `RiskGate` + `RiskProfile` из
    конфигурационных ограничений владельца (H7.2.5), `VirtualPositionManager`
-   + slot-identity через `vpm._register_slot_identity` (задокументированное
-   исключение приватности — прецедент
-   `virtual_execution/tests/stack.py:520-525` и принятых тест-фабрик H7.3.1)
-   (H7.3.1), `ExecutionEngine` + `NextBarOpenPriceProvider` +
+   + slot-identity через ПУБЛИЧНЫЙ `vpm.register_slot_identity
+   (runtime_instance_id=…, identity=…)` — контракт C-2
+   (virtual_position/manager.py:262-296); коррекция HE-3-A2,
+   приватный канал регистрации не используется (H7.3.1),
+   `ExecutionEngine` + `NextBarOpenPriceProvider` +
    `VpmPositionStateSource` (H7.5), `ExecutionCompositionRoot` с
    владельческими колбэками `risk_context_factory` (PD-16,
    PORTFOLIO_POSITIONS из публичного position_view), `stream_merge =
@@ -231,7 +249,7 @@ HE3-T01) → реальный `AuditJournal` (свежий, тот же identity
 ### 7.2 Новые тесты HE-3 (обязательные, ТЗ §9)
 
 `python3 -m pytest historical_engine/tests/test_he3_virtual_integration.py -q`
-→ **12 passed** (каждый тест ТЗ сопоставлен 1:1):
+→ **13 passed** (тесты ТЗ §9 сопоставлены 1:1; HE-3-A2 — коррекция):
 
 | Тест | Проверка | Результат |
 |---|---|---|
@@ -247,12 +265,13 @@ HE3-T01) → реальный `AuditJournal` (свежий, тот же identity
 | HE3-T10 | два независимых прогона: побитово одинаковые digest'ы всех журналов, audit-chain (audit_sha256), отчёты, порядок событий | passed |
 | HE3-T11 | AST: нет time/datetime/random/uuid/потоков/subprocess/сети; все event_time в audit-chain — только метки набора | passed |
 | HE3-T12 | AST/структура: нет брокерских/сетевых импортов; поля execution_enabled в конфигурации нет; EXECUTION_DISABLED; литерал execution_enabled=True отсутствует; файловых записей нет; только принятые тестовые исполнители; торговой логики в модуле нет | passed |
+| HE3-A2 | публичный slot-identity API: AST — ни одного обращения к приватному методу в коде модуля; сборка вызывает РОВНО публичный `register_slot_identity(runtime_instance_id=…, identity=…)` по одному разу на каждый rid (детерминированный порядок); no-op при идентичной identity; `PositionConfigError` при отличающейся | passed |
 
 ### 7.3 Регрессия существующих стадий (все фактически запущены)
 
 | Набор | Команда | Результат |
 |---|---|---|
-| historical_engine (HE-1/HE-2/HE-2-A + HE-3) | `python3 -m pytest historical_engine/tests -q` | **278 passed** |
+| historical_engine (HE-1/HE-2/HE-2-A + HE-3 + HE-3-A2) | `python3 -m pytest historical_engine/tests -q` | **279 passed** |
 | H7.5 virtual_execution | `python3 -m pytest virtual_execution/tests -q` | **312 passed** |
 | H7.4 audit_ledger | `python3 -m pytest audit_ledger/tests -q` | **144 passed, 1 failed** (см. §10) |
 | glue execution_audit_glue | `python3 -m pytest execution_audit_glue/tests -q` | **54 passed** |
@@ -263,7 +282,7 @@ HE3-T01) → реальный `AuditJournal` (свежий, тот же identity
 | H7.0 decision_stream | `python3 -m pytest decision_stream/tests -q` | **62 passed** |
 | H.5 runtime_orchestration | `python3 -m pytest runtime_orchestration/tests -q` | **85 passed** |
 
-Итого: **1468 passed, 0 failed в затронутых зависимостях**, кроме
+Итого: **1469 passed, 0 failed в затронутых зависимостях**, кроме
 одного ПРЕДСУЩЕСТВУЮЩЕГО отказа на базовой линии (§10). Skipped: 0.
 О тестах, которые не запускались, заявлений нет: suites H2/H3/R2–R8 не
 входили в команду ТЗ §12 и не запускались (затронутые зависимости

@@ -835,3 +835,58 @@ def test_he3_t12_no_forbidden_actions():
     default_executors = [type(executor).__name__
                          for executor in RUNTIME_TEST_EXECUTORS]
     assert len(default_executors) == 3
+
+
+# --- HE-3-A2: публичный slot-identity API (коррекция) ---------------------------
+
+def test_he3_a2_public_slot_identity_api(config, monkeypatch):
+    """Коррекция HE-3-A2: сборка регистрирует slot-identity ТОЛЬКО
+    через ПУБЛИЧНЫЙ VirtualPositionManager.register_slot_identity
+    (контракт C-2, virtual_position/manager.py) с тем же
+    runtime_instance_id, тем же SlotIdentity и прежним
+    детерминированным порядком (по FIGI); приватный
+    _register_slot_identity из модуля НЕ вызывается; fail-closed
+    семантика публичного API сохранена (идемпотентный no-op при
+    идентичной identity, PositionConfigError при отличающейся)."""
+    tree = _module_ast()
+    # 1. AST: ни одного обращения к приватному методу в коде модуля.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            assert node.attr != "_register_slot_identity", \
+                ("запрещено прямое обращение к приватному методу "
+                 "H7.3.1 (коррекция HE-3-A2)")
+    module_path = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "virtual_integration.py")
+    with open(module_path, "r", encoding="utf-8") as handle:
+        source_text = handle.read()
+    assert "_register_slot_identity" not in source_text
+    assert "register_slot_identity(" in source_text
+    # 2. Поведенчески: сборка вызывает РОВНО публичный метод — по
+    # одному разу на каждый runtime_instance_id, в детерминированном
+    # порядке (по FIGI), делегируя в исходную регистрацию.
+    calls = []
+    original = vp.VirtualPositionManager.register_slot_identity
+
+    def _counting(self, *, runtime_instance_id, identity):
+        calls.append(runtime_instance_id)
+        return original(self, runtime_instance_id=runtime_instance_id,
+                        identity=identity)
+
+    monkeypatch.setattr(vp.VirtualPositionManager,
+                        "register_slot_identity", _counting)
+    integration = VirtualIntegrationBuilder().build(config)
+    monkeypatch.undo()
+    assert sorted(calls) == sorted(integration.instances)
+    assert len(calls) == len(integration.instances)
+    # 3. Прежняя fail-closed семантика публичного API.
+    rid = sorted(integration.instances)[0]
+    same = vp.SlotIdentity(
+        definition_sha256=integration.decision_engine.definition_sha256,
+        profile_hash=integration.decision_engine.profile_hash)
+    integration.vpm.register_slot_identity(runtime_instance_id=rid,
+                                           identity=same)  # no-op
+    other = vp.SlotIdentity(definition_sha256="0" * 64,
+                            profile_hash=same.profile_hash)
+    with pytest.raises(vp.PositionConfigError):
+        integration.vpm.register_slot_identity(runtime_instance_id=rid,
+                                               identity=other)

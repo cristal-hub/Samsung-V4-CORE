@@ -608,16 +608,20 @@ class VirtualIntegrationBuilder:
         for rid in rids:
             gate.set_profile(rid, risk_profile)
 
-        # --- H.7.3.1: VPM + slot-identity (задокументированное
-        # исключение приватности — прецедент stack.py:520-525 и
-        # virtual_position/tests/vpm_test_helpers.py:193-204) --------
+        # --- H.7.3.1: VPM + slot-identity через ПУБЛИЧНЫЙ контракт
+        # C-2 register_slot_identity (R6-IMPLEMENTATION-01;
+        # OD-NEW-3 ACCEPT WITH STRICT SCOPE — ратификация 2026-12-09);
+        # чистое делегирование с прежней fail-closed семантикой
+        # (коррекция HE-3-A2: приватный канал регистрации больше
+        # НЕ используется) --------------------------------------------
         vpm = virtual_position_pkg.VirtualPositionManager(
             policy=config.position_policy)
         slot_identity = virtual_position_pkg.SlotIdentity(
             definition_sha256=decision_engine.definition_sha256,
             profile_hash=decision_engine.profile_hash)
         for rid in rids:
-            vpm._register_slot_identity(rid, slot_identity)
+            vpm.register_slot_identity(runtime_instance_id=rid,
+                                       identity=slot_identity)
 
         # --- H.7.5: исполнение ЖЁСТКО выключено (ТЗ §7) ---------------
         execution_config = ExecutionConfig(
