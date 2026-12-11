@@ -259,6 +259,32 @@ class VirtualPositionManager:
                 "(никакой тихой подмены slot-identity)")
         self._slots[runtime_instance_id] = identity
 
+    def register_slot_identity(self, *, runtime_instance_id: str,
+                               identity: SlotIdentity) -> None:
+        """R6(a) — публичная регистрация slot-identity — контракт C-2
+        (документ 4 §5; OD-H76-2; разрешение OD-NEW-3 ACCEPT WITH
+        STRICT SCOPE — ратификация 2026-12-09). НОВЫЙ публичный метод
+        (поставка R6-IMPLEMENTATION-01); приватный
+        _register_slot_identity сохраняется КАК ЕСТЬ (ни одна его
+        строка не изменена).
+
+        Чистое делегирование существующему _register_slot_identity —
+        никаких новых правил регистрации, никакого обхода существующей
+        проверки:
+          * повторная регистрация ТОГО ЖЕ rid с ИДЕНТИЧНОЙ identity —
+            идемпотентный no-op;
+          * тот же rid с ОТЛИЧАЮЩЕЙСЯ identity — отказ
+            (PositionConfigError; никакой тихой подмены slot-identity);
+          * некорректные аргументы — отказ (та же валидация приватного
+            метода).
+
+        Используется владельческой композицией восстановления H7.6 для
+        регистрации slot identities ИЗ КОНФИГУРАЦИИ ЗАПУСКА (Mode N:
+        metadata v1 slot identities не несёт — закрытая схема R4-A не
+        расширяется; план R5 §19.1 п.2; Stage 0 §6 п.1 в Mode
+        N-сужении)."""
+        self._register_slot_identity(runtime_instance_id, identity)
+
     # ------------------------------------------------------------------
     # внутренние хелперы
     # ------------------------------------------------------------------

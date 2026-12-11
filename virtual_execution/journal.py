@@ -195,5 +195,211 @@ class ExecutionJournal:
         """JSON-безопасная копия payload записи (recover()-replay)."""
         return jsonable_copy(record.get("payload"))
 
+    def restore_records(self, records, *, expected_digest=None) -> None:
+        """R6(a) — restore_records, контракт C-1 (документ 4 §4;
+        OD-H76-1; разрешение OD-NEW-3 ACCEPT WITH STRICT SCOPE —
+        ратификация 2026-12-09). НОВЫЙ публичный метод (поставка
+        R6-IMPLEMENTATION-01): существующие строки и методы не изменены.
+        Единственный легальный путь инжекции verbatim-записей при
+        восстановлении H7.6 (Stage 0 §5; EJ инжектируется СТРОГО в
+        исходном порядке конкатенации сегментов — Stage 0 §5
+        Correction B; приватная инъекция _records.append запрещена —
+        документ 4 §7).
+
+        Семантика — строго документ 4 §4 (никакой нормализации входа;
+        никакой пересортировки; никакой перенумерации):
+          * восстановление ТОЛЬКО на ПУСТОЙ журнал; непустой →
+            RestoreRefusedError (никакого слияния; повторный restore
+            запрещён);
+          * records — последовательность 8-полевых контрактных огибающих
+            (record_index, kind, source, runtime_instance_id, event_time,
+            payload, record_sha256, processing_timestamp);
+          * ВСЕ записи проверяются ДО изменения состояния (частичная
+            инъекция при ошибке запрещена): огибающая (РОВНО 8 полей),
+            kind — закрытый словарь EXECUTION_RECORD_KINDS, source —
+            РОВНО "EXECUTION" (единственный source, который журнал
+            пишет — валидация identical to append), record_index —
+            строго смежный 0..n-1 (исходный порядок конкатенации
+            поколений сохраняется), типы полей — как в append;
+            нарушение → RestoreRefusedError;
+          * record_sha256 КАЖДОЙ записи пересчитывается по формуле слоя
+            (record_sha256_of) и сверяется с исходным значением (исходное
+            значение НЕ подменяется пересчитанным) — несовпадение →
+            RestoreDigestError (подмена payload или нарушение исходного
+            порядка EJ выявляются здесь — record_sha256 связывает
+            record_index с содержимым);
+          * expected_digest (опционально) — сверка с journal.digest()
+            ПОСЛЕ восстановления (документ 4 §4); восстановляемая
+            последовательность дополнительно сверяется с expected_digest
+            ДО инъекции (проверка входных записей до изменения
+            состояния) — несовпадение → RestoreDigestError;
+          * порядок записей сохраняется; значения и поля сохраняются
+            verbatim (processing_timestamp принимается verbatim —
+            V-9=B, вне identity);
+          * инъекция — deep_freeze(jsonable_copy(...)) — те же
+            immutable/deep-freeze семантики, что у append."""
+        if self._records:
+            raise RestoreRefusedError(
+                "ExecutionJournal.restore_records: журнал не пуст "
+                f"({len(self._records)} записей); восстановление "
+                "допускается ТОЛЬКО на пустой журнал (документ 4 §4; "
+                "никакого слияния; повторный restore запрещён)")
+        if records is None or isinstance(records, (str, bytes)) or \
+                not hasattr(records, "__iter__"):
+            raise RestoreRefusedError(
+                "ExecutionJournal.restore_records: records — ожидается "
+                "последовательность 8-полевых записей; получено "
+                f"{type(records).__name__}")
+        try:
+            items = list(records)
+        except TypeError as exc:
+            raise RestoreRefusedError(
+                "ExecutionJournal.restore_records: records не "
+                f"материализуется в последовательность: {exc}") from exc
+        envelope_fields = frozenset((
+            "record_index", "kind", "source", "runtime_instance_id",
+            "event_time", "payload", "record_sha256",
+            "processing_timestamp"))
+        validated = []
+        for position, record in enumerate(items):
+            if not isinstance(record, Mapping):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position} — ожидается Mapping (8-полевая "
+                    f"огибающая); получено {type(record).__name__}")
+            if frozenset(record) != envelope_fields:
+                missing = sorted(set(envelope_fields) - set(record))
+                unknown = sorted(set(record) - set(envelope_fields))
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position} нарушает 8-полевую контрактную "
+                    f"огибающую (JOURNAL_OWNERSHIP §2): "
+                    f"missing={missing} unknown={unknown}")
+            record_index = record["record_index"]
+            if isinstance(record_index, bool) or \
+                    not isinstance(record_index, int):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: record_index — ожидается int; получено "
+                    f"{record_index!r}")
+            if record_index != position:
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: нарушение смежности "
+                    "record_index (ожидался строго смежный 0..n-1; "
+                    "исходный порядок конкатенации поколений EJ "
+                    f"сохраняется): позиция {position} несёт record_index="
+                    f"{record_index!r}; никакой перенумерации и никакой "
+                    "пересортировки (Stage 0 §5 Correction B; "
+                    "документ 4 §4)")
+            if record["kind"] not in D.EXECUTION_RECORD_KINDS:
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: kind {record['kind']!r} вне закрытого "
+                    f"набора {list(D.EXECUTION_RECORD_KINDS)} (валидация "
+                    "identical to append)")
+            if record["source"] != D.EXECUTION_JOURNAL_SOURCES[0]:
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: source {record['source']!r} вне "
+                    f"закрытого набора "
+                    f"{list(D.EXECUTION_JOURNAL_SOURCES)} (журнал пишет "
+                    "РОВНО этот source; валидация identical to append)")
+            runtime_instance_id = record["runtime_instance_id"]
+            if runtime_instance_id is not None and \
+                    (not isinstance(runtime_instance_id, str) or
+                     not runtime_instance_id):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: runtime_instance_id — ожидается "
+                    "непустая строка или None "
+                    f"{runtime_instance_id!r}")
+            event_time = record["event_time"]
+            if event_time is not None and \
+                    (not isinstance(event_time, str) or not event_time):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: event_time — ожидается непустая строка "
+                    f"(verbatim, V-9=B) или None; получено {event_time!r}")
+            processing_timestamp = record["processing_timestamp"]
+            if processing_timestamp is not None and \
+                    (not isinstance(processing_timestamp, str) or
+                     not processing_timestamp):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: processing_timestamp — ожидается "
+                    "непустая строка (метка владельца, V-9=B) или None; "
+                    f"получено {processing_timestamp!r}")
+            if not isinstance(record["payload"], Mapping):
+                raise RestoreRefusedError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position}: payload — ожидается Mapping (полная "
+                    "frozen-форма)")
+            actual_sha = record_sha256_of(record)
+            if record["record_sha256"] != actual_sha:
+                raise RestoreDigestError(
+                    "ExecutionJournal.restore_records: запись на позиции "
+                    f"{position} (record_index={record_index}): "
+                    "record_sha256 не соответствует пересчёту по формуле "
+                    f"слоя (пересчитано {actual_sha!r}, в записи "
+                    f"{record['record_sha256']!r}) — подмена payload/"
+                    "значений или нарушение исходного порядка EJ; "
+                    "исходное значение не подменяется пересчитанным "
+                    "(документ 4 §4; R-01/R-03)")
+            validated.append(record)
+        if expected_digest is not None:
+            would_be = canonical_sha256([
+                record_identity_payload(record) for record in validated])
+            if would_be != expected_digest:
+                raise RestoreDigestError(
+                    "ExecutionJournal.restore_records: expected_digest не "
+                    "совпадает с digest() восстанавливаемой "
+                    f"последовательности (ожидалось {expected_digest!r}, "
+                    f"вычислено {would_be!r}) — отказ ДО изменения "
+                    "состояния журнала (проверка входных записей до "
+                    "изменения состояния)")
+        for record in validated:
+            self._records.append(deep_freeze(jsonable_copy(dict(record))))
+        if expected_digest is not None:
+            actual = self.digest()
+            if actual != expected_digest:
+                raise RestoreDigestError(
+                    "ExecutionJournal.restore_records: digest() журнала "
+                    "после восстановления не совпадает с expected_digest "
+                    f"(ожидалось {expected_digest!r}, фактически "
+                    f"{actual!r}) — документ 4 §4 (сверка после "
+                    "восстановления)")
+
+
+# --- restore-контракт C-1: позиции закрытого словаря ошибок --------------
+# (документ 4 §6, строка «RestoreRefusedError / RestoreDigestError |
+# restore-контракт | журнальный словарь»: материализация СУЩЕСТВУЮЩИХ
+# ратифицированных позиций закрытого словаря как классов слоя — РОВНО
+# в объёме контракта C-1 / OD-NEW-3. НИКАКИХ новых H76-кодов, enum и
+# семантических позиций; существующие классы и строки не изменены.
+# Наследуют ExecutionStateError — семантика журнального словаря
+# «отказ/дефект журнала при восстановлении, fail-closed (PD-13-зеркало)».)
+
+class RestoreRefusedError(ExecutionStateError):
+    """Restore-контракт C-1 (документ 4 §4): отказ восстановления.
+
+    Возникает ТОЛЬКО в restore_records: непустой журнал; вход не
+    материализуется в последовательность; нарушение 8-полевой
+    контрактной огибающей; kind/source вне закрытых словарей;
+    несмежный record_index (нарушение исходного порядка конкатенации
+    поколений EJ); некорректные типы полей. Никакого частичного
+    применения: состояние журнала не меняется."""
+
+
+class RestoreDigestError(ExecutionStateError):
+    """Restore-контракт C-1 (документ 4 §4): digest-отказ восстановления.
+
+    Возникает ТОЛЬКО в restore_records: record_sha256 записи не
+    сходится с пересчётом по формуле слоя (подмена payload/значений —
+    R-01/R-03; в т.ч. перестановка записей EJ: record_sha256 связывает
+    record_index с содержимым); expected_digest не сходится с digest()
+    восстанавливаемой последовательности (до инъекции) либо с digest()
+    журнала (после восстановления). Исходное значение record_sha256
+    НЕ подменяется пересчитанным (verbatim)."""
+
 
 __all__ = ["ExecutionJournal"]
