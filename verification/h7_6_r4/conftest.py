@@ -12,10 +12,16 @@
 #     FakeWindowsApi загружается из файла verification/h7_6_r2/
 #     conftest.py через importlib по явному пути — единый источник,
 #     нулевой дрейф;
-#   * изоляция tmp_path: рабочая каталог-точка каждого теста переносится
-#     в его tmp_path (monkeypatch.chdir), Windows-стиль путей
-#     ("C:\\<name>") не зависит от окружения; на реальном Windows те же
-#     пути — настоящие абсолютные пути (только windows_integration);
+#   * изоляция tmp_path (исправление H76-TEST-HARNESS-CORRECTION-01):
+#     рабочая каталог-точка каждого теста переносится в его tmp_path
+#     (monkeypatch.chdir); стратегия корня хранилища —
+#     платформенно-зависимая и ЕДИНАЯ для R3/R4/R5 (см. conftest R3):
+#     POSIX — Windows-стиль имена ("C:\\<name>") как относительные
+#     имена внутри tmp_path; Windows — абсолютные пути
+#     "<tmp_path>\\<name>" внутри физически изолированного каталога
+#     конкретного теста (никаких записей в общие каталоги корня
+#     диска, контракт StorageRoot сохранён; при tmp_path вне диска C:
+#     — fail-closed диагностика H76_TMP_VOLUME_NOT_C);
 #   * фабрики хранилища (init_storage R3 — единственная явная операция
 #     инициализации), read-only double'ов журналов и координатора;
 #   * контрастные 8-полевые verbatim-записи с ЧЕСТНЫМИ формулами
@@ -79,6 +85,56 @@ _spec.loader.exec_module(_r2_conftest)
 
 FakeWindowsApi = _r2_conftest.FakeWindowsApi
 FakeClock = _r2_conftest.FakeClock
+
+
+# --- единая стратегия изоляции корней хранилища (R3/R4/R5) -------------------
+# (исправление H76-TEST-HARNESS-CORRECTION-01; только stdlib,
+# детерминированно; тела функций ИДЕНТИЧНЫ телам в conftest R3/R5 —
+# согласованное поведение трёх наборов, нулевой дрейф)
+
+_WINDOWS_DRIVE_C = "C:"
+
+
+def _require_windows_tmp_on_c_drive(base_dir):
+    """Fail-closed диагностика конфигурации (только Windows).
+
+    Тесты хард-утверждают лексический контракт StorageRoot
+    (volume_root == "C:\\" для корней storage_scope), а физическая
+    изоляция достигается размещением корня внутри tmp_path. Если
+    tmp_path находится на другом диске, оба требования одновременно
+    невыполнимы; молча менять контракт или писать вне изолированной
+    области запрещено — конфигурация фиксируется явным отказом с
+    точным remediation.
+    """
+    drive = os.path.splitdrive(str(base_dir))[0]
+    if drive.upper() != _WINDOWS_DRIVE_C:
+        pytest.fail(
+            "H76_TMP_VOLUME_NOT_C: временный каталог pytest находится "
+            f"на томе {drive!r}, а не на 'C:'. Наборы R3/R4/R5 "
+            "проверяют лексический контракт StorageRoot "
+            "(volume_root == 'C:\\\\') и обязаны оставаться в "
+            "физически изолированной области tmp_path; молча менять "
+            "контракт или записывать вне изоляции запрещено. "
+            "Запустите pytest с --basetemp на диске C: (например, "
+            "--basetemp=C:\\h76-tmp) либо задайте TMPDIR на диске C:.",
+            pytrace=False,
+        )
+
+
+def _isolated_storage_root(base_dir, name, index):
+    """Корень хранилища для одного теста (единая стратегия R3/R4/R5).
+
+    Windows: абсолютный путь с явным диском и явным корнем внутри
+    физически изолированного tmp_path теста (никаких общих каталогов
+    в корне диска; tmp_path уникален для каждого теста и запуска).
+    POSIX: Windows-стиль имя "C:\\<name>-<n>", разрешаемое
+    относительно рабочего каталога теста (tmp_path); fault-injection
+    seam R2 не изменяется.
+    """
+    if os.name == "nt":
+        return os.path.join(str(base_dir), f"{name}-{index}")
+    return f"C:\\{name}-{index}"
+
 
 # --- принятые слои (только публичные read-only поверхности) -----------------
 from Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED.validators.canonical import (  # noqa: E402
@@ -266,13 +322,24 @@ def fake_api():
 
 @pytest.fixture()
 def storage_scope(tmp_path, monkeypatch):
-    """Изолированная область хранилища одного теста (прецедент R3)."""
+    """Изолированная область хранилища одного теста (прецедент R3).
+
+    Единая платформенно-зависимая стратегия (_isolated_storage_root):
+    Windows — абсолютный путь "<tmp_path>\\<name>-<n>" внутри
+    физически изолированного tmp_path теста (контракт StorageRoot
+    сохранён; при tmp_path вне диска C: — fail-closed диагностика
+    H76_TMP_VOLUME_NOT_C); POSIX — Windows-стиль имя
+    "C:\\<name>-<n>", разрешаемое относительно рабочего каталога
+    (tmp_path).
+    """
     monkeypatch.chdir(tmp_path)
+    if os.name == "nt":
+        _require_windows_tmp_on_c_drive(tmp_path)
     counter = {"next": 0}
 
     def _make_root(name="r4-storage"):
         counter["next"] += 1
-        return f"C:\\{name}-{counter['next']}"
+        return _isolated_storage_root(tmp_path, name, counter["next"])
 
     return _make_root
 

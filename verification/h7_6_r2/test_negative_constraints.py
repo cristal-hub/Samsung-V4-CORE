@@ -106,6 +106,35 @@ def _production_python_files():
     return sorted(found)
 
 
+def _r2_owned_production_files():
+    """R2-owned production surface (H76-TEST-HARNESS-CORRECTION-01 §6).
+
+    Ровно та production-поверхность, которая принадлежит этапу R2:
+      * durable_persistence/platform/** (примитив write-once, ошибки,
+        retry, NTFS-проверка, kernel32-адаптер);
+      * корневой durable_persistence/__init__.py (принадлежность R2
+        подтверждена по шапке модуля: "Этап R2: ТОЛЬКО платформенный
+        write-once примитив", __version__ = "R2", экспорт — только
+        публичный API R2).
+
+    Пакеты последующих этапов — storage/ (R3), flush/ (R4),
+    recovery/ (R5) — НЕ принадлежат R2 и в recovery-границу R2 не
+    входят: они легитимно содержат recovery-контракты и токены
+    (RECOVERY_COMPLETE, RECOVERY_BLOCKED, H76-B-33N, H76-B-31N, …),
+    что не означает реализацию recovery в R2. Используется ТОЛЬКО
+    boundary-проверкой test_boundary_no_recovery_in_r2; общие
+    структурные проверки R2 сохраняют прежнюю зону скана
+    durable_persistence/** без изменений.
+    """
+    files = [os.path.join(_PROD_ROOT, "__init__.py")]
+    platform_dir = os.path.join(_PROD_ROOT, "platform")
+    for dirpath, _dirnames, filenames in os.walk(platform_dir):
+        for fn in sorted(filenames):
+            if fn.endswith(".py"):
+                files.append(os.path.join(dirpath, fn))
+    return sorted(files)
+
+
 def _iter_ast_trees():
     for path in _production_python_files():
         with open(path, "r", encoding="utf-8") as fh:
@@ -341,10 +370,21 @@ class TestTW7ExternalModificationContext:
                                payload, _api=fake_api)
 
     def test_boundary_no_recovery_in_r2(self):
-        # Структурная граница: production-пакет R2 не содержит
+        # Структурная граница: production-поверхность R2 не содержит
         # recovery-механики (R5) и её имитации.
+        #
+        # ОБЛАСТЬ СКАНА (исправление H76-TEST-HARNESS-CORRECTION-01 §6):
+        # ТОЛЬКО R2-owned production surface (_r2_owned_production_files:
+        # durable_persistence/platform/** + корневой __init__.py).
+        # Прежний скан всего durable_persistence/** захватывал пакеты
+        # последующих этапов (storage/ R3, flush/ R4, recovery/ R5),
+        # которые легитимно содержат recovery-контракты и токены
+        # (RECOVERY_COMPLETE, RECOVERY_BLOCKED, H76-B-33N, H76-B-31N,
+        # …) — это НЕ означает реализацию recovery в R2. Запрещённые
+        # токены и семантика проверки НЕ ослаблены: на R2-owned коде
+        # действует тот же полный перечень.
         violations = []
-        for path in _production_python_files():
+        for path in _r2_owned_production_files():
             with open(path, "r", encoding="utf-8") as fh:
                 source = fh.read()
             for token in ("RECOVERY_COMPLETE", "RECOVERY_BLOCKED",
@@ -354,3 +394,71 @@ class TestTW7ExternalModificationContext:
                     violations.append((os.path.relpath(path, _REPO_ROOT),
                                        token))
         assert violations == []
+
+
+class TestRecoveryBoundaryScanScope:
+    """Явное подтверждение области скана recovery-границы R2
+    (H76-TEST-HARNESS-CORRECTION-01 §6): проверяется РОВНО
+    production-поверхность, принадлежащая R2, — без захвата пакетов
+    последующих этапов и без ослабления самой границы."""
+
+    def test_boundary_scan_scope_is_r2_owned_surface(self):
+        # Область скана boundary-проверки — непустая и состоит ТОЛЬКО
+        # из корневого __init__.py и модулей durable_persistence/platform.
+        files = _r2_owned_production_files()
+        assert files
+        primitive = os.path.join(_PROD_ROOT, "platform",
+                                 "durable_write_once.py")
+        assert primitive in files  # граница не вырождается в пустую
+        for path in files:
+            rel = os.path.relpath(path, _PROD_ROOT)
+            allowed = (rel == "__init__.py"
+                       or rel.startswith("platform" + os.sep))
+            assert allowed, (path, "вне R2-owned production surface")
+
+    def test_boundary_scope_is_subset_of_full_production_scan(self):
+        # Область recovery-границы — строгое подмножество общей
+        # структурной зоны durable_persistence/**: общие структурные
+        # проверки R2 НЕ сужались, сужена ТОЛЬКО recovery-граница.
+        boundary = set(_r2_owned_production_files())
+        full = set(_production_python_files())
+        assert boundary
+        assert full
+        assert boundary.issubset(full)
+
+    def test_later_stage_packages_excluded_from_boundary_scan(self):
+        # Пакеты последующих этапов, ЕСЛИ они присутствуют в
+        # production-пакете (R3/R4/R5 поставлены), НЕ входят в
+        # recovery-границу R2: их recovery-контракты легитимны.
+        boundary = set(_r2_owned_production_files())
+        excluded_any = False
+        for stage in ("storage", "flush", "recovery"):
+            stage_dir = os.path.join(_PROD_ROOT, stage)
+            if not os.path.isdir(stage_dir):
+                continue  # этап ещё не поставлен — исключать нечего
+            stage_files = {
+                os.path.join(dirpath, fn)
+                for dirpath, _dirs, fns in os.walk(stage_dir)
+                for fn in fns if fn.endswith(".py")
+            }
+            assert stage_files, stage
+            assert boundary.isdisjoint(stage_files), stage
+            excluded_any = True
+        # В эталонной поставке H7.6 пакеты R3/R4/R5 присутствуют:
+        # проверка осмысленна, а не вырождена (если репозиторий
+        # частичен, осмысленность обеспечивает предыдущий тест —
+        # примитив R2 в области скана).
+        assert excluded_any
+
+    def test_full_production_scan_retains_general_checks_scope(self):
+        # Общие структурные проверки R2 (запрещённые API/импорты,
+        # overclaims) продолжают сканировать ВЕСЬ production-пакет:
+        # зона их проверки включает R2-owned поверхность и пакеты
+        # последующих этапов (прежняя семантика без изменений).
+        full = _production_python_files()
+        assert os.path.join(_PROD_ROOT, "platform",
+                            "durable_write_once.py") in full
+        for stage in ("storage", "flush", "recovery"):
+            stage_dir = os.path.join(_PROD_ROOT, stage)
+            if os.path.isdir(stage_dir):
+                assert any(p.startswith(stage_dir) for p in full), stage
