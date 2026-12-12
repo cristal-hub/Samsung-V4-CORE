@@ -65,6 +65,15 @@ S-3/S-4/S-5/S-6 — обновлённые blocking decisions). Ни одног�
 алгоритма/конвенции/параметра не предложено. Verdict §27 обновлён
 по итогам cross-section consistency review v1.2.
 
+**Revision v1.3 — correction-3 (точность GAP-карты в Executive Summary).**
+Уточнено описание распределения зависимостей GAP-1/2/3: шесть блоков
+зависят от position-context; `atr_stop` и `trailing_stop` — от
+исторического канала; `atr_stop`, `trailing_stop` и `time_exit` —
+от stateful-семантики. Отдельно указано, что зависимости пересекаются,
+а привязка `atr_stop` к цене входа остаётся условной по OD-4.
+Матрицы §4.1/§5.3/§5.4 и §21 не менялись: исправлена только краткая
+формулировка §1, чтобы она им соответствовала.
+
 ---
 
 ## 1. Executive Summary
@@ -140,14 +149,19 @@ audit) существует и протестировано. **Однако** э
   входа, остаточный объём и bars-in-position в контекст блока НЕ
   передаются, а decision layer сознательно position-blind
   (H6 матрица, P-15: «H.6 НЕ вычисляет "достиг ли цены стоп-уровень" —
-  сравнение с рыночной ценой является НОВОЙ логикой»). Пять из семи
-  exit-блоков по каталожной семантике зависят от цены входа/состояния
-  позиции (`initial_stop`, `fixed_target`, `break_even`, `time_exit`,
-  `partial_close`), один — от накопленной истории (`atr_stop`),
-  один — от собственного межбарного состояния (`trailing_stop`).
-  Канал доставки position-контекста в вычислительный блок в
-  архитектуре отсутствует; его создание — новая архитектурная работа,
-  не покрытая существующими контрактами.
+  сравнение с рыночной ценой является НОВОЙ логикой»). Шесть из семи
+  exit-блоков зависят от position-контекста (GAP-1):
+  `initial_stop`, `fixed_target`, `break_even`, `time_exit`,
+  `partial_close`, `trailing_stop`. Для `atr_stop` зависимость от
+  цены входа условна и определяется OD-4 (якорем уровня). Исторический
+  канал закрытых свечей (GAP-2) требуется двум блокам — `atr_stop` и
+  `trailing_stop`; stateful-семантика/межсобытийное состояние (GAP-3)
+  требуется `atr_stop`, `trailing_stop` и `time_exit`. В частности,
+  `trailing_stop` дополнительно требует собственного межбарного
+  обновления уровня. Эти зависимости пересекаются, а не являются
+  взаимоисключающими. Канал доставки position-контекста в вычислительный
+  блок в архитектуре отсутствует; его создание — новая архитектурная
+  работа, не покрытая существующими контрактами.
 - **GAP-2 (Исторический канал `candles_ohlcv_closed` не существует в
   runtime).** Каталожные `inputs: ["candles_ohlcv_closed"]`
   (`block_catalog_initial_v1.json:930, 978`) — декларативные
@@ -297,8 +311,7 @@ Exit Family.** Добавление семи executors само по себе а
 
 - **GAP-1 (position/entry-price context):** `initial_stop`,
   `fixed_target`, `break_even`, `time_exit`, `partial_close`,
-  `trailing_stop`;
-- **GAP-2 (исторический канал закрытых свечей):** `atr_stop`,
+  `trailing_stop`;- **GAP-2 (исторический канал закрытых свечей):** `atr_stop`,
   `trailing_stop`;
 - **GAP-3 (согласование stateful-семантики с каталожными
   контрактами):** `atr_stop`, `trailing_stop`, `time_exit`;
@@ -597,8 +610,7 @@ notes: "Совместимость с историческим движком St
 ### 7.1. Identity
 
 `block_id: "fixed_target"`, v1.0.0, family/статус/fixture — как у всех
-семи (`block_catalog_initial_v1.json:888-900`); `implementation_ref`
-отсутствует; events не определены; `inputs: []`; `outputs:
+семи (`block_catalog_initial_v1.json:888-900`); `implementation_ref`отсутствует; events не определены; `inputs: []`; `outputs:
 ["target_level_decl"]`; параметр `target_fraction` float [0.0;1.0]
 required (`:902-915`); `stateful: false`, hint 0.
 
@@ -897,8 +909,7 @@ Stage E НЕТ — будущий этап» (`:1121-1124`).
   Подтверждено повторно по исходникам: (а) позиция — не в контексте
   блока: `BlockExecutionContext` = ровно `(block_instance, role, params,
   event, state)` (`strategy_runtime/blocks.py:61-69`, GAP-1); (б) момент
-  открытия decision-слою и блокам недоступен: переход `OPENED` совершается
-  в VPM при apply филла (`state_machine.py:65-88`), единственный носитель
+  открытия decision-слою и блокам недоступен: переход `OPENED` совершается  в VPM при apply филла (`state_machine.py:65-88`), единственный носитель
   момента открытия в данных — поле `opened_event_anchor` внутри
   иммутабельного снимка `VirtualPosition`
   (`virtual_position/model.py:171`), живущего только внутри VPM и
@@ -1197,8 +1208,7 @@ PositionJournal kinds (`:230-238`); EXECUTION — 11 kinds (`:252-264`).
    + `next_state` (первый stateful production-блок).
 3. Регистрация через `register_production_executors` — НИКАКИХ
    отдельных/обходных registry, fixture-registry вместо production —
-   запрещено ТЗ §9.
-4. Definition: экземпляр с `role: "exit_rule"` + `exit_logic.rules`
+   запрещено ТЗ §9.4. Definition: экземпляр с `role: "exit_rule"` + `exit_logic.rules`
    (схема 68-81); параметр — dot-name в `params` профиля с явной
    привязкой ParamSpec.
 5. Отдельный параллельный runtime / перенос бизнес-логики в HE-4 —
@@ -1497,8 +1507,7 @@ OD-4), плюс OD-4/OD-5 обязательны для обоих истори�
 | S-3. Доля-блоки: initial_stop, fixed_target | аналогично S-2; уровень = f(цена входа) → требует позиционный канал или owner-уточнение | S-1, S-2 (паттерн), OD-2b, OD-3 (значения); OD-1/OD-2 (GAP-5/GAP-6) | те же | как S-2 | OD-1, OD-2b, OD-3 (+OD-3a для fixed_target) |
 | S-4. История-блоки: atr_stop, trailing_stop | stateful накопление истории или новый канал (OD-4); ATR-конвенция; trailing_stop дополнительно OD-2b (GAP-1) и OD-5 | S-1..S-3, OD-4, OD-5; trailing: + OD-2b | те же | как S-2 + replay-тесты состояния | OD-4, OD-5 (+OD-2b для trailing_stop) |
 | S-5. break_even | требует R (OD-6); учёт комиссий (GAP-8) | S-3, OD-6, OD-1/OD-2 (GAP-5/GAP-6), OD-3 | те же | как S-2 | OD-1, OD-2, OD-3, OD-6 |
-| S-6. Контрактная архитектура частичности (отдельный этап) | OD-7: проект PD-5-new/ED-5-new/reconciliation | S-1; отдельная авторизация владельца на изменение protected-контрактов | отдельное ТЗ; НЕ в рамках «exit-блоков» | отдельный acceptance | OD-7 (обязательное); OD-1/OD-2 при последующей реализации блока |
-| S-7. Позиционный слой (вне HE-P13) | включение исполнения, реальные закрытия | OD-9; вся предыдущая цепочка | вне scope HE-P13 | отдельная авторизация | OD-9 |
+| S-6. Контрактная архитектура частичности (отдельный этап) | OD-7: проект PD-5-new/ED-5-new/reconciliation | S-1; отдельная авторизация владельца на изменение protected-контрактов | отдельное ТЗ; НЕ в рамках «exit-блоков» | отдельный acceptance | OD-7 (обязательное); OD-1/OD-2 при последующей реализации блока || S-7. Позиционный слой (вне HE-P13) | включение исполнения, реальные закрытия | OD-9; вся предыдущая цепочка | вне scope HE-P13 | отдельная авторизация | OD-9 |
 
 Условия остановки любого срезa: любое несоответствие существующему
 контракту; необходимость правки protected-файлов; невозможность
@@ -1634,7 +1643,7 @@ Exit code 0 на всех выполненных пакетах (полный л
 
 ## 27. Final Verdict
 
-**`HE_P13_ACCEPTED`** (ревизия v1.2; подтверждено cross-section
+**`HE_P13_ACCEPTED`** (ревизия v1.3; подтверждено cross-section
 consistency review correction-2 — см. ниже).
 
 Обоснование соответствия критериям ТЗ §20:
@@ -1655,7 +1664,7 @@ consistency review correction-2 — см. ниже).
    порядок одновременных выходов НЕ установлен (критическая
    неопределённость OD-1 зафиксирована, а не закрыта предположением).
 
-**Cross-section consistency review (v1.2, correction-2).** Проверено
+**Cross-section consistency review (v1.3, correction-3).** Проверено
 соответствие: §1 ↔ §4.1 (pipeline существует; executors отсутствуют;
 отсутствие executors — необходимое, но недостаточное условие) ↔ §5.3
 (каждая строка) ↔ §5.4 (GAP-1: initial_stop, fixed_target,
