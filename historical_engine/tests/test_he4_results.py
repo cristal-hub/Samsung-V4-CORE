@@ -17,6 +17,7 @@
 #     wall-clock/случайных значений/сети/окружения/записей файлов.
 import ast
 import dataclasses
+import math
 import os
 from pathlib import Path
 
@@ -43,10 +44,12 @@ from historical_engine.results import (
     HistoricalRunSources,
     HistoricalRunSourcesError,
     METRIC_STATE_MEASURED,
+    METRIC_STATE_NOT_APPLICABLE,
     METRIC_STATE_NOT_COLLECTED,
     METRIC_STATE_UNAVAILABLE,
     MetricValue,
     ORDER_CREATION_NOT_PERMITTED,
+    ORDER_CREATION_PERMITTED_BY_CONFIG_GATE,
     RUN_RESULT_SCHEMA_VERSION,
 )
 from historical_engine.virtual_integration import (
@@ -1275,3 +1278,117 @@ def test_he4_full_payload_json_safe_and_canonical(dataset_one):
                     "profitability_metrics"):
         assert section in parsed
     assert parsed["schema_version"] == RUN_RESULT_SCHEMA_VERSION
+
+
+# --- HE-4-A: Коррекция A — КОНЕЧНЫЕ значения MetricValue ------------------
+
+def test_he4_a_measured_rejects_nan_and_infinities():
+    """Коррекция A: MEASURED принимает только конечные числа; NaN,
+    +inf и -inf — типизированный отказ HistoricalRunResultsError с
+    reason_code="metric_value_not_finite" (через конструктор и через
+    фабрику MetricValue.measured)."""
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(HistoricalRunResultsError) as exc:
+            MetricValue(state=METRIC_STATE_MEASURED, value=bad)
+        assert exc.value.reason_code == "metric_value_not_finite"
+        with pytest.raises(HistoricalRunResultsError) as exc_factory:
+            MetricValue.measured(bad)
+        assert exc_factory.value.reason_code == "metric_value_not_finite"
+
+
+def test_he4_a_measured_rejects_bool():
+    """Коррекция A: bool (True и False) запрещён в MEASURED —
+    типизированный отказ; семантика остальных состояний MetricValue
+    не изменена: не-MEASURED состояния значение НЕ несут."""
+    for bad in (True, False):
+        with pytest.raises(HistoricalRunResultsError) as exc:
+            MetricValue(state=METRIC_STATE_MEASURED, value=bad)
+        assert exc.value.reason_code == "metric_value_missing"
+    with pytest.raises(HistoricalRunResultsError) as exc_unavailable:
+        MetricValue(state=METRIC_STATE_UNAVAILABLE, value=0)
+    assert exc_unavailable.value.reason_code == "metric_value_forbidden"
+    with pytest.raises(HistoricalRunResultsError) as exc_not_applicable:
+        MetricValue(state=METRIC_STATE_NOT_APPLICABLE, value=1)
+    assert exc_not_applicable.value.reason_code == "metric_value_forbidden"
+    with pytest.raises(HistoricalRunResultsError):
+        MetricValue(state=METRIC_STATE_NOT_COLLECTED, value=7)
+
+
+def test_he4_a_measured_accepts_finite_values():
+    """Коррекция A: обычные конечные числа, включая 0, разрешены —
+    конечные положительные и отрицательные int/float принимаются как
+    есть; значение остаётся числом (не bool)."""
+    for good in (0, 3, -7, 0.0, 2.5, -1.25):
+        metric = MetricValue(state=METRIC_STATE_MEASURED, value=good)
+        assert metric.state == METRIC_STATE_MEASURED
+        assert metric.value == good
+        assert isinstance(metric.value, (int, float))
+        assert not isinstance(metric.value, bool)
+        assert math.isfinite(metric.value)
+    assert MetricValue.measured(0).value == 0
+    assert MetricValue.measured(-4.5).value == -4.5
+    assert MetricValue.measured(10 ** 6).value == 10 ** 6
+
+
+# --- HE-4-A: Коррекция B — семантика гейта исполнения ---------------------
+
+def test_he4_a_execution_gate_false_reflects_not_permitted(dataset_one):
+    """Коррекция B (execution_enabled=False): реальный прогон HE-3
+    честно отражается как EXECUTION_NOT_PERMITTED; семантика False
+    коррекцией НЕ изменена, нового значения конфигурационного гейта
+    здесь нет."""
+    _report, result, integration, _runner = run_and_collect(
+        dataset_one, BINDINGS_ONE)
+    execution = result.execution_statistics
+    assert integration.execution_enabled is False
+    assert execution.execution_enabled is False
+    assert execution.execution_disabled is True
+    assert execution.order_creation_permission == \
+        ORDER_CREATION_NOT_PERMITTED
+    assert execution.order_creation_permission != \
+        ORDER_CREATION_PERMITTED_BY_CONFIG_GATE
+    assert execution.order_creation_permission == "EXECUTION_NOT_PERMITTED"
+
+
+def test_he4_a_execution_gate_true_describes_config_gate_only():
+    """Коррекция B (execution_enabled=True): включённый
+    конфигурационный гейт отражается значением
+    PERMITTED_BY_CONFIG_GATE, которое описывает ТОЛЬКО состояние
+    конфигурационного гейта ExecutionEngine — оно НЕ обозначает
+    фактическое разрешение конкретного ордера: ноль созданных ордеров
+    и ноль fills остаются значимыми нулями, а не «разрешённой сделкой»
+    (синтетические fixtures — проверка логики сборщика; ордера/fills
+    НЕ создаются и доходность НЕ демонстрируется)."""
+    dataset = syn_dataset(total_bars=2)
+    report = syn_delivery_report(prepared=2, delivered=2,
+                                 first=SYN_TIME_FIRST,
+                                 last=SYN_TIME_FIRST)
+    snapshot = syn_engine_snapshot(journal_count=0,
+                                   execution_enabled=True)
+    result = COLLECTOR.collect(syn_sources(
+        dataset=dataset, report=report, snapshot=snapshot,
+        execution_enabled=True))
+    execution = result.execution_statistics
+    assert execution.execution_enabled is True
+    assert execution.execution_disabled is False
+    # значение однозначно описывает конфигурационный гейт, а не сделку
+    assert ORDER_CREATION_PERMITTED_BY_CONFIG_GATE == \
+        "PERMITTED_BY_CONFIG_GATE"
+    assert execution.order_creation_permission == \
+        ORDER_CREATION_PERMITTED_BY_CONFIG_GATE
+    assert execution.order_creation_permission != "PERMITTED"
+    assert execution.order_creation_permission != \
+        ORDER_CREATION_NOT_PERMITTED
+    # включённый гейт НЕ изобретает фактических исходов сделки
+    assert execution.orders_created == 0
+    assert execution.fills_created == 0
+    assert execution.fills_applied == 0
+    assert execution.pending_orders == 0
+    assert execution.execution_not_permitted_count == 0
+    assert execution.blocked_runtime_instances == ()
+    # доходность по-прежнему НЕ вычисляется (нет fills — unavailable)
+    for name in ("realized_pnl", "win_rate", "profit_factor",
+                 "max_drawdown", "sharpe_ratio", "average_trade_return"):
+        metric = getattr(result.profitability_metrics, name)
+        assert metric.state == METRIC_STATE_UNAVAILABLE
+        assert metric.value is None

@@ -68,6 +68,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Mapping, Optional, Sequence, Tuple, Union
@@ -131,7 +132,7 @@ __all__ = [
     "METRIC_STATE_NOT_APPLICABLE",
     "METRIC_STATE_NOT_COLLECTED",
     "DELIVERY_STATUS_VALUES",
-    "ORDER_CREATION_PERMITTED",
+    "ORDER_CREATION_PERMITTED_BY_CONFIG_GATE",
     "ORDER_CREATION_NOT_PERMITTED",
     "HistoricalRunResultsError",
     "HistoricalRunSourcesError",
@@ -183,13 +184,25 @@ DELIVERY_STATUS_VALUES: Tuple[str, ...] = (
 §10, комментарий поля DeliveryReport.status). Неизвестный статус —
 fail-closed."""
 
-ORDER_CREATION_PERMITTED = "PERMITTED"
+ORDER_CREATION_PERMITTED_BY_CONFIG_GATE = "PERMITTED_BY_CONFIG_GATE"
 ORDER_CREATION_NOT_PERMITTED = "EXECUTION_NOT_PERMITTED"
-"""Представление разрешения создания ордеров НА УРОВНЕ КОНФИГУРАЦИИ.
-Значение ORDER_CREATION_NOT_PERMITTED — РОВНО публичная причина
-EXECUTION_NOT_PERMITTED закрытого словаря H7.5 (ED-18). Это
-представление конфигурации, а НЕ «неудачная сделка» и НЕ убыток
-стратегии (ТЗ HE-4 §5.F)."""
+"""Состояние КОНФИГУРАЦИОННОГО ГЕЙТА создания ордеров
+ExecutionEngine (Коррекция B HE-4-A: значение однозначно описывает
+гейт конфигурации, а НЕ фактическое разрешение конкретной сделки).
+
+  * ORDER_CREATION_NOT_PERMITTED — РОВНО публичная причина
+    EXECUTION_NOT_PERMITTED закрытого словаря H7.5 (ED-18); честно
+    отражает execution_enabled=False (семантика не изменена);
+  * ORDER_CREATION_PERMITTED_BY_CONFIG_GATE — конфигурационный гейт
+    ExecutionEngine включён (execution_enabled: True); это НЕ
+    доказывает, что конкретное решение прошло RiskGate, и НЕ
+    доказывает, что конкретный ордер создан или разрешён: фактические
+    исходы ордеров/fills представляются ТОЛЬКО orders_created /
+    fills_created / order_not_created_by_reason и записями
+    ExecutionJournal.
+
+Любое из значений — представление конфигурации, а НЕ «неудачная
+сделка» и НЕ убыток стратегии (ТЗ HE-4 §5.F)."""
 
 DECISION_NON_DECISION_KINDS: Tuple[str, ...] = (
     KIND_RESET,
@@ -278,7 +291,9 @@ MetricValueNumber = Union[int, float]
 class MetricValue:
     """Явное состояние одного скалярного наблюдения (ТЗ §6).
 
-    MEASURED обязано нести числовое значение (int/float, не bool);
+    MEASURED обязано нести КОНЕЧНОЕ числовое значение (int/float, не
+    bool; NaN, +inf и -inf запрещены — Коррекция A HE-4-A; обычные
+    конечные числа, включая 0, разрешены);
     любое другое состояние значение НЕ несёт (None) — ноль и
     «недоступно» структурно различимы. detail — детерминированная
     поясняющая строка (без времени/окружения/путей)."""
@@ -300,6 +315,13 @@ class MetricValue:
                     "MEASURED обязано нести числовое значение "
                     f"(int/float, не bool); получено {self.value!r}",
                     reason_code="metric_value_missing")
+            if isinstance(self.value, float) and \
+                    not math.isfinite(self.value):
+                raise HistoricalRunResultsError(
+                    "MEASURED обязано нести КОНЕЧНОЕ число "
+                    f"(NaN / +inf / -inf запрещены); получено "
+                    f"{self.value!r}",
+                    reason_code="metric_value_not_finite")
         elif self.value is not None:
             raise HistoricalRunResultsError(
                 f"состояние {self.state!r} не несёт значения; получено "
@@ -729,10 +751,20 @@ class ExecutionStatisticsSection:
     EXECUTION_NOT_PERMITTED (публичная причина закрытого словаря H7.5);
     orders_created=0; fills_created=0 — ЗНАЧИМЫЕ нули (источник
     snapshot присутствует), НЕ «неудачная сделка» и НЕ убыток стратегии
-    (ТЗ §5.F)."""
+    (ТЗ §5.F).
+
+    order_creation_permission описывает ТОЛЬКО состояние
+    конфигурационного гейта создания ордеров ExecutionEngine
+    (Коррекция B HE-4-A): PERMITTED_BY_CONFIG_GATE при
+    execution_enabled: True НЕ доказывает, что конкретное решение
+    прошло RiskGate, и НЕ доказывает, что конкретный ордер создан или
+    разрешён; фактические исходы — только orders_created /
+    fills_created / order_not_created_by_reason / ExecutionJournal."""
 
     execution_enabled: bool
     execution_disabled: bool
+    # Состояние КОНФИГУРАЦИОННОГО ГЕЙТА создания ордеров (НЕ факт
+    # разрешения конкретной сделки; Коррекция B HE-4-A).
     order_creation_permission: str
     orders_created: int
     fills_created: int
@@ -1457,7 +1489,7 @@ class HistoricalRunResultsCollector:
             execution_disabled=not execution_enabled,
             order_creation_permission=(
                 ORDER_CREATION_NOT_PERMITTED if not execution_enabled
-                else ORDER_CREATION_PERMITTED),
+                else ORDER_CREATION_PERMITTED_BY_CONFIG_GATE),
             orders_created=snapshot.order_count,
             fills_created=snapshot.fill_count,
             fills_applied=by_kind["fill_applied"],
