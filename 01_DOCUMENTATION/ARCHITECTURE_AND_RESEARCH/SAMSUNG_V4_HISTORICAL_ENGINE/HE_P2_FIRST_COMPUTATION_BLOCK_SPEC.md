@@ -4,8 +4,22 @@
 
 # SAMSUNG V4 CORE — HISTORICAL ENGINE — TASK HE-P2-AUDIT
 
-Базовая линия: `e4d6b833d07add26884905e4c7eee3377b89e82b` (ветка main;
-HEAD верифицирован `git rev-parse HEAD`, рабочее дерево чистое).
+Базовая линия исходного аудита (HE-P2-AUDIT):
+`e4d6b833d07add26884905e4c7eee3377b89e82b` (ветка main; HEAD
+верифицирован `git rev-parse HEAD`, рабочее дерево чистое).
+
+Коррекция **HE-P2-A1** выполнена на базовой линии
+`0bb54229cebd0207273f36b0d1180ff37fd3fd48` (HEAD верифицирован,
+дерево чистое). Изменения `e4d6b83 → 0bb54229` зафиксированы и НЕ
+затрагиваются: настоящий документ принят как tracked; этап **HE-P1**
+доставил production-пакет `historical_engine/production_blocks/`
+(публичная точка регистрации `register_production_executors`;
+`__init__.py`, `registration.py`, тесты; РЕАЛИЗАЦИЙ БЛОКОВ в пакете
+НЕТ) и документ-каталог владельца `PRODUCTION_BLOCK_CATALOG.md`
+(перечень production-записей пуст, §0 каталога HE-P1). Правки
+коррекции: `implementation_ref` (§0, §5.1, §5.2, §10) и семантика
+отражения результата в HE-4 (§8.4); числовая модель, формула
+`high - low`, block_id/output key/версия и запись H.2 НЕ менялись.
 
 Изменения относительно предыдущей проверенной базы `0652fe8`,
 зафиксированы и НЕ затрагиваются: принятый документ
@@ -22,8 +36,10 @@ LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC
 EXECUTION ACTIVATION.
 
 Настоящий документ — ТЕХНИЧЕСКАЯ СПЕЦИФИКАЦИЯ для будущей реализации.
-Ни один production-файл, тест, каталог или документ не изменён;
-создан ровно один новый файл — этот. Реализация НЕ выполняется.
+Исходный аудит создал ровно один новый файл — этот; коррекция
+HE-P2-A1 изменила ровно один файл — этот. Реализация НЕ выполняется:
+файл `historical_engine/production_blocks/bar_range.py` НЕ существует
+и настоящей задачей не создаётся.
 
 ---
 
@@ -57,9 +73,13 @@ EXECUTION ACTIVATION.
    payload; имя свободно — в принятом каталоге H.2 (31 блок,
    SPECIFIED ONLY) коллизий нет.
 
-Два обязательных решения владельца (не блокирующие спецификацию):
-точный путь production-пакета для `implementation_ref` (§6.5) и роль
-блока в definition (рекомендация `entry_filter`, §3.6).
+Расположение production-пакета утверждено HE-P1
+(`historical_engine/production_blocks/`); согласованный ПЛАНИРУЕМЫЙ
+путь будущей реализации зафиксирован в `implementation_ref` (§5.1,
+§5.2): `historical_engine/production_blocks/bar_range.py::BAR_RANGE_EXECUTOR`
+(файл будет создан будущей задачей реализации). Роль блока в
+definition остаётся РЕКОМЕНДАЦИЕЙ, а не обязательным решением для
+вычислительной реализации (§3.6).
 
 ---
 
@@ -204,7 +224,7 @@ state_requirements — отказ; stateful=true без них — отказ). 
 `0` — блок полностью определяется текущим баром (`model.py:287-288`,
 минимум 0).
 
-### 3.6 Роль в definition (решение владельца)
+### 3.6 Роль в definition (рекомендация)
 
 `BlockRole` — закрытый набор (`strategy_definitions/model.py:110-114`):
 `entry_filter / entry_confirmation / exit_rule / risk_declaration`.
@@ -312,9 +332,19 @@ if not math.isfinite(value) or value < 0.0:
   ],
   "status": "IMPLEMENTED",
   "fixture": false,
-  "implementation_ref": "<путь production-модуля владельца>::BAR_RANGE_EXECUTOR"
+  "implementation_ref": "historical_engine/production_blocks/bar_range.py::BAR_RANGE_EXECUTOR"
 }
 ```
+
+**Статус пути**: `implementation_ref` — СОГЛАСОВАННЫЙ ПЛАНИРУЕМЫЙ путь
+будущей реализации, а не утверждение о существующем файле. Пакет
+`historical_engine/production_blocks/` создан HE-P1 (точка подключения
+закреплена `__init__.py`/`registration.py` и тестами HE-P1); файла
+`bar_range.py` на момент коррекции НЕ существует — он будет создан
+отдельной задачей реализации. Расположение production-реализаций внутри
+этого пакета утверждено HE-P1 (`PRODUCTION_BLOCK_CATALOG.md`, §1
+«implementation_ref» и §2.2): отдельный выбор расположения пакета
+владельцем НЕ требуется.
 
 ### 5.2 Соответствие правилам каталога
 
@@ -326,9 +356,9 @@ if not math.isfinite(value) or value < 0.0:
 - `status=IMPLEMENTED` + непустой `implementation_ref` — обязательная
   пара (:309-317); формат прецедента: `"<пакет>/<модуль>.py::<ИМЯ_ЭКЗЕМПЛЯРА>"`
   (`runtime_test_fixture_catalog_v1.json`, записи `implementation_ref`);
-  фактический путь — placeholder до решения владельца о расположении
-  production-пакета (создавать каталоги/пакеты настоящей задачей
-  ЗАПРЕЩЕНО);
+  путь фиксирован: `historical_engine/production_blocks/bar_range.py`
+  — планируемый файл будущего модуля реализации в пакете, созданном
+  HE-P1 (сам файл настоящей задачей не создаётся);
 - `fixture=false` — production-блок: рабочий реестр создаётся с
   `allow_fixtures=False` (дефолт, `registry.py:39-55`) и fixture-записи
   отклоняет — разделение рабочих и тестовых каталогов штатное;
@@ -341,12 +371,16 @@ if not math.isfinite(value) or value < 0.0:
 ### 5.3 Размещение записи
 
 Принятый каталог `block_catalog_initial_v1.json` (31 блок, SPECIFIED
-ONLY) и fixture-каталог НЕ изменяются. Запись добавляется в НОВЫЙ
-рабочий каталог-документ владельца (`schema_version=block_catalog_v1`,
-`catalog_kind` — рабочий), подставляемый через
-`VirtualRunConfig.specification_registry`. Повышение статуса — только
-монотонным `promote()` с побитово неизменным материальным контрактом
-(`registry.py:85-107`); изменение контракта = новая версия блока.
+ONLY) и fixture-каталог НЕ изменяются. Формат и порядок добавления
+production-записи закреплены документом владельца
+`PRODUCTION_BLOCK_CATALOG.md` (HE-P1): запись становится ИСПОЛНЯЕМЫМ
+контрактом только после регистрации в РЕАЛЬНОМ `BlockRegistry` (H.2)
+публичным API; перечень production-записей в каталоге HE-P1 на момент
+коррекции пуст — запись `bar_range` появится в нём только вместе с
+реальной реализацией и тестовым подтверждением (§4 чек-листа HE-P1).
+Повышение статуса — только монотонным `promote()` с побитово
+неизменным материальным контрактом (`registry.py:85-107`); изменение
+контракта = новая версия блока.
 
 ---
 
@@ -414,7 +448,12 @@ Fail-closed цепочка `ExecutiveBlockRegistry.register`
 9. `initial_state` отсутствует (stateless — dry-run не нужен,
    `blocks.py:109-116`).
 
-Новые интерфейсы/реестры/механизмы НЕ вводятся.
+Новые интерфейсы/реестры/механизмы НЕ вводятся. Эквивалентная
+альтернатива — тонкая обвязка HE-P1
+`register_production_executors((BAR_RANGE_EXECUTOR,), executive_registry=…,
+specification_registry=…)` (`historical_engine/production_blocks`,
+`registration.py:73`), которая делегирует тот же публичный
+`ExecutiveBlockRegistry.register` и не добавляет собственных проверок.
 
 ---
 
@@ -475,11 +514,32 @@ VirtualRunConfig(
 
 ### 8.4 HE-4
 
-Сборщик `historical_engine/results.py` работает без изменений:
-решения/сигналы/вердикты собираются из существующих журналов;
-`bar_range` отражается в результатах прогона опосредованно — через
-`decision_statistics`/`signal_statistics` (специального поля для
-значений блоков нет и не требуется).
+1. **HE-4 остаётся без изменений**: `historical_engine/results.py`
+   собирает решения, сигналы, вердикты и другие ОБЪЯВЛЕННЫЕ результаты
+   прогона из существующих журналов; настоящая спецификация не требует
+   никаких изменений HE-4.
+2. **Исходный output не сохраняется HE-4**: сборщик автоматически НЕ
+   сохраняет сырые значения каждого `BlockExecutor` output — в том
+   числе числовое значение `bar_range`. Утверждать, что значение
+   `bar_range` доступно через `decision_statistics` или
+   `signal_statistics`, НЕЛЬЗЯ: эти разделы содержат фактические
+   решения/сигналы (закрытые таксономии), а не исходные значения
+   блоков.
+3. **Путь значения — существующий runtime-контракт**: исходный output
+   `bar_range` передаётся существующему DecisionEngine через текущий
+   контракт runtime — `DecisionInput.block_outputs[instance_id]["bar_range"]`
+   (`composition.py:509-513` → `decision_input.py:96, 244-251`;
+   чтение `condition_evaluator.py:209-215`).
+4. **Downstream-журналы — только последствия**: журналы
+   (DecisionJournal H6, ReaderJournal H7.0, SignalJournal H7.1,
+   RiskJournal H7.2.5 и далее) могут отражать ПОСЛЕДСТВИЯ
+   использования значения `bar_range` в условиях definition
+   (решения, сигналы, вердикты), но это НЕ означает сохранение самого
+   числового значения.
+5. **Сбор сырых outputs — отдельная задача**: если в будущем
+   понадобится отдельный сбор сырых значений outputs блоков в
+   результаты прогона, это будет ОТДЕЛЬНАЯ архитектурная задача;
+   изменение HE-4 не входит в текущую реализацию.
 
 ---
 
@@ -515,10 +575,14 @@ VirtualRunConfig(
 
 ## 10. Риски и ограничения
 
-1. **`implementation_ref` — placeholder**: точный путь production-модуля
-   и имя пакета — решение владельца (настоящая задача запрещает
-   создавать каталоги/пакеты). Формат закреплён прецедентом
-   (`"<путь>::<ИМЯ_ЭКЗЕМПЛЯРА>"`, fixture-каталог v1:16/51/95).
+1. **`implementation_ref` — планируемый путь**: расположение
+   production-пакета утверждено HE-P1 (`historical_engine/production_blocks/`);
+   согласованный путь `historical_engine/production_blocks/bar_range.py::BAR_RANGE_EXECUTOR`
+   указывает на ФАЙЛ, которого ещё нет, — его создание и добавление
+   записи в каталог HE-P1 (§5.3) — предмет будущей задачи реализации
+   (по чек-листу `PRODUCTION_BLOCK_CATALOG.md` §4). Формат ссылки
+   закреплён прецедентом (`"<путь>::<ИМЯ_ЭКЗЕМПЛЯРА>"`,
+   fixture-каталог v1:16/51/95).
 2. **Политика именования/версионирования production-каталога**
    (`catalog_kind`, правила promote до `TESTED`/`ENGINE_SUPPORTED`)
    не закреплена в репозитории — решение владельца (унаследовано из
@@ -542,9 +606,16 @@ VirtualRunConfig(
 
 ## 11. Заявление о неизменности
 
-Production-код, тесты, HE-1–HE-4, H2–H7.6, `ExecutionConfig`,
-strategy logic, пороги, фильтры и параметры НЕ изменялись; каталоги и
-пакеты не создавались; commit/push/PR/merge не выполнялись. Создан
-ровно один новый Markdown-файл — настоящий. Все утверждения основаны
-на инспекции исходников базовой линии
-`e4d6b833d07add26884905e4c7eee3377b89e82b` со ссылками `путь:строка`.
+Исходный аудит (база `e4d6b833d07add26884905e4c7eee3377b89e82b`) не
+изменял и не создавал production-код/каталоги/пакеты — создан ровно
+один новый Markdown-файл (этот). Коррекция HE-P2-A1 (база
+`0bb54229cebd0207273f36b0d1180ff37fd3fd48`) изменила РОВНО ОДИН файл —
+настоящий; production-пакет HE-P1 `historical_engine/production_blocks/`,
+документ `PRODUCTION_BLOCK_CATALOG.md`, тесты, HE-1–HE-4, H2–H7.6,
+`ExecutionConfig`, strategy logic, пороги, фильтры и параметры НЕ
+изменялись; реализация `bar_range.py` не выполнялась;
+commit/push/PR/merge не выполнялись. Формула `high - low`, числовая
+семантика (§4), block_id, output key, версия и запись H.2 (§5.1,
+кроме значения `implementation_ref`) не менялись. Все утверждения
+основаны на инспекции исходников базовой линии `0bb54229` со ссылками
+`путь:строка`.
