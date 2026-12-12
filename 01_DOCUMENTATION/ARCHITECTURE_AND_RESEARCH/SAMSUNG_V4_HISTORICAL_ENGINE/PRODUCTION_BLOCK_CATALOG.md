@@ -36,26 +36,66 @@ API. Принятый каталог H.2 (31 блок, SPECIFIED ONLY) наст�
 
 ## 1. Формат записи production-блока (обязательные поля)
 
-Каждая будущая запись обязана содержать ВСЕ поля ниже и обязана
-соответствовать записи `BlockRegistration` H.2 (`block_registry/model.py`,
-публичный конструктор `BlockRegistry.register(mapping)`, строгая
-валидация `BlockRegistration.from_mapping` — fail-closed):
+Каждая будущая запись каталога состоит из ДВУХ РАЗНЫХ частей, которые
+НЕ смешиваются:
 
-| Поле | Требование |
+- **Часть A — mapping строгой схемы H.2 `BlockRegistration`**
+  (`block_registry/model.py`): ЕДИНСТВЕННЫЙ объект, передаваемый
+  владельцем в публичный метод `BlockRegistry.register(mapping)`
+  (registry.py:46-48; mapping коэрсится в запись через
+  `BlockRegistration.from_mapping` — registry.py:185-189) со строгой
+  fail-closed валидацией.
+- **Часть B — владельческая метаинформация каталога** (этот
+  документ): ведётся ТОЛЬКО здесь; в объект, передаваемый в
+  `register(mapping)`, НЕ входит.
+
+### 1.1 Часть A: точные поля mapping H.2 (сверено с `_ENTRY_KEYS`)
+
+Строгая схема `BlockRegistration.from_mapping` принимает РОВНО 16
+ключей — перечень `_ENTRY_KEYS` (model.py:88-94): 15 ОБЯЗАТЕЛЬНЫХ
+(отсутствие любого = `RegistryError`, model.py:205-211) и 1
+опциональный `implementation_ref` (обязателен при статусах
+`IMPLEMENTED` / `TESTED` / `ENGINE_SUPPORTED` — model.py:319-325).
+ЛЮБОЙ неизвестный ключ отвергается: `check_unknown_keys`
+(model.py:203-204; require.py:88-97 — «типографика и сторонние поля
+запрещены, fail-closed»). Точное количество и названия полей ниже
+сверены с `_ENTRY_KEYS` файла `block_registry/model.py`.
+
+| Поле mapping H.2 | Обязательность | Требование |
+| --- | --- | --- |
+| `block_id` | обязательное | непустой идентификатор; naming-политика — решение владельца (аудит HE-EXECUTOR-AUDIT-01 §10.5: предлагается семантика в стиле SemVer по аналогии с `strategy_version`; предложение НЕ факт до решения владельца) |
+| `block_version` | обязательное | SemVer (`require_semver` H.2); изменение материального контракта = НОВАЯ версия блока, «тихая» замена запрещена |
+| `family` | обязательное | одно из ровно 8 семейств H.2 (`BlockFamily`) |
+| `purpose` | обязательное | назначение блока; БЕЗ торговой семантики в терминах BUY/SELL: блок вычисляет детерминированные переменные, решение принимает DecisionEngine (аудит §6) |
+| `inputs` | обязательное | перечень входных переменных |
+| `outputs` | обязательное | перечень выходных переменных; outputs реализации не могут выходить за объявленные спецификацией (blocks.py:176-182) |
+| `param_specs` | обязательное | спецификации параметров блока; покрытие `param_names` исполнителя проверяется ядром (blocks.py:183-189) и профилем H.2 (`DefinitionProfileMismatch`) |
+| `required_history_hint` | обязательное | целое ≥ 0 (model.py:256-258) |
+| `stateful` | обязательное | признак состояния; обязан совпадать у реализации и спецификации (blocks.py:170-175) |
+| `state_requirements` | обязательное | непуст ТОЛЬКО у stateful-блоков (валидация H.2); initial_state requirement: stateful-исполнитель ОБЯЗАН предоставить `initial_state` (JSON-safe, dry-run при регистрации — blocks.py:196, blocks.py:102-116); stateless-исполнитель initial_state не имеет |
+| `historical_engine_compatibility` | обязательное | claim о поддержке движком; `supported=true` допустим ТОЛЬКО при статусе `ENGINE_SUPPORTED` (model.py:333-337) |
+| `usage_constraints` | обязательное | ограничения использования |
+| `contract_version` | обязательное | ровно `block_contract_v1` (`BLOCK_CONTRACT_VERSION`; иное значение отвергается — model.py:51, 294-301) |
+| `status` | обязательное | статус жизненного цикла H.2: `SPECIFIED` / `REGISTERED` / `IMPLEMENTED` / `TESTED` / `ENGINE_SUPPORTED` (model.py:71-76); исполняемые для регистрации executor'а — `IMPLEMENTED` / `TESTED` / `ENGINE_SUPPORTED` с `implementation_ref` либо `REGISTERED`+`fixture=True` (blocks.py:22-25, 158-169); `SPECIFIED` исполнению не подлежит |
+| `fixture` | обязательное | bool-признак тестовой записи реестра (fixtures существуют только в реестре); fixture-запись отклоняется реестром без `allow_fixtures` (registry.py:50-54); сочетание `SPECIFIED`+`fixture` запрещено (model.py:338-341) |
+| `implementation_ref` | опциональное | ссылка на РЕАЛЬНУЮ реализацию; обязателен со статуса `IMPLEMENTED` и выше (model.py:319-325); для блоков этого пакета — путь внутри `historical_engine/production_blocks/` (расположение утверждено HE-P1) |
+
+**Запрет (fail-closed):** добавление произвольных полей в mapping H.2
+запрещено, если такого поля нет в строгой схеме `_ENTRY_KEYS`. В
+частности, `test evidence` НЕ является полем `BlockRegistration` —
+этого ключа нет в `_ENTRY_KEYS` (model.py:88-94), поэтому он НЕ
+включается в объект, передаваемый в `BlockRegistry.register(mapping)`:
+попытка такой передачи отвергается `check_unknown_keys` с
+`RegistryError` (require.py:88-97) и регистрация не состоится.
+
+### 1.2 Часть B: владельческая метаинформация каталога (вне mapping)
+
+Поля этой части ведутся ТОЛЬКО в настоящем документе владельца и НЕ
+входят в объект, передаваемый в `BlockRegistry.register(mapping)`:
+
+| Поле документа владельца | Требование |
 | --- | --- |
-| `block_id` | непустой идентификатор; naming-политика — решение владельца (аудит HE-EXECUTOR-AUDIT-01 §10.5: предлагается семантика в стиле SemVer по аналогии с `strategy_version`; предложение НЕ факт до решения владельца) |
-| `block_version` | SemVer (`require_semver` H.2); изменение материального контракта = НОВАЯ версия блока, «тихая» замена запрещена |
-| `family` | одно из ровно 8 семейств H.2 (`BlockFamily`) |
-| назначение (`purpose`) | назначение блока; БЕЗ торговой семантики в терминах BUY/SELL: блок вычисляет детерминированные переменные, решение принимает DecisionEngine (аудит §6) |
-| `inputs` / `outputs` | перечень входных/выходных переменных; outputs реализации не могут выходить за объявленные спецификацией (blocks.py:176-182) |
-| `param_specs` | спецификации параметров блока; покрытие `param_names` исполнителя проверяется ядром (blocks.py:183-189) и профилем H.2 (`DefinitionProfileMismatch`) |
-| `stateful` | признак состояния; обязан совпадать у реализации и спецификации (blocks.py:170-175) |
-| `state_requirements` | непуст ТОЛЬКО у stateful-блоков (валидация H.2); initial_state requirement: stateful-исполнитель ОБЯЗАН предоставить `initial_state` (JSON-safe, dry-run при регистрации — blocks.py:196, blocks.py:102-116); stateless-исполнитель initial_state не имеет |
-| `implementation_ref` | ссылка на РЕАЛЬНУЮ реализацию; обязателен со статуса `IMPLEMENTED` и выше (model.py:319-325); для блоков этого пакета — путь внутри `historical_engine/production_blocks/` (расположение утверждено HE-P1) |
-| `status` | статус жизненного цикла H.2: `SPECIFIED` / `REGISTERED` / `IMPLEMENTED` / `TESTED` / `ENGINE_SUPPORTED` (model.py:71-76); исполняемые для регистрации executor'а — `IMPLEMENTED` / `TESTED` / `ENGINE_SUPPORTED` с `implementation_ref` либо `REGISTERED`+`fixture=True` (blocks.py:22-25, 158-169); `SPECIFIED` исполнению не подлежит |
-| `historical_engine_compatibility` | claim о поддержке движком; `supported=true` допустим ТОЛЬКО при статусе `ENGINE_SUPPORTED` (model.py:333-337) |
-| `usage_constraints` | ограничения использования |
-| `test evidence` | в настоящем документе: колонка/раздел со ссылками на конкретные тесты поставки, подтверждающие поведение реализации (см. §4.4) |
+| `test evidence` | отдельное поле/раздел настоящего документа (вне mapping H.2): колонка/раздел со ссылками на конкретные тесты поставки, подтверждающие поведение реализации (см. §4.4); в `register(mapping)` НЕ передаётся — см. запрет §1.1 |
 
 ---
 
@@ -162,7 +202,8 @@ specification_registry=...)`.
 ключи outputs, JSON-safe, stateless/stateful семантика,
 транзакционность), негативные ветки регистрации, AST-границы пакета,
 детерминизм двух прогонов; ссылки на тесты внести в запись каталога
-(колонка test evidence).
+ВЛАДЕЛЬЦА (колонка/раздел `test evidence`, §1.2); в mapping H.2 эти
+ссылки НЕ передаются (запрет §1.1).
 
 4.5 Подключение: `VirtualRunConfig.specification_registry` /
 `executive_registry` → `VirtualIntegrationBuilder.build` → прогон на
