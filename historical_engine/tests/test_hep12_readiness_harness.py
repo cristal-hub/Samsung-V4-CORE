@@ -58,9 +58,10 @@
 #     в P4); добавлены EXECUTION-слой, проверка RunIdentity и
 #     sensitivity-проверка механизма сравнения;
 #   * S2 — инвентарь ВЕСЬ repository root (SHA-256 содержимого, не
-#     размеры; корень — детерминированно от файла модуля; исключения —
-#     только точные компоненты __pycache__/.pytest_cache/.git) +
-#     sensitivity-проверка инвентаря в tmp_path.
+#     размеры; корень — детерминированно от файла модуля; CORRECTION-2:
+#     .git ВКЛЮЧЁН в инвентарь; исключения — ровно точные компоненты
+#     __pycache__/.pytest_cache) + sensitivity-проверка инвентаря
+#     (11 пунктов, вкл. включение и детекцию изменений внутри .git).
 #   Остальные кейсы (P1-P5, N1-N3, D1, S1, S3) без изменений.
 import ast
 import dataclasses
@@ -1206,21 +1207,19 @@ def _repository_root():
         "ожидаемого дерева проекта")
 
 
-# Технические исключения инвентаря — ТОЛЬКО точные компоненты пути
-# (CORRECTION §4.3):
+# Технические исключения инвентаря — РОВНО ДВА точных компонента пути
+# (CORRECTION-2 §2; CORRECTION §4.3):
 #   "__pycache__"      — кеш интерпретатора Python;
-#   ".pytest_cache"    — кеш pytest-раннера;
-#   ".git"             — служебные метаданные VCS (НЕ контент
-#                        репозитория; git обновляет их автономно любой
-#                        параллельной git-операцией; стандартное
-#                        исключение integrity-проверок — git сам не
-#                        трекает .git).
+#   ".pytest_cache"    — кеш pytest-раннера.
+# КАТАЛОГ .git В ИНВЕНТАРЬ ВХОДИТ (CORRECTION-2: .git/HEAD, .git/config,
+# .git/index, .git/refs/**, .git/objects/** и прочие файлы VCS — часть
+# проверяемого дерева repository root; никаких иных исключений нет).
 # Исключение действует ТОЛЬКО на полные компоненты пути: файл
 # "my__pycache__data.txt" в корне ПОПАДАЕТ в инвентарь (проверяется
 # sensitivity-тестом). Production-код, тесты, документация,
-# конфигурации, manifests и отчёты НЕ исключаются.
+# конфигурации, manifests, отчёты и .git НЕ исключаются.
 INVENTORY_EXCLUDED_COMPONENTS = frozenset(
-    {"__pycache__", ".pytest_cache", ".git"})
+    {"__pycache__", ".pytest_cache"})
 
 
 def _sha256_inventory(root):
@@ -1243,31 +1242,52 @@ def _sha256_inventory(root):
 
 
 def test_hep12_s2_inventory_sensitivity(tmp_path):
-    """CORRECTION §4.4: unit-проверка чувствительности SHA-256
-    инвентаря на временной мини-реплике (исключительно pytest tmp_path;
-    реальные файлы репозитория не изменяются): (1) изменение содержимого
-    при прежнем РАЗМЕРЕ обнаруживается; (2) новый файл обнаруживается;
-    (3) удалённый файл обнаруживается; (4) неизменённый файл остаётся
-    идентичным; (5) изменение в другом каталоге обнаруживается;
-    (6) исключения ограничены точными компонентами: файл
-    'my__pycache__data.txt' попадает в инвентарь, содержимое
-    __pycache__ — нет."""
+    """CORRECTION-2 §3 (расширенный §4.4): unit-проверка чувствительности
+    SHA-256 инвентаря на временной мини-реплике (исключительно pytest
+    tmp_path; реальные файлы и реальный .git проекта не изменяются):
+    (1) изменение содержимого при прежнем РАЗМЕРЕ обнаруживается;
+    (2) новый файл обнаруживается; (3) удалённый файл обнаруживается;
+    (4) неизменённый файл остаётся идентичным; (5) изменение в другом
+    каталоге обнаруживается; (6) файл 'my__pycache__data.txt' включается
+    (исключения — только полные компоненты пути); (7) содержимое точного
+    каталога __pycache__ исключается; (8) содержимое точного каталога
+    .pytest_cache исключается; (9) содержимое каталога .git ВКЛЮЧАЕТСЯ
+    (искусственная структура .git — только внутри tmp_path); (10)
+    изменение содержимого файла внутри .git обнаруживается; (11)
+    '.git' отсутствует в INVENTORY_EXCLUDED_COMPONENTS."""
     base = tmp_path / "repo_like"
     (base / "historical_engine" / "tests").mkdir(parents=True)
     (base / "docs").mkdir()
     (base / "__pycache__").mkdir()
+    (base / ".pytest_cache").mkdir()
+    (base / ".git" / "refs" / "heads").mkdir(parents=True)
+    (base / ".git" / "objects" / "ab").mkdir(parents=True)
+    (base / ".git" / "HEAD").write_text("ref: refs/heads/main")
+    (base / ".git" / "config").write_text("[core]\n")
+    (base / ".git" / "refs" / "heads" / "main").write_text("abcd1234")
+    (base / ".git" / "objects" / "ab" / "cdef").write_text("obj")
     (base / "historical_engine" / "module.py").write_text("aaaa")
     (base / "historical_engine" / "tests" / "t.py").write_text("bbbb")
     (base / "docs" / "note.md").write_text("cccc")
     (base / "my__pycache__data.txt").write_text("dddd")
     (base / "__pycache__" / "cache.bin").write_text("ignored")
+    (base / ".pytest_cache" / "lastfailed").write_text("ignored")
     before = _sha256_inventory(base)
-    # (6) точные компоненты-исключения; граничные имена не исключаются.
+    # (6)(7)(8)(9) точные компоненты-исключения: __pycache__ и
+    # .pytest_cache исключены; граничные имена и .git НЕ исключаются.
     assert set(before) == {
         "historical_engine/module.py",
         "historical_engine/tests/t.py",
         "docs/note.md",
-        "my__pycache__data.txt"}, sorted(before)
+        "my__pycache__data.txt",
+        ".git/HEAD",
+        ".git/config",
+        ".git/refs/heads/main",
+        ".git/objects/ab/cdef"}, sorted(before)
+    # (11) .git не является компонентом-исключением.
+    assert ".git" not in INVENTORY_EXCLUDED_COMPONENTS
+    assert INVENTORY_EXCLUDED_COMPONENTS == frozenset(
+        {"__pycache__", ".pytest_cache"})
     # (1) изменение содержимого при прежнем размере: 'aaaa' -> 'bbbb'.
     (base / "historical_engine" / "module.py").write_text("bbbb")
     after_size = _sha256_inventory(base)
@@ -1288,17 +1308,25 @@ def test_hep12_s2_inventory_sensitivity(tmp_path):
     (base / "my__pycache__data.txt").write_text("ffff")
     assert _sha256_inventory(base)["my__pycache__data.txt"] != \
         before["my__pycache__data.txt"]
+    # (10) изменение содержимого файла внутри .git (при прежнем
+    # размере) обнаруживается: 'abcd1234' -> 'wxyz1234'.
+    (base / ".git" / "refs" / "heads" / "main").write_text("wxyz1234")
+    after_git = _sha256_inventory(base)
+    assert after_git[".git/refs/heads/main"] != \
+        before[".git/refs/heads/main"]
 
 
 def test_hep12_s2_filesystem_safety(source, data_dir):
-    """S2 (CORRECTION §4.5; прецедент test_he4_t13): полный HE-3 цикл
-    (сборка integration + полный исторический прогон + finalize_audit +
-    сбор результата HE-4) НЕ изменяет repository root: полный SHA-256
-    инвентарь (все файлы репозитория, не только historical_engine/)
-    до/после ИДЕНТИЧЕН — ни нового, ни исчезнувшего, ни изменённого
-    файла (включая изменения вне historical_engine/ и изменения
-    содержимого при сохранении размера). Корень — детерминированно от
-    файла модуля. Все создаваемые датасеты — внутри pytest tmp_path."""
+    """S2 (CORRECTION-2 §4; CORRECTION §4.5; прецедент test_he4_t13):
+    полный HE-3 цикл (сборка integration + полный исторический прогон +
+    finalize_audit + сбор результата HE-4) НЕ изменяет repository root:
+    полный SHA-256 инвентарь (все файлы репозитория, ВКЛЮЧАЯ .git —
+    HEAD/config/index/refs/objects и прочие; не только
+    historical_engine/) до/после ИДЕНТИЧЕН — ни нового, ни исчезнувшего,
+    ни изменённого файла (включая изменения вне historical_engine/,
+    изменения внутри .git и изменения содержимого при сохранении
+    размера). Корень — детерминированно от файла модуля. Все
+    создаваемые датасеты — внутри pytest tmp_path."""
     assert isinstance(source, HistoricalDataSource)
     repo_root = _repository_root()
     # Корень — ровно три уровня вверх от файла модуля (tests ->
@@ -1306,10 +1334,14 @@ def test_hep12_s2_filesystem_safety(source, data_dir):
     # раскладкой; инвентарь покрывает весь репозиторий, а не поддерево.
     assert repo_root == Path(__file__).resolve().parent.parent.parent
     inventory_before = _sha256_inventory(repo_root)
-    # Сани-проверка полноты: 1012 tracked-файлов репозитория +
-    # отчёт/модуль — поддерево historical_engine/ (~80 файлов) не могло
-    # бы дать такой объём.
+    # Сани-проверка полноты: 1012 tracked-файлов репозитория + файлы
+    # .git (HEAD/config/index/refs/objects) — поддерево
+    # historical_engine/ (~80 файлов) не могло бы дать такой объём.
     assert len(inventory_before) > 900, len(inventory_before)
+    # CORRECTION-2: .git действительно входит в инвентарь.
+    assert any(path.startswith(".git/") for path in inventory_before), \
+        ".git отсутствует в инвентаре repository root"
+    assert ".git/HEAD" in inventory_before
     dataset = build_real_dataset(source, data_dir, figis=(FIGI_A,),
                                  rows=DATASET_ROWS)
     report, integration, _runner, statuses = _build_and_run(dataset)

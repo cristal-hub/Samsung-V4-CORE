@@ -2,9 +2,10 @@
 # HE-P12 — READINESS VALIDATION HARNESS REPORT
 ## Полный интеграционный прогон через реальные production-компоненты: registry wiring, audit reconciliation, execution safety, profile identity A/B, parameter-effect A/B, deterministic replay, prefix invariance
 
-Document status: отчёт этапа HE-P12, обновлён CORRECTION-итерацией
-(дефекты 1-2 независимого аудита). Изменены РОВНО два файла: тестовый
-модуль `historical_engine/tests/test_hep12_readiness_harness.py` и этот
+Document status: отчёт этапа HE-P12, обновлён CORRECTION- и
+CORRECTION-2-итерациями (дефекты независимого аудита). Изменены РОВНО
+два файла: тестовый модуль
+`historical_engine/tests/test_hep12_readiness_harness.py` и этот
 отчёт. Ни один существующий файл репозитория сверх этих двух не изменён
 (см. §19.10). Git-операции (commit/push/PR/merge) не выполнялись.
 
@@ -39,14 +40,29 @@ profile_hash/config_hash) и в D2 не вызывается. Дополните
 файла модуля (НЕ от рабочей директории) до каталога с документированной
 раскладкой + fail-closed маркерами принятых баз H.2/H.3; инвентарь —
 `{относительный путь: SHA-256 содержимого}` (размер не используется
-вовсе); исключения — ТОЛЬКО точные компоненты пути `__pycache__`,
-`.pytest_cache` (кеши интерпретатора/раннера, §4.3) и `.git`
-(служебные метаданные VCS, не контент репозитория — git обновляет их
-автономно параллельными git-операциями; обоснование зафиксировано в
-коде и здесь; граничные имена вида `my__pycache__data.txt` НЕ
-исключаются). Добавлен отдельный тест чувствительности инвентаря
+вовсе). Добавлен отдельный тест чувствительности инвентаря
 (`test_hep12_s2_inventory_sensitivity`, только pytest `tmp_path`),
 полный HE-3 цикл сохранён.
+
+**CORRECTION-2 (S2, единственное оставшееся замечание аудита).** В
+CORRECTION-1 инвентарь исключал также `.git`
+(`INVENTORY_EXCLUDED_COMPONENTS = {"__pycache__", ".pytest_cache",
+".git"}`), что выходило за рамки разрешённых исключений исходного
+correction-ТЗ. Исправление: `INVENTORY_EXCLUDED_COMPONENTS = frozenset(
+{"__pycache__", ".pytest_cache"})` — РОВНО ДВА точных компонента пути;
+`.git` ВКЛЮЧЁН в SHA-256 inventory (`.git/HEAD`, `.git/config`,
+`.git/index`, `.git/refs/**`, `.git/objects/**` и прочие присутствующие
+файлы VCS — часть проверяемого дерева repository root; инвентарь не
+ограничен tracked-файлами, скрытые файлы не исключаются; граничные
+имена вида `my__pycache__data.txt` по-прежнему НЕ исключаются).
+Sensitivity-тест расширен до 11 пунктов (включая: содержимое `.git`
+включается; изменение содержимого файла внутри `.git` обнаруживается;
+`.git` отсутствует в `INVENTORY_EXCLUDED_COMPONENTS`) — искусственная
+структура `.git` создаётся исключительно внутри pytest `tmp_path`,
+реальный `.git` проекта не изменяется. Полный HE-3 цикл повторно
+выполнен с `.git` в инвентаре: added=NONE, removed=NONE, changed=NONE —
+Git-метаданные во время цикла не изменяются, никакие обходные
+исключения не потребовались и не вводились.
 
 Прочие кейсы (P1-P5, N1-N3, D1, S1, S3) НЕ изменялись; их повторный
 запуск в составе целевого и регрессионного прогонов подтвердил ранее
@@ -61,11 +77,12 @@ profile_hash/config_hash) и в D2 не вызывается. Дополните
 | Repository | `cristal-hub/Samsung-V4-CORE`, branch `main` |
 | Исходный HEAD (первичная итерация) | `f85c08743591803c2bed45a7e28a6e2526e8bf78` — VERIFIED (diff vs `557fd5fd` = только HE-P11 v1.1, SHA файла `ace32959…` совпал с поставкой коррекции) |
 | Baseline CORRECTION-итерации | `bd894840a3aa6d5255f2d6026823aa0f06769494` — VERIFIED (commit добавляет ровно два файла поставки HE-P12; SHA обоих совпали с поставкой: `35bdda48…`, `89c5bbde…`; дерево чистое) |
+| Baseline CORRECTION-2-итерации | `2b3aafbd4fca6fc32fb63eeea33b34317456f80e` — VERIFIED (commit содержит ровно два файла поставки CORRECTION-1; SHA обоих совпали с поставкой: `7d0b3573…`, `cf6d19cc…`; дерево чистое) |
 | Python | **3.12.16** (CPython). ПРИМЕЧАНИЕ: команда ТЗ `py -3.11` невоспроизводима в этом окружении — Python 3.11 отсутствует; фактический интерпретатор указан честно, другой интерпретатор не выдавался за 3.11. Это то же семейство окружения, что и HE-P11 §3.3 (Linux/3.12.16) |
 | pytest | 9.0.2 |
 | OS | Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64 |
 | Рабочая копия тестов | scratch-копия (вне репозитория), `PYTHONDONTWRITEBYTECODE=1`, `-p no:cacheprovider` — репозиторий без артефактов |
-| Baseline protected SHA manifest | первичная итерация: 1010 tracked-файлов; CORRECTION: 1012 tracked-файлов зафиксированы на baseline `bd894840`; байт-идентичность подтверждена (§19.10) |
+| Baseline protected SHA manifest | первичная итерация: 1010 tracked-файлов; CORRECTION: 1012 на `bd894840`; CORRECTION-2: 1012 tracked-файлов зафиксированы на baseline `2b3aafbd`; байт-идентичность подтверждена (§19.10) |
 
 ---
 
@@ -368,35 +385,52 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
 - Тесты: `test_hep12_s2_filesystem_safety` (полный HE-3 цикл);
   `test_hep12_s2_inventory_sensitivity` (чувствительность инвентаря,
   только tmp_path).
-- Точный алгоритм (CORRECTION §4.2): корень репозитория определяется
-  детерминированно подъёмом от файла модуля (НЕ от текущей рабочей
-  директории) до каталога с документированной раскладкой + fail-closed
-  маркерами `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/validators/
-  canonical.py` и `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_
-  RUNTIME/strategy_runtime/events.py`; без маркеров — явная ошибка.
-  Инвентарь = `{относительный путь: SHA-256 содержимого}` (hashlib
-  sha256, байт-в-байт) для ВСЕХ файлов дерева root. Исключения —
-  ТОЛЬКО точные компоненты пути: `__pycache__` (кеш интерпретатора),
-  `.pytest_cache` (кеш раннера), `.git` (служебные метаданные VCS —
-  не контент; обоснование в коде и здесь). Граничные имена
-  (`my__pycache__data.txt`) НЕ исключаются — проверено sensitivity-
-  тестом. Production-код, тесты, документация, конфигурации, manifests
-  и отчёты инвентаризируются полностью.
+- Точный алгоритм (CORRECTION §4.2; CORRECTION-2 §2): корень
+  репозитория определяется детерминированно подъёмом от файла модуля
+  (НЕ от текущей рабочей директории) до каталога с документированной
+  раскладкой + fail-closed маркерами `Samsung_V4_STAGE_H2_INTEGRATED_
+  VERIFIED/validators/canonical.py` и `Samsung_V4_STAGE_H3/
+  SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py`;
+  без маркеров — явная ошибка. Инвентарь = `{относительный путь:
+  SHA-256 содержимого}` (hashlib sha256, байт-в-байт) для ВСЕХ файлов
+  дерева root — не ограничен tracked-файлами, скрытые файлы не
+  исключаются. **Excluded path components: exactly `__pycache__` and
+  `.pytest_cache`.** (CORRECTION-2: `.git` ВКЛЮЧЁН в инвентарь —
+  `.git/HEAD`, `.git/config`, `.git/index`, `.git/refs/**`,
+  `.git/objects/**` и прочие присутствующие файлы VCS являются частью
+  проверяемого дерева repository root; CORRECTION-1 исключал `.git`,
+  что было устранено как единственное оставшееся замечание аудита.)
+  Граничные имена (`my__pycache__data.txt`) НЕ исключаются — проверено
+  sensitivity-тестом. Production-код, тесты, документация,
+  конфигурации, manifests, отчёты и `.git` инвентаризируются полностью.
 - Полный HE-3 цикл (сборка integration → полный исторический прогон →
   `finalize_audit()` → сбор результата HE-4) не изменил repository
   root: инвентарь до/после идентичен — added=NONE, removed=NONE,
-  changed=NONE (включая изменения вне `historical_engine/` и изменения
-  содержимого при сохранении размера). Сани-проверка полноты: инвентарь
-  > 900 файлов (весь репозиторий, не поддерево ~80 файлов
-  `historical_engine/`). Датасеты — только в pytest `tmp_path`; тест
-  проверяет, что tmp-каталог НЕ находится внутри корня репозитория.
-- Чувствительность инвентаря (§4.4, tmp_path мини-реплика): (1)
-  изменение содержимого при прежнем размере (‘aaaa’→‘bbbb’) —
-  обнаружено; (2) новый файл — обнаружен; (3) удалённый файл —
-  обнаружен; (4) неизменённый файл — остался идентичным; (5) изменение
-  в другом каталоге (корень мини-реплики) — обнаружено; (6) исключения
-  ограничены точными компонентами (файл `my__pycache__data.txt` в
-  инвентаре присутствует, содержимое `__pycache__/` — нет).
+  changed=NONE (включая изменения вне `historical_engine/`, изменения
+  внутри `.git` и изменения содержимого при сохранении размера) —
+  цикл повторно выполнен с `.git` в инвентаре; Git-метаданные во время
+  цикла не изменяются, обходные исключения не потребовались. Сани-
+  проверка полноты: инвентарь > 900 файлов (весь репозиторий, не
+  поддерево ~80 файлов `historical_engine/`) + явные ассерты
+  `.git/HEAD` и других `.git`-файлов присутствуют в инвентаре.
+  Датасеты — только в pytest `tmp_path`; тест проверяет, что tmp-
+  каталог НЕ находится внутри корня репозитория.
+- Чувствительность инвентаря (CORRECTION-2 §3, tmp_path мини-реплика,
+  11 пунктов): (1) изменение содержимого при прежнем размере
+  (‘aaaa’→‘bbbb’) — обнаружено; (2) новый файл — обнаружен; (3)
+  удалённый файл — обнаружен; (4) неизменённый файл — остался
+  идентичным; (5) изменение в другом каталоге (корень мини-реплики) —
+  обнаружено; (6) файл `my__pycache__data.txt` включается (исключения
+  — только полные компоненты пути); (7) содержимое точного каталога
+  `__pycache__` исключается; (8) содержимое точного каталога
+  `.pytest_cache` исключается; (9) содержимое каталога `.git`
+  (искусственная структура: `.git/HEAD`, `.git/config`,
+  `.git/refs/heads/main`, `.git/objects/ab/cdef` — исключительно
+  внутри tmp_path; реальный `.git` проекта не изменяется) — ВКЛЮЧЕНО в
+  инвентарь; (10) изменение содержимого файла внутри `.git`
+  (`.git/refs/heads/main`: `abcd1234`→`wxyz1234`, тот же размер) —
+  обнаружено; (11) `.git` отсутствует в `INVENTORY_EXCLUDED_COMPONENTS`
+  (равен ровно `frozenset({"__pycache__", ".pytest_cache"})`).
 
 ### S3 — Time/randomness safety — **PASS**
 
@@ -475,43 +509,50 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
 PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:cacheprovider -q <package>
 ```
 
-| Package | Результат HE-P11 §3.3 | После HE-P12 (первичная) | После CORRECTION |
-| --- | --- | --- | --- |
-| historical_engine | 497 passed | 510 passed | **512 passed** (497 + 15 harness) in 9.18s |
-| Samsung_V4_STAGE_H3 (strategy_runtime) | 150 | 150 passed | 150 passed in 1.53s |
-| Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED | 159+1 skipped | 159 passed, 1 skipped | 159 passed, 1 skipped |
-| decision_engine | 180 | 180 passed | 180 passed in 10.54s |
-| decision_stream | 62 | 62 passed | 62 passed |
-| signal_interpretation | 53 | 53 passed | 53 passed |
-| risk_gate | 93 | 93 passed | 93 passed |
-| virtual_execution | 312 | 312 passed | 312 passed |
-| virtual_position | 207 | 207 passed | 207 passed |
-| audit_ledger | 145 | 145 passed | 145 passed |
-| execution_audit_glue | 54 (3 warnings) | 54 passed (3 warnings) | 54 passed (3 warnings) |
-| runtime_orchestration | 85 | 85 passed | 85 passed |
-| durable_persistence | 0 collected | 0 collected («no tests ran») | 0 collected |
-| **Итого** | 1997 passed / 1 skipped | 2010 passed / 1 skipped / 0 failed | **2012 passed / 1 skipped / 0 failed** |
+| Package | Результат HE-P11 §3.3 | После HE-P12 (первичная) | После CORRECTION | После CORRECTION-2 |
+| --- | --- | --- | --- | --- |
+| historical_engine | 497 passed | 510 passed | 512 passed | **512 passed** (497 + 15 harness; S2 уже с `.git` в инвентаре) in 9.13s |
+| Samsung_V4_STAGE_H3 (strategy_runtime) | 150 | 150 passed | 150 passed | 150 passed in 1.55s |
+| Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED | 159+1 skipped | 159 passed, 1 skipped | 159 passed, 1 skipped | 159 passed, 1 skipped |
+| decision_engine | 180 | 180 passed | 180 passed | 180 passed in 11.58s |
+| decision_stream | 62 | 62 passed | 62 passed | 62 passed |
+| signal_interpretation | 53 | 53 passed | 53 passed | 53 passed |
+| risk_gate | 93 | 93 passed | 93 passed | 93 passed |
+| virtual_execution | 312 | 312 passed | 312 passed | 312 passed |
+| virtual_position | 207 | 207 passed | 207 passed | 207 passed |
+| audit_ledger | 145 | 145 passed | 145 passed | 145 passed |
+| execution_audit_glue | 54 (3 warnings) | 54 passed (3 warnings) | 54 passed (3 warnings) | 54 passed (3 warnings) |
+| runtime_orchestration | 85 | 85 passed | 85 passed | 85 passed |
+| durable_persistence | 0 collected | 0 collected («no tests ran») | 0 collected | 0 collected |
+| **Итого** | 1997 passed / 1 skipped | 2010 passed / 1 skipped / 0 failed | 2012 passed / 1 skipped / 0 failed | **2012 passed / 1 skipped / 0 failed** |
 
-Все пакеты выполнены в обеих итерациях; непроверенных пакетов нет;
+Все пакеты выполнены во всех итерациях; непроверенных пакетов нет;
 одиночный запуск harness не выдавался за полную регрессию. Окружение:
-см. §19.1 (Python 3.12.16, pytest 9.0.2, exit code 0 на всех пакетах).
+см. §19.1 (Python 3.12.16, pytest 9.0.2, Linux 5.10.134-013.15.kangaroo
+.al8.x86_64, exit code 0 на всех пакетах; skipped=1 —
+Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED; failed=0; errors=0).
 
 ## 19.10. Protected architecture
 
-CORRECTION-итерация: baseline `bd894840` (1012 tracked-файлов);
+CORRECTION-2-итерация: baseline `2b3aafbd` (1012 tracked-файлов);
 изменены РОВНО два разрешённых файла (модуль и этот отчёт). Метод
 верификации: SHA-256 каждого tracked-файла сверён с baseline-манифестом
 (`git ls-files -z | xargs -0 sha256sum`); сравнение исключает только
 два разрешённых файла; дополнительно `git status --porcelain` /
-`git diff`.
+`git diff`. Граница S2-инвентаря шире tracked-манифеста: инвентарь
+покрывает все файлы repository root (включая untracked-файлы и `.git`,
+исключая ровно `__pycache__`/`.pytest_cache`) — tracked-манифест
+дополняет, но не подменяет его.
 
 - Первичная итерация: 1010/1010 blob-vs-worktree BYTE-IDENTICAL
   (метод: SHA-256 рабочего файла == SHA-256 blob HEAD `f85c0874`).
 - CORRECTION: baseline-манифест 1012 файлов на `bd894840`; после работ
   все tracked-файлы, КРОМЕ двух разрешённых, byte-identical; новых
   файлов нет; изменения ограничены двумя разрешёнными файлами.
+- CORRECTION-2: baseline-манифест 1012 файлов на `2b3aafbd`; после
+  работ — тот же результат (см. выше метод).
 - Production-код/контракты/каталоги/определения/профили/предыдущие
-  отчёты: без изменений в обеих итерациях. Дефектов production-кода
+  отчёты: без изменений во всех итерациях. Дефектов production-кода
   harness не обнаружил (останавливаться не на чем).
 
 ## 19.11. Limitations
@@ -519,13 +560,14 @@ CORRECTION-итерация: baseline `bd894840` (1012 tracked-файлов);
 - Python 3.11 недоступен в окружении — целевые команды выполнены на
   Python 3.12.16 (то же семейство окружения, что HE-P11 §3.3);
   Windows/Python 3.11 прогон владельца не воспроизводился (вне scope).
-- CORRECTION: единственные нетехнические исключения инвентаря S2 —
-  `.git` (служебные метаданные VCS, обоснование: git обновляет их
-  автономно параллельными git-операциями; git сам не трекает .git).
-  Кеши `__pycache__`/`.pytest_cache` — технические кеши
-  интерпретатора/раннера (§4.3). Прочих исключений нет; при
-  необходимости проверки .git владельцем — технический этап
-  (snapshot .git в read-only условиях).
+- CORRECTION-2: Excluded path components: exactly `__pycache__` and
+  `.pytest_cache` (технические кеши интерпретатора/раннера, §4.3).
+  `.git` включён в SHA-256 inventory и инвентаризируется наравне с
+  контентом repository root (в т.ч. `.git/HEAD`, `.git/config`,
+  `.git/index`, `.git/refs/**`, `.git/objects/**`); sensitivity-тест
+  доказывает включение и детекцию изменений внутри `.git` на
+  искусственной структуре в tmp_path; полные прогоны в этом окружении
+  не изменяют Git-метаданные. Прочих исключений нет.
 - Real Strategy A/B (уровень 5) не выполнялся и не может быть выполнен
   без владельческих решений (реальный definition + реальные параметры,
   HE-P11 §14); синтетическая подмена запрещена.
@@ -544,22 +586,23 @@ CORRECTION-итерация: baseline `bd894840` (1012 tracked-файлов);
 
 ## 19.12. Final verdict
 
-**`HE_P12_ACCEPTED`** (включая CORRECTION-итерацию; оба дефекта
-независимого аудита устранены, ACCEPTANCE CRITERIA §8 CORRECTION-ТЗ
-выполнены: (1)-(4) D2 сравнивает записи ЦЕЛИКОМ без `record_sha256`-
-исключения + sensitivity пройдены + реальные последовательности
-полных прогонов по шести слоям; (5)-(10) S2 инвентаризирует весь
-repository root по SHA-256, обнаруживает все классы изменений
-(включая изменение содержимого при прежнем размере и изменения вне
-historical_engine/), полный HE-3 цикл инвентарь не меняет; (11)-(13)
-изменения ограничены двумя разрешёнными файлами, тесты запущены
-(целевой 15 passed; регресс 2012/1/0), отчёт соответствует фактическим
-результатам).
+**`HE_P12_ACCEPTED`** (включая CORRECTION- и CORRECTION-2-итерации;
+все дефекты независимого аудита устранены, условия завершения
+CORRECTION-2 §10 выполнены: (1) `.git` включён в inventory; (2)
+исключения ровно `__pycache__` и `.pytest_cache`; (3) sensitivity-тесты
+подтверждают включение `.git` и обнаружение изменений внутри него;
+(4) полный S2 HE-3 цикл проходит без изменений repository root
+(added/removed/changed = NONE, с `.git` в инвентаре); (5) целевой
+harness 15 passed; (6) полная регрессия выполнена и задокументирована;
+(7) изменены только два разрешённых файла; (8) отчёт соответствует
+реализации. CORRECTION-1 условия также выполнены: D2 сравнивает записи
+ЦЕЛИКОМ (только `processing_timestamp` исключается), S2 инвентаризирует
+весь repository root по SHA-256.)
 
 Обоснование: scope чист (2 изменённых файла, 0 прочих изменений);
 P1-P5 все PASS (включая недостающее звено parameter-effect на уровне
 полного прогона); N1-N3 все PASS; D1-D2 PASS; S1-S3 PASS; полный
-регресс без регрессий в обеих итерациях; защищённая архитектура
+регресс без регрессий во всех итерациях; защищённая архитектура
 byte-identical. Готовность архитектуры НЕ повышается автоматически:
 HE-P12 переводит документированные утверждения HE-P11 в исполнимые
 доказательства; решения владельца (HE-P11 §14) остаются необходимым
