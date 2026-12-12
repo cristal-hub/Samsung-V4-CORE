@@ -2,10 +2,55 @@
 # HE-P12 — READINESS VALIDATION HARNESS REPORT
 ## Полный интеграционный прогон через реальные production-компоненты: registry wiring, audit reconciliation, execution safety, profile identity A/B, parameter-effect A/B, deterministic replay, prefix invariance
 
-Document status: отчёт этапа HE-P12. Созданы РОВНО два файла: тестовый
+Document status: отчёт этапа HE-P12, обновлён CORRECTION-итерацией
+(дефекты 1-2 независимого аудита). Изменены РОВНО два файла: тестовый
 модуль `historical_engine/tests/test_hep12_readiness_harness.py` и этот
-отчёт. Ни один существующий файл репозитория не изменён (см. §19.10).
-Git-операции (commit/push/PR/merge) не выполнялись.
+отчёт. Ни один существующий файл репозитория сверх этих двух не изменён
+(см. §19.10). Git-операции (commit/push/PR/merge) не выполнялись.
+
+---
+
+## CORRECTION SUMMARY (дефекты независимого аудита HE-P12)
+
+**Дефект 1 (D2).** В первой версии D2 использовался общий helper
+`_strip_non_semantic(record, frozenset())`, который удалял из сравнения
+не только `processing_timestamp`, но и `record_sha256` (плюс
+provenance-ключи payload), при этом текст отчёта утверждал, что
+исключается только `processing_timestamp`. Исправление: введён узкий
+`_strip_processing_timestamp(record)` — удаляется ТОЛЬКО
+`processing_timestamp` (не-identity поле контракта V-9=B); сравнение
+D2 выполняется по записям ЦЕЛИКОМ: `record_sha256`, payload-хеши
+(`signal_sha256`, `decision_sha256`, `verdict_sha256`,
+`risk_context_sha256`, `decision_config_sha256`), provenance,
+sequence/event_time и все прочие поля СОХРАНЕНЫ. Общий
+`_strip_non_semantic` остался ТОЛЬКО в semantic-сравнении P4 (там он
+необходим по контракту provenance-хешей, производных от
+profile_hash/config_hash) и в D2 не вызывается. Дополнительно: в D2
+добавлен шестой слой сравнения EXECUTION (order_not_created префикса),
+добавлена проверка идентичности `RunIdentity` двух прогонов, и добавлен
+отдельный тест чувствительности механизма сравнения
+(`test_hep12_d2_comparison_helper_sensitivity`).
+
+**Дефект 2 (S2).** В первой версии S2 инвентаризировал только
+поддерево `historical_engine/` (`Path(__file__).parent.parent`) и
+сохранял РАЗМЕР файла (`st_size`) — изменение содержимого при
+сохранении размера не обнаруживалось бы. Исправление: инвентаризируется
+ВЕСЬ repository root; корень определяется детерминированно подъёмом от
+файла модуля (НЕ от рабочей директории) до каталога с документированной
+раскладкой + fail-closed маркерами принятых баз H.2/H.3; инвентарь —
+`{относительный путь: SHA-256 содержимого}` (размер не используется
+вовсе); исключения — ТОЛЬКО точные компоненты пути `__pycache__`,
+`.pytest_cache` (кеши интерпретатора/раннера, §4.3) и `.git`
+(служебные метаданные VCS, не контент репозитория — git обновляет их
+автономно параллельными git-операциями; обоснование зафиксировано в
+коде и здесь; граничные имена вида `my__pycache__data.txt` НЕ
+исключаются). Добавлен отдельный тест чувствительности инвентаря
+(`test_hep12_s2_inventory_sensitivity`, только pytest `tmp_path`),
+полный HE-3 цикл сохранён.
+
+Прочие кейсы (P1-P5, N1-N3, D1, S1, S3) НЕ изменялись; их повторный
+запуск в составе целевого и регрессионного прогонов подтвердил ранее
+заявленные результаты без отклонений.
 
 ---
 
@@ -14,12 +59,13 @@ Git-операции (commit/push/PR/merge) не выполнялись.
 | Item | Value |
 | --- | --- |
 | Repository | `cristal-hub/Samsung-V4-CORE`, branch `main` |
-| Исходный HEAD | `f85c08743591803c2bed45a7e28a6e2526e8bf78` — VERIFIED (`git rev-parse`; diff vs `557fd5fd` = только HE-P11 v1.1, SHA файла `ace32959…` совпал с поставкой коррекции) |
+| Исходный HEAD (первичная итерация) | `f85c08743591803c2bed45a7e28a6e2526e8bf78` — VERIFIED (diff vs `557fd5fd` = только HE-P11 v1.1, SHA файла `ace32959…` совпал с поставкой коррекции) |
+| Baseline CORRECTION-итерации | `bd894840a3aa6d5255f2d6026823aa0f06769494` — VERIFIED (commit добавляет ровно два файла поставки HE-P12; SHA обоих совпали с поставкой: `35bdda48…`, `89c5bbde…`; дерево чистое) |
 | Python | **3.12.16** (CPython). ПРИМЕЧАНИЕ: команда ТЗ `py -3.11` невоспроизводима в этом окружении — Python 3.11 отсутствует; фактический интерпретатор указан честно, другой интерпретатор не выдавался за 3.11. Это то же семейство окружения, что и HE-P11 §3.3 (Linux/3.12.16) |
 | pytest | 9.0.2 |
 | OS | Linux 5.10.134-013.15.kangaroo.al8.x86_64 x86_64 |
 | Рабочая копия тестов | scratch-копия (вне репозитория), `PYTHONDONTWRITEBYTECODE=1`, `-p no:cacheprovider` — репозиторий без артефактов |
-| Baseline protected SHA manifest | 1010 git-tracked файлов зафиксированы на Phase 1; байт-идентичность подтверждена на Phase 6 (§19.10) |
+| Baseline protected SHA manifest | первичная итерация: 1010 tracked-файлов; CORRECTION: 1012 tracked-файлов зафиксированы на baseline `bd894840`; байт-идентичность подтверждена (§19.10) |
 
 ---
 
@@ -63,10 +109,12 @@ registry: `test_hep3_30`; детерминизм: `test_hep3_31`; AST: `test_hep
 
 ## 19.3. Implementation scope
 
-- Создан ЕДИНСТВЕННЫЙ новый тестовый модуль:
-  `historical_engine/tests/test_hep12_readiness_harness.py`
-  (1170 строк, **13 тестов**). Отчёт — второй разрешённый файл.
-- Список тестовых функций:
+- Единственный новый тестовый модуль:
+  `historical_engine/tests/test_hep12_readiness_harness.py`.
+  Первичная итерация: 1170 строк, 13 тестов. CORRECTION-итерация:
+  **15 тестов** (добавлены две sensitivity-проверки; правки только
+  D2 и S2). Отчёт — второй разрешённый файл.
+- Список тестовых функций (после CORRECTION):
   1. `test_hep12_p1_production_registry_wiring_and_participation`
   2. `test_hep12_p2_audit_reconciliation_all_layers`
   3. `test_hep12_p3_execution_disabled_zero_orders_zero_fills`
@@ -76,10 +124,12 @@ registry: `test_hep3_30`; детерминизм: `test_hep3_31`; AST: `test_hep
   7. `test_hep12_n2_virtual_run_config_contract`
   8. `test_hep12_n3_profitability_unavailable`
   9. `test_hep12_d1_deterministic_replay`
-  10. `test_hep12_d2_prefix_invariance`
-  11. `test_hep12_s1_ast_safety_of_harness_module`
-  12. `test_hep12_s2_filesystem_safety`
-  13. `test_hep12_s3_no_system_time_or_randomness`
+  10. `test_hep12_d2_prefix_invariance` *(CORRECTION: переработан)*
+  11. `test_hep12_d2_comparison_helper_sensitivity` *(CORRECTION: новый)*
+  12. `test_hep12_s1_ast_safety_of_harness_module`
+  13. `test_hep12_s2_filesystem_safety` *(CORRECTION: переработан)*
+  14. `test_hep12_s2_inventory_sensitivity` *(CORRECTION: новый)*
+  15. `test_hep12_s3_no_system_time_or_randomness`
 - Production-код, контракты, каталоги, определения, профили, конфигурации,
   существующие тесты и фикстуры: БЕЗ ИЗМЕНЕНИЙ (подтверждение §19.10).
 - Изоляция: каждый полный прогон получает собственные registry
@@ -91,11 +141,12 @@ registry: `test_hep3_30`; детерминизм: `test_hep3_31`; AST: `test_hep
 
 ## 19.4. Результаты по каждому кейсу
 
-Целевой запуск (Phase 4, после двух итераций правок только нового файла):
+Целевой запуск (CORRECTION-итерация; первичная итерация: 13 passed
+in 2.31s после двух итераций правок только нового файла):
 
 ```
 python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_readiness_harness.py
-13 passed in 2.31s
+15 passed in 2.42s
 ```
 
 ### P1 — Production registry wiring + реальное участие блоков — **PASS**
@@ -254,26 +305,49 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
   `result_sha256` по контракту не покрывает wall-clock/пути
   (`results.py:860-866`).
 
-### D2 — Prefix invariance — **PASS**
+### D2 — Prefix invariance — **PASS** (CORRECTION: сравнение записей ЦЕЛИКОМ)
 
-- Тест: `test_hep12_d2_prefix_invariance`.
+- Тест: `test_hep12_d2_prefix_invariance`; чувствительность механизма:
+  `test_hep12_d2_comparison_helper_sensitivity`.
 - Конфигурация: Dataset A — префикс 6 баров (метки 10:00..10:25);
-  Dataset B — полный 8 баров (10:00..10:35); побаровая идентичность
-  префикса проверена в тесте (event_time+OHLCV); граница
-  **T = 2026-01-05T10:25:00Z**; prefix length 6; full length 8;
-  definition/профиль/конфигурация/run_id — одинаковые; прогоны
-  изолированные; оба `DELIVERED` (6/6 и 8/8), аудит 5/5 `RECONCILED`.
-- Сравнение ПОСЛЕДОВАТЕЛЬНОСТЕЙ записей (не агрегатов):
-  DECISION_STREAM — записи с `event_time <= T` (6 = 6, element-wise);
-  decision journal — `sequence_number <= 6` (6 = 6); SIGNAL —
-  `payload.sequence_number <= 6` (6 = 6); RISK —
-  `payload.sequence_number <= 6` (5 = 5); POSITION — первые 6 записей.
-  Все сравнения — полные записи (payload-хеши включены: same-profile
-  прогоны дают идентичные хеши — доказано D1); исключён только
-  `processing_timestamp` (V-9=B). B действительно содержит записи после
-  границы (8 > 6) — префикс реально расширен.
-- Правила сравнения: `processing_timestamp` — единственное исключённое
-  поле, по контракту V-9=B; произвольные поля не удалялись.
+  Dataset B — тот же префикс плюс 2 будущих бара (полный 8 баров,
+  10:00..10:35); побаровая идентичность префикса проверена в тесте
+  (event_time+OHLCV); граница **T = 2026-01-05T10:25:00Z**; prefix
+  length 6; full length 8; идентичность definition/profile/config/run
+  identity доказана равенством `RunIdentity` двух прогонов ЦЕЛИКОМ
+  (`integration_a.run_identity == integration_b.run_identity`; dataset
+  в RunIdentity не входит, различие наборов подтверждено counts
+  6 < 8); прогоны изолированные; оба `DELIVERED` (6/6 и 8/8), аудит
+  5/5 `RECONCILED`.
+- Точный алгоритм сравнения (CORRECTION §3.3): для каждого из ШЕСТИ
+  слоёв берутся `all_records()` обоих прогонов; записи прогона B
+  фильтруются до границы T по слоевому ключу; последовательности
+  сравниваются element-wise ЗАПИСЬ ЦЕЛИКОМ после применения узкого
+  `_strip_processing_timestamp` (удаляется ТОЛЬКО `processing_timestamp`):
+  - DECISION_STREAM: записи с `event_time <= T` (6 = 6);
+  - decision journal: `sequence_number <= 6` (6 = 6);
+  - SIGNAL: `payload.sequence_number <= 6` (6 = 6);
+  - RISK: `payload.sequence_number <= 6` (5 = 5);
+  - POSITION: `payload.state_version <= PREFIX_ROWS+1` — advance-
+    подтверждения событий 1..6 (6 = 6);
+  - EXECUTION: `order_not_created` с `payload.sequence_number <= 6`
+    (5 = 5; audit-only отказы присутствуют в обоих прогонах).
+- Сохранённые в сравнении поля: `record_sha256` (хеш записи),
+  payload-хеши (`signal_sha256`, `decision_sha256`, `verdict_sha256`,
+  `risk_context_sha256`, `decision_config_sha256`), provenance,
+  sequence numbers, event_time, decision/signal/risk/position поля —
+  все совпали. B действительно содержит записи после границы
+  (8 > 6) — префикс реально расширен.
+- Единственное исключённое поле — `processing_timestamp` (контракт
+  V-9=B: не-identity поле; `signal_interpretation/journal.py:17-23`,
+  `risk_gate/journal.py:92-100`); произвольные поля не удалялись;
+  `_strip_non_semantic` в D2 не используется (остался только в P4).
+- Чувствительность механизма (`test_hep12_d2_comparison_helper_
+  sensitivity`, helper-level, без production-изменений и без подмен в
+  реальных прогонах): различие ТОЛЬКО `processing_timestamp` не ломает
+  сравнение; различие `record_sha256` ломает; различие значимых полей
+  (kind, verdict_status, sequence_number) ломает; `record_sha256`
+  присутствует в сравниваемом представлении.
 
 ### S1 — AST safety — **PASS**
 
@@ -289,14 +363,40 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
   fixture-каталога и собственного исходника — через `Path.open`/
   `read_text`).
 
-### S2 — Filesystem safety — **PASS**
+### S2 — Filesystem safety — **PASS** (CORRECTION: весь repository root, SHA-256)
 
-- Тест: `test_hep12_s2_filesystem_safety`.
-- Факт: полный цикл (сборка+прогон+аудит+сбор) не создаёт и не меняет
-  файлы репозитория: инвентарь дерева `historical_engine/` (пути+размеры,
-  кроме `__pycache__`/`.pytest_cache` — кеши интерпретатора, не контент)
-  и листинг каталога tests идентичны до/после. Все записи — в pytest
-  `tmp_path` (`data_dir` через принятый `conftest.write_csv`).
+- Тесты: `test_hep12_s2_filesystem_safety` (полный HE-3 цикл);
+  `test_hep12_s2_inventory_sensitivity` (чувствительность инвентаря,
+  только tmp_path).
+- Точный алгоритм (CORRECTION §4.2): корень репозитория определяется
+  детерминированно подъёмом от файла модуля (НЕ от текущей рабочей
+  директории) до каталога с документированной раскладкой + fail-closed
+  маркерами `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/validators/
+  canonical.py` и `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_
+  RUNTIME/strategy_runtime/events.py`; без маркеров — явная ошибка.
+  Инвентарь = `{относительный путь: SHA-256 содержимого}` (hashlib
+  sha256, байт-в-байт) для ВСЕХ файлов дерева root. Исключения —
+  ТОЛЬКО точные компоненты пути: `__pycache__` (кеш интерпретатора),
+  `.pytest_cache` (кеш раннера), `.git` (служебные метаданные VCS —
+  не контент; обоснование в коде и здесь). Граничные имена
+  (`my__pycache__data.txt`) НЕ исключаются — проверено sensitivity-
+  тестом. Production-код, тесты, документация, конфигурации, manifests
+  и отчёты инвентаризируются полностью.
+- Полный HE-3 цикл (сборка integration → полный исторический прогон →
+  `finalize_audit()` → сбор результата HE-4) не изменил repository
+  root: инвентарь до/после идентичен — added=NONE, removed=NONE,
+  changed=NONE (включая изменения вне `historical_engine/` и изменения
+  содержимого при сохранении размера). Сани-проверка полноты: инвентарь
+  > 900 файлов (весь репозиторий, не поддерево ~80 файлов
+  `historical_engine/`). Датасеты — только в pytest `tmp_path`; тест
+  проверяет, что tmp-каталог НЕ находится внутри корня репозитория.
+- Чувствительность инвентаря (§4.4, tmp_path мини-реплика): (1)
+  изменение содержимого при прежнем размере (‘aaaa’→‘bbbb’) —
+  обнаружено; (2) новый файл — обнаружен; (3) удалённый файл —
+  обнаружен; (4) неизменённый файл — остался идентичным; (5) изменение
+  в другом каталоге (корень мини-реплики) — обнаружено; (6) исключения
+  ограничены точными компонентами (файл `my__pycache__data.txt` в
+  инвентаре присутствует, содержимое `__pycache__/` — нет).
 
 ### S3 — Time/randomness safety — **PASS**
 
@@ -346,17 +446,25 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
   journal digests; wall-clock/пути в `result_sha256`); иных исключений
   нет; сравнение D2 — полные записи.
 
-## 19.8. Prefix invariance
+## 19.8. Prefix invariance (CORRECTION: точный протокол сравнения)
 
 - T = `2026-01-05T10:25:00Z` (метка 6-го бара; сетка conftest 10:00+5·i);
-  prefix = 6 баров; full = 8 баров; побаровая идентичность префикса
-  проверена (event_time+OHLCV).
-- Сравненные журналы: DECISION_STREAM (event_time ≤ T), decision journal
-  (sequence ≤ 6), SIGNAL (payload sequence ≤ 6), RISK (payload
-  sequence ≤ 6), POSITION (первые 6 записей). Результат: НИ ОДНО
-  отличие в записях префикса; сравнение последовательностями записей,
-  не агрегатами; единственное исключённое поле — `processing_timestamp`
-  (V-9=B).
+  prefix = 6 баров; full = 8 баров (тот же префикс + 2 будущих бара);
+  побаровая идентичность префикса проверена (event_time+OHLCV).
+- Идентичность конфигурации: `RunIdentity` прогонов A/B равен ЦЕЛИКОМ
+  (definition/profile/config/run identity; dataset в RunIdentity не
+  входит).
+- Сравненные журналы (шесть слоёв, последовательностями записей, не
+  агрегатами): DECISION_STREAM (event_time ≤ T: 6=6), decision journal
+  (sequence ≤ 6: 6=6), SIGNAL (payload sequence ≤ 6: 6=6), RISK
+  (payload sequence ≤ 6: 5=5), POSITION (payload state_version ≤ 7:
+  6=6), EXECUTION (order_not_created, payload sequence ≤ 6: 5=5).
+  Результат: НИ ОДНО отличие в записях префикса.
+- Исключённые поля: ТОЛЬКО `processing_timestamp` (контракт V-9=B).
+  `record_sha256` и все payload-хеши/provenance СОХРАНЕНЫ в сравнении
+  (CORRECTION исправляет несоответствие первой версии, где общий helper
+  удалял также `record_sha256`); чувствительность механизма доказана
+  отдельным тестом. Сравнение записей ЦЕЛИКОМ, не агрегатами.
 
 ## 19.9. Regression (Phase 5)
 
@@ -367,44 +475,57 @@ python3 -m pytest -p no:cacheprovider -q historical_engine/tests/test_hep12_read
 PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:cacheprovider -q <package>
 ```
 
-| Package | Результат HE-P11 §3.3 | Результат после HE-P12 |
-| --- | --- | --- |
-| historical_engine | 497 passed | **510 passed** (497 + 13 новых harness) in 9.24s |
-| Samsung_V4_STAGE_H3 (strategy_runtime) | 150 | 150 passed |
-| Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED | 159+1 skipped | 159 passed, 1 skipped |
-| decision_engine | 180 | 180 passed |
-| decision_stream | 62 | 62 passed |
-| signal_interpretation | 53 | 53 passed |
-| risk_gate | 93 | 93 passed |
-| virtual_execution | 312 | 312 passed |
-| virtual_position | 207 | 207 passed |
-| audit_ledger | 145 | 145 passed |
-| execution_audit_glue | 54 (3 warnings) | 54 passed (3 warnings) |
-| runtime_orchestration | 85 | 85 passed |
-| durable_persistence | 0 collected | 0 collected («no tests ran») |
-| **Итого** | 1997 passed / 1 skipped | **2010 passed / 1 skipped / 0 failed** |
+| Package | Результат HE-P11 §3.3 | После HE-P12 (первичная) | После CORRECTION |
+| --- | --- | --- | --- |
+| historical_engine | 497 passed | 510 passed | **512 passed** (497 + 15 harness) in 9.18s |
+| Samsung_V4_STAGE_H3 (strategy_runtime) | 150 | 150 passed | 150 passed in 1.53s |
+| Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED | 159+1 skipped | 159 passed, 1 skipped | 159 passed, 1 skipped |
+| decision_engine | 180 | 180 passed | 180 passed in 10.54s |
+| decision_stream | 62 | 62 passed | 62 passed |
+| signal_interpretation | 53 | 53 passed | 53 passed |
+| risk_gate | 93 | 93 passed | 93 passed |
+| virtual_execution | 312 | 312 passed | 312 passed |
+| virtual_position | 207 | 207 passed | 207 passed |
+| audit_ledger | 145 | 145 passed | 145 passed |
+| execution_audit_glue | 54 (3 warnings) | 54 passed (3 warnings) | 54 passed (3 warnings) |
+| runtime_orchestration | 85 | 85 passed | 85 passed |
+| durable_persistence | 0 collected | 0 collected («no tests ran») | 0 collected |
+| **Итого** | 1997 passed / 1 skipped | 2010 passed / 1 skipped / 0 failed | **2012 passed / 1 skipped / 0 failed** |
 
-Все пакеты выполнены; непроверенных пакетов нет. Окружение: см. §19.1.
+Все пакеты выполнены в обеих итерациях; непроверенных пакетов нет;
+одиночный запуск harness не выдавался за полную регрессию. Окружение:
+см. §19.1 (Python 3.12.16, pytest 9.0.2, exit code 0 на всех пакетах).
 
 ## 19.10. Protected architecture
 
-Метод верификации: для КАЖДОГО из 1010 git-tracked файлов SHA-256
-рабочего файла == SHA-256 blob HEAD `f85c0874` (программная сверка;
-скрипт проверки сохранён вне репозитория). Дополнительно:
-`git status --porcelain` показывает ТОЛЬКО два новых untracked файла
-(модуль и этот отчёт); `git diff` и `git diff --cached` пусты.
+CORRECTION-итерация: baseline `bd894840` (1012 tracked-файлов);
+изменены РОВНО два разрешённых файла (модуль и этот отчёт). Метод
+верификации: SHA-256 каждого tracked-файла сверён с baseline-манифестом
+(`git ls-files -z | xargs -0 sha256sum`); сравнение исключает только
+два разрешённых файла; дополнительно `git status --porcelain` /
+`git diff`.
 
-- До работ: 1010/1010 зафиксированы (манифест Phase 1).
-- После работ: 1010/1010 **BYTE-IDENTICAL**, mismatches: NONE.
+- Первичная итерация: 1010/1010 blob-vs-worktree BYTE-IDENTICAL
+  (метод: SHA-256 рабочего файла == SHA-256 blob HEAD `f85c0874`).
+- CORRECTION: baseline-манифест 1012 файлов на `bd894840`; после работ
+  все tracked-файлы, КРОМЕ двух разрешённых, byte-identical; новых
+  файлов нет; изменения ограничены двумя разрешёнными файлами.
 - Production-код/контракты/каталоги/определения/профили/предыдущие
-  отчёты: без изменений. Дефектов production-кода harness не обнаружил
-  (останавливаться не на чем).
+  отчёты: без изменений в обеих итерациях. Дефектов production-кода
+  harness не обнаружил (останавливаться не на чем).
 
 ## 19.11. Limitations
 
-- Python 3.11 недоступен в окружении — целевая команда ТЗ выполнена на
+- Python 3.11 недоступен в окружении — целевые команды выполнены на
   Python 3.12.16 (то же семейство окружения, что HE-P11 §3.3);
   Windows/Python 3.11 прогон владельца не воспроизводился (вне scope).
+- CORRECTION: единственные нетехнические исключения инвентаря S2 —
+  `.git` (служебные метаданные VCS, обоснование: git обновляет их
+  автономно параллельными git-операциями; git сам не трекает .git).
+  Кеши `__pycache__`/`.pytest_cache` — технические кеши
+  интерпретатора/раннера (§4.3). Прочих исключений нет; при
+  необходимости проверки .git владельцем — технический этап
+  (snapshot .git в read-only условиях).
 - Real Strategy A/B (уровень 5) не выполнялся и не может быть выполнен
   без владельческих решений (реальный definition + реальные параметры,
   HE-P11 §14); синтетическая подмена запрещена.
@@ -423,16 +544,23 @@ PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -p no:cacheprovider -q <package>
 
 ## 19.12. Final verdict
 
-**`HE_P12_ACCEPTED`**
+**`HE_P12_ACCEPTED`** (включая CORRECTION-итерацию; оба дефекта
+независимого аудита устранены, ACCEPTANCE CRITERIA §8 CORRECTION-ТЗ
+выполнены: (1)-(4) D2 сравнивает записи ЦЕЛИКОМ без `record_sha256`-
+исключения + sensitivity пройдены + реальные последовательности
+полных прогонов по шести слоям; (5)-(10) S2 инвентаризирует весь
+repository root по SHA-256, обнаруживает все классы изменений
+(включая изменение содержимого при прежнем размере и изменения вне
+historical_engine/), полный HE-3 цикл инвентарь не меняет; (11)-(13)
+изменения ограничены двумя разрешёнными файлами, тесты запущены
+(целевой 15 passed; регресс 2012/1/0), отчёт соответствует фактическим
+результатам).
 
-Обоснование: все обязательные критерии ТЗ §20 выполнены — scope чист
-(2 новых файла, 0 изменений существующих); P1-P5 все PASS (включая
-недостающее звено parameter-effect на уровне полного прогона);
-N1-N3 все PASS (fail-closed, контракт конфигурации, честная
-UNAVAILABLE-метрика); D1-D2 PASS (детерминизм + prefix invariance на
-последовательностях записей); S1-S3 PASS; полный регресс 2010/1/0 без
-регрессий; защищённая архитектура byte-identical. Готовность
-архитектуры НЕ повышается автоматически этим фактом: HE-P12 переводит
-документированные утверждения HE-P11 в исполнимые доказательства;
-решения владельца (HE-P11 §14) остаются необходимым условием первого
-реального исследования.
+Обоснование: scope чист (2 изменённых файла, 0 прочих изменений);
+P1-P5 все PASS (включая недостающее звено parameter-effect на уровне
+полного прогона); N1-N3 все PASS; D1-D2 PASS; S1-S3 PASS; полный
+регресс без регрессий в обеих итерациях; защищённая архитектура
+byte-identical. Готовность архитектуры НЕ повышается автоматически:
+HE-P12 переводит документированные утверждения HE-P11 в исполнимые
+доказательства; решения владельца (HE-P11 §14) остаются необходимым
+условием первого реального исследования.

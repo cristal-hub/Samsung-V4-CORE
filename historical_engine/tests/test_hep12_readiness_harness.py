@@ -49,8 +49,22 @@
 #   S1  AST-безопасность самого модуля;
 #   S2  файловая безопасность (записи только в tmp_path);
 #   S3  отсутствие системного времени/случайности.
+#
+# CORRECTION (вторая итерация HE-P12; дефекты независимого аудита):
+#   * D2 — сравнение записей ЦЕЛИКОМ: исключается ТОЛЬКО
+#     processing_timestamp (V-9=B); record_sha256, payload-хеши и
+#     provenance СОХРАНЯЮТСЯ в сравнении (узкий
+#     _strip_processing_timestamp; _strip_non_semantic остаётся только
+#     в P4); добавлены EXECUTION-слой, проверка RunIdentity и
+#     sensitivity-проверка механизма сравнения;
+#   * S2 — инвентарь ВЕСЬ repository root (SHA-256 содержимого, не
+#     размеры; корень — детерминированно от файла модуля; исключения —
+#     только точные компоненты __pycache__/.pytest_cache/.git) +
+#     sensitivity-проверка инвентаря в tmp_path.
+#   Остальные кейсы (P1-P5, N1-N3, D1, S1, S3) без изменений.
 import ast
 import dataclasses
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -321,10 +335,11 @@ def _semantic_decision_payload(record):
 
 
 def _strip_non_semantic(record, payload_provenance_keys):
-    """Копия записи слой-журнала для semantic-сравнения: БЕЗ
+    """Копия записи слой-журнала для semantic-сравнения P4: БЕЗ
     processing_timestamp и record_sha256 (контракт V-9=B: не-identity
     поле; record_sha256 покрывает payload вместе с provenance) и БЕЗ
-    provenance-хешей внутри payload."""
+    provenance-хешей внутри payload. В D2 НЕ используется (см.
+    _strip_processing_timestamp)."""
     record = dict(record)
     for key in RECORD_NON_SEMANTIC_KEYS:
         record.pop(key, None)
@@ -332,6 +347,20 @@ def _strip_non_semantic(record, payload_provenance_keys):
     for key in payload_provenance_keys:
         payload.pop(key, None)
     record["payload"] = payload
+    return record
+
+
+def _strip_processing_timestamp(record):
+    """CORRECTION (дефект 1 отчёта HE-P12): узкий механизм сравнения D2 —
+    из записи удаляется ТОЛЬКО processing_timestamp (не-identity поле по
+    контракту V-9=B: signal_interpretation/journal.py:17-23,
+    risk_gate/journal.py:92-100). ВСЕ прочие поля сохраняются в
+    сравнении: record_sha256, payload-хеши, sequence numbers, event_time,
+    decision/signal/risk/position поля, provenance-поля. Общий
+    _strip_non_semantic (удаляющий также record_sha256 и provenance)
+    остаётся ТОЛЬКО semantic-сравнением P4 и в D2 не применяется."""
+    record = dict(record)
+    record.pop("processing_timestamp", None)
     return record
 
 
@@ -915,16 +944,19 @@ def test_hep12_d1_deterministic_replay(source, data_dir):
 
 
 def test_hep12_d2_prefix_invariance(source, data_dir):
-    """D2 (ТЗ §11; протокол HE-P11 §9.6): Dataset A — префикс 6 баров;
-    Dataset B — полный набор 8 баров, у которого первые 6 баров
-    ПОБАРОВО идентичны A (synthetic_rows: строки 0..5 совпадают по
-    построению; проверяется ниже по меткам и значениям). Одинаковые
-    definition/профиль/конфигурация/run_id; изолированные прогоны.
-    Решения/сигналы/риск-верdictы ДО границы T (метка 6-го бара)
-    сравниваются ПОСЛЕДОВАТЕЛЬНОСТЯМИ записей (не агрегатами): в B
-    добавление баров 7-8 НЕ меняет ни одной записи префикса.
-    processing_timestamp исключается по контракту V-9=B (не-identity
-    поле), остальные поля — verbatim."""
+    """D2 (ТЗ §11; протокол HE-P11 §9.6; CORRECTION дефект 1):
+    Dataset A — префикс 6 баров; Dataset B — тот же префикс плюс 2
+    будущих бара (первые 6 баров ПОБАРОВО идентичны A: метки+OHLCV
+    проверяются ниже). Одинаковые definition/profile/config/run identity
+    (RunIdentity прогонов равен целиком); изолированные прогоны.
+    Записи ДО границы T (метка 6-го бара) сравниваются
+    ПОСЛЕДОВАТЕЛЬНОСТЯМИ (не агрегатами) по ШЕСТИ слоям: DECISION_STREAM,
+    decision journal, SIGNAL, RISK, POSITION, EXECUTION. Сравнение —
+    ЗАПИСИ ЦЕЛИКОМ (record_sha256, payload-хеши, provenance,
+    sequence/event_time/decision/signal/risk/position поля) после
+    исключения ТОЛЬКО processing_timestamp (контракт V-9=B; узкий
+    _strip_processing_timestamp — record_sha256 сохраняется).
+    Добавление баров 7-8 НЕ меняет ни одной записи префикса."""
     assert isinstance(source, HistoricalDataSource)
     prefix_dir = data_dir / "hep12_prefix6"
     full_dir = data_dir / "hep12_full8"
@@ -934,7 +966,7 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
                                    rows=PREFIX_ROWS)
     dataset_b = build_real_dataset(source, full_dir, figis=(FIGI_A,),
                                    rows=DATASET_ROWS)
-    # 1) Исторические входы префикса идентичны побарово.
+    # 1) Исторические входы префикса идентичны побарово (OHLCV+метки).
     bars_a = list(dataset_a.all_bars())
     bars_b = list(dataset_b.all_bars())
     assert len(bars_a) == PREFIX_ROWS and len(bars_b) == DATASET_ROWS
@@ -946,6 +978,9 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
     boundary = bars_a[-1].event_time
     assert boundary == BOUNDARY_TIME, boundary
 
+    # 2) Два независимых полных прогона; одинаковые definition/profile/
+    #    config/run identity: RunIdentity равен целиком (dataset в него
+    #    не входит); различие наборов подтверждается количеством событий.
     report_a, integration_a, _runner_a, statuses_a = _build_and_run(
         dataset_a)
     report_b, integration_b, _runner_b, statuses_b = _build_and_run(
@@ -954,10 +989,12 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
     assert report_a.delivered_count == PREFIX_ROWS
     assert report_b.status == "DELIVERED"
     assert report_b.delivered_count == DATASET_ROWS
+    assert report_a.delivered_count < report_b.delivered_count
+    assert integration_a.run_identity == integration_b.run_identity
     assert set(statuses_a.values()) == {"RECONCILED"}
     assert set(statuses_b.values()) == {"RECONCILED"}
 
-    # 2) DECISION_STREAM: записи с event_time <= T идентичны
+    # 3) DECISION_STREAM: записи с event_time <= T идентичны ЦЕЛИКОМ
     #    ПОСЛЕДОВАТЕЛЬНО (B содержит и записи после T).
     stream_a = [dict(record) for record in
                 integration_a.reader.journal.all_records()]
@@ -969,11 +1006,11 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
                        if record["event_time"] <= boundary]
     assert len(stream_b_prefix) == PREFIX_ROWS
     for record_a, record_b in zip(stream_a, stream_b_prefix):
-        assert _strip_non_semantic(record_a, frozenset()) == \
-            _strip_non_semantic(record_b, frozenset()), \
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b), \
             record_a["event_time"]
 
-    # 3) Decision journal: sequence_number <= 6 идентичны.
+    # 4) Decision journal: sequence_number <= 6 идентичны ЦЕЛИКОМ.
     decisions_a = _decision_records(integration_a)
     decisions_b = _decision_records(integration_b)
     assert len(decisions_a) == PREFIX_ROWS
@@ -982,13 +1019,12 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
                           if record["sequence_number"] <= PREFIX_ROWS]
     assert len(decisions_b_prefix) == PREFIX_ROWS
     for record_a, record_b in zip(decisions_a, decisions_b_prefix):
-        assert _strip_non_semantic(record_a, frozenset()) == \
-            _strip_non_semantic(record_b, frozenset()), \
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b), \
             record_a["sequence_number"]
 
-    # 4) Signal journal: payload sequence_number <= 6 идентичны
-    #    (same-profile прогоны: payload-хеши идентичны — D1; из
-    #    payload исключается только processing_timestamp по V-9=B).
+    # 5) SIGNAL: payload sequence_number <= 6 идентичны ЦЕЛИКОМ
+    #    (включая signal_sha256/decision_sha256/provenance).
     signals_a = _signal_records(integration_a)
     signals_b = _signal_records(integration_b)
     signals_b_prefix = [record for record in signals_b
@@ -997,10 +1033,11 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
     assert len(signals_a) == PREFIX_ROWS
     assert len(signals_b_prefix) == PREFIX_ROWS
     for record_a, record_b in zip(signals_a, signals_b_prefix):
-        assert _strip_non_semantic(record_a, frozenset()) == \
-            _strip_non_semantic(record_b, frozenset())
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b)
 
-    # 5) Risk journal: payload sequence_number <= 6 идентичны.
+    # 6) RISK: payload sequence_number <= 6 идентичны ЦЕЛИКОМ
+    #    (включая verdict_sha256/risk_context_sha256).
     risks_a = _risk_records(integration_a)
     risks_b = _risk_records(integration_b)
     risks_b_prefix = [record for record in risks_b
@@ -1008,21 +1045,81 @@ def test_hep12_d2_prefix_invariance(source, data_dir):
                       <= PREFIX_ROWS]
     assert len(risks_a) == len(risks_b_prefix) >= 1
     for record_a, record_b in zip(risks_a, risks_b_prefix):
-        assert _strip_non_semantic(record_a, frozenset()) == \
-            _strip_non_semantic(record_b, frozenset())
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b)
 
-    # 6) Позиции: advance-подтверждения префикса идентичны (те же
-    #    первые PREFIX_ROWS записи; детерминированный run_id/instance).
+    # 7) POSITION: advance-подтверждения префикса (payload state_version
+    #    соответствует событиям 1..PREFIX_ROWS) идентичны ЦЕЛИКОМ.
     positions_a = [dict(record) for record in
                    integration_a.vpm.journal.all_records()]
     positions_b = [dict(record) for record in
                    integration_b.vpm.journal.all_records()]
     assert len(positions_a) == PREFIX_ROWS
     assert len(positions_b) == DATASET_ROWS
-    for record_a, record_b in zip(positions_a,
-                                  positions_b[:PREFIX_ROWS]):
-        assert _strip_non_semantic(record_a, frozenset()) == \
-            _strip_non_semantic(record_b, frozenset())
+    positions_b_prefix = [
+        record for record in positions_b
+        if record["payload"]["state_version"] <= PREFIX_ROWS + 1]
+    assert len(positions_b_prefix) == PREFIX_ROWS
+    for record_a, record_b in zip(positions_a, positions_b_prefix):
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b)
+
+    # 8) EXECUTION: audit-only order_not_created префикса
+    #    (payload sequence_number <= PREFIX_ROWS) идентичны ЦЕЛИКОМ.
+    executions_a = [dict(record) for record in
+                    integration_a.engine.journal.all_records()]
+    executions_b = [dict(record) for record in
+                    integration_b.engine.journal.all_records()]
+    assert len(executions_a) >= 1
+    executions_a_prefix = [record for record in executions_a
+                           if record["payload"]["sequence_number"]
+                           <= PREFIX_ROWS]
+    executions_b_prefix = [record for record in executions_b
+                           if record["payload"]["sequence_number"]
+                           <= PREFIX_ROWS]
+    assert len(executions_a_prefix) == len(executions_b_prefix) >= 1
+    for record_a, record_b in zip(executions_a_prefix,
+                                  executions_b_prefix):
+        assert _strip_processing_timestamp(record_a) == \
+            _strip_processing_timestamp(record_b)
+
+
+def test_hep12_d2_comparison_helper_sensitivity():
+    """CORRECTION §3.4: проверка чувствительности узкого D2-механизма
+    сравнения (helper-level; production-контракты и реальные прогоны
+    не затрагиваются, никакие подмены в прогонах не выполняются):
+    (а) искусственное различие ТОЛЬКО processing_timestamp НЕ ломает
+    сравнение; (б) различие record_sha256 ЛОМАЕТ сравнение (поле
+    сохраняется в сравнении); (в) различие любого другого значимого
+    поля ломает сравнение; (г) record_sha256 присутствует в сравниваемых
+    представлениях."""
+    base = {"record_index": 0, "kind": "verdict",
+            "runtime_instance_id": "rti_x", "record_sha256": "HASH",
+            "processing_timestamp": None,
+            "payload": {"sequence_number": 3,
+                        "verdict_status": "PERMITTED"}}
+    # (а) только processing_timestamp различается — сравнение проходит.
+    diff_ts = dict(base, processing_timestamp="2026-01-01T00:00:00Z")
+    assert _strip_processing_timestamp(base) == \
+        _strip_processing_timestamp(diff_ts)
+    # (б) record_sha256 различается — сравнение ЛОМАЕТСЯ (сохранён).
+    diff_hash = dict(base, record_sha256="OTHER")
+    assert _strip_processing_timestamp(base) != \
+        _strip_processing_timestamp(diff_hash)
+    # (в) любое другое значимое поле — сравнение ломается.
+    diff_payload = dict(base, payload={"sequence_number": 3,
+                                       "verdict_status": "REJECTED"})
+    assert _strip_processing_timestamp(base) != \
+        _strip_processing_timestamp(diff_payload)
+    diff_kind = dict(base, kind="other")
+    assert _strip_processing_timestamp(base) != \
+        _strip_processing_timestamp(diff_kind)
+    diff_seq = dict(base, payload={"sequence_number": 4,
+                                   "verdict_status": "PERMITTED"})
+    assert _strip_processing_timestamp(base) != \
+        _strip_processing_timestamp(diff_seq)
+    # (г) record_sha256 присутствует в представлении сравнения.
+    assert _strip_processing_timestamp(base)["record_sha256"] == "HASH"
 
 
 # === S1 — AST SAFETY МОДУЛЯ ====================================================
@@ -1081,35 +1178,138 @@ def test_hep12_s1_ast_safety_of_harness_module():
                     func.attr
 
 
-# === S2 — FILESYSTEM SAFETY ====================================================
+# === S2 — FILESYSTEM SAFETY (CORRECTION: ВЕСЬ REPOSITORY ROOT) =================
 
 
-def _tree_inventory(root):
-    """Инвентарь дерева {относительный путь: размер} без кешей
-    интерпретатора (__pycache__/.pytest_cache — не контент репозитория)."""
+def _repository_root():
+    """CORRECTION §4.2: детерминированное определение корня репозитория —
+    подъём от файла модуля (НЕ от текущей рабочей директории) до
+    каталога с задокументированной раскладкой (конвенция conftest HE-1):
+    каталог содержит поставку historical_engine/ и обязательные
+    fail-closed маркеры принятых баз H.2 (validators/canonical.py) и
+    H.3 (strategy_runtime/events.py). Без маркеров — явная ошибка."""
+    current = Path(__file__).resolve().parent
+    for _ in range(8):
+        if (current / "historical_engine").is_dir() and \
+                (current / "Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED" /
+                 "validators" / "canonical.py").is_file() and \
+                (current / "Samsung_V4_STAGE_H3" /
+                 "SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME" /
+                 "strategy_runtime" / "events.py").is_file():
+            return current
+        if current.parent == current:
+            break
+        current = current.parent
+    raise AssertionError(
+        "корень репозитория не найден по документированной раскладке "
+        "(historical_engine + маркеры H.2/H.3); тест запущен вне "
+        "ожидаемого дерева проекта")
+
+
+# Технические исключения инвентаря — ТОЛЬКО точные компоненты пути
+# (CORRECTION §4.3):
+#   "__pycache__"      — кеш интерпретатора Python;
+#   ".pytest_cache"    — кеш pytest-раннера;
+#   ".git"             — служебные метаданные VCS (НЕ контент
+#                        репозитория; git обновляет их автономно любой
+#                        параллельной git-операцией; стандартное
+#                        исключение integrity-проверок — git сам не
+#                        трекает .git).
+# Исключение действует ТОЛЬКО на полные компоненты пути: файл
+# "my__pycache__data.txt" в корне ПОПАДАЕТ в инвентарь (проверяется
+# sensitivity-тестом). Production-код, тесты, документация,
+# конфигурации, manifests и отчёты НЕ исключаются.
+INVENTORY_EXCLUDED_COMPONENTS = frozenset(
+    {"__pycache__", ".pytest_cache", ".git"})
+
+
+def _sha256_inventory(root):
+    """CORRECTION §4.2: инвентарь {относительный путь: SHA-256
+    содержимого} для ВСЕХ файлов дерева root (кроме точных
+    компонентов-исключений). Обнаруживает: новый файл (ключ появился),
+    исчезнувший (ключ пропал), изменённый (hash отличается) — в т.ч.
+    изменение содержимого при сохранении размера (размер не
+    используется вовсе)."""
     inventory = {}
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue
         relative = path.relative_to(root)
-        if "__pycache__" in relative.parts or \
-                ".pytest_cache" in relative.parts:
+        if set(relative.parts) & INVENTORY_EXCLUDED_COMPONENTS:
             continue
-        inventory[str(relative)] = path.stat().st_size
+        inventory[str(relative)] = hashlib.sha256(
+            path.read_bytes()).hexdigest()
     return inventory
 
 
+def test_hep12_s2_inventory_sensitivity(tmp_path):
+    """CORRECTION §4.4: unit-проверка чувствительности SHA-256
+    инвентаря на временной мини-реплике (исключительно pytest tmp_path;
+    реальные файлы репозитория не изменяются): (1) изменение содержимого
+    при прежнем РАЗМЕРЕ обнаруживается; (2) новый файл обнаруживается;
+    (3) удалённый файл обнаруживается; (4) неизменённый файл остаётся
+    идентичным; (5) изменение в другом каталоге обнаруживается;
+    (6) исключения ограничены точными компонентами: файл
+    'my__pycache__data.txt' попадает в инвентарь, содержимое
+    __pycache__ — нет."""
+    base = tmp_path / "repo_like"
+    (base / "historical_engine" / "tests").mkdir(parents=True)
+    (base / "docs").mkdir()
+    (base / "__pycache__").mkdir()
+    (base / "historical_engine" / "module.py").write_text("aaaa")
+    (base / "historical_engine" / "tests" / "t.py").write_text("bbbb")
+    (base / "docs" / "note.md").write_text("cccc")
+    (base / "my__pycache__data.txt").write_text("dddd")
+    (base / "__pycache__" / "cache.bin").write_text("ignored")
+    before = _sha256_inventory(base)
+    # (6) точные компоненты-исключения; граничные имена не исключаются.
+    assert set(before) == {
+        "historical_engine/module.py",
+        "historical_engine/tests/t.py",
+        "docs/note.md",
+        "my__pycache__data.txt"}, sorted(before)
+    # (1) изменение содержимого при прежнем размере: 'aaaa' -> 'bbbb'.
+    (base / "historical_engine" / "module.py").write_text("bbbb")
+    after_size = _sha256_inventory(base)
+    assert after_size["historical_engine/module.py"] != \
+        before["historical_engine/module.py"]
+    assert "historical_engine/module.py" in after_size
+    # (2) новый файл обнаруживается.
+    (base / "docs" / "new.txt").write_text("eeee")
+    assert "docs/new.txt" in _sha256_inventory(base)
+    # (3) удалённый файл обнаруживается.
+    (base / "docs" / "note.md").unlink()
+    assert "docs/note.md" not in _sha256_inventory(base)
+    # (4) неизменённый файл остаётся идентичным.
+    snapshot = _sha256_inventory(base)
+    assert snapshot["historical_engine/tests/t.py"] == \
+        before["historical_engine/tests/t.py"]
+    # (5) изменение в другом каталоге (корень мини-реплики) обнаруживается.
+    (base / "my__pycache__data.txt").write_text("ffff")
+    assert _sha256_inventory(base)["my__pycache__data.txt"] != \
+        before["my__pycache__data.txt"]
+
+
 def test_hep12_s2_filesystem_safety(source, data_dir):
-    """S2 (ТЗ §14; прецедент test_he4_t13): полный цикл harness (сборка,
-    прогон, аудит, сбор HE-4) не создаёт и не изменяет файлы в
-    репозитории: инвентарь дерева historical_engine/ и листинг каталога
-    tests до/после идентичны. Все записи модуля — только в pytest
-    tmp_path (data_dir; принятый conftest.write_csv)."""
+    """S2 (CORRECTION §4.5; прецедент test_he4_t13): полный HE-3 цикл
+    (сборка integration + полный исторический прогон + finalize_audit +
+    сбор результата HE-4) НЕ изменяет repository root: полный SHA-256
+    инвентарь (все файлы репозитория, не только historical_engine/)
+    до/после ИДЕНТИЧЕН — ни нового, ни исчезнувшего, ни изменённого
+    файла (включая изменения вне historical_engine/ и изменения
+    содержимого при сохранении размера). Корень — детерминированно от
+    файла модуля. Все создаваемые датасеты — внутри pytest tmp_path."""
     assert isinstance(source, HistoricalDataSource)
-    he_root = Path(__file__).parent.parent
-    tests_dir = Path(__file__).parent
-    inventory_before = _tree_inventory(he_root)
-    listing_before = sorted(path.name for path in tests_dir.iterdir())
+    repo_root = _repository_root()
+    # Корень — ровно три уровня вверх от файла модуля (tests ->
+    # historical_engine -> корень), что совпадает с документированной
+    # раскладкой; инвентарь покрывает весь репозиторий, а не поддерево.
+    assert repo_root == Path(__file__).resolve().parent.parent.parent
+    inventory_before = _sha256_inventory(repo_root)
+    # Сани-проверка полноты: 1012 tracked-файлов репозитория +
+    # отчёт/модуль — поддерево historical_engine/ (~80 файлов) не могло
+    # бы дать такой объём.
+    assert len(inventory_before) > 900, len(inventory_before)
     dataset = build_real_dataset(source, data_dir, figis=(FIGI_A,),
                                  rows=DATASET_ROWS)
     report, integration, _runner, statuses = _build_and_run(dataset)
@@ -1117,14 +1317,22 @@ def test_hep12_s2_filesystem_safety(source, data_dir):
     assert set(statuses.values()) == {"RECONCILED"}
     result = _collect(dataset, report, integration)
     assert result.result_sha256
-    inventory_after = _tree_inventory(he_root)
-    listing_after = sorted(path.name for path in tests_dir.iterdir())
-    assert inventory_before == inventory_after
-    assert listing_before == listing_after
-    # Датасет-файлы — внутри tmp_path (data_dir), не в репозитории.
-    for csv_path in data_dir.iterdir():
-        assert csv_path.is_file()
-        assert str(data_dir) in str(csv_path)
+    inventory_after = _sha256_inventory(repo_root)
+    added = sorted(set(inventory_after) - set(inventory_before))
+    removed = sorted(set(inventory_before) - set(inventory_after))
+    changed = sorted(path for path in set(inventory_before)
+                     & set(inventory_after)
+                     if inventory_before[path] != inventory_after[path])
+    assert not added and not removed and not changed, (
+        f"repository root изменён вне разрешённой tmp_path: "
+        f"added={added} removed={removed} changed={changed}")
+    # Датасет-файлы созданы ТОЛЬКО внутри pytest tmp_path (data_dir),
+    # вне корня репозитория.
+    assert data_dir.is_dir() and repo_root not in data_dir.resolve().parents
+    csv_files = [path for path in data_dir.iterdir() if path.is_file()]
+    assert csv_files
+    for csv_path in csv_files:
+        assert repo_root not in csv_path.resolve().parents
 
 
 # === S3 — TIME AND RANDOMNESS SAFETY ===========================================
