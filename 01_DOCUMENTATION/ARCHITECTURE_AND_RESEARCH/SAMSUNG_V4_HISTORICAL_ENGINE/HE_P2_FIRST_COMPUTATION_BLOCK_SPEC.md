@@ -348,7 +348,7 @@ if not math.isfinite(value) or value < 0.0:
 
 ### 5.2 Соответствие правилам каталога
 
-- 16 обязательных полей присутствуют (`model.py:246-265`);
+- 16 ключей всего: 15 обязательных и 1 опциональный `implementation_ref`; все 15 обязательных полей присутствуют (`model.py:246-265`);
 - `block_id`/`block_version` — ID_PATTERN/SemVer (:251-254);
 - `family` ∈ 8 семейств (:255-262);
 - `stateful=false` + пустые `state_requirements` — согласованы
