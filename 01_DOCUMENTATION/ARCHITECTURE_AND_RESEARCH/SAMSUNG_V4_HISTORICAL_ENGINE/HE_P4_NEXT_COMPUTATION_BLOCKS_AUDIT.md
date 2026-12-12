@@ -2,619 +2,792 @@
 
 # READ-ONLY ARCHITECTURE AND CONTRACT RESEARCH — NO IMPLEMENTATION
 
-# SAMSUNG V4 CORE — HISTORICAL ENGINE
+# SAMSUNG V4 CORE — HISTORICAL ENGINE — TASK HE-P4-AUDIT
 
-Базовая линия задания: `0e6fe1dd7b51003efd1ab8cf1b2f1b97403050a7`.
-Исследование выполнено на HEAD `d8183147315fe6fc14f137866c59ea9dff3fcb67`
-— прямом потомке базовой линии, отличающемся ТОЛЬКО принятой загрузкой
-поставки HE-P2-A3 (1 строка того же документа, `git show d818314 --stat`:
-`HE_P2_FIRST_COMPUTATION_BLOCK_SPEC.md | 2 +-`). Все ссылки
-`путь:строка` ниже верифицированы чтением исходников на этом дереве;
-рабочее дерево чистое (`git status` — без изменений).
+Базовая линия: `0e6fe1dd7b51003efd1ab8cf1b2f1b97403050a7` (ветка main;
+HEAD верифицирован `git rev-parse HEAD`, рабочее дерево чистое на момент
+исследования).
 
-Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO
-LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC
-EXECUTION ACTIVATION.
+Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE
+ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC EXECUTION
+ACTIVATION. `execution_enabled=False` (HE-3) остаётся неизменным.
 
-Настоящая задача — ИССЛЕДОВАНИЕ, а не реализация: ни один Python-файл,
-тест, каталог или защищённый этап не изменён; создан ровно один новый
-Markdown-файл — этот. HE-P3 (реализация BAR_RANGE) выполняется параллельно
-дневным контуром: на исследуемом дереве
-`historical_engine/production_blocks/` по-прежнему содержит только
-`__init__.py` и `registration.py` (HE-P1), файла `bar_range.py` НЕТ —
-настоящий аудит опирается на КОНТРАКТ BAR_RANGE
-(`HE_P2_FIRST_COMPUTATION_BLOCK_SPEC.md`), а не на его реализацию.
+Статус задачи: ЭТО ИССЛЕДОВАНИЕ, не реализация. Ни один файл кода, ни
+один тест не созданы и не изменены; единственный результат — настоящий
+документ. Ни один кандидат ниже НЕ объявляется реализованным; запись в
+каталоге владельца появляется только по отдельной задаче реализации
+после решения владельца.
+
+Контекст: HE-P2 принял контракт первого вычислительного блока
+BAR_RANGE (`HE_P2_FIRST_COMPUTATION_BLOCK_SPEC.md`, принят); HE-P3
+(реализация BAR_RANGE) выполняется отдельной дневной задачей и на
+базовой линии настоящего документа ещё НЕ слит. Настоящий аудит
+готовит архитектурно обоснованный план СЛЕДУЮЩИХ блоков, не вмешиваясь
+в BAR_RANGE.
+
+Каждый факт ниже подтверждён реальным исходным кодом на базовой линии;
+ссылки вида `файл:строки` точны на момент исследования. Поля и API не
+предполагались по названию — каждый вывод проверен открытием файла.
 
 ---
 
 ## 0. Резюме
 
-1. Ни один из шести кандидатов не требует изменения защищённых
-   контрактов H2–H7.6. Все шесть реализуемы поверх существующего
-   публичного API: `BlockExecutor` + `ExecutiveBlockRegistry` (H.3),
-   запись `BlockRegistration` (H.2), подключение через
-   `VirtualRunConfig` (HE-3).
-2. Ключевое архитектурное ограничение подтверждено кодом: исполнитель
-   видит ТОЛЬКО текущее событие, СВОИ параметры и СВОЁ состояние
-   (`BlockExecutionContext`, `blocks.py:61-69`). Механизма выдачи
-   истории НЕ существует; `required_history_hint` — только
-   декларативные метаданные каталога H.2, runtime его не читает
-   (grep по `strategy_runtime/`, `historical_engine/`,
-   `decision_engine/` — пусто). Всё, что нужно от прошлых баров,
-   блок обязан накапливать сам в `state` (stateful-блоки).
-3. Второе подтверждённое ограничение: outputs блока обязаны быть
-   РОВНО заявленными ключами на КАЖДОМ вызове (`instance.py:635-641`,
-   строгое равенство множеств). «Частичный вывод на прогреве»
-   невозможен — для SMA/ATR требуется явная warm-up-конвенция
-   (расширяющееся окно), зафиксированная в ТЗ до реализации.
-4. Рейтинг (§7): CANDLE_BODY — 29/30, CANDLE_DIRECTION и VOLUME_VALUE —
-   28/30, CLOSE_POSITION — 27/30, SMA — 25/30, ATR — 22/30.
-5. **Рекомендация: следующий блок — `CANDLE_BODY`
-   (`abs(close - open)`)** — нулевая открытая контрактная задача,
-   полный структурный аналог поставленного BAR_RANGE (stateless,
-   без параметров, один вход), максимум критериев при минимуме
-   риска. Дальнейшая последовательность: CLOSE_POSITION (с
-   зафиксированной doji-конвенцией), VOLUME_VALUE (raw-passthrough),
-   затем SMA как ПЕРВЫЙ stateful-блок в отдельной задаче, ATR после
-   него (§8).
-6. SMA/ATR НЕ рекомендуется к реализации до отдельной задачи:
-   им нужны warm-up-конвенция, stateful-паттерн (initial_state/
-   next_state/restore) и параметр периода — каждый пункт требует
-   своего решения владельца в записи каталога.
+1. Все шесть кандидатов рассмотрены. Четыре из них (`CANDLE_BODY`,
+   `CANDLE_DIRECTION`, `CLOSE_POSITION`, `VOLUME_VALUE`) — новые
+   stateless-блоки, чистые функции ОДНОГО BAR_CLOSED: они полностью
+   совместимы с существующими контрактами H.2/H.3/HE-1–HE-4 и не
+   требуют никакого изменения ядра. Их block_id свободны в принятом
+   каталоге H.2 (31 блок, коллизий нет — проверено по
+   `block_registry/data/block_catalog_initial_v1.json`).
+2. Кандидаты `SMA` и `ATR` под этими именами РЕАЛИЗОВАТЬ НЕЛЬЗЯ: в
+   принятом каталоге H.2 записи `sma@1.0.0` и `atr@1.0.0` уже
+   существуют (SPECIFIED ONLY) с `stateful=false` и серийной
+   семантикой входа `candles_ohlcv_closed`, несовместимой с потоковой
+   моделью реального runtime (один BAR_CLOSED за событие, никакой
+   подачи «серии»). Stateful-исполнитель под записью с
+   `stateful=false` отклоняется ядром (`blocks.py:170-175`).
+   Реализация возможна ТОЛЬКО как НОВАЯ версия блока (новый
+   материальный контракт = новая `block_version`) или под новым
+   block_id — оба пути требуют явных решений владельца и новых записей
+   H.2. Это НЕ обходится: детали иBlocked-перечень — §4.5, §4.6, §9.
+3. Проверено, что runtime НЕ имеет механизма истории баров:
+   `required_history_hint` валидируется (int ≥ 0, `model.py:256-258`)
+   и копируется в паспорт (`strategy_passports/builder.py:161`), но
+   НЕ потребляется исполняющим слоем. Единственный канал «памяти»
+   блока — его собственное состояние `context.state` → `next_state`
+   (`instance.py:613-620, 649-662`). Скользящие индикаторы обязаны
+   быть stateful-накопителями, а не «окнами».
+4. В историческом контуре HE-1→HE-2→HE-3 до блоков доходят ТОЛЬКО
+   события BAR_CLOSED: драйвер создаёт InMemoryBarSource с
+   `open_session=False, close_session=False` и явно отбрасывает не-
+   BAR_CLOSED события (`event_driver.py:486-487, 496-499`).
+   Runtime в общем случае исполняет блоки на КАЖДОМ не-RESET событии
+   (`instance.py:487`); принятый штатный прецедент
+   `_delta_execute` явно ветвится по типу события
+   (`runtime_test_blocks/technical.py:106-138`). Для новых блоков
+   зафиксирован контракт области входа — §4, §10.
+5. Рекомендация следующего блока после BAR_RANGE: **CANDLE_BODY**
+   (`abs(close - open)`) — максимальная практическая ценность при
+   нулевой контрактной неоднозначности, нулевом состоянии, нулевом
+   риске для ядра и простейшей тестовой матрице (§7, §8). Проект ТЗ —
+   §10. Далее по убыванию готовности: `VOLUME_VALUE`,
+   `CANDLE_DIRECTION`; `CLOSE_POSITION` — после явного решения
+   владельца о поведении на баре `high == low`; `SMA`/`ATR` — после
+   решений владельца о новых версиях контрактов.
 
 ---
 
-## 1. Карта используемых API (точные пути и символы)
+## 1. Карта проверенных API (точные пути и символы)
 
-### 1.1 Данные — HE-1 / HE-2
-
-| Контракт | Путь:строка | Что фиксирует |
-|---|---|---|
-| Формат CSV V1: обязательные колонки `time,open,high,low,close,volume`, опциональная `is_complete` | `historical_engine/data_source.py:31-38` | единственный источник полей бара |
-| Время: ISO-8601 UTC, строгая монотонность внутри инструмента | `data_source.py:40-49` | хронология без пропусков/дубликатов (движение назад — отказ) |
-| Числа: строгий конечный десятичный разбор, без округления/масштабирования; underflow ненулевого — типизированный отказ (HE-1-A) | `data_source.py:51-67`, `_parse_number` `:474-528` | фактический тип всех значений — `float` verbatim |
-| `is_complete` (датасет-уровень): ровно `"true"/"false"`; `false` — типизированная ошибка строки; выдаются только завершённые свечи; отсутствие колонки — метаданные `completeness_field_status` | `data_source.py:69-74` | см. §1.4 — в runtime payload `is_complete` НЕ попадает |
-| `HistoricalBar` (frozen dataclass): `figi, ticker, uid, event_time, open, high, low, close, volume, is_complete_provided, source_name, line_number, raw_event_time` | `data_source.py:293-326` | поля нормализованного бара; поля `is_complete`-ЗНАЧЕНИЯ нет — только флаг `is_complete_provided: bool` `:323` |
-| `to_bar_entry()`: ровно `{"event_time", "bar": {open, high, low, close, volume}}` | `data_source.py:328-346` | форма передачи в runtime, без нормализации |
-| Бары НЕ изменяются и НЕ пересортировываются | `historical_engine/event_driver.py:384-386` | поток = файловая хронология |
-| Глобальный порядок доставки: `(parse_event_time(event_time), figi)`, защитная верификация монотонности до доставки | `event_driver.py:432-462` | детерминизм межинструментального порядка |
-| Поток одного инструмента — штатный `InMemoryBarSource.load_bars` (verbatim `to_bar_entry`); `open_session=False, close_session=False` | `event_driver.py:472-489` | в историческом потоке существуют ТОЛЬКО события `BAR_CLOSED` |
-| `_ordering_rule`: tie-breaker — лексикографический FIGI; синглтон-батчи | `event_driver.py:715-724` | без зависимости от порядка файлов/словаря |
-
-### 1.2 Runtime H.3 — исполнители и состояние
-
-| Контракт | Путь:строка | Что фиксирует |
-|---|---|---|
-| Payload BAR_CLOSED: ровно `{"bar"}`; ключи бара ровно `BAR_KEYS = {open, high, low, close, volume}` | `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py:88, 92` | вход исполнителя; никаких иных полей (в т.ч. `is_complete`, времени) в payload НЕТ |
-| Цены: число (не bool), конечное, строго `> 0.0` | `events.py:118-130` | high/low/open/close строго положительны |
-| Volume: конечное `>= 0.0` | `events.py:160-168` | нулевой объём допустим |
-| OHLC-геометрия: `high >= max(open,close)`, `low <= min(open,close)`, `high >= low` | `events.py:169-174` | база числовых оценок кандидатов |
-| `RuntimeEvent` (frozen): `event_id, event_type, instrument_id, event_time, sequence_number, payload, source, execution_run_id, stream_epoch` | `events.py:182-219`, `from_mapping` `:223-355` | конверт события; payload заморожен рекурсивно |
-| Контракт `execute`: чистая функция, без времени/случайности/сети/ФС/брокеров | `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py:27-39` | границы исполнителя |
-| `BlockExecutionContext` (frozen): `block_instance, role, params, event, state` — ВСЁ иммутабельно | `blocks.py:61-69` | единственный вход исполнителя (§2) |
-| `BlockExecutionResult`: `outputs` (ровно заявленные ключи), `next_state` (обязателен для stateful; применяется ТОЛЬКО после успешного исполнения ВСЕХ блоков события) | `blocks.py:72-82` | транзакционность уровня события |
-| `BlockExecutor` (frozen): `block_id, block_version, outputs, param_names, stateful, execute, initial_state?, description` | `blocks.py:85-100` | форма реализации |
-| `make_initial_state()`: stateful обязан дать JSON-safe фабрику; dry-run при регистрации | `blocks.py:102-116`, вызов `:196` | stateful-путь |
-| `ExecutiveBlockRegistry.register` fail-closed цепочка | `blocks.py:130-198` | регистрация реализации |
-| Параметры: привязки профиля `'<instance_id>.<param>'`, definition-параметры (без точки) блокам НЕ передаются; значения deep-frozen | `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py:177-198` | как период SMA/ATR дойдёт до исполнителя |
-| Покрытие `param_names` профилем — fail-closed `DefinitionProfileMismatch` | `instance.py:258-283` (`:271-278`) | контракт параметров |
-| `_execute_blocks`: outputs СТРОГОЕ равенство заявленным ключам `:635-641`; JSON-safe outputs `:642-648`; stateful: `next_state` — обязательный Mapping + JSON `:649-662`; stateless: `next_state` запрещён `:663-668` | `instance.py:601-670` | главный контракт warm-up/состояния (§5) |
-| Fail-closed исполнения: `BlockExecutionError` → событие отклонено целиком, состояние не меняется, экземпляр ACTIVE, повторная доставка разрешена; `StateIntegrityError` → FAILED | `instance.py:43-51`, `:621-629` | цена любой ошибки исполнителя |
-| `RuntimeState`: `state_version, events_processed, last_event, session_open, last_price, last_bar, block_states, event_stream_epoch` (frozen, замена целиком) | `.../strategy_runtime/state.py:124-138` | `last_bar` — ВНУТРЕННЕЕ поле, исполнителям не выдаётся |
-| Обновление `last_bar` — внутри `process_event` | `instance.py:497-507` | подтверждение: runtime помнит последний бар, но НЕ отдаёт его в `BlockExecutionContext` |
-| Сброс: `block_states` пересоздаются из `initial_states` (фабрик), `stream_epoch+1` | `instance.py:310-318, 377-382` | stateful-блок детерминированно стартует с чистого состояния |
-
-### 1.3 Каталоги H.2 / H.3 и подключение
-
-| Контракт | Путь:строка | Что фиксирует |
-|---|---|---|
-| `BlockFamily` — ровно 8 семейств: `trend, momentum, volatility, breakout_price_structure, volume, entry_confirmation, position_management_exit, risk_declaration` | `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/block_registry/model.py:57-67` | выбор family кандидатов |
-| `BlockStatus`: `SPECIFIED/REGISTERED/IMPLEMENTED/TESTED/ENGINE_SUPPORTED` | `model.py:70-77` | путь статуса новой записи |
-| `_ENTRY_KEYS` — 16 ключей; `from_mapping` — 15 обязательных; `implementation_ref` опционален (обязателен для IMPLEMENTED/TESTED/ENGINE_SUPPORTED) | `model.py:88-96`, `:200-216`, `:320-325` | формат записи (принят коррекцией HE-P2-A2/A3) |
-| `param_specs`: список Mapping с уникальным `name` (`require_block_param_name`); полей границ (min/max) в контракте НЕТ | `model.py:236-252` | ограничения периода — в guard исполнителя и `usage_constraints` (§10.5) |
-| `required_history_hint`: `require_int(..., minimum=0)` — ТОЛЬКО метаданные каталога | `model.py:262-264` (+ пустой grep по runtime/HE/DE) | history-механизма не существует |
-| `state_requirements`: stateful=true обязан объявить непустой перечень; stateful=false с непустым — отказ | `model.py:265-272` | обязательное объявление для SMA/ATR |
-| `BlockRegistry`: `allow_fixtures=False` дефолт; `register`/`promote` | `.../block_registry/registry.py:39, 46, 70` | рабочий реестр без fixture |
-| `VirtualRunConfig.specification_registry / executive_registry` (Optional) | `historical_engine/virtual_integration.py:264-270` | подключение без изменения HE-3 |
-| HE-P1: `register_production_executors(executors, *, executive_registry, specification_registry)` | `historical_engine/production_blocks/__init__.py`; `registration.py:73` | тонкая точка регистрации |
-
-### 1.4 Потребители — DecisionEngine и HE-4
-
-| Контракт | Путь:строка | Что фиксирует |
-|---|---|---|
-| `DecisionInput.block_outputs` — outputs блоков ТЕКУЩЕГО события, deep-frozen | `decision_engine/decision_input.py:84-110` | условия видят ТОЛЬКО outputs блоков |
-| `StateView._read_value`: `block_outputs[instance_id][output_name]`; отсутствие → `INDETERMINATE(VALUE_MISSING)` | `decision_engine/condition_evaluator.py:209-215` | raw payload/OHLC/volume в условия НЕ поступают никак иначе, кроме как через outputs блоков |
-| HE-4: сборка решений/сигналов/вердиктов из журналов; `MetricValue` (measured/unavailable/not_applicable/not_collected); `result_sha256` | `historical_engine/results.py:291, 340-353, 59-61` | сырые значения блоков НЕ собираются (принято коррекцией HE-P2-A1, §8.4 спеки) |
-
-### 1.5 Прямые ответы на вопросы ТЗ §3A
-
-- **`is_complete`**: существует ТОЛЬКО на уровне датасета HE-1 —
-  опциональная колонка CSV (`data_source.py:33, 141`), значение
-  ограничено `"true"/"false"` (:69-74), `false` — типизированная ошибка
-  строки, в выдачу попадают только завершённые свечи; на `HistoricalBar`
-  есть лишь флаг `is_complete_provided` (:323). В `to_bar_entry()` и в
-  payload `BAR_CLOSED` (`BAR_KEYS`, `events.py:92`) поля `is_complete`
-  НЕТ — runtime-исполнителям полнота бара недоступна и не нужна: все
-  доставленные бары полны по построению.
-- **Предыдущие бары / механизмы истории**: единственный механизм —
-  СООТВЕТСТВЕННОЕ СОСТОЯНИЕ блока (`context.state` → `next_state`).
-  Runtime не предоставляет окно истории: `required_history_hint`
-  нигде не читается (grep пуст), `last_bar` хранится в `RuntimeState`
-  (`state.py:124-138`, обновление `instance.py:497-507`), но в
-  `BlockExecutionContext` не входит. Доступ к прошлым событиям через
-  какой-либо другой API отсутствует.
-- **Числовая модель**: все значения — IEEE-754 double verbatim
-  (HE-1 `_parse_number` без округления; `events.py` валидация);
-  цены `> 0`, volume `>= 0`, геометрия OHLC; outputs и состояние —
-  только конечные JSON-значения (`validate_json_value`,
-  `validators/canonical.py`, прецедент BAR_RANGE §4).
-- **`param_names`/`state`/`next_state`/`required_history_hint`** —
-  см. §1.2/§1.3 таблицы; `state` передаётся замороженным Mapping,
-  `next_state` применяется транзакционно после всех блоков события.
+| Символ | Путь (базовая линия `0e6fe1dd`) | Проверено |
+| --- | --- | --- |
+| `HistoricalBar` | `historical_engine/data_source.py:293-326` | frozen dataclass; поля §2.1 |
+| `_parse_number` | `historical_engine/data_source.py:474-527` | строгая числовая модель (§2.4) |
+| `_parse_is_complete` | `historical_engine/data_source.py:530-552` | false → отказ всего dataset |
+| `completeness_field_status` | `historical_engine/data_source.py:581-592, 765-770` | present_all / absent_all / mixed |
+| `HistoricalDataset` | `historical_engine/data_source.py:598-628` | bars(figi); dataset_sha256 |
+| `RuntimeEventType.BAR_CLOSED` | `Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py:72-79` | 5 типов событий |
+| `BAR_CLOSED_PAYLOAD_KEYS` / `BAR_KEYS` | `events.py:88, 92` | payload = {"bar"}; bar = ровно 5 ключей OHLCV |
+| `_validate_price` | `events.py:118-130` | конечное строго положительное число; bool запрещён |
+| `validate_bar_payload` | `events.py:137-174` | геометрия OHLC (:169-174); volume ≥ 0 (:160-168); неизвестные ключи запрещены (:148-152) |
+| `RuntimeEvent.from_mapping` | `events.py:223-355` | fail-closed; payload JSON-safe (:332-339); deep_freeze (:351) |
+| `BlockExecutionContext` | `strategy_runtime/blocks.py:61-70` | block_instance, role, params, event, state |
+| `BlockExecutionResult` | `blocks.py:72-82` | outputs; next_state=None |
+| `BlockExecutor` | `blocks.py:85-100` | frozen dataclass; 8 полей; подклассов нет |
+| `BlockExecutor.make_initial_state` | `blocks.py:102-116` | stateless → {}; stateful обязан дать initial_state; JSON-safe dry-run |
+| `ExecutiveBlockRegistry.register` | `blocks.py:130-198` | цепочка fail-closed (§2.8) |
+| `RuntimeInstance._execute_blocks` | `strategy_runtime/instance.py:601-670` | контекст (:613-620); outputs == заявленные ключи (:635-641); JSON-safe (:642-648); stateful/next_state (:649-668) |
+| `RuntimeInstance.process_event` | `instance.py:395-489` | blocks исполняются на КАЖДОМ не-RESET событии (:487) |
+| `RuntimeInstance.initialize` | `instance.py:285-317` | initial_state stateful-блоков (:301-306) |
+| `RuntimeState.block_states` | `strategy_runtime/state.py:124-141` | состояние по instance_id; deep-frozen |
+| `validate_json_value` | `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/validators/canonical.py:34-72` | разрешены None/bool/int/конечный float/str/list/dict |
+| `_ENTRY_KEYS` (16) | `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/block_registry/model.py:88-94` | строгая схема BlockRegistration |
+| `BlockRegistration.from_mapping` | `model.py:199-360` | 15 обязательных (:205-211); правила статусов/fixture (:318-341) |
+| `required_history_hint` | `model.py:256-258` | int ≥ 0; НИКАКОГО потребления в runtime (grep по всему репозиторию) |
+| `BlockRegistry.register` / `_coerce` | `block_registry/registry.py:46-68, 185-189` | дубликат (block_id, version) запрещён (:55-61) |
+| Каталог H.2 (31 блок) | `block_registry/data/block_catalog_initial_v1.json` | перечень block_id; коллизии кандидатов проверены |
+| `register_production_executors` | `historical_engine/production_blocks/registration.py:73-134` | тонкая обвязка HE-P1; проверки — ядро |
+| `HistoricalEventDriver._stream_events` | `historical_engine/event_driver.py:472-520` | BAR_CLOSED-ONLY фильтр (:496-499); open/close_session=False (:486-487) |
+| Сортировка плана доставки | `event_driver.py:439-446` | по (event_time, figi); монотонность (:448-463) |
+| `VirtualRunConfig` | `historical_engine/virtual_integration.py:206-268` | specification_registry / executive_registry (:264-268) |
+| Сборка экземпляров | `virtual_integration.py:547-567` | РОВНО ОДИН RuntimeInstance на инструмент, порядок по FIGI |
+| `BlockRole` / `BlockInstance` | `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/strategy_definitions/model.py:110-114, 145-150` | 4 роли; instance_id+block_id+block_version+role |
+| `_delta_execute` (штатный прецедент) | `runtime_test_blocks/technical.py:106-138` | ветвление по event_type; SESSION → None; None — допустимое значение выхода |
+| Событие `event_id` | `runtime_orchestration/bar_source.py:197-212` | детерминированный id (digest), НЕ uuid |
+| `HistoricalRunResult` / `MetricValue` | `historical_engine/results.py:291-354, 860-…` | сбор результатов прогона; блок-outputs НЕ собираются напрямую (см. §3.6) |
 
 ---
 
-## 2. Канонические ограничения исполнителя (выводы из кода)
+## 2. Доступные данные: проверенные факты (задание §3A)
 
-1. Исполнитель — чистая функция от `(event, params, state)`; никакой
-   доступ к часам, файлам, сети, другим событиям, `last_bar`,
-   DecisionEngine (контракт `blocks.py:27-39`; границы закреплены
-   тестами HE-P1).
-2. Outputs — ровно заявленный набор ключей на КАЖДЫЙ вызов
-   (`instance.py:635-641`); NaN/Inf в outputs/состоянии отклоняются
-   ядром (`:642-648`, `:655-661`).
-3. stateless-блок не имеет `next_state` (`:663-668`); stateful обязан
-   возвращать новый Mapping-состояние каждый вызов (`:649-654`).
-4. Ошибка исполнителя = отказ события целиком (`instance.py:43-51`):
-   для исторического прогона это отказ прогона — блок НЕ имеет права
-   «условно отклонять» легальные данные (например, доджи-бар).
-5. Состояние JSON-safe и транзакционно: частичное обновление
-   невозможно; restore идентичность закреплена H.3.1
-   (identity/definition_hash/profile проверки).
-6. Сброс (reset) пересоздаёт `block_states` из фабрик
-   (`instance.py:310-318, 377-382`) — stateful-блок после сброса
-   обязан детерминированно пройти warm-up заново.
-7. Исторический поток — только `BAR_CLOSED` в файловой хронологии
-   каждого инструмента (`event_driver.py:472-489`, `:432-462`);
-   пропусков баров не существует (fail-closed HE-1), сессионных
-   событий в HE-потоке нет.
+### 2.1 HistoricalBar (HE-1)
 
----
+`HistoricalBar` — frozen dataclass (`data_source.py:293-326`) с полями:
+`figi`, `ticker`, `uid`, `event_time` (каноническая строка UTC,
+нормализованная `_normalize_event_time`), `open`, `high`, `low`,
+`close`, `volume` (все — float), `is_complete_provided` (bool),
+`source_name`, `line_number`, `raw_event_time`. Поля метаданных
+(`source_name`, `line_number`, `raw_event_time`) — происхождение
+строки CSV, в события runtime НЕ попадают (см. §2.2: в payload
+передаётся только `to_bar_entry()` = `{"event_time", "bar"}`).
+Набор хранится в `HistoricalDataset` (`:598-628`) с целостностью
+`dataset_sha256`; хронология каждого файла проверена на строгое
+возрастание при загрузке.
 
-## 3. Кандидаты (анализ по реальным контрактам)
+### 2.2 BAR_CLOSED RuntimeEvent (H.3)
 
-Во всех формулах `payload["bar"]` — валидированный бар текущего
-`BAR_CLOSED`; значения `open/high/low/close` — конечные `> 0.0`,
-`volume` — конечное `>= 0.0`, геометрия OHLC соблюдена
-(`events.py:118-174`).
+Payload события BAR_CLOSED строго фиксирован (`events.py:88, 92`):
+`payload = {"bar": {"open", "high", "low", "close", "volume"}}` —
+ровно 5 ключей в баре, ровно 1 ключ в payload, неизвестные ключи
+запрещены fail-closed (`:148-152, 322-331`). Значения: цены — конечные
+строго положительные числа (`_validate_price:118-130`, bool запрещён);
+volume — конечное неотрицательное число, int или float, bool запрещён
+(`:160-168`). Геометрия OHLC принудительна (`:169-174`):
+`high >= max(open, close)`, `low <= min(open, close)`, `high >= low`.
+В payload НЕТ `is_complete`, НЕТ `event_time`, НЕТ figi/ticker;
+инструмент и время доступны на уровне события (`event.instrument_id`,
+`event.event_time`), а не бара. Payload рекурсивно заморожен
+(`:351`) и проверен на JSON-безопасность (`:332-339`).
 
-### 3.1 CANDLE_BODY — абсолютное тело свечи
+### 2.3 `is_complete` — реальная доступность
 
-- **Назначение**: магнитуда движения open→close внутри бара —
-  структурная характеристика свечи; в паре с `bar_range` даёт будущим
-  определениям материал для «силы бара» (body/range — предмет
-  последующих вычислительных блоков, не этой задачи).
-- **Формула**: `candle_body = abs(close - open)`.
-- **Входные поля**: `close, open` текущего бара.
-- **История**: не требуется (`required_history_hint = 0`).
-- **Состояние**: не требуется (stateless).
-- **Параметры**: нет (`param_names = ()`).
-- **Числовые случаи**: разность двух конечных положительных — конечна;
-  `0 <= candle_body <= high - low < high < DBL_MAX` — overflow/NaN/
-  отрицательные значения невозможны; `open == close` даёт точный
-  `+0.0` (сложение с противоположным по знаку — IEEE-754 round-to-nearest);
-  поднормальная разность возможна и JSON-safe (прецедент BAR_RANGE §4.2);
-  точность разности — свойство double, при `close/open` в факторе 2 —
-  точна по Стербенцу, иных гарантий ядро не даёт.
-- **Возможные ошибки**: только программные (оборачиваются в
-  `BlockExecutionError` ядром, `instance.py:625-629`); рекомендуется
-  тот же недостижимый defensive-guard, что у BAR_RANGE (`isfinite` и
-  `>= 0`).
-- **Воспроизводимость**: полная — функция одного payload'а,
-  порядок доставки не влияет, повторный прогон побитово совпадает.
-- **Сложность тестирования**: минимальная — матрица BAR_RANGE
-  переносится почти дословно (типичный бар, тело 0 при open==close,
-  1 ULP, int-payload, магнитуды, контракт ключей/типа/stateless/
-  параметров, детерминизм, реестр, интеграция HE-3/HE-4).
-- **Зависимости**: нет; не зависит ни от других блоков, ни от
-  инфраструктуры. Открытых контрактных решений НЕТ (family —
-  `volatility` по прецеденту BAR_RANGE; альтернатива
-  `breakout_price_structure` — на решение владельца, §10.4).
+Проверено три факта:
 
-### 3.2 CANDLE_DIRECTION — направление свечи (техническая характеристика)
+1. Поле в event payload ОТСУТСТВУЕТ физически: `BAR_KEYS`
+   (`events.py:92`) не содержит `is_complete`; попытка прочитать его
+   из payload упала бы на неизвестном ключе ещё при сборке события
+   (fail-closed, `events.py:148-152`). Блок не может получить
+   `is_complete` из события.
+2. Гарантия завершённости обеспечена ВЫШЕ по конвейеру: CSV-колонка
+   `is_complete` разбирается `_parse_is_complete`
+   (`data_source.py:530-552`) — значение `false` является типизированной
+   ошибкой `incomplete_bar_rejected`, и ВЕСЬ dataset отказывается
+   целиком: неполные свечи не выдаются и не удаляются молча.
+3. Колонка вообще может ОТСУТСТВОВАТЬ: манифест фиксирует
+   `completeness_field_status` ∈ {`present_all`, `absent_all`,
+   `mixed`} (`data_source.py:581-592, 765-770`); `HistoricalBar`
+   несёт факт предоставления флага (`is_complete_provided:323`), но
+   в runtime-событие этот факт НЕ передаётся.
 
-- **Назначение**: дискретный признак направления бара `close vs open`
-  как вычисляемая переменная; БЕЗ BUY/SELL-семантики, без порогов —
-  сравнение заложено в само определение направления.
-- **Формула**: `candle_direction = +1.0, если close > open; 0.0, если
-  close == open; -1.0, если close < open` (sign-функция разности).
-- **Входные поля**: `close, open`.
-- **История/состояние/параметры**: не требуются.
-- **Числовые случаи**: результат — ровно одно из трёх значений
-  `{-1.0, 0.0, +1.0}`; вычисляется СРАВНЕНИЕМ (не делением/умножением) —
-  NaN/переполнение невозможны; `close == open` → точный `0.0`.
-- **Возможные ошибки**: программные только.
-- **Воспроизводимость**: полная.
-- **Сложность тестирования**: минимальная (три класса значений + контракт).
-- **Зависимости**: нет. **Открытый вопрос**: формулировка
-  `usage_constraints` должна жёстче обычного фиксировать
-  NOT_A_SIGNAL/NOT_BUY_OR_SELL — направление свечи ближе всех
-  кандидатов к торговой семантике, хотя технически нейтрально.
-  Family-выбор (`momentum` vs `breakout_price_structure`) — решение
-  владельца.
+Вывод для кандидатов: каждое доставленное событие BAR_CLOSED —
+завершённый бар по построению конвейера; никакая проверка
+завершённости на уровне блока не нужна и невозможна. Вопрос
+задания «доступность `is_complete`» закрыт: в контракте исполнителя
+этого поля не существует.
 
-### 3.3 CLOSE_POSITION — положение close внутри диапазона
+### 2.4 Числовая модель и ограничения
 
-- **Назначение**: нормированная позиция закрытия в диапазоне бара —
-  классическая нормированная фича `[0, 1]`, сравнимая между
-  инструментами и таймфреймами; самая «готовая к условиям» фича
-  среди stateless-кандидатов.
-- **Формула**: `close_position = (close - low) / (high - low)`.
-- **Входные поля**: `close, low, high`.
-- **История/состояние/параметры**: не требуются.
-- **Числовые случаи**: числитель `>= 0` (геометрия `low <= close`),
-  знаменатель `> 0` при `high > low`; результат `0 <= x <= 1`
-  (корректно-округлённое деление при `0 <= a <= b`, `b > 0` не может
-  превысить 1.0; `a == b` даёт точную 1.0); поднормальные значения
-  возможны, JSON-safe. **Доджи-бар (`high == low`)**: по геометрии
-  тогда `open == close == high == low` — деление `0/0` → требуется
-  ЯВНАЯ конвенция. Варианты: (а) отказ исполнителя — НЕПРИЕМЛЕМО:
-  доджи — легальный бар, отказ = отказ всего события/прогона
-  (`instance.py:43-51`) на регулярных данных; (б) конвенция
-  `0.5` — деградированный диапазон есть одна точка, совпадающая с
-  close: нейтральная середина, симметричная и детерминированная;
-  (в) `0.0`/`1.0` — асимметричны, отвергнуты. ТЗ-проект (§10.4)
-  фиксирует **(б) 0.5** как черновое решение владельца.
-- **Возможные ошибки**: программные; defensive-guard против
-  невозможного `high < low` (избыточен — валидация двойная).
-- **Воспроизводимость**: полная (с фиксированной конвенцией).
-- **Сложность тестирования**: низкая+ (дополнительный класс:
-  доджи-конвенция, границы 0.0/1.0/0.5, поднормальные).
-- **Зависимости**: нет. **Открытый вопрос ровно один**: doji-конвенция.
+Сквозная модель — IEEE-754 double без преобразований:
 
-### 3.4 VOLUME_VALUE — представление объёма
+- разбор CSV: `_parse_number` (`data_source.py:474-527`) — строгое
+  конечное десятичное число; NaN/Inf/пустые/bool-подмена/пробелы/
+  подчёркивания/запятая/знак `+` запрещены; переполнение до inf —
+  отказ; underflow ненулевого значения в 0.0 — отказ (HE-1-A,
+  `:519-526`); округление/масштабирование отсутствуют;
+- цены в payload: конечные строго положительные (`events.py:118-130`),
+  значит `high >= low > 0`; volume — конечное неотрицательное
+  (`:160-168`);
+- выходы блоков и состояния: `validate_json_value`
+  (`canonical.py:34-72`) разрешает `None`, bool, int, КОНЕЧНЫЙ float,
+  str, list, dict; NaN/Infinity отклоняются (fail-closed);
+  `canonical_json` — `allow_nan=False` (`:83-84`).
 
-- **Назначение**: довести объём до условий. Критично понимать:
-  `DecisionEngine` читает ТОЛЬКО outputs блоков
-  (`condition_evaluator.py:209-215`); raw payload — в том числе
-  volume — в условия не поступает. Без volume-блока объём для
-  будущих стратегий недоступен ВООБЩЕ.
-- **Формула**: `volume_value = volume` (raw passthrough, verbatim
-  `float` из HE-1; никакой нормализации). Термин «нормализованное
-  представление» из задания интерпретирован как «нормализованное к
-  числовой модели контракта» (конечный float `>= 0.0`), а НЕ
-  масштабирование: любое масштабирование (деление на константу,
-  лог) — произвольное решение, меняющее семантику значения и
-  создающее лишние точки округления. Относительная нормализация
-  (volume/avg_volume) — отдельный STATEFUL-блок будущего (сравнение
-  со скользящей базой), не эта задача.
-- **Входные поля**: `volume`.
-- **История/состояние**: не требуются. **Параметры**: нет.
-- **Числовые случаи**: значение уже валидировано (`events.py:160-168`):
-  конечное `>= 0.0`; `0.0` допустим (данные с нулевым объёмом);
-  вычислений нет — risk-free.
-- **Возможные ошибки**: программные только.
-- **Воспроизводимость**: полная (тождественная функция).
-- **Сложность тестирования**: минимальная.
-- **Зависимости**: нет. **Открытый вопрос**: именование и явная
-  фиксация «NOT normalized» в `usage_constraints` (иначе имя обещает
-  больше, чем контракт).
+Следствия: (а) любое арифметически конечное выражение над конечными
+полями одного бара не может дать NaN/Inf без переполнения, а
+переполнение разности/частного величин одного бара невозможно
+(§4); (б) `None` — легальное JSON-безопасное значение выхода и
+состояния (прецедент: `technical.py:130, 136` — `delta=None` на
+SESSION-событиях и в прогреве).
 
-### 3.5 SMA — простое скользящее среднее (период N) по close
+### 2.5 Предыдущие бары и механизмы истории
 
-- **Назначение**: каноническая сглаженная характеристика уровня
-  close; база для будущих сравнений уровня и наклона (сами сравнения —
-  предмет definition, не блока).
-- **Формула**: `sma_N = (Σ_{i=0}^{N-1} close_{t-i}) / K`, где окно —
-  последние N закрытых баров, `K = min(N, число баров с начала
-  потока)` (warm-up-конвенция расширяющегося окна, §5.2); сумма
-  берётся в ФИКСИРОВАННОМ порядке от старейшего к новейшему, деление
-  — после суммирования (recompute, НЕ инкрементальный бегущий итог —
-  исключает накопление ошибки округления и упрощает верификацию).
-- **Входные поля**: `close` текущего бара + накопленные closes в
-  состоянии.
-- **История**: `required_history_hint = N` — декларация в каталоге;
-  runtime её НЕ исполняет (grep пуст, §1.3): фактическую историю блок
-  накапливает сам.
-- **Состояние**: ОБЯЗАТЕЛЬНО (stateful=true): `{"closes": [float…],
-  "count": int}` — буфер последних до N close в порядке прихода +
-  счётчик; JSON-safe по построению; размер состояния ограничен N.
-- **Параметры**: `period` (привязка `'<instance_id>.period'`,
-  `instance.py:177-198`; покрытие проверяется `:271-278`); границы
-  (целое `>= 1`, разумный верхний предел, напр. `<= 512`) в контракте
-  `param_specs` НЕ выражаются (`model.py:236-252` — только `name`) —
-  проверка ложится на guard исполнителя (детерминированный
-  `BlockExecutionError` на первом событии при невалидном периоде) и
-  `usage_constraints`.
-- **Числовые случаи**: сумма до N конечных положительных — конечна для
-  реалистичных N и цен, но при патологических данных теоретически
-  достижим overflow → guard `isfinite(sum)` → fail-closed;
-  warm-up `K < N` — расширяющееся окно (значение всегда существует);
-  порядок суммирования зафиксирован → побитовый детерминизм.
-- **Возможные ошибки**: невалидный период (guard); переполнение суммы
-  (guard); программные.
-- **Воспроизводимость**: полная при (а) фиксированном порядке суммы,
-  (б) warm-up-конвенции, (в) пересоздании состояния при reset
-  (`instance.py:310-318`) — все три обязаны войти в ТЗ.
-- **Сложность тестирования**: средняя/высокая — state-переходы,
-  warm-up (бар 1…N-1, ровно N, N+1), reset-цикл, snapshot/restore,
-  параметры (покрытие/тип/границы), порядок суммы (1-ULP кейс),
-  транзакционность отказа внутри батча.
-- **Зависимости**: stateful-паттерн (initial_state/next_state) —
-  существует, но ещё НЕ использован ни одним production-блоком;
-  первый stateful-блок устанавливает прецедент → отдельная задача.
+Проверено `grep required_history_hint` и `grep -i history` по всему
+репозиторию:
 
-### 3.6 ATR — средний истинный диапазон (период N)
+1. Runtime подаёт события ПО ОДНОМУ (`event_driver.py:58-64`,
+   синглтон-батчи); НИКАКОГО lookback-механизма, буфера прошлых баров
+   или доступа к `HistoricalDataset` у блока не существует. Блок
+   получает `BlockExecutionContext` (`blocks.py:61-70`) — в нём нет
+   ничего, кроме instance/role/params/event/state.
+2. `required_history_hint` — поле записи H.2: валидируется как
+   int ≥ 0 (`model.py:256-258`), копируется в стратегический паспорт
+   (`strategy_passports/builder.py:161`) — и на этом его потребление
+   заканчивается. Ни `instance.py`, ни `blocks.py`, ни драйвер не
+   читают это поле. Оно декларативно.
+3. `inputs` записи H.2 (`model.py:230-232`) — декларативный перечень
+   строк; в strategy_definitions и в runtime он не потребляется
+   (проверено grep: `.inputs` нигде вне модели/паспорта не читается).
+   Единственный реальный вход исполнителя — `context.event.payload`.
+4. Единственный канал памяти блока — СОБСТВЕННОЕ состояние:
+   `context.state` (значение `state.block_states[instance_id]`,
+   по умолчанию `{}` — `instance.py:618-619`) и возвращённый
+   `next_state`, применяемый транзакционно после успешного
+   исполнения ВСЕХ блоков события (`instance.py:649-662`,
+   `state.py:124-141`). Состояние инициализируется
+   `executor.make_initial_state()` при `initialize()`
+   (`instance.py:301-306`) и изолировано по instance_id.
 
-- **Назначение**: сглаженная волатильность с учётом гэпа между барами;
-  база будущей нормализации (например, деление momentum-фич на ATR —
-  предмет последующих задач).
-- **Формула**: `TR_t = max(high_t - low_t, |high_t - close_{t-1}|,
-  |low_t - close_{t-1}|)`; `atr_N = (Σ_{i=0}^{K-1} TR_{t-i}) / K` —
-  простое окно истинных диапазонов (Wilder-рекурсия — ИНАЯ формула,
-  выбор формы — решение владельца; ТЗ-проект §10.4 фиксирует простое
-  окно как согласованный с SMA паттерн).
-- **Входные поля**: `high, low` текущего бара + `close` ПРЕДЫДУЩЕГО
-  бара (из состояния).
-- **История**: `required_history_hint = N` (декларация; фактически —
-  собственное состояние).
-- **Состояние**: ОБЯЗАТЕЛЬНО: `{"prev_close": float, "trs": [float…],
-  "count": int}`. **Первый бар потока**: `close_{t-1}` не существует —
-  конвенция `TR_0 = high_0 - low_0` (стандартное определение Вилдера)
-  — фиксируется в ТЗ.
-- **Параметры**: `period` — как у SMA.
-- **Числовые случаи**: TR — max разностей конечных — конечен,
-  `>= 0`; guard переполнения суммы — как у SMA; warm-up —
-  расширяющееся окно; детерминизм — фикс. порядок суммы.
-- **Возможные ошибки**: как у SMA + некорректное состояние
-  (prev_close отсутствует у stateful-блока на не-первом событии —
-  контрактная проверка начального состояния).
-- **Воспроизводимость**: полная при зафиксированных конвенциях
-  (первый TR, warm-up, порядок, reset).
-- **Сложность тестирования**: высокая (две конвенции + state из двух
-  сущностей + restore + параметры).
-- **Зависимости**: stateful-паттерн (после SMA) + концептуально
-  опирается на ту же семантику окна, что SMA — реализация строго
-  после SMA.
+Архитектурное следствие: любой индикатор с окном (SMA, ATR, RSI и
+т.п.) обязан быть stateful-накопителем, хранящим требуемый хвост
+данных в `next_state`. Вводить механизм истории в runtime — изменение
+защищённого ядра (§3.7, §9).
+
+### 2.6 BlockExecutionContext / BlockExecutionResult / BlockExecutor
+
+- `BlockExecutionContext` (`blocks.py:61-70`): `block_instance`
+  (BlockInstance), `role` (BlockRole), `params` (привязка профиля),
+  `event` (полный RuntimeEvent, включая `event_type`, `event_time`,
+  `sequence_number`), `state` (состояние ЭТОГО instance_id; `{}` если
+  отсутствует).
+- `BlockExecutionResult` (`blocks.py:72-82`): `outputs` +
+  опциональный `next_state`.
+- `BlockExecutor` (`blocks.py:85-100`): frozen dataclass —
+  `block_id`, `block_version`, `outputs`, `param_names`, `stateful`,
+  `execute`, опц. `initial_state`, `description`. Подклассы протоколом
+  не предусмотрены; реализация = ЭКЗЕМПЛЯР.
+- Контракт исполнения (`instance.py:601-670`): тип результата
+  проверяется (:630-634); ключи `outputs` обязаны РАВНЯТЬСЯ заявленным
+  `executor.outputs` на КАЖДОМ исполнении (:635-641) — «прогрев без
+  выхода» невозможен, отсутствие значения выражается значением
+  (например, `None`); outputs JSON-safe (:642-648); stateful обязан
+  вернуть Mapping `next_state` (:649-654), JSON-safe (:655-661);
+  stateless с `next_state` — отказ (:663-668). Ошибка любого блока
+  отклоняет событие ЦЕЛИКОМ транзакционно (состояние/журнал не
+  меняются, `:621-629` + docstring `:43-50`).
+
+### 2.7 state / next_state / param_names / required_history_hint
+
+- Состояние per-instance_id (`state.py:139`), deep-frozen
+  (`MappingProxyType`, `state.py:216, 239`); чтение блока —
+  `context.state`, запись — только целиком через возвращённый
+  `next_state` (мутаций нет).
+- `param_names` исполнителя обязаны покрываться параметрами профиля:
+  `instance.py:271-278` отклоняет недостающие
+  (`DefinitionProfileMismatch`). Значения параметров приходят в
+  `context.params` (`instance.py:616`).
+- `param_specs` записи H.2 валидируются схемой (`model.py:236-255`:
+  имя обязательно, `require_block_param_name`, дубликаты имён
+  запрещены); числовые границы (minimum/maximum) — предмет профиля
+  Stage A (`compat.stage_a_bridge`), не реестра.
+- `required_history_hint` — см. §2.5 п.2: декларативное поле, runtime
+  его не потребляет. Для новых блоков значение фиксирует честное
+  документальное намерение (0 для одно-баровых блоков), но НЕ создаёт
+  механизм истории.
+
+### 2.8 H2 BlockRegistry и H3 ExecutiveBlockRegistry
+
+Цепочка регистрации (fail-closed, проверена по коду):
+
+1. Запись спецификации: `BlockRegistry.register(mapping)`
+   (`registry.py:46-68`) → `_coerce` (:185-189) →
+   `BlockRegistration.from_mapping` (`model.py:199-360`): ровно 16
+   ключей `_ENTRY_KEYS` (`:88-94`), 15 обязательных (:205-211);
+   статусные правила: `IMPLEMENTED`/`TESTED`/`ENGINE_SUPPORTED`
+   требуют `implementation_ref` (:318-325); `supported=true` — только
+   при `ENGINE_SUPPORTED` (:333-337); `SPECIFIED`+fixture запрещено
+   (:338-341); stateful/state_requirements согласованность
+   (:261-273). Дубликат пары (block_id, block_version) запрещён
+   (`registry.py:55-61`).
+2. Исполнитель: `ExecutiveBlockRegistry.register(executor,
+   specification_registry=...)` (`blocks.py:130-198`): исполнитель
+   не BlockExecutor — отказ (:146-149); пары нет в реестре
+   спецификаций — `UnsupportedBlock` (:150-157); статус `SPECIFIED`
+   — `UnsupportedBlock` (:158-163); `REGISTERED` без
+   fixture/implementation_ref — отказ (:164-169); `stateful`
+   исполнителя ≠ `stateful` спецификации — отказ (:170-175);
+   `outputs` исполнителя, не объявленные спецификацией — отказ
+   (:176-182); `param_names` вне `param_specs` — отказ (:183-189);
+   повторная регистрация — отказ (:190-195); dry-run
+   `make_initial_state()` (:196). Тонкая обвязка HE-P1
+   `register_production_executors` (`registration.py:73-134`)
+   делегирует этому же публичному API.
+3. Подключение: `VirtualRunConfig.specification_registry` /
+   `executive_registry` (`virtual_integration.py:264-268`);
+   сборка — РОВНО ОДИН RuntimeInstance на инструмент, порядок по
+   FIGI (`:547-567`). Исполнение — существующий
+   `RuntimeInstance`/диспетчер, без изменений ядра.
 
 ---
 
-## 4. Сравнительная таблица кандидатов
+## 3. Архитектурные ограничения (задание §3C)
+
+### 3.1 Можно ли реализовать блок чистой функцией одного BAR_CLOSED
+
+ДА — для всех одно-баровых кандидатов. Прецедент контракта принят
+(HE-P2 BAR_RANGE): `execute` — чистая функция от
+`context.event.payload["bar"]`; stateless; `outputs` — ровно один
+ключ; `param_names=()`; `required_history_hint=0`. Ядро гарантирует
+входную валидность (§2.2) и выходную JSON-безопасность (§2.4).
+
+Важный факт области входа: в историческом контуре до блоков доходят
+ТОЛЬКО BAR_CLOSED (`event_driver.py:486-487, 496-499` — драйвер
+создаёт источник с `open_session=False, close_session=False` и
+отбрасывает не-BAR_CLOSED события). Однако runtime В ОБЩЕМ СЛУЧАЕ
+исполняет блоки на каждом не-RESET событии (`instance.py:487`), и
+штатный прецедент `_delta_execute` (`technical.py:106-138`) явно
+ветвится по `event.event_type` (BAR_CLOSED / MARKET_DATA_UPDATE /
+SESSION → None). Для одно-баровых production-блоков исторического
+контура зафиксирована область входа «BAR_CLOSED-only» и рекомендован
+защитный guard по типу события — §4.1 п. «область входа», §10.9.
+Это НЕ изменение ядра — это контракт самого исполнителя.
+
+### 3.2 Нужен ли `stateful=True` и можно ли использовать `context.state`
+
+Для одно-баровых кандидатов — НЕТ (stateless). Для SMA/ATR — ДА:
+`stateful=True` с `state_requirements` (непустой перечень обязателен
+при `stateful=true`, `model.py:269-273`) и `initial_state`
+(JSON-safe, dry-run `blocks.py:102-116, 196`). Использование
+`context.state` НЕ требует изменения runtime: значение подставляется
+из `state.block_states[instance_id]` с дефолтом `{}` (`instance.py:618-619`),
+запись — через `next_state` с JSON-валидацией (:649-662).
+Состояние изолировано: (а) по instance_id; (б) по инструменту —
+сборка создаёт РОВНО ОДИН RuntimeInstance на инструмент
+(`virtual_integration.py:547-567`), состояние одного экземпляра
+никогда не смешивается с барами другого инструмента.
+
+### 3.3 Первый бар, недостаток истории и пропуски
+
+- Первый бар: stateful-блок получает `initial_state`; stateless —
+  не имеет состояния вовсе. Понятия «первый бар» у stateless блока
+  нет: каждый BAR_CLOSED обрабатывается одинаково.
+- Недостаток истории (прогрев SMA/ATR): выходы обязаны иметь РОВНО
+  заявленные ключи на КАЖДОМ исполнении (`instance.py:635-641`), поэтому
+  «промолчать» нельзя; недостающее значение выражается ЯВНЫМ значением.
+  Проверенная легальная опция — `None` (JSON null,
+  `canonical.py:42-43`; прецедент `technical.py:130`). Альтернатива —
+  определённая числовая конвенция (например, частичное среднее) —
+  должна быть зафиксирована в контракте версии блока ДО реализации;
+  выбор — решение владельца.
+- Пропуски интервалов: HE-1 НЕ проверяет календарь и НЕ подставляет
+  пропущенные свечи (`data_source.py:18-22` — «пропуск пятиминутного
+  интервала не считается ошибкой»); гарантируется только монотонность
+  времени. Для одно-баровых блоков пропуск не наблюдаем и не важен;
+  для скользящих (SMA/ATR) «окно по количеству баров» и «окно по
+  времени» — РАЗНЫЕ семантики: контракт новой версии обязан явно
+  выбрать «N последних ЗАКРЫТЫХ баров» (без календарной
+  интерполяции) — иначе детерминизм относительно dataset сохраняется,
+  но интерпретация меняется. Молчаливая подмена семантики запрещена.
+
+### 3.4 Зависимость от порядка доставки событий
+
+Порядок полностью детерминирован: план собирается и сортируется по
+`(event_time, figi)` (`event_driver.py:439-446`), монотонность
+времени верифицируется до доставки (:448-463); внутри потока
+`sequence_number` непрерывен, вне — `OutOfOrderEvent`
+(`instance.py:453-461`); дубликаты event_id отклоняются
+(:447-452); `RuntimeEvent` несёт `stream_epoch` (после сброса —
+новый поток). Для одно-инструментных определений (текущий скоуп
+HE) результат блока не зависит от какого-либо недетерминизма
+порядка, потому что недетерминизма нет.
+
+### 3.5 Скрытый look-ahead
+
+Исключён по построению: (а) payload содержит ТОЛЬКО завершённый
+бар (§2.2-2.3 — завершённость гарантирована HE-1 до доставки);
+(б) у блока нет доступа к будущим событиям: доставка строго
+последовательная, состояние на событие N формируется только
+событиями ≤ N; (в) единственные внешние данные исполнителя —
+payload текущего события, параметры профиля (фиксированы на
+весь прогон) и накопленное прошлое состояние. Использование
+`event.event_time` возможно (детерминированная каноническая
+метка), но для одно-баровой геометрии не требуется; behavioral-логика
+по времени (границы сессии и т.п.) — вне скоупа вычислительных
+блоков и не предлагается.
+
+### 3.6 Одинаковый результат при повторном прогоне
+
+ДА: тот же dataset (`dataset_sha256` + file_sha256) + та же
+definition/profile (identity-хеши) + те же реестры дают ту же
+последовательность событий: event_id детерминированы
+(`bar_source.py:197-212` — digest, НЕ uuid), порядок детерминирован
+(§3.4), арифметика IEEE-754 детерминирована. Выходы блоков попадают
+в журнал экземпляра транзакционно и замораживаются
+(`instance.py:529-540`); HE-4 собирает результаты прогона
+(`results.py:291-354, 860-…`) с конечными MEASURED-значениями
+(HE-4-A). Прямого сбора блок-outputs в `HistoricalRunResult` нет
+(проверено grep: `results.py` не содержит block_outputs) — отражение
+результата блока в отчёте прогона идёт через runtime-журнал/отчёты
+композиции по паттерну, зафиксированному в принятом HE-P2 (§8.4);
+для новых блоков ничего добавлять не требуется.
+
+### 3.7 Защищённые контракты H2–H7.5 — что нельзя менять
+
+Запрещено и не требуется ни для одного кандидата §4.1-§4.4:
+расширять payload-схему (`BAR_KEYS`), добавлять события/ключи,
+менять `validate_bar_payload`, менять lifecycle/state-модель,
+вводить механизм истории, менять статусы/схему H.2, менять HE-1–HE-4
+и HE-P1. Для SMA/ATR (§4.5-§4.6) НЕДОСТУПНЫ обходные пути: promote
+с изменённым материальным контрактом невозможен по определению
+(promote требует побитового совпадения контракта; изменение
+контракта = НОВАЯ версия — политика каталога §3.1); «временное»
+использование stateful-исполнителя под записью `stateful=false`
+отклоняется ядром (`blocks.py:170-175`). Если владелец захочет
+скользящие индикаторы — это НОВЫЕ записи H.2 (новая версия того же
+block_id или новый block_id) и отдельная задача; ничего скрытого
+не предлагается.
+
+---
+
+## 4. Кандидаты вычислительных блоков (задание §3B)
+
+Для каждого: назначение; точная формула; входные поля; требуемая
+история; необходимость состояния; параметры; числовые и граничные
+случаи; возможные ошибки; пригодность для воспроизводимого
+исторического расчёта; сложность тестирования; зависимость от других
+блоков/инфраструктуры. Общая для всех: вход — `payload["bar"]`
+события BAR_CLOSED (§2.2); выход JSON-safe (§2.4); регистрация —
+существующая цепочка §2.8; НИКАКОЙ торговой семантики.
+
+### 4.1 CANDLE_BODY — абсолютное тело свечи
+
+| Аспект | Значение |
+| --- | --- |
+| block_id (предложение) | `candle_body` — свободен (проверено по каталогу, коллизий нет) |
+| назначение | детерминированная мера размера тела свечи; элемент декомпозиции диапазона `high - low = тело + тени`; вычисляемая переменная для будущих определений; НЕ сигнал |
+| формула | `candle_body = abs(close - open)` |
+| входные поля | `bar.close`, `bar.open` |
+| требуемая история | нет (`required_history_hint = 0`) |
+| состояние | не нужно (`stateful=false`, `state_requirements=[]`) |
+| параметры | не нужны (`param_names=()`, `param_specs=[]`) |
+| семейство (предложение) | `volatility` — та же логика, что у принятого `bar_range` (мера размера бара) |
+| числовые случаи | NaN невозможен (конечное минус конечное); +inf невозможен: `abs(close-open) <= high-low <= high < DBL_MAX` (геометрия `events.py:169-174`); отрицательное невозможно (abs); `-0.0` невозможен: `close == open` даёт `x - x = +0.0`, `abs` сохраняет `+0.0`; underflow в 0.0 невозможен: разность двух различных double строго представима (истинная разность различных double ≥ 2^-1074 и точно представима), `close == open` даёт ИСТИННЫЙ ноль; поднормальная разность возможна и корректна (конечная, JSON-safe) |
+| возможные ошибки | только защитные: нарушение невозможных инвариантов (рекомендуемый guard — §10.8); JSON-отказ исключён анализом |
+| воспроизводимость | полная: чистая функция одного бара, без состояния, без времени (§3.5-3.6) |
+| сложность тестирования | минимальная: doji (`close == open` → 0.0), обычный бар, бычий/медвежий симметрия (`abs`), детерминизм двойного прогона, транзакционность, негативные ветки регистрации |
+| зависимости | нет (только существующие контракты) |
+| область входа | BAR_CLOSED-only в HE-контуре (§3.1); рекомендован guard по типу события — §10.9 |
+
+### 4.2 CANDLE_DIRECTION — направление свечи (техническая характеристика)
+
+| Аспект | Значение |
+| --- | --- |
+| block_id (предложение) | `candle_direction` — свободен |
+| назначение | детерминированная классификация геометрии свечи по знаку разности close−open; техническая характеристика, аналогичная знаку приращения; НЕ сигнал, НЕ BUY/SELL, НЕ порог |
+| формула | `candle_direction = +1.0` при `close > open`; `-1.0` при `close < open`; `0.0` при `close == open` (точное сравнение double, без допусков) |
+| входные поля | `bar.close`, `bar.open` |
+| требуемая история | нет (`hint = 0`) |
+| состояние | не нужно (stateless) |
+| параметры | не нужны (это принципиально: любые «допуски» превратили бы характеристику в порог — запрещено) |
+| семейство (предложение) | `momentum` (знак одно-барового приращения — элементарная мера импульса; альтернатива `trend` — решение владельца) |
+| числовые случаи | NaN невозможен; точное равенство double — детерминированная классификация трёх классов {+1.0, 0.0, -1.0}; `-0.0` в выходе не возникает (выход — литеральные константы множества) |
+| возможные ошибки | только защитные (§10.8) |
+| воспроизводимость | полная |
+| сложность тестирования | минимальная: три класса + границы; дополнительно тест-документ, что классификация БЕЗ допусков (точно) — фиксация против «тихого» превращения в порог |
+| зависимости | нет |
+| особая оговорка | точное равенство `close == open` достижимо (doji) и корректно; семантика «0.0 = нейтральная геометрия» должна быть явно зафиксирована в purpose, чтобы значение не читалось как торговый сигнал |
+
+### 4.3 CLOSE_POSITION — положение close внутри диапазона
+
+| Аспект | Значение |
+| --- | --- |
+| block_id (предложение) | `close_position` — свободен |
+| назначение | нормированное положение закрытия внутри диапазона бара (нормированная величина [0, 1]; одно-баровое ядро класса stochastic); НЕ порог, НЕ сигнал |
+| формула | `close_position = (close - low) / (high - low)` при `high > low`; при `high == low` — НЕОПРЕДЕЛЁН (0/0), см. ниже |
+| входные поля | `bar.close`, `bar.high`, `bar.low` |
+| требуемая история | нет (`hint = 0`) |
+| состояние | не нужно (stateless) |
+| параметры | не нужны |
+| семейство (предложение) | `volatility` (нормированное положение в диапазоне; альтернатива `momentum` как у существующего `stochastic` — решение владельца) |
+| числовые случаи | при `high > low`: знаменатель — разность двух различных double, строго представим (≥ 2^-1074), ZeroDivisionError невозможен; числитель ∈ [0, high-low] (геометрия), частное ∈ [0, 1] (корректно-округлённое частное x/y при 0 ≤ x ≤ y не превышает 1.0); overflow/NaN/Inf невозможны; `+0.0` при `close == low`; `1.0` достижим при `close == high` |
+| ГЛАВНАЯ НЕОДНОЗНАЧНОСТЬ | `high == low` (бездиапазонный бар; тогда геометрия вынуждает `open == close == high == low`) даёт 0/0. В Python `float/0.0` → ZeroDivisionError → BlockExecutionError → событие отклонено ЦЕЛИКОМ → при повторении прогон останавливается. Молча превращать это в число НЕЛЬЗЯ (подмена значения); «выбрасывать бар» ядро не умеет. Легальные варианты: (а) выход `None` на этом баре (JSON null, прецедент `technical.py:130`; связанные условия обязаны уметь читать None) — РЕКОМЕНДУЕМЫЙ; (б) фиксированная числовая конвенция (например, 0.5) — произвольна, требует явного решения владельца и документирования; (в) признать бар ошибкой — fail-closed, но один бездиапазонный бар остановит весь прогон. ВЫБОР — РЕШЕНИЕ ВЛАДЕЛЬЦА ДО РЕАЛИЗАЦИИ; без решения реализация невозможна |
+| воспроизводимость | полная при любом зафиксированном варианте (а)/(б)/(в) |
+| сложность тестирования | средняя: границы 0/1, бездиапазонный бар (контрактная ветка), поднормальный знаменатель, детерминизм |
+| зависимости | нет (для варианта (а) — интеграционный вопрос «None в связанной переменной условия» — проверить при wiring, не в блоке) |
+
+### 4.4 VOLUME_VALUE — нормированное представление объёма
+
+| Аспект | Значение |
+| --- | --- |
+| block_id (предложение) | `volume_value` — свободен |
+| назначение | адресуемая вычисляемая переменная объёма: единственный способ передать volume в условия определений через штатный механизм привязки выходов блоков (условия связываются с ключами выходов, а не с сырым payload); БЕЗ сравнения с будущими порогами, БЕЗ отношения к среднему (это отдельные существующие SPECIFIED-блоки `relative_volume`, `turnover`, `obv`) |
+| формула | `volume_value = float(bar["volume"])` — фиксация числовой модели выхода (как в принятом HE-P2 §4.3: float-фиксация, не «повторная нормализация»; для потока HE volume уже float — преобразование тождественно) |
+| входные поля | `bar.volume` |
+| требуемая история | нет (`hint = 0`) |
+| состояние | не нужно (stateless) |
+| параметры | не нужны |
+| семейство (предложение) | `volume` |
+| числовые случаи | NaN/Inf невозможны (вход уже конечен, преобразование не создаёт новых значений); `0.0` достижим и корректен (zero-volume бар допустим: `events.py:160-168` — volume ≥ 0); int-payload теоретически допустим схемой (`events.py:161-164`) — float-фиксация даёт единый тип выхода; int ≥ 2^53 в потоке цен HE невозможен (разбор `_parse_number` → float, `data_source.py:503`) |
+| возможные ошибки | только защитные |
+| воспроизводимость | полная |
+| сложность тестирования | минимальная (нулевая практическая ценность тестов ограничена тривиальностью: 0.0, обычное значение, тип float) |
+| зависимости | нет |
+| практическая ценность | умеренная: volume уже в payload; ценность — ИСКЛЮЧИТЕЛЬНО в адресуемости через привязку условий (§4.4 назначение) и в явной фиксации типа |
+
+### 4.5 SMA — простое скользящее среднее (существующая запись `sma@1.0.0` — ПУТЬ ЗАБЛОКИРОВАН в текущем виде)
+
+| Аспект | Значение |
+| --- | --- |
+| запись в принятом каталоге | `sma`, версия `1.0.0`, family `trend`, output `sma_value`, `param_specs`: `period` int min=1 **maximum=null**, `stateful=false`, `state_requirements=[]`, `required_history_hint=1`, `inputs=["candles_ohlcv_closed"]`, purpose «Простая скользящая средняя серии закрытия» (block_catalog_initial_v1.json) |
+| назначение | среднее арифметическое последних `period` значений close закрытых баров |
+| формула | `sma_value = (Σ close[i], i = N-period+1..N) / period` по последним `period` закрытым барам |
+| входные поля | `bar.close` за текущий бар + хвост истории |
+| требуемая история | `period` баров — из СОСТОЯНИЯ (§2.5: механизма истории в runtime нет) |
+| состояние | ОБЯЗАТЕЛЬНО: хвост последних `period-1` (или `period`) значений close + счётчик прогрева; JSON-safe; deep-freeze каждый `next_state` — стоимость O(period) на событие |
+| параметры | `period` (int ≥ 1); в существующей записи ВЕРХНЯЯ ГРАНИЦА ОТСУТСТВУЕТ (maximum=null) — неограниченный период = неограниченный размер состояния (память) и теоретический риск переполнения суммы при экстремальном периоде; новая версия ОБЯЗАНА ввести maximum |
+| БЛОКИРОВКА | stateful-исполнитель под записью `stateful=false` отклоняется ядром (`blocks.py:170-175`) — регистрация executor'а под `sma@1.0.0` НЕВОЗМОЖНА. Серийная семантика входа `candles_ohlcv_closed` («серия закрытия») предполагает пакетную подачу, которой в потоковом runtime не существует (§2.5). Обходы запрещены: promote с изменённым контрактом невозможен (побитовое сравнение), механизм истории менять нельзя (защищённое ядро) |
+| легальные пути (все требуют решений владельца) | (а) НОВАЯ версия `sma@2.0.0` с материальным контрактом потоковой семантики: `stateful=true`, `state_requirements` (перечень ключей состояния), ограниченный `period` (maximum), зафиксированная семантика окна («N последних закрытых баров», §3.3), зафиксированная конвенция прогрева (None vs частичное среднее); механически допустимо — дубликат запрещён только для ТОЧНОЙ пары (block_id, version) (`registry.py:55-61`), сосуществование `1.0.0`/`2.0.0` одного block_id возможно, но две версии с разной семантикой — явное владельческое решение; (б) НОВЫЙ block_id (например, потоковая семантика под новым именем) — существующая запись `sma` остаётся SPECIFIED ONLY; (в) не делать |
+| числовые случаи | сумма конечна при ограниченном period; ДЕЛИТЕЛЬ period ≥ 1 (int-параметр профиля); накопительная сумма с дрейфом vs точное пересуммирование окна — РАЗНЫЕ последовательности бит: контракт новой версии ОБЯЗАН зафиксировать алгоритм (рекомендация: точное пересуммирование окна на каждом событии — O(period), детерминировано, без дрейфа; выбор — владелец); прогрев — `None` или конвенция (как §4.3) |
+| воспроизводимость | полная при зафиксированном алгоритме и конвенциях (состояние детерминировано историей событий §3.4-3.6) |
+| сложность тестирования | средняя: прогрев, ровно-period окно, прокрутка окна, детерминизм, размер состояния |
+| зависимости | решения владельца о новой версии; без них — ничего |
+
+### 4.6 ATR — средний истинный диапазон (существующая запись `atr@1.0.0` — ПУТЬ ЗАБЛОКИРОВАН в текущем виде)
+
+| Аспект | Значение |
+| --- | --- |
+| запись в принятом каталоге | `atr`, версия `1.0.0`, family `volatility`, output `atr_value`, `param_specs`: `period` int min=1 **maximum=null**, `stateful=false`, `state_requirements=[]`, `required_history_hint=1`, `inputs=["candles_ohlcv_closed"]`, purpose «Средний истинный диапазон ATR» |
+| назначение | средний истинный диапазон (true range) за окно |
+| формула (классический TR) | `TR[i] = max(high[i] - low[i], abs(high[i] - close[i-1]), abs(low[i] - close[i-1]))`; `ATR = агрегат(TR[i], окно period)` |
+| входные поля | `bar.high`, `bar.low` текущего бара + `bar.close` ПРЕДЫДУЩЕГО бара (из состояния) |
+| требуемая история | минимум 1 предыдущий close + окно TR |
+| состояние | ОБЯЗАТЕЛЬНО: prev_close + окно TR (или рекурсивная Wilder-форма: prev_atr + prev_close) |
+| параметры | `period` (int ≥ 1); максимум отсутствует в существующей записи — та же проблема неограниченного состояния, что и §4.5 |
+| БЛОКИРОВКА | идентична §4.5: `stateful=false` существующей записи vs обязательное состояние; серийная семантика входа; promote с изменением контракта невозможен; легальные пути — новая версия / новый block_id / не делать — решения владельца |
+| ДОПОЛНИТЕЛЬНЫЕ конвенции, которых нет ни в коде, ни в записи | (1) TR первого бара (нет prev_close): классические варианты — `TR₀ = high - low` ИЛИ «первый TR не определён»; (2) агрегат: SMA по окну TR vs сглаживание Вайлдера `ATR[i] = (ATR[i-1]*(period-1) + TR[i]) / period` — РАЗНЫЕ последовательности значений; (3) прогрев (None vs конвенция). Всё это ОБЯЗАН зафиксировать контракт новой версии ДО реализации; выбор — владелец |
+| числовые случаи | TR ≥ 0 (max из трёх неотрицательных величин при геометрии `high ≥ low` и конечных ценах); конечность гарантирована; -0.0/NaN/Inf невозможны; деления: на period ≥ 1 (int) или на period в рекурсии Вайлдера — безопасны |
+| воспроизводимость | полная при зафиксированных конвенциях |
+| сложность тестирования | ВЫШЕ SMA: дополнительно конвенции TR₀ и агрегата, переход через границу окна, prev_close-мутации состояния |
+| зависимости | решения владельца о новой версии; без них — ничего |
+
+### 4.7 Кандидаты, не включённые в перечень задания
+
+Не рассматривались и не требуются: любые пороги, фильтры, сигналы,
+BUY/SELL-семантика, оптимизация параметров (запрещены заданием и
+режимом проекта). Существующие SPECIFIED-записи каталога
+(`bollinger`, `rsi`, `macd`, `donchian`, `relative_volume` и др.) —
+предмет ОТДЕЛЬНЫХ решений владельца по тем же правилам версионности,
+что §4.5/§4.6 (у них та же серийная семантика входа и
+`stateful=false`); их анализ — вне скоупа настоящего аудита, отмечен
+в §9 как класс задач.
+
+---
+
+## 5. Сравнительная таблица кандидатов
 
 | Критерий | CANDLE_BODY | CANDLE_DIRECTION | CLOSE_POSITION | VOLUME_VALUE | SMA | ATR |
-|---|---|---|---|---|---|---|
-| Формула | `abs(close-open)` | `sign(close-open)` | `(close-low)/(high-low)` | `volume` | `Σclose/K` | `ΣTR/K` |
-| Входы (payload) | close, open | close, open | close, low, high | volume | close | high, low + prev_close(state) |
-| История | нет | нет | нет | нет | окно N (сам) | окно N + prev_close (сам) |
-| Состояние | нет | нет | нет | нет | буфер N | буфер N + prev_close |
-| Параметры | нет | нет | нет | нет | period | period |
-| Stateless | ДА | ДА | ДА | ДА | нет | нет |
-| Деление | нет | нет | есть (doji-конвенция) | нет | есть | есть |
-| Открытые контрактные решения | 0 | 0 (усиленный wording) | 1 (doji → 0.5) | 1 (имя/NOT-normalized) | 3 (warm-up, порядок, границы периода) | 4 (+первый TR, форма) |
-| Look-ahead | нет | нет | нет | нет | нет | нет |
-| Детерминизм повтора | побитовый | побитовый | побитовый | побитовый | побитовый (фикс. порядок) | побитовый (фикс. порядок) |
-| Сложность тестов | мин. | мин. | низкая+ | мин. | средняя/выс. | высокая |
-| Риск изменения ядра | нулевой | нулевой | нулевой | нулевой | нулевой (паттерн есть) | нулевой (после SMA) |
-| Изменение защищённых контрактов | НЕТ | НЕТ | НЕТ | НЕТ | НЕТ | НЕТ |
+| --- | --- | --- | --- | --- | --- | --- |
+| block_id | свободен | свободен | свободен | свободен | ЗАНЯТ (`sma@1.0.0`) | ЗАНЯТ (`atr@1.0.0`) |
+| состояние | нет | нет | нет | нет | обязательно | обязательно |
+| параметры | нет | нет | нет | нет | period (нужен maximum) | period (нужен maximum) |
+| история | нет | нет | нет | нет | period баров из состояния | prev_close + окно TR |
+| формула | abs(close−open) | sign(close−open) | (close−low)/(high−low) | float(volume) | Σclose/period | max(3 разностей) → агрегат |
+| числовые риски | нет | нет | 0/0 при high==low | нет | алгоритм суммы фиксировать | конвенции TR₀/агрегата |
+| неоднозначности контракта | нет | семантика нейтрального 0.0 (документировать) | вариант бездиапазонного бара (решение владельца) | нет | версия/окно/прогрев/алгоритм | версия/конвенции/прогрев |
+| look-ahead | нет | нет | нет | нет | нет (прошлое из состояния) | нет (прошлое из состояния) |
+| тест-сложность | минимальная | минимальная | средняя | минимальная | средняя | выше средней |
+| риск для ядра | нулевой | нулевой | нулевой | нулевой | нулевой (без изменения ядра) | нулевой (без изменения ядра) |
+| путь | новая запись H.2 (владелец) | новая запись H.2 (владелец) | новая запись H.2 после решения о high==low | новая запись H.2 (владелец) | ЗАБЛОКИРОВАН до новой версии | ЗАБЛОКИРОВАН до новой версии |
 
 ---
 
-## 5. Проблемы истории и состояния (подтверждено кодом)
+## 6. Look-ahead: сводный анализ
 
-### 5.1 Чего в runtime НЕТ
+| Кандидат | Источник данных | Доступ к будущему | Вердикт |
+| --- | --- | --- | --- |
+| CANDLE_BODY | payload текущего BAR_CLOSED | отсутствует физически | look-ahead невозможен |
+| CANDLE_DIRECTION | payload текущего BAR_CLOSED | отсутствует | невозможен |
+| CLOSE_POSITION | payload текущего BAR_CLOSED | отсутствует | невозможен |
+| VOLUME_VALUE | payload текущего BAR_CLOSED | отсутствует | невозможен |
+| SMA (будущая версия) | payload текущего + хвост closes из состояния | состояние построено ТОЛЬКО из прошлых событий ≤ N (§3.5) | невозможен |
+| ATR (будущая версия) | payload текущего + prev_close из состояния | аналогично | невозможен |
 
-- Окна прошлых баров как API: `BlockExecutionContext` не содержит
-  ничего, кроме `(block_instance, role, params, event, state)`
-  (`blocks.py:61-69`); `required_history_hint` не читается никем
-  (grep по runtime/HE/DE пуст); `last_bar` остаётся внутри
-  `RuntimeState` (`state.py:124-138`).
-- Механизма «догрузки истории» или обратного заполнения не существует.
-
-### 5.2 Что существует и достаточно
-
-- Собственное состояние блока: stateful-блок накапливает всё сам
-  (`next_state` → `block_states`), транзакционно и с JSON-валидацией
-  (`instance.py:649-662`); dry-run фабрики при регистрации
-  (`blocks.py:196`).
-- Warm-up: outputs обязаны существовать на каждом вызове
-  (`instance.py:635-641`) → единственная совместимая конвенция —
-  расширяющееся окно (`K = min(N, count)`), значение определено с
-  первого бара. Отказ до накопления окна недопустим (отказ события
-  целиком на легальных данных).
-- Пропуски: в HE-потоке пропусков не существует — CSV строго
-  монотонен, дубликаты/дыры — отказ HE-1 (`data_source.py:40-49,
-  82-83`); сессионных событий в потоке нет
-  (`event_driver.py:472-489`). Поэтому «обработка пропусков» сводится
-  к отсутствию класса проблем, а НЕ к новой логике блока.
-- Сброс: `block_states` пересоздаются из фабрик (`instance.py:310-318,
-  377-382`) — stateful-блок детерминированно проходит warm-up заново;
-  смена `stream_epoch` исключает смешение старого и нового потоков
-  (`events.py:34-50`).
-- Порядок доставки: (event_time, FIGI), синглтон-батчи
-  (`event_driver.py:432-462, 715-724`) + монотонность runtime
-  (`events.py:42-48`) — результат stateful-накопления не зависит от
-  порядка обхода словарей/файлов.
+Общее обоснование: доставка строго последовательная (§3.4); состояние
+на событие N — функция событий ≤ N; входные бары гарантированно
+завершены до доставки (§2.3). Риск look-ahead мог бы возникнуть
+ТОЛЬКО при вводе нового механизма истории с доступом вперёд по
+dataset — такой механизм не предлагается и запрещён (§9).
 
 ---
 
-## 6. Look-ahead анализ
+## 7. Рейтинг кандидатов (критерии задания §3D)
 
-Системно look-ahead невозможен по построению цепочки:
-1. исполнитель получает ТОЛЬКО текущее событие (`blocks.py:61-69`) —
-   физически нет доступа к будущим барам;
-2. доставка строго хронологическая (HE-1 порядок файлов + HE-2
-   верифицированная монотонность + `OutOfOrderEvent` в runtime);
-3. state накапливает только обработанные (прошлые) бары;
-   warm-up-конвенция `K = min(N, count)` использует только прошедшие
-   значения;
-4. повторный прогон: одинаковые файлы → одинаковый план → одинаковые
-   события → побитово одинаковые outputs/состояния (прецедент HE-3 T10
-   / HE-4 T05 детерминизма);
-5. snapshot/restore не создаёт преимущества во времени: состояние
-   восстанавливается с проверкой identity и той же семантикой
-   продолжения потока (H.3.1).
+Шкала 5 = лучший. Обоснования — по §4 и §2.
 
-По кандидатам: CANDLE_BODY/CANDLE_DIRECTION/CLOSE_POSITION/
-VOLUME_VALUE — функция текущего payload'а (look-ahead исключён);
-SMA/ATR — используют текущий + СТРОГО прошлые значения из состояния
-(look-ahead исключён; любая будущая «центрированная» версия окна
-(например, среднее с запасом вперёд) — запрещена как look-ahead и
-отдельно помечена в §9).
+| Критерий | CANDLE_BODY | CANDLE_DIRECTION | CLOSE_POSITION | VOLUME_VALUE | SMA | ATR |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. Практическая ценность для будущих стратегий | 5 | 3 | 4 | 3 | 5 (потенциал) | 5 (потенциал) |
+| 2. Простота и однозначность контракта | 5 | 4 (оговорка о 0.0) | 2 (0/0 не решён) | 5 | 2 (запись несовместима) | 2 (запись несовместима + конвенции) |
+| 3. Отсутствие look-ahead | 5 | 5 | 5 | 5 | 5 | 5 |
+| 4. Детерминизм | 5 | 5 | 5 | 5 | 5 (при фиксации алгоритма) | 5 (при фиксации конвенций) |
+| 5. Простота тестирования | 5 | 5 | 3 | 5 | 3 | 2 |
+| 6. Минимальный риск изменения ядра | 5 | 5 | 5 | 5 | 5* | 5* |
+| СУММА | **30** | 27 | 24 | 28 | 25* | 24* |
+
+\* Риск ядра у SMA/ATR «нулевой» только при условии, что реализация
+НЕ трогает защищённые контракты; их текущие записи делают реализацию
+невозможной без владельческих решений о новых версиях — поэтому
+итоговый рейтинг ниже суммы.
 
 ---
 
-## 7. Рейтинг
+## 8. Рекомендация следующего блока после BAR_RANGE
 
-Шкала 1-5 по каждому критерию ТЗ §3D; сумма — из 30.
+**Рекомендация: `CANDLE_BODY` (`abs(close - open)`).**
 
-| # | Кандидат | Ценность | Простота контракта | No look-ahead | Детерминизм | Тестируемость | Риск ядра | Σ |
-|---|---|---|---|---|---|---|---|---|
-| 1 | **CANDLE_BODY** | 4 | 5 | 5 | 5 | 5 | 5 | **29** |
-| 2 | CANDLE_DIRECTION | 3 | 5 | 5 | 5 | 5 | 5 | 28 |
-| 2 | VOLUME_VALUE | 3 | 5 | 5 | 5 | 5 | 5 | 28 |
-| 4 | CLOSE_POSITION | 5 | 3 | 5 | 5 | 4 | 5 | 27 |
-| 5 | SMA | 5 | 3 | 5 | 5 | 3 | 4 | 25 |
-| 6 | ATR | 4 | 2 | 5 | 5 | 2 | 4 | 22 |
+Обоснование:
 
-Обоснование ключевых оценок:
-- **Ценность**: CLOSE_POSITION и SMA — 5 (нормированная фича и
-  каноническое сглаживание); CANDLE_BODY — 4 (пара к `bar_range`);
-  CANDLE_DIRECTION/VOLUME_VALUE — 3 (полезны, но объём в raw-шкале
-  ограниченно сравним, направление — производный дискретный признак);
-  ATR — 4 (нужен, но зависим от stateful-паттерна).
-- **Простота контракта**: у CLOSE_POSITION вычет за doji-конвенцию, у
-  SMA — за warm-up/порядок/границы периода, у ATR — ещё и за первый TR.
-- **Тестируемость**: stateful-блоки требуют проверок состояния,
-  reset/restore и параметров — вычеты; CLOSE_POSITION — лёгкий вычет
-  за класс doji-кейсов.
-- **Риск ядра**: 4 у SMA/ATR — не из-за изменения контрактов (их нет),
-  а из-за первого применения stateful-паттерна в production (новый
-  класс ошибок реализации при нулевом риске для ядра).
+1. Практическая ценность (критерий 1): тело свечи вместе с принятым
+   `bar_range` образует минимальную полную декомпозицию геометрии
+   бара (диапазон = тело + тени); из пары (bar_range, candle_body)
+   будущие определения получают отношение тело/диапазон без какого-
+   либо нового кода. Это самый употребимый элементарный признак
+   свечной геометрии после самого диапазона.
+2. Однозначность контракта (критерий 2): формула фиксируется одной
+   строкой без деления, без конвенций, без прогрева, без параметров;
+   все числовые исходы доказуемы (§4.1): NaN/Inf/отрицательные/-0.0/
+   underflow невозможны, 0.0 достижим и истинен (doji). Ни одного
+   владельческого решения НЕ требуется перед реализацией.
+3. Look-ahead/детерминизм (критерии 3-4): идеальны по построению
+   (§6).
+4. Тестирование (критерий 5): минимальная матрица (§10.11) при
+   полном покрытии — контракт без ветвлений.
+5. Риск ядра (критерий 6): нулевой — новая запись H.2 (владелец) +
+   новый executor через существующую цепочку регистрации (§2.8);
+   никаких изменений защищённых файлов.
 
----
-
-## 8. Рекомендация следующего блока
-
-**Следующий production-блок — `CANDLE_BODY` (`abs(close - open)`).**
-
-Почему именно он:
-1. **Ноль открытых решений**: формула, вход, выход, диапазон, семантика
-   полностью определены payload'ом BAR_CLOSED; не нужно ни одной
-   конвенции (в отличие от CLOSE_POSITION/VOLUME_VALUE/SMA/ATR).
-2. **Полный структурный аналог BAR_RANGE**: stateless, без параметров,
-   один выход, `required_history_hint = 0` — вся проверенная
-   тест-матрица и схема регистрации BAR_RANGE переносится
-   механически; поставка HE-P3 (BAR_RANGE) и HE-P5 (CANDLE_BODY)
-   верифицируются одним паттерном.
-3. **Максимум суммы критериев** (29/30) при минимальном времени
-   проверки — оптимальный второй шаг, пока stateful-паттерн ещё не
-   обкатан.
-4. **Реальная ценность**: тело свечи — вторая базовая магнитуда бара;
-   вместе с `bar_range` образует минимальный словарь «магнитуд» для
-   будущих определений (отношение body/range — отдельный
-   вычислительный блок следующего круга, не эта задача).
-
-**Предлагаемая последовательность расширения** (каждый шаг — отдельная
-задача, порядок после первого — на решение владельца):
-1. `CANDLE_BODY` — без решений (рекомендация этой задачи).
-2. `CLOSE_POSITION` — с зафиксированной doji-конвенцией `0.5`
-   (§3.3, §10.4) — самая «условие-готовая» фича.
-3. `VOLUME_VALUE` — raw passthrough (может идти в любой момент;
-   единственный путь объёма в условия).
-4. `SMA` — ПЕРВЫЙ stateful-блок в ОТДЕЛЬНОЙ задаче (warm-up-конвенция,
-   порядок суммирования, границы периода, state-тесты).
-5. `ATR` — после SMA (переиспользует паттерн + конвенция первого TR).
+Второй кандидат очереди — `VOLUME_VALUE` (28): тривиален и полезен
+адресуемостью объёма, но самостоятельная вычислительная ценность
+ниже. Третий — `CANDLE_DIRECTION` (27): полезен, но требует
+документирования семантики нейтрального класса. `CLOSE_POSITION`
+(24) — после явного решения владельца о поведении при
+`high == low` (рекомендуемый вариант — выход `None`, §4.3).
+`SMA`/`ATR` — стратегически ценные, но ЗАБЛОКИРОВАНЫ текущими
+записями каталога: прежде реализации владелец обязан выбрать путь
+(новая версия с stateful-контрактом и ограниченным period, или новый
+block_id, или отказ) и зафиксировать алгоритмические конвенции —
+это отдельные задачи аудита контракта, не реализации.
 
 ---
 
-## 9. Что пока делать НЕЛЬЗЯ (перечень ограничений)
+## 9. Что пока делать нельзя (явный перечень)
 
-1. **Нельзя полагаться на `required_history_hint` как на механизм** —
-   runtime его не читает; окно истории обязан накапливать сам блок.
-2. **Нельзя давать частичный вывод** (пропуск выхода на прогреве) —
-   `instance.py:635-641` требует точного набора ключей на каждом
-   вызове; SMA/ATR без warm-up-конвенции реализовывать запрещено.
-3. **Нельзя отказывать на легальных данных**: доджи-бар (body=0,
-   range=0) — валиден; отказ исполнителя = отказ события/прогона
-   (`instance.py:43-51`); правила для деградированных случаев
-   (CLOSE_POSITION) обязаны быть конвенцией, а не ошибкой.
-4. **Нельзя читать прошлые/будущие бары помимо собственного
-   состояния** — включая `last_bar` из `RuntimeState`: поля нет в
-   `BlockExecutionContext`; любой «обход» — изменение защищённого
-   контракта H.3.
-5. **Нельзя менять HE-4 ради сбора сырых outputs** — принято
-   коррекцией HE-P2-A1 (§8.4 спеки): отдельная архитектурная задача.
-6. **Нельзя вводить центрированные/опережающие окна** (среднее с
-   заглядыванием вперёд) — look-ahead по построению.
-7. **Нельзя добавлять нормализационные константы/масштабирование**
-   (VOLUME_VALUE «в лотах/в процентах/лог») — произвольная семантика;
-   raw passthrough или отдельная stateful-нормализация.
-8. **Нельзя выбирать пороги, торговые условия, BUY/SELL-семантику,
-   стратегические фильтры и параметры прибыльности** — вне скоупа
-   вычислительных блоков (аудит §6 BAR_RANGE сохраняется).
-9. **Нельзя менять H2–H7.6, HE-1–HE-4, HE-P1–HE-P3** — всем кандидатам
-   хватает существующего API; потребность в изменении ядра = стоп и
-   отдельная задача (таких потребностей аудитом НЕ обнаружено).
-10. **Нельзя расширять перечень семейств** (ровно 8, `model.py:57-67`)
-    и «тихо» заменять уже поставленные блоки — новая версия блока
-    только новым `block_version` (`promote`, побитовый контракт).
-11. **Нельзя включать `execution_enabled` и создавать
-    VirtualOrder/VirtualFill** — режим проекта неизменен.
-12. **Нельзя декларировать кандидатов реализованными** — настоящая
-    задача поставляет только исследование и ТЗ-проект.
+1. Регистрировать executor'а под существующими записями
+   `sma@1.0.0` или `atr@1.0.0` — ядро отклонит (`stateful`
+   несовместимость, `blocks.py:170-175`); ни stateful-подмены, ни
+   «расширения» серийной семантики на потоковую без новой версии.
+2. Менять материальный контракт существующих записей каталога
+   (в том числе `stateful`, `param_specs.maximum`, `inputs`) —
+   promote() требует побитового совпадения контракта; изменение =
+   НОВАЯ версия, решение владельца.
+3. Вводить механизм истории/lookback в runtime, payload-схему или
+   драйвер — изменение защищённого ядра H2–H7.5/HE-1–HE-4.
+4. Добавлять в payload бара новые ключи (например, `is_complete`)
+   — `BAR_KEYS` закрыт fail-closed (`events.py:148-152`); гарантия
+   завершённости уже обеспечена HE-1 (§2.3).
+5. Реализовывать CLOSE_POSITION без предварительного решения
+   владельца о поведении при `high == low`.
+6. Вводить в любые блоки допуски/пороги/условия (в том числе
+   «допуск» в CANDLE_DIRECTION) — это превратило бы вычисляемую
+   переменную в торговую логику (запрещено).
+7. Использовать системное время, случайность, сеть, файлы,
+   окружение в executor'ах (контракт blocks.py:27-39; AST-границы
+   HE-P1).
+8. Объявлять какой-либо кандидат реализованным/зарегистрированным
+   до отдельной задачи реализации: записи каталога владельца
+   появляются только с реальным `implementation_ref` и реальными
+   тестами (§0 каталога HE-P1).
+9. Регистрировать в H.2 mapping поля вне `_ENTRY_KEYS` (16 ключей)
+   — fail-closed отказ (`model.py:203-204`, `require.py:88-97`;
+   прецедент HE-P1-A1 с `test evidence`).
+10. Расширять список block_id без проверки коллизий с принятым
+    каталогом (31 запись): проверка выполнена для четырёх новых
+    кандидатов (§4); любые новые имена — та же проверка обязательна.
+
+Класс задач, отмеченный для будущих решений владельца (вне скоупа
+этого аудита): все прочие SPECIFIED-записи каталога с серийной
+семантикой входа и `stateful=false` (`ema`, `roc`, `rsi`, `macd`,
+`bollinger`, `bb_width`, `stochastic`, `donchian`, `local_high_low`,
+`relative_volume`, `obv`, `turnover`, `adx_regime`, `ma_slope`)
+сталкиваются с той же несовместимостью «серия vs поток» и требуют
+таких же решений о новых версиях/новых именах (§4.5-§4.6 — шаблон
+анализа).
 
 ---
 
-## 10. ТЗ-проект: HE-P5 — production-блок CANDLE_BODY
+## 10. Проект ТЗ следующей реализации (CANDLE_BODY) — проект спецификации, НЕ код
 
-**Статус: проект спецификации (не код). Файл
-`historical_engine/production_blocks/candle_body.py` НЕ существует и
-настоящей задачей не создаётся.**
+Полный проект контракта по образцу принятого HE-P2. Реализация —
+ОТДЕЛЬНАЯ задача после решения владельца.
 
-### 10.1 Идентичность (H.2)
+### 10.1 Идентичность
 
 | Поле | Значение | Обоснование |
-|---|---|---|
-| block_id | `"candle_body"` | snake_case `require_id`; коллизий в принятом каталоге H.2 нет |
-| block_version | `"1.0.0"` | `require_semver` |
-| contract_version | `"block_contract_v1"` | единственная поддерживаемая (`model.py:297-303`) |
-| family | `"volatility"` (рекомендация; альтернатива `breakout_price_structure` — решение владельца) | магнитуда внутрибарного движения, прецедент BAR_RANGE |
-| required_history_hint | `0` | функция текущего бара |
-| stateful | `false` | без состояния |
-| state_requirements | `[]` | согласованность `model.py:265-272` |
-| param_specs | `[]` | параметров нет |
+| --- | --- | --- |
+| block_id | `candle_body` | snake_case `require_id`; свободен в каталоге (проверено) |
+| block_version | `1.0.0` | строгий SemVer (`require_semver`) |
+| family | `volatility` | декомпозиция диапазона бара; прецедент `bar_range` |
+| contract_version | `block_contract_v1` | единственная поддерживаемая (`model.py:294-301`) |
 
-### 10.2 Выход и исполнитель
+### 10.2 Выход
 
 | Поле | Значение |
-|---|---|
-| output key (ровно один) | `"candle_body"` |
-| тип значения | `float` (IEEE-754 double) |
-| допустимый диапазон | `0.0 <= candle_body <= high - low < high`; `0.0` достижим и корректен (`open == close`) |
-| `outputs` исполнителя | `("candle_body",)` |
+| --- | --- |
+| output key (ровно один) | `candle_body` |
+| тип значения | float (IEEE-754 double) |
+| допустимый диапазон | `[0.0, +∞)` математически; фактически `0.0 <= candle_body <= high - low < high` |
+| `0.0` | достижим и корректен (doji: `close == open`) |
+
+### 10.3 Исполнитель
+
+| Поле BlockExecutor | Значение |
+| --- | --- |
+| `outputs` | `("candle_body",)` |
 | `param_names` | `()` |
-| `stateful` | `False`; `initial_state` отсутствует |
-| `description` | `"candle_body = abs(close - open) (детерминированная вычисляемая переменная; НЕ торговая логика)"` |
+| `stateful` | `False` |
+| `initial_state` | отсутствует |
+| `execute` | чистая функция от `context.event.payload["bar"]`: `abs(close - open)` при `float`-фиксации операндов |
+| `description` | «candle_body = abs(close - open) (детерминированная вычисляемая переменная; НЕ торговая логика)» |
 
-### 10.3 Числовой контракт
+### 10.4 Спецификация состояния
 
-```
-value = abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))
-```
+stateless → `state_requirements = []` (согласованность
+`model.py:261-273`). Никакого состояния между событиями.
 
-- `float(...)` — фиксация числовой модели выходов (та же семантика,
-  что BAR_RANGE §4.3: int-payload теоретически возможен, поток HE
-  всегда float);
-- никакого округления/масштабирования/процентов НЕ вводится;
-- обязательный defensive-guard (недостижим при валидированном payload,
-  классификация — как BAR_RANGE §4.4): `not isfinite(value)` или
-  `value < 0.0` → `BlockExecutionError`;
-- `−0.0` невозможен: `abs(-0.0) = +0.0`, отмена знака даёт `+0.0`.
+### 10.5 required_history_hint
 
-### 10.4 Запись каталога (черновик, формат `block_catalog_v1`)
+`0` — блок полностью определяется текущим баром (`model.py:256-258`).
 
-16 ключей всего: 15 обязательных и 1 опциональный
-`implementation_ref` (принято коррекциями HE-P2-A2/A3);
+### 10.6 Область входа и защитный guard
+
+Контракт: блок определён для событий BAR_CLOSED исторического
+контура (драйвер HE-2 доставляет только BAR_CLOSED — §3.1).
+Рекомендуемый защитный guard (оборона в глубину, недостижим в
+HE-контуре): событие иного типа → `BlockExecutionError` с
+типизированным сообщением (fail-closed в точке нарушения контракта,
+в стиле HE-P2 §4.4; альтернатива «None-выход на сессиях» как у
+штатного прецедента `technical.py:106-138` — на решение владельца,
+для исторического контура различий нет).
+
+### 10.7 Числовая семантика (фиксация)
+
+`value = abs(float(bar["close"]) - float(bar["open"]))`. Никакого
+округления/масштабирования/процентов. Риски (все исключены, §4.1):
+NaN/±inf/отрицательные/-0.0/underflow-в-ноль невозможны;
+поднормальные значения возможны и корректны (JSON-safe).
+Рекомендуемый минимальный guard результата (недостижим при
+валидированном payload): не-конечное или отрицательное значение →
+`BlockExecutionError`.
+
+### 10.8 Fail-closed уровни
+
+Без изменений относительно принятого HE-P2 §4.4: (1) payload
+валидирован дважды до исполнителя; (2) JSON-проверка выхода ядром
+(`instance.py:642-648`); (3) любое исключение → BlockExecutionError →
+событие отклонено целиком транзакционно. Добавлять обработку не нужно.
+
+### 10.9 Регистрация и подключение (только существующие API)
+
+1. Владелец регистрирует запись H.2 (§10.10) со статусом
+   `IMPLEMENTED` + `implementation_ref` в РЕАЛЬНОМ реестре.
+2. `register_production_executors((executor,),
+   executive_registry=..., specification_registry=...)`
+   (`production_blocks/registration.py:73-134`).
+3. `VirtualRunConfig.specification_registry` / `executive_registry`
+   (`virtual_integration.py:264-268`) → прогон на реальном dataset
+   HE-1 (отдельная задача).
+
+### 10.10 Проект записи H.2 (формат `block_catalog_v1`)
 
 ```json
 {
@@ -622,7 +795,7 @@ value = abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))
   "block_version": "1.0.0",
   "contract_version": "block_contract_v1",
   "family": "volatility",
-  "purpose": "Вычислительный production-блок исторического контура: детерминированная магнитуда тела свечи candle_body = abs(close - open) из валидированного payload BAR_CLOSED. Только вычисляемая переменная для будущих DecisionDefinition; НЕ торговая логика, НЕ сигнал, НЕ BUY/SELL.",
+  "purpose": "Вычислительный production-блок исторического контура: детерминированная мера абсолютного тела свечи candle_body = abs(close - open) из валидированного payload BAR_CLOSED. Только вычисляемая переменная для будущих DecisionDefinition; НЕ торговая логика, НЕ сигнал, НЕ BUY/SELL.",
   "inputs": ["BAR_CLOSED"],
   "outputs": ["candle_body"],
   "param_specs": [],
@@ -632,7 +805,7 @@ value = abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))
   "historical_engine_compatibility": {
     "supported": false,
     "engines": [],
-    "notes": "Реализация через BlockExecutor Stage H.3; поддержка движком заявляется только после acceptance-аудита владельца (promote на TESTED/ENGINE_SUPPORTED — отдельное решение)."
+    "notes": "Реализация через BlockExecutor Stage H.3 (ExecutiveBlockRegistry); поддержка историческим движком заявляется после acceptance-аудита владельца (статус promote — отдельное решение)."
   },
   "usage_constraints": [
     "COMPUTATION_ONLY",
@@ -640,8 +813,7 @@ value = abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))
     "NOT_A_SIGNAL",
     "NOT_BUY_OR_SELL_DECISION",
     "NO_THRESHOLD_IN_BLOCK",
-    "NO_PARAMETER_OPTIMIZATION",
-    "CANDLE_STRUCTURE_ONLY"
+    "NO_PARAMETER_OPTIMIZATION"
   ],
   "status": "IMPLEMENTED",
   "fixture": false,
@@ -649,68 +821,52 @@ value = abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))
 }
 ```
 
-`implementation_ref` — СОГЛАСОВАННЫЙ ПЛАНИРУЕМЫЙ путь (семантика
-принята HE-P2-A1): пакет `historical_engine/production_blocks/`
-создан HE-P1; файла `candle_body.py` НЕТ — создание и добавление
-записи в каталог владельца (`PRODUCTION_BLOCK_CATALOG.md`) — предмет
-будущей задачи реализации по чек-листу HE-P1 §4.
+`implementation_ref` — согласованный ПЛАНИРУЕМЫЙ путь (файла на
+момент аудита НЕ существует), ровно как в принятом HE-P2 §5.1.
+Расположение внутри `historical_engine/production_blocks/`
+утверждено HE-P1 (каталог владельца, §1/§2.2).
 
-### 10.5 Регистрация и подключение
+### 10.11 Проект тестовой матрицы
 
-- Регистрация — публичный `ExecutiveBlockRegistry.register`
-  (`blocks.py:130-198`) против рабочего `BlockRegistry(
-  allow_fixtures=False)`; эквивалентная альтернатива — обвязка
-  HE-P1 `register_production_executors(...)`; повторная регистрация
-  запрещена ядром.
-- Подключение — существующие поля `VirtualRunConfig`
-  (`virtual_integration.py:264-270`); `execution_enabled` в конфиге
-  отсутствует, гейт HE-3 неизменен.
-- Привязка условия — P-1/P-2 как у BAR_RANGE (одновыходный блок):
-  `{"<condition_id>": "candle_body"}` предпочтительна.
+1. Формула: бычья свеча (`close > open`), медвежья (`close < open`),
+   doji (`close == open` → ровно 0.0), симметрия abs.
+2. Границы: `high == low == open == close` (бездиапазонный бар) →
+   0.0; максимально представимая разность в пределах геометрии.
+3. Числовой контракт: результат — float; конечность; отсутствие -0.0.
+4. Детерминизм: два прогона одного dataset → идентичные
+   block_outputs и state-хеши (§3.6).
+5. Транзакционность: подмена execute на отказ → событие отклонено
+   целиком, состояние/журнал не изменились.
+6. Регистрация: позитивный путь через существующую цепочку;
+   негативные ветки (SPECIFIED-запись, несовпадение outputs,
+   дубликат) — по шаблону тестов HE-P1.
+7. Область входа: guard не-BAR_CLOSED (если принят вариант
+   fail-closed, §10.6).
+8. AST-границы пакета: без random/uuid/secrets/времени/сети/ФС/
+   subprocess/брокеров; без глобального изменяемого состояния
+   (шаблон HE-P1).
+9. HE-4: отражение прогона по паттерну принятого HE-P2 §8.4.
 
-### 10.6 Тест-матрица (для будущей реализации; перенос BAR_RANGE §9)
+### 10.12 Зависимости
 
-| # | Класс | Сценарий | Ожидание |
-|---|---|---|---|
-| 1 | Позитив | `open=100.0, close=110.0` | `10.0` (float) |
-| 2 | Позитив | `open=110.0, close=100.0` | `10.0` (abs симметричен) |
-| 3 | Граница | `open == close` (тело 0, диапазон любой) | `+0.0` (НЕ `−0.0`) |
-| 4 | Граница | разность 1 ULP | конечная поднормальная/минимальная разность |
-| 5 | Граница | int-payload (`open=100, close=110`) | `10.0` (float — фиксация модели) |
-| 6 | Позитив | магнитуды ~1e308 | конечный результат, без overflow |
-| 7 | Контракт | ключи outputs | ровно `{"candle_body"}` |
-| 8 | Контракт | тип | float; JSON-safe |
-| 9 | Контракт | stateless | `next_state` → `BlockExecutionError` |
-| 10 | Контракт | параметры профиля | `DefinitionProfileMismatch` |
-| 11 | Детерминизм | одно событие × N | побитово идентично |
-| 12 | Детерминизм | два прогона HE-3 | идентичные digests/HE-4 result |
-| 13 | Отказ | исключение исполнителя | событие целиком отклонено, состояние/trace не меняются, повторная доставка возможна |
-| 14 | Отказ | guard §10.3 | unreachable-документация |
-| 15 | Реестр | до каталога / SPECIFIED / дубль / расхождение | отказы (`blocks.py:150-195`) |
-| 16 | Каталог | fixture=true в рабочем реестре / promote с изменённым контрактом | отказы (`registry.py:50-55, 100-105`) |
-| 17 | Интеграция | HE-3 прогон с `candle_body` | `DELIVERED`; `execution_enabled=False`; ноль VirtualOrder/Fill; `EXECUTION_NOT_PERMITTED`; audit RECONCILED |
-| 18 | Интеграция | условие с привязкой к `candle_body` | решение фиксируется; значение читается `StateView` |
-| 19 | Границы (AST) | импорты | только `strategy_runtime.blocks` + stdlib |
-| 20 | HE-4 | результат прогона | `result_sha256` стабилен; сырые значения НЕ собираются |
-
-### 10.7 Явно вне скоупа HE-P5
-
-Пороги и сравнения (в т.ч. body/range), любые параметры, торговые
-условия, оптимизация, изменение HE-1–HE-4/HE-P1–HE-P3 и защищённых
-контрактов H2–H7.6, изменение BAR_RANGE.
+Только существующие контракты: HE-1 (валидированный dataset),
+HE-2 (BAR_CLOSED-only доставка), H.3 (BlockExecutor/регистрация),
+H.2 (запись каталога), HE-3 (VirtualRunConfig), HE-4 (результаты).
+Новых механизмов, нового состояния, новых параметров НЕ требуется.
 
 ---
 
-## 11. Заявление о неизменности
+## 11. Заявление о неизменности и проверка поставки
 
-Настоящая задача — READ-ONLY исследование: Python-код, тесты,
-каталоги, HE-1–HE-4, HE-P1–HE-P3, H2–H7.6, DecisionEngine,
-SignalInterpreter, RiskGate, стратегии, thresholds/filters НЕ
-изменялись; `execution_enabled` не включался; VirtualOrder/VirtualFill
-не создавались; реализация блоков не выполнялась; кандидаты НЕ
-объявлены реализованными; commit/push/PR/merge не выполнялись.
-Создан ровно один новый Markdown-файл — настоящий. Все утверждения
-основаны на чтении исходников дерева `d818314` (= базовая линия
-`0e6fe1dd` + принятая загрузка HE-P2-A3) со ссылками `путь:строка`;
-утверждения «не используется/отсутствует» подтверждены поиском
-(grep) по соответствующим пакетам.
+- Настоящий документ — ЕДИНСТВЕННЫЙ результат задачи HE-P4-AUDIT;
+  единственный новый файл поставки:
+  `01_DOCUMENTATION/ARCHITECTURE_AND_RESEARCH/SAMSUNG_V4_HISTORICAL_ENGINE/HE_P4_NEXT_COMPUTATION_BLOCKS_AUDIT.md`.
+- Ни один файл кода, тестов, каталогов, HE-1–HE-4, HE-P1–HE-P3,
+  H2–H7.6 не создан, не изменён и не удалён; diff относительно
+  базовой линии `0e6fe1dd7b51003efd1ab8cf1b2f1b97403050a7` содержит
+  ровно один новый файл (проверено `git status --porcelain` и
+  `git diff --stat`).
+- Никаких commit / push / PR / merge не выполнялось.
+- Все утверждения документа проверены открытием исходного кода на
+  базовой линии; точные пути и строки — §1. Никакие блоки не
+  объявлены реализованными; записей каталога задача не создаёт.
