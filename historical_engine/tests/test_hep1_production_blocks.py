@@ -20,6 +20,17 @@
 #     _assert_no_registry_classes_or_calls /
 #     _assert_module_level_declarations), параллельных реализаций нет.
 #
+# ПРАВКА HE-P5 (ТОЛЬКО расширение утверждённых перечней; запреты не
+# ослаблены): принят второй production executor HE-P5 —
+# candle_body.py::CANDLE_BODY_EXECUTOR:
+#   * точная инвентаризация пакета — РОВНО ЧЕТЫРЕ утверждённых файла
+#     (+ candle_body.py); ЛЮБОЙ пятый python-модуль — отказ;
+#   * allowlist импортов НЕ расширен (math уже разрешён HE-P3-A1);
+#   * именностное разрешение деклараций дополнено ТОЛЬКО
+#     CANDLE_BODY_EXECUTOR — ТОЛЬКО в candle_body.py и ТОЛЬКО как
+#     прямой BlockExecutor(...) (frozen dataclass);
+#   * все ЧЕТЫРЕ модуля инспектируются ТЕМИ ЖЕ правилами AST.
+#
 # ПРАВИЛА:
 #   * используются ТОЛЬКО существующие публичные API ядра:
 #     BlockExecutor / ExecutiveBlockRegistry / UnsupportedBlock /
@@ -74,6 +85,9 @@ from historical_engine.production_blocks import (
 )
 from historical_engine.production_blocks.bar_range import (
     BAR_RANGE_EXECUTOR,
+)
+from historical_engine.production_blocks.candle_body import (
+    CANDLE_BODY_EXECUTOR,
 )
 from historical_engine.virtual_integration import (
     VirtualHistoryRunner,
@@ -151,12 +165,13 @@ def _spec_entry(block_id, block_version="1.0.0", *, status="REGISTERED",
 
 # --- AST-инспекция пакета (границы §6/§7; правка HE-P3-A1) -------------------
 
-# ТЗ HE-P3-A1 §3.1: ТОЧНЫЙ утверждённый состав production-пакета —
-# обвязка HE-P1 + принятый production executor HE-P3. bar_range.py
-# добавлен принятой задачей HE-P3; ЛЮБОЙ четвёртый python-модуль
-# отвергается (и любой удалённый утверждённый файл — тоже).
+# ТЗ HE-P3-A1 §3.1 + HE-P5 §7: ТОЧНЫЙ утверждённый состав
+# production-пакета — обвязка HE-P1 + принятые production executor'ы
+# HE-P3 (bar_range.py) и HE-P5 (candle_body.py). ЛЮБОЙ пятый
+# python-модуль отвергается (и любой удалённый утверждённый файл —
+# тоже; без wildcard и «молчаливых» исключений).
 _APPROVED_PACKAGE_FILES = frozenset(
-    {"__init__.py", "registration.py", "bar_range.py"})
+    {"__init__.py", "registration.py", "bar_range.py", "candle_body.py"})
 
 
 def _assert_package_inventory(sources):
@@ -256,28 +271,35 @@ def _assert_no_registry_classes_or_calls(name, tree):
                     f"{name}: пакет создаёт реестр {func.attr}"
 
 
-# ТЗ HE-P3-A1 §3.3: ИМЕННОСТНОЕ разрешение переменных уровня модуля.
-#   __all__            — в файлах обвязки HE-P1 (как прежде);
-#   BAR_RANGE_EXECUTOR — ТОЛЬКО в bar_range.py.
-# Произвольные глобалы запрещены ВЕЗДЕ (в bar_range.py — тоже);
+# ТЗ HE-P3-A1 §3.3 + HE-P5 §7: ИМЕННОСТНОЕ разрешение переменных
+# уровня модуля.
+#   __all__              — в файлах обвязки HE-P1 (как прежде);
+#   BAR_RANGE_EXECUTOR   — ТОЛЬКО в bar_range.py (HE-P3);
+#   CANDLE_BODY_EXECUTOR — ТОЛЬКО в candle_body.py (HE-P5).
+# Произвольные глобалы запрещены ВЕЗДЕ (в executor-модулях — тоже);
 # дополнительных деклараций в файлах обвязки не разрешено ничего.
 _APPROVED_MODULE_DECLARATIONS = {
     "__init__.py": frozenset({"__all__"}),
     "registration.py": frozenset({"__all__"}),
     "bar_range.py": frozenset({"__all__", "BAR_RANGE_EXECUTOR"}),
+    "candle_body.py": frozenset({"__all__", "CANDLE_BODY_EXECUTOR"}),
 }
 
-# BAR_RANGE_EXECUTOR назначается ТОЛЬКО прямой конструкцией
-# НЕИЗМЕНЯЕМОГО executor — frozen dataclass BlockExecutor — а не
-# изменяемым контейнером и не конструктором реестра.
+# Декларации production-исполнителей назначаются ТОЛЬКО прямой
+# конструкцией НЕИЗМЕНЯЕМОГО executor — frozen dataclass BlockExecutor —
+# а не изменяемым контейнером и не конструктором реестра (правило
+# действует для КАЖДОЙ именностно разрешённой декларации executor).
 _PRODUCTION_EXECUTOR_CONSTRUCTOR = "BlockExecutor"
+_PRODUCTION_EXECUTOR_DECLARATIONS = frozenset(
+    {"BAR_RANGE_EXECUTOR", "CANDLE_BODY_EXECUTOR"})
 
 
 def _assert_module_level_declarations(name, tree):
     """Правило T11 (глобалы) для ОДНОГО файла: переменные уровня модуля
-    ограничены ИМЕННОСТНО утверждённым набором; назначение
-    BAR_RANGE_EXECUTOR обязано быть прямым вызовом BlockExecutor(...) —
-    неизменяемый экземпляр executor'а, а не реестр и не контейнер."""
+    ограничены ИМЕННОСТНО утверждённым набором; назначение ЛЮБОЙ
+    разрешённой декларации production-исполнителя (BAR_RANGE_EXECUTOR /
+    CANDLE_BODY_EXECUTOR) обязано быть прямым вызовом BlockExecutor(...)
+    — неизменяемый экземпляр executor'а, а не реестр и не контейнер."""
     allowed = _APPROVED_MODULE_DECLARATIONS[name]
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -287,12 +309,12 @@ def _assert_module_level_declarations(name, tree):
                 assert isinstance(target, ast.Name) and \
                     target.id in allowed, \
                     f"{name}: переменная уровня модуля {ast.dump(target)}"
-                if target.id == "BAR_RANGE_EXECUTOR":
+                if target.id in _PRODUCTION_EXECUTOR_DECLARATIONS:
                     assert isinstance(node.value, ast.Call) and \
                         isinstance(node.value.func, ast.Name) and \
                         node.value.func.id == \
                         _PRODUCTION_EXECUTOR_CONSTRUCTOR, \
-                        f"{name}: BAR_RANGE_EXECUTOR обязан быть прямым " \
+                        f"{name}: {target.id} обязан быть прямым " \
                         "BlockExecutor(...) (frozen dataclass), а не " \
                         "реестром или изменяемым контейнером"
 
@@ -512,15 +534,16 @@ def test_hep1_10_no_hidden_replacement_of_existing_executor():
 # --- T11: отсутствие собственных альтернативных registry / глобального состояния ----------
 
 def test_hep1_11_no_alternative_registries_or_global_state():
-    """AST (все ТРИ файла пакета; правка HE-P3-A1): пакет не определяет
-    классов-реестров (единственный класс — типизированная ошибка
-    обвязки, наследник Exception), не вызывает конструкторы
+    """AST (все ЧЕТЫРЕ файла пакета; правки HE-P3-A1/HE-P5): пакет не
+    определяет классов-реестров (единственный класс — типизированная
+    ошибка обвязки, наследник Exception), не вызывает конструкторы
     BlockRegistry/ExecutiveBlockRegistry и не содержит глобального
     изменяемого состояния уровня модуля. Разрешения глобалов —
     ИМЕННОСТНЫЕ: __all__ в файлах обвязки; __all__ и неизменяемый
     экземпляр BAR_RANGE_EXECUTOR (прямой BlockExecutor(...), frozen
-    dataclass) — только в bar_range.py. Проверки — те же пофайловые
-    правила, что упражняют регрессии T16–T21."""
+    dataclass) — только в bar_range.py; CANDLE_BODY_EXECUTOR — только
+    в candle_body.py. Проверки — те же пофайловые правила, что
+    упражняют регрессии T16–T21."""
     sources = _package_sources()
     for name, source_text in sources.items():
         tree = ast.parse(source_text)
@@ -531,13 +554,14 @@ def test_hep1_11_no_alternative_registries_or_global_state():
 # --- T12: отсутствие импортов торговых/исполнительных слоёв ----------------------------
 
 def test_hep1_12_no_trading_or_execution_layer_imports():
-    """AST (все ТРИ файла пакета; правка HE-P3-A1): импорты пакета
-    ограничены allowlist (__future__/typing/math/strategy_runtime/
-    block_registry + относительные внутри пакета; math добавлен ТОЛЬКО
-    для конечной проверки чисел HE-P2 §4.4); ни один торговый/
-    исполнительный слой, ни os/sys/json/random/uuid/secrets/
-    подпроцессы/сеть/время не импортируются. bar_range.py инспектируется
-    ТЕМ ЖЕ правилом — не исключён и не пропущен."""
+    """AST (все ЧЕТЫРЕ файла пакета; правки HE-P3-A1/HE-P5): импорты
+    пакета ограничены allowlist (__future__/typing/math/
+    strategy_runtime/block_registry + относительные внутри пакета; math
+    добавлен ТОЛЬКО для конечной проверки чисел HE-P2 §4.4 и HE-P5 НЕ
+    расширялся); ни один торговый/исполнительный слой, ни
+    os/sys/json/random/uuid/secrets/подпроцессы/сеть/время не
+    импортируются. bar_range.py и candle_body.py инспектируются ТЕМ ЖЕ
+    правилом — не исключены и не пропущены."""
     sources = _package_sources()
     for name, source_text in sources.items():
         _assert_no_forbidden_imports(name, ast.parse(source_text))
@@ -631,49 +655,52 @@ def test_hep1_15_missing_executor_in_owner_registry_refused_at_build(
     assert "test_linear_counter" in str(excinfo.value)
 
 
-# --- T16–T21: регрессии совместимости HE-P3-A1 (правка ТОЛЬКО тестов) --------
-# Узкие проверки §4 ТЗ HE-P3-A1: каждая упражняет ФАКТИЧЕСКУЮ логику
-# правил (пофайловые _assert_*-функции и _assert_package_inventory) —
-# БЕЗ параллельной/ослабленной тестовой реализации правил.
+# --- T16–T21: регрессии совместимости HE-P3-A1/HE-P5 (ТОЛЬКО тесты) ---------
+# Узкие проверки §4 ТЗ HE-P3-A1 и §7 ТЗ HE-P5: каждая упражняет
+# ФАКТИЧЕСКУЮ логику правил (пофайловые _assert_*-функции и
+# _assert_package_inventory) — БЕЗ параллельной/ослабленной реализации.
 
-def test_hep1_16_package_inventory_exactly_three_approved_files():
-    """HE-P3-A1 §4.1: production-пакет содержит РОВНО три утверждённых
-    python-файла; фактический листинг каталога сверяется с утверждённым
-    инвентарём (_package_sources -> _assert_package_inventory), без
-    wildcard и без молчаливого игнорирования посторонних файлов."""
+def test_hep1_16_package_inventory_exactly_approved_files():
+    """HE-P3-A1 §4.1 + HE-P5 §7: production-пакет содержит РОВНО четыре
+    утверждённых python-файла (обвязка HE-P1 + bar_range HE-P3 +
+    candle_body HE-P5); фактический листинг каталога сверяется с
+    утверждённым инвентарём (_package_sources ->
+    _assert_package_inventory), без wildcard и без молчаливого
+    игнорирования посторонних файлов."""
     sources = _package_sources()
     assert set(sources) == {"__init__.py", "registration.py",
-                            "bar_range.py"}
+                            "bar_range.py", "candle_body.py"}
     # детерминированный порядок фактического листинга:
     assert sorted(sources) == ["__init__.py", "bar_range.py",
-                               "registration.py"]
+                               "candle_body.py", "registration.py"]
 
 
-def test_hep1_17_bar_range_module_is_actually_ast_inspected():
-    """HE-P3-A1 §4.2: bar_range.py РЕАЛЬНО проходит AST-инспекцию: все
-    структурные правила применены к его фактическому исходнику, а
-    внесённое в копию исходника нарушение отвергается ТЕМ ЖЕ правилом
-    (модуль не исключён и не пропущен)."""
+def test_hep1_17_executor_modules_are_actually_ast_inspected():
+    """HE-P3-A1 §4.2 + HE-P5 §7: bar_range.py и candle_body.py РЕАЛЬНО
+    проходят AST-инспекцию: все структурные правила применены к их
+    фактическим исходникам, а внесённое в копию исходника нарушение
+    отвергается ТЕМ ЖЕ правилом (модули не исключены и не пропущены)."""
     sources = _package_sources()
-    assert "bar_range.py" in sources
-    real = sources["bar_range.py"]
-    tree = ast.parse(real)
-    # действующие правила — на реальном модуле HE-P3 (проходят):
-    _assert_no_forbidden_imports("bar_range.py", tree)
-    _assert_no_registry_classes_or_calls("bar_range.py", tree)
-    _assert_module_level_declarations("bar_range.py", tree)
-    # то же правило на копии исходника с внесённым нарушением — отказ:
-    with pytest.raises(AssertionError):
-        _assert_no_forbidden_imports(
-            "bar_range.py", ast.parse(real + "\nimport json\n"))
-    with pytest.raises(AssertionError):
-        _assert_no_registry_classes_or_calls(
-            "bar_range.py",
-            ast.parse(real + "\nclass ShadowRegistry(Exception):\n"
-                          "    pass\n"))
-    with pytest.raises(AssertionError):
-        _assert_module_level_declarations(
-            "bar_range.py", ast.parse(real + "\nCACHE = {}\n"))
+    assert "bar_range.py" in sources and "candle_body.py" in sources
+    for module_name in ("bar_range.py", "candle_body.py"):
+        real = sources[module_name]
+        tree = ast.parse(real)
+        # действующие правила — на реальном модуле (проходят):
+        _assert_no_forbidden_imports(module_name, tree)
+        _assert_no_registry_classes_or_calls(module_name, tree)
+        _assert_module_level_declarations(module_name, tree)
+        # то же правило на копии исходника с нарушением — отказ:
+        with pytest.raises(AssertionError):
+            _assert_no_forbidden_imports(
+                module_name, ast.parse(real + "\nimport json\n"))
+        with pytest.raises(AssertionError):
+            _assert_no_registry_classes_or_calls(
+                module_name,
+                ast.parse(real + "\nclass ShadowRegistry(Exception):\n"
+                              "    pass\n"))
+        with pytest.raises(AssertionError):
+            _assert_module_level_declarations(
+                module_name, ast.parse(real + "\nCACHE = {}\n"))
 
 
 def test_hep1_18_math_permitted_unrelated_imports_still_forbidden():
@@ -688,7 +715,7 @@ def test_hep1_18_math_permitted_unrelated_imports_still_forbidden():
     assert {"os", "sys", "json", "random", "datetime", "subprocess",
             "historical_engine", "runtime_test_blocks"} \
         <= _FORBIDDEN_IMPORT_ROOTS
-    # действующее правило на всех ТРЁХ реальных файлах — проходит:
+    # действующее правило на всех ЧЕТЫРЁХ реальных файлах — проходит:
     for name, source_text in _package_sources().items():
         _assert_no_forbidden_imports(name, ast.parse(source_text))
     # посторонние импорты ТЕМ ЖЕ правилом отвергаются:
@@ -699,36 +726,44 @@ def test_hep1_18_math_permitted_unrelated_imports_still_forbidden():
                 "bar_range.py", ast.parse(f"import {root}\n"))
 
 
-def test_hep1_19_bar_range_executor_sole_extra_declaration_immutable():
-    """HE-P3-A1 §4.4 (+§3.3): BAR_RANGE_EXECUTOR — единственная
-    дополнительная разрешённая декларация уровня модуля, и ТОЛЬКО в
-    bar_range.py; экземпляр — НЕИЗМЕНЯЕМЫЙ BlockExecutor (frozen
-    dataclass), а не реестр и не изменяемый контейнер."""
+def test_hep1_19_production_executor_declarations_frozen_instances():
+    """HE-P3-A1 §4.4 + HE-P5 §7 (+§3.3): декларации production-
+    исполнителей разрешены ИМЕННОСТНО (BAR_RANGE_EXECUTOR — только в
+    bar_range.py; CANDLE_BODY_EXECUTOR — только в candle_body.py) и
+    каждая — НЕИЗМЕНЯЕМЫЙ BlockExecutor (frozen dataclass), а не
+    реестр и не изменяемый контейнер."""
     # именностные наборы зафиксированы ТОЧНО:
     assert _APPROVED_MODULE_DECLARATIONS == {
         "__init__.py": frozenset({"__all__"}),
         "registration.py": frozenset({"__all__"}),
         "bar_range.py": frozenset({"__all__", "BAR_RANGE_EXECUTOR"}),
+        "candle_body.py": frozenset({"__all__", "CANDLE_BODY_EXECUTOR"}),
     }
-    # реальный исходник bar_range.py проходит действующее правило:
+    # реальные исходники executor-модулей проходят действующее правило:
+    sources = _package_sources()
     _assert_module_level_declarations(
-        "bar_range.py", ast.parse(_package_sources()["bar_range.py"]))
-    # runtime: импортированный экземпляр — BlockExecutor (frozen):
-    assert isinstance(BAR_RANGE_EXECUTOR, BlockExecutor)
-    assert not isinstance(BAR_RANGE_EXECUTOR,
-                          (dict, list, set, BlockRegistry,
-                           ExecutiveBlockRegistry))
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        BAR_RANGE_EXECUTOR.block_id = "tampered"
-    assert BAR_RANGE_EXECUTOR.block_id == "bar_range"
+        "bar_range.py", ast.parse(sources["bar_range.py"]))
+    _assert_module_level_declarations(
+        "candle_body.py", ast.parse(sources["candle_body.py"]))
+    # runtime: импортированные экземпляры — BlockExecutor (frozen):
+    for executor, expected_id in ((BAR_RANGE_EXECUTOR, "bar_range"),
+                                  (CANDLE_BODY_EXECUTOR, "candle_body")):
+        assert isinstance(executor, BlockExecutor)
+        assert not isinstance(executor,
+                              (dict, list, set, BlockRegistry,
+                               ExecutiveBlockRegistry))
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            executor.block_id = "tampered"
+        assert executor.block_id == expected_id
 
 
 def test_hep1_20_unexpected_module_level_declaration_still_rejected():
-    """HE-P3-A1 §4.5: посторонняя декларация уровня модуля в ЛЮБОМ из
-    трёх файлов отвергается действующим правилом; именностное разрешение
-    не допускает ни новых глобалов в bar_range.py, ни «перетекания»
-    BAR_RANGE_EXECUTOR в файлы обвязки, ни подмены executor'а
-    контейнером/реестром (AnnAssign покрывается тем же правилом)."""
+    """HE-P3-A1 §4.5 + HE-P5 §7: посторонняя декларация уровня модуля в
+    ЛЮБОМ из четырёх файлов отвергается действующим правилом;
+    именностное разрешение не допускает ни новых глобалов в
+    executor-модулях, ни «перетекания» разрешённых деклараций в файлы
+    обвязки, ни подмены executor'а контейнером/реестром (AnnAssign
+    покрывается тем же правилом)."""
     cases = (
         ("__init__.py", "CACHE = {}\n"),
         ("__init__.py", "STATE: dict = {}\n"),
@@ -737,24 +772,36 @@ def test_hep1_20_unexpected_module_level_declaration_still_rejected():
         ("bar_range.py", "SECOND_EXECUTOR = None\n"),
         ("bar_range.py", "BAR_RANGE_EXECUTOR = {}\n"),
         ("bar_range.py", "BAR_RANGE_EXECUTOR = BlockRegistry()\n"),
+        ("candle_body.py", "THRESHOLD = 0.5\n"),
+        ("candle_body.py", "SECOND_EXECUTOR = None\n"),
+        ("candle_body.py", "CANDLE_BODY_EXECUTOR = {}\n"),
+        ("candle_body.py", "CANDLE_BODY_EXECUTOR = BlockRegistry()\n"),
+        ("candle_body.py", "BAR_RANGE_EXECUTOR = None\n"),
+        ("registration.py", "CANDLE_BODY_EXECUTOR = None\n"),
     )
     for name, extra in cases:
         with pytest.raises(AssertionError):
             _assert_module_level_declarations(name, ast.parse(extra))
 
 
-def test_hep1_21_unexpected_fourth_python_module_still_rejected():
-    """HE-P3-A1 §4.6: ЧЕТВЁРТЫЙ python-модуль production-пакета
-    отвергается точной инвентаризацией _assert_package_inventory — как
-    и удаление утверждённого файла; инвентаризация применяется и к
-    фактическому листингу каталога (через _package_sources)."""
+def test_hep1_21_unexpected_extra_python_module_still_rejected():
+    """HE-P3-A1 §4.6 + HE-P5 §7: ЛЮБОЙ лишний (пятый) python-модуль
+    production-пакета отвергается точной инвентаризацией
+    _assert_package_inventory — как и удаление утверждённого файла;
+    инвентаризация применяется и к фактическому листингу каталога
+    (через _package_sources)."""
     approved = {"__init__.py": "", "registration.py": "",
-                "bar_range.py": ""}
-    _assert_package_inventory(approved)  # ровно утверждённые три — ок
+                "bar_range.py": "", "candle_body.py": ""}
+    _assert_package_inventory(approved)  # ровно утверждённые четыре — ок
     with pytest.raises(AssertionError):
         _assert_package_inventory({**approved, "helper_utils.py": ""})
     with pytest.raises(AssertionError):
         _assert_package_inventory({**approved, "bar_range_v2.py": ""})
     with pytest.raises(AssertionError):
+        _assert_package_inventory({**approved,
+                                   "candle_body_helper.py": ""})
+    # удаление утверждённого файла — тоже отказ:
+    with pytest.raises(AssertionError):
         _assert_package_inventory({"__init__.py": "",
-                                   "registration.py": ""})
+                                   "registration.py": "",
+                                   "bar_range.py": ""})

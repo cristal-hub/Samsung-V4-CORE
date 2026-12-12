@@ -2,7 +2,8 @@
 # SAMSUNG V4 CORE — HISTORICAL ENGINE
 # КАТАЛОГ-ДОКУМЕНТ ВЛАДЕЛЬЦА ДЛЯ PRODUCTION-БЛОКОВ
 # Поставки: HE-P1-IMPLEMENTATION (создание), HE-P1-A1 (Часть A/Часть B),
-# HE-P3-IMPLEMENTATION (первая production-запись bar_range, §0/§5).
+# HE-P3-IMPLEMENTATION (первая production-запись bar_range, §0/§5),
+# HE-P5-IMPLEMENTATION (вторая production-запись candle_body, §0/§6).
 
 Базовая линия HE-P1 (создание документа):
 `e4d6b833d07add26884905e4c7eee3377b89e82b` (ветка main;
@@ -15,6 +16,16 @@ HEAD верифицирован, рабочее дерево чистое на �
 тестовым подтверждением и фактической регистрацией в реальном
 владельческом `BlockRegistry` публичным API. Остальной текст
 предыдущих поставок (HE-P1, HE-P1-A1) сохранён без изменений.
+
+Обновление HE-P5-IMPLEMENTATION: базовая линия
+`dd666435caa5e28f6de5aa6bfd30998346f0b7cc` (HEAD верифицирован,
+дерево чистое). Добавлена ВТОРАЯ production-запись `candle_body`
+(§0 и §6) — второй production BlockExecutor по рекомендации принятого
+аудита HE-P4, формула `abs(close - open)` ровно по ТЗ HE-P5 §5,
+регистрация публичным API (H.2 `BlockRegistry.register` + H.3
+`register_production_executors`). Остальной текст предыдущих поставок
+(HE-P1, HE-P1-A1, HE-P3) сохранён без изменений; запись `bar_range`
+(§5) и её контракт НЕ изменялись.
 
 Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE
 ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC EXECUTION
@@ -29,13 +40,15 @@ API. Принятый каталог H.2 (31 блок, SPECIFIED ONLY) наст�
 
 ---
 
-## 0. Состояние каталога (обновлено HE-P3)
+## 0. Состояние каталога (обновлено HE-P5)
 
-**Зарегистрированный production-блок: 1 — `bar_range` (HE-P3).**
+**Зарегистрированные production-блоки: 2 — `bar_range` (HE-P3),
+`candle_body` (HE-P5).**
 
 | block_id | block_version | статус | заявка |
 | --- | --- | --- | --- |
 | `bar_range` | `1.0.0` | `IMPLEMENTED` | HE-P3-IMPLEMENTATION: первый production BlockExecutor; формула `high - low` ровно по принятой спецификации HE-P2 (§5.1, контракт не переосмыслен); регистрация — публичный API H.2 (`BlockRegistry.register`) + H.3 (`register_production_executors` -> `ExecutiveBlockRegistry.register`); владельческая метаинформация и test evidence — §5 |
+| `candle_body` | `1.0.0` | `IMPLEMENTED` | HE-P5-IMPLEMENTATION: второй production BlockExecutor (рекомендация принятого аудита HE-P4); формула `abs(close - open)` ровно по ТЗ HE-P5 §5 (контракт не переосмыслен); регистрация — публичный API H.2 + H.3; владельческая метаинформация и test evidence — §6 |
 
 На момент поставки HE-P1 перечень был ПУСТ (первоначальная формулировка
 §0: «Production-блоков НЕ существует» — сохранена в истории поставки
@@ -227,7 +240,10 @@ specification_registry=...)`.
 шаг не был выполнен, записи отсутствовали (первоначальный §0). Задача
 HE-P3-IMPLEMENTATION выполнила шаги 4.1-4.5 для блока `bar_range` —
 факты исполнения шагов и test evidence зафиксированы в §5 и в отчёте
-`historical_engine/HE_P3_IMPLEMENTATION_REPORT.md`.
+`historical_engine/HE_P3_IMPLEMENTATION_REPORT.md`. Задача
+HE-P5-IMPLEMENTATION выполнила те же шаги для блока `candle_body` —
+факты и test evidence зафиксированы в §6 и в отчёте
+`historical_engine/HE_P5_IMPLEMENTATION_REPORT.md`.
 
 ---
 
@@ -290,3 +306,72 @@ AST-тесте HE-P1 (`test_hep1_production_blocks.py:142` — ровно
 (3 строки, предложения НЕ применены поставкой) и полный разбор — в
 отчёте HE_P3_IMPLEMENTATION_REPORT.md, раздел «Конфликт защищённых
 границ». Решение — за владельцем.
+
+ПРИМЕЧАНИЕ HE-P5: вопрос РАЗРЕШЁН владельцем — правка принята задачей
+HE-P3-A1 (ТЗ HE-P3-A1, базовая линия `cfba80c5`, включена в
+`dd666435`): инвентаризация расширена до утверждённых файлов с
+СОХРАНЕНИЕМ запрета посторонних модулей (fail-closed, точное
+сравнение множеств); дальнейшее расширение для `candle_body.py`
+выполнено HE-P5 тем же методом (см. §6).
+
+---
+
+## 6. Production-запись `candle_body` (Часть B: метаинформация владельца, HE-P5)
+
+Раздел ведётся ТОЛЬКО в настоящем документе (правило §1.2): перечисленные
+ниже владельческие поля и ссылки на тесты НЕ входят в объект, переданный
+в `BlockRegistry.register(mapping)` (запрет §1.1 соблюдён — mapping
+содержит ровно 16 ключей `_ENTRY_KEYS`; точная форма записи — §6.1
+настоящего раздела). Запись `bar_range` (§5) и её контракт НЕ изменялись.
+
+### 6.1 Факт регистрации (шаги 4.1-4.3 чек-листа)
+
+| Поле | Значение |
+| --- | --- |
+| block_id / block_version | `candle_body` / `1.0.0` |
+| family / contract_version | `volatility` / `block_contract_v1` |
+| outputs | `("candle_body",)` — ровно один |
+| param_names / stateful | `()` / `False` (initial_state отсутствует) |
+| required_history_hint | `0` |
+| inputs | `["BAR_CLOSED"]` |
+| status | `IMPLEMENTED` |
+| fixture | `False` (рабочий реестр `allow_fixtures=False`) |
+| historical_engine_compatibility | `supported=false` — promote на TESTED/ENGINE_SUPPORTED, отдельное решение владельца |
+| implementation_ref | `historical_engine/production_blocks/candle_body.py::CANDLE_BODY_EXECUTOR` (файл существует; атрибут разрешается в тот же экземпляр — тест `test_hep5_20`) |
+| H.2 регистрация | `BlockRegistry(allow_fixtures=False).register(<запись 16 ключей по ТЗ HE-P5 §5-6>)` — публичный API |
+| H.3 регистрация | `register_production_executors((CANDLE_BODY_EXECUTOR,), executive_registry=..., specification_registry=...)` — тонкая обвязка HE-P1, делегирует публичный `ExecutiveBlockRegistry.register`; fail-closed цепочка blocks.py:130-198 проходит |
+| Формула (не меняется) | `abs(float(payload["bar"]["close"]) - float(payload["bar"]["open"]))` (ТЗ HE-P5 §5); явный fail-closed отказ для событий НЕ BAR_CLOSED (ТЗ HE-P5 §5); минимальный guard конечности/неотрицательности включён |
+
+### 6.2 Test evidence (шаг 4.4 чек-листа)
+
+Тестовый модуль: `historical_engine/tests/test_hep5_candle_body.py`
+(39 тестов `test_hep5_01` ... `test_hep5_39`; Python 3.11.6, Linux
+x86_64 — среда и команды зафиксированы в отчёте поставки; отчёт:
+`historical_engine/HE_P5_IMPLEMENTATION_REPORT.md`).
+
+| Группа | Тесты | Что подтверждено |
+| --- | --- | --- |
+| Числовые | `test_hep5_01`-`test_hep5_09` | бычья 10.0; медвежья 10.0; дожи -> РОВНО +0.0; симметрия вверх/вниз побитово; вырожденный бар open=high=low=close -> 0.0; соседние double 1 ULP и subnormal-пара; int-payload -> float; магнитуды около 1e308/DBL_MAX без overflow (вычитание одного знака не переполняется); инвариант «конечный и >= 0.0» на детерминированном наборе |
+| Guard ТЗ §5 | `test_hep5_10` | нечисловая бесконечность -> BlockExecutionError (ветка недостижима через валидированный вход ядра — тест-документация обороны в глубину; ветка value < 0.0 недостижима построением abs()) |
+| Контракт исполнителя | `test_hep5_11`-`test_hep5_16` | ровно один output; JSON-safe; отсутствие -0.0 на разных масштабах; идентичность повторного вычисления; stateless сквозь события без next_state; нет параметров/initial_state |
+| Отказ для НЕ BAR_CLOSED | `test_hep5_17`, `test_hep5_18` | реальные SESSION_STARTED / MARKET_DATA_UPDATE / RESET_REQUESTED -> BlockExecutionError от исполнителя (прямой вызов); в реальном ядре SESSION_STARTED -> транзакционный отказ (state_version не меняется, ACTIVE, поток не «отравлен» — BAR_CLOSED доставляется после отказа) |
+| Регистрация | `test_hep5_19`-`test_hep5_30` | корректная пара запись+executor регистрируется; implementation_ref разрешается в реальный модуль и ТОТ ЖЕ экземпляр; неизвестный block_id/версия -> UnsupportedBlock; SPECIFIED -> UnsupportedBlock; fixture=true -> RegistryError в рабочем реестре; повторная регистрация -> отказ; лишние outputs/params/stateful -> ExecutiveBlockRegistrationError; REGISTERED без implementation_ref -> UnsupportedBlock; НЕВЕРНЫЙ implementation_ref обнаружен процедурой резолюции (граница: содержимое ref ядром не сверяется — model.py:312-315, blocks.py:130-198) |
+| Runtime-ядро | `test_hep5_31`-`test_hep5_33` | лишний output/next_state/исключение отклонены ядром на событии (instance.py:621-668) с транзакционным сохранением состояния и возможностью повторной доставки |
+| Runtime-интеграция | `test_hep5_34` | реальный `RuntimeInstance` + BAR_CLOSED: результат в `EventProcessingResult.block_outputs[instance_id]["candle_body"]`; state_version монотонна; ГРАНИЦА: HE-4 сырое значение автоматически НЕ собирает |
+| Параметры/профиль | `test_hep5_35`, `test_hep5_36` | param_names=() параметров не требует; необъявленный параметр профиля -> ProfileError |
+| Сквозной HE-3 | `test_hep5_37`, `test_hep5_38` | `VirtualRunConfig` с владельческими реестрами: DELIVERED 8/8 (доказательство исполнения candle_body на каждом событии), инварианты режима (исполнение выключено, ноль ордеров/fills, только order_not_created/EXECUTION_NOT_PERMITTED, аудит RECONCILED), два прогона — идентичные digests |
+| AST-границы модуля | `test_hep5_39` | импорты только {math, strategy_runtime}; нет классов/ФС/времени/случайности/сети; глобальное состояние отсутствует (только __all__ и frozen-экземпляр); единственная функция `_candle_body_execute` |
+
+Совместимость структурных тестов HE-P1 (ТЗ HE-P5 §7): инвентаризация
+пакета расширена до ЧЕТЫРЁХ утверждённых файлов
+(`__init__.py`, `registration.py`, `bar_range.py`, `candle_body.py`);
+именовостное разрешение деклараций дополнено ТОЛЬКО
+`CANDLE_BODY_EXECUTOR` (только в `candle_body.py`, только прямой
+`BlockExecutor(...)`); allowlist импортов НЕ расширялся; ЛЮБОЙ пятый
+python-модуль по-прежнему отвергается (`test_hep1_16` ... `test_hep1_21`).
+
+Границы интеграции (зафиксированы, НЕ обходились): raw-значение
+`candle_body` журналами HE-3 автоматически не сохраняется (граница
+HE-P2 §8.4, как у bar_range); используемая definition носит
+технический характер и НЕ является торговой стратегией;
+пороги/условия/BUY/SELL в поставке отсутствуют.
