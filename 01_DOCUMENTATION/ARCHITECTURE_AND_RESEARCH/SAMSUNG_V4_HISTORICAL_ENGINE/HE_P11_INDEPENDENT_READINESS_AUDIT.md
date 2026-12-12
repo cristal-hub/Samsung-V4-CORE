@@ -8,14 +8,35 @@ previously accepted documentation were changed by this audit. No commit,
 push, PR, merge, or branch change was performed. The only artifact produced
 by this audit is this document (plus its delivery ZIP archive).
 
+Revision history:
+
+- **v1** (baseline `c3af8cea3cc6c5fd790c91c88cc6beeca5a19e70`): initial
+  HE-P11 audit.
+- **v1.1** (this revision; baseline
+  `557fd5fd30a8a393aafd0ef01040f4074a833385`, which differs from the v1
+  baseline ONLY by the addition of this document itself): independent
+  correction pass. Fixed: (1) the aggregate test count in §3.3/§15.2/§16/§19
+  was arithmetically wrong (see the correction note under the §3.3 table);
+  (2) the §12 readiness-matrix summary counts did not match the matrix
+  rows (see the recount basis under the §12 table); (3) the A/B profile
+  comparison claims were over-scoped — profile-identity comparison is now
+  explicitly separated from parameter-effect validation (§11.1, §15.7).
+  All architectural conclusions of v1 were re-checked against source and
+  stand unchanged.
+
 Evidence statuses used in this document:
 
 - **VERIFIED_IN_SOURCE** — read directly in source code during this audit,
-  with file and line reference valid at baseline `c3af8cea`.
+  with file and line reference valid at baseline `c3af8cea` (and unchanged
+  at `557fd5fd`, whose only delta is this document).
 - **VERIFIED_BY_TEST** — behavior is asserted by an existing test whose
   assertions were read during this audit, AND (additionally) the whole
   applicable test suite was executed by this audit (see §3.3). Source
   verification and test verification are never mixed in one status.
+- **VERIFIED_BY_REAL_RUN** — a command was actually executed by this audit
+  and its output was recorded (used only for the test-suite executions of
+  §3.3). This is distinct from VERIFIED_BY_TEST: a test suite execution is
+  a real run with recorded output, not merely a reading of test code.
 - **DOCUMENTED_ONLY** — stated by accepted documentation, not re-verified
   in source during this audit.
 - **INFERRED** — conclusion derived from multiple independently verified
@@ -57,8 +78,10 @@ What survives critical re-verification unchanged:
    were independently re-verified (§9).
 6. Profitability metrics are honestly UNAVAILABLE/NOT_COLLECTED in HE-4
    and cannot be manufactured without virtual fills (§10).
-7. The test base is real: this audit independently executed 1,847 tests
-   (1,847 passed / 1 skipped / 0 failed) on Linux/Python 3.12.16 (§3.3).
+7. The test base is real: this audit independently executed the full
+   per-package suite — **1,997 passed / 1 skipped / 0 failed** across 12
+   packages with collected tests, on Linux/Python 3.12.16 (§3.3; count
+   corrected and re-executed on the corrected baseline in v1.1).
 
 The most important corrections and additions to HE-P10 (full detail in §4,
 summary here):
@@ -104,9 +127,11 @@ summary here):
 The smallest safe next stage proposed by this audit is
 **HE-P12 — Readiness Validation Harness**: one new test-only module that
 converts the documented readiness of this report into executable evidence
-(owner-built registries + non-trading fixture-contour run + A/B identity
-comparison + prefix-invariance), without inventing any trading rule,
-threshold, or parameter value (§15).
+(owner-built registries + non-trading fixture-contour run + profile-identity
+A/B + synthetic parameter-effect A/B over an accepted fixture parameter +
+prefix-invariance), without inventing any trading rule, threshold, or
+strategy parameter value (§15; the A/B split into identity vs
+parameter-effect validation is defined in §11.1).
 
 ---
 
@@ -222,8 +247,39 @@ inherit this environment.
 | execution_audit_glue | **54 passed** (3 warnings) in 2.05s |
 | decision_stream | **62 passed** in 0.82s |
 | signal_interpretation | **53 passed** in 0.73s |
+| risk_gate | **93 passed** in 0.95s |
 | durable_persistence | 0 tests collected (the package directory ships no test files in this repository) |
-| **Total** | **1847 passed, 1 skipped, 0 failed, 0 errors** |
+| **Total (12 packages with tests collected)** | **1997 passed, 1 skipped, 0 failed, 0 errors** |
+
+Correction note (v1.1): the v1 revision of this table stated
+"Total: 1847 passed" and omitted the risk_gate row. Both defects are
+arithmetic/documentation errors of the v1 report, now corrected:
+
+- The v1 stated total `1847` was the sum of only 11 of the 12 executed
+  packages (it omitted the Samsung_V4_STAGE_H3 row: 1847 + 150 = 1997).
+- The v1 printed table also omitted the risk_gate row (93 passed), which
+  WAS executed in the same campaign; the table as printed therefore
+  summed to 1904, matching neither the printed total nor the real total.
+- The corrected total over the 12 packages with collected tests is
+  **1997 passed / 1 skipped** (durable_persistence collects 0 tests).
+
+Package independence (no double counting): every package was invoked in
+its OWN pytest session over its own disjoint test files; no package's
+suite includes another's tests (the only shared artifact is the
+`sys.path` setup of each package's `conftest.py`, §2). The basename
+collisions documented below are themselves evidence of disjointness: a
+test module with a colliding name belongs to exactly one package
+directory. Simple addition of the per-package counts is therefore valid.
+
+Re-execution on the corrected baseline (v1.1): the identical 13 package
+invocations were re-run by this correction pass on a scratch copy of
+`557fd5fd30a8a393aafd0ef01040f4074a833385` (the only delta versus
+`c3af8cea` is this document itself) with the same environment
+(Linux 5.10.134-013.15.kangaroo.al8.x86_64, Python 3.12.16, pytest 9.0.2,
+`PYTHONDONTWRITEBYTECODE=1`, `-p no:cacheprovider`), producing
+**identical per-package counts and the same total 1997 passed / 1
+skipped**. The totals above are therefore verified by two independent
+executions (VERIFIED_BY_REAL_RUN).
 
 Result classification: **independently reproduced by this audit** on
 Linux/Python 3.12.16 for all packages above. The HE-P9-reported aggregate
@@ -1321,10 +1377,13 @@ Verified mechanics (all VERIFIED_IN_SOURCE unless noted):
   profile with the SAME `execution_run_id`: YES —
   `test_he4_t05_repeated_run_identical_result` proves bit-identical
   canonical_json and result_sha256 (VERIFIED_BY_TEST). Between profiles A
-  and B (different params): decisions differ → journals differ →
-  result_sha256 differs; equality would indicate the profiles had no
-  effect on any decision (a legitimate finding, not an error — check C/D/E
-  sections to see where the profiles diverge, if anywhere).
+  and B with different parameter VALUES: IF the values change any
+  decision, decisions differ → journals differ → result_sha256 differs;
+  equality would indicate the profiles had no effect on any decision (a
+  legitimate finding, not an error — check C/D/E sections to see where
+  the profiles diverge, if anywhere). Note (v1.1): this sentence
+  describes the EXPECTED behavior derived from source; it is NOT itself
+  an executed end-to-end proof — see the evidence levels in §11.1.
 - **Effect of unique `execution_run_id`**: `RunIdentity` includes
   `execution_run_id` (`audit_ledger/model.py:92-116`), and
   `DecisionResult` identity includes it too (`decision_model.py:295-320`);
@@ -1344,6 +1403,29 @@ Verified mechanics (all VERIFIED_IN_SOURCE unless noted):
 
 Correction K4 recorded in §4.12.2. No grid search / parameter generation
 is proposed anywhere (task rule §13).
+
+### 11.1 What an A/B comparison proves — evidence levels (added in v1.1)
+
+"Comparing profile A against profile B" is not one kind of evidence. The
+following five levels are now explicitly separated; each states what is
+proven TODAY and by which evidence class. Different `profile_id`s do NOT
+mean different strategies, and a hash difference alone does not prove
+that a parameter value influenced any computation.
+
+| Level | What is compared / varied | What it proves | Status in this repository | Evidence |
+| --- | --- | --- | --- | --- |
+| 1. Profile Identity A/B | Two profiles with IDENTICAL `params`, different `profile_id`/`profile_version` | Identity plumbing: profile_id/version propagate into RunIdentity, decision_config_sha256 and result payload; sections B-G remain statistically identical for identical semantic configuration; reproducibility of identical-params runs | Mechanism fully available; NOT yet demonstrated end-to-end at HE-3 run level (no existing test performs a two-profile pair run) | plumbing VERIFIED_IN_SOURCE (§11 bullets); end-to-end pair run NOT_VERIFIED — proposed as harness case P4 (§15.7) |
+| 2. Parameter Binding | Profile values bind 1:1 to declared params; `normalized_params` produced; `profile_hash`/`config_hash` change when values change | Schema-level binding and identity capture of values | Proven | VERIFIED_IN_SOURCE (`parameter_profiles/validate.py:38-132`) + VERIFIED_BY_TEST (`test_g_params_profiles.py::test_G04_two_profiles_different_config_hash`, `test_G09_threshold_name_in_config_hash`) |
+| 3. Parameter Consumption | A value reaches the component that reads it: condition operands from `normalized_params` (`condition_evaluator.py` operand resolution) and scoring weights/threshold (`scoring_evaluator.py:_read_weight/_read_threshold`) | Values are not merely accepted — they are READ at evaluation time | Proven at DecisionEngine unit level | VERIFIED_IN_SOURCE (consumption sites above) + VERIFIED_BY_TEST (`test_g_params_profiles.py::test_G01_definition_level_operand` — trace operand == the profile value 4.0; `test_G02_instance_level_operand`) |
+| 4. Parameter Effect | Two different VALUES of the same accepted parameter produce the decision-level difference that follows from the source semantics | The consumed value changes the decision outcome | Proven at DecisionEngine UNIT level: `test_d_scoring.py::test_D01` (score_threshold=1.5 → ENTRY_CANDIDATE, score 2.0 ≥ threshold) vs `test_D02` (score_threshold=2.5 → ENTRY_REJECTED / SCORE_BELOW_THRESHOLD) vs `test_D03` (2.0 → ENTRY_CANDIDATE via `>=` semantics) — same definition, same inputs, only the profile value differs. NOT proven at full HE-3 A/B RUN level (no existing test executes two different-value profiles through the complete HE-3 path and compares the resulting journals/results) | Unit effect VERIFIED_BY_TEST (test_D01/D02/D03 — all three values are accepted fixture data, `h6_test_fixtures.py:95-105`); run-level effect NOT_VERIFIED — proposed as harness case P5 (§15.7) with synthetic values explicitly marked NON-TRADING |
+| 5. Real Strategy A/B | Two profiles of a REAL owner strategy definition (real trading idea, real thresholds) | Research evidence about real parameter sensitivity | Requires owner decisions (§14 items 1-2); MUST NOT be substituted by synthetic tests and MUST NOT be inferred from levels 1-4 | Not applicable until the owner supplies a real definition + profiles |
+
+Explicit non-claims (v1.1): passing schema validation does not prove
+consumption; consumption does not by itself prove effect (the value may
+fall inside a range where outcomes are unchanged); effect at unit level
+does not prove end-to-end effect through assembly/journals/HE-4; and
+levels 1-4 use accepted fixture or synthetic values only — none of them
+establishes anything about real trading performance.
 
 ---
 ## 12. First Strategy Readiness Matrix (Audit Area I)
@@ -1374,16 +1456,29 @@ change".
 | 16 | Audit reconciliation | READY | `finalize_audit` fail-closed RECONCILED×5; test_he3_t07 executed | none | no | no | call `finalize_audit()` in every run |
 | 17 | HE-4 results | READY | §10 verified; T01-T15 executed | none for current scope | no | no | collect via `from_virtual_integration` |
 | 18 | Raw feature analysis | READY_WITH_TECHNICAL_WORK | trace/detailed_report sources exist (§10.2) | a read-only extraction/report step | no (format is technical) | no | implement as next-stage test/report helper (J1) |
-| 19 | A/B profile comparison | READY_WITH_TECHNICAL_WORK | §11 verified; t05 test | a comparison helper + proof run | no | no | HE-P12 harness includes A/B identity diff |
+| 19 | A/B profile comparison | READY_WITH_TECHNICAL_WORK | §11 verified; t05 test; parameter binding/consumption and UNIT-level parameter effect proven (§11.1 levels 2-4, test_G01/G04/G09, test_D01/D02/D03) | run-level proof: identity pair run (P4) + synthetic parameter-effect pair run (P5) | no | no | HE-P12 harness includes P4 (identity) and P5 (parameter effect) |
 | 20 | No-look-ahead evidence | READY_WITH_TECHNICAL_WORK | §9.1/9.2 verified | prefix-invariance test not yet implemented | no | no | HE-P12 harness includes prefix invariance (§9.6 protocol) |
 | 21 | Deterministic replay | READY | pack_10/t05/t06 tests; identical digests | none | no | no | rerun inside harness |
 | 22 | Reproducible experiment identity | READY | RunIdentity/RunSpec 12-field identity; per-record hashes | none | no (naming convention owner choice) | no | document run-id convention in harness |
 
-Summary: **no item is BLOCKED or NOT_VERIFIED**; 12 READY,
-7 READY_WITH_OWNER_INPUT, 3 READY_WITH_TECHNICAL_WORK (18-20 plus 13
-which additionally requires an owner catalog decision). The first REAL
-strategy run is blocked only on owner decisions (§14), not on
-architecture.
+Summary: **no item is BLOCKED or NOT_VERIFIED**; **15 READY**,
+**3 READY_WITH_OWNER_INPUT** (rows 3, 11, 12), **4
+READY_WITH_TECHNICAL_WORK** (rows 13, 18, 19, 20).
+
+Recount basis (corrected in v1.1): the v1 revision stated "12 READY,
+7 READY_WITH_OWNER_INPUT, 3 READY_WITH_TECHNICAL_WORK", which did not
+match the matrix rows above; the corrected counts above were produced by
+counting the status cell of each of the 22 rows programmatically. Row 15
+counts as READY with its qualifier "(as FLAT-only)" kept in the cell.
+Row 13 (Exit signal generation) is counted ONCE, under
+READY_WITH_TECHNICAL_WORK, because its missing requirement is a genuine
+technical artifact (a production exit-block catalog entry + executor,
+§6 C3); the row simultaneously records an owner dependency (exit
+semantics and owner catalog authorization in its "Owner input?" cell) —
+this is a dual dependency, stated here explicitly so that it is visible
+without being double-counted under READY_WITH_OWNER_INPUT. The first
+REAL strategy run (entry-only) is blocked only on owner decisions (§14),
+not on architecture.
 
 ---
 
@@ -1395,10 +1490,11 @@ strategy stage. Ordered by value:
 
 1. **HE-P12 Readiness Validation Harness (test-only module)** — the
    concrete proposal of §15. Converts documented readiness into executed
-   evidence: owner-style registries, fixture-contour full path, A/B
-   identity diff, prefix invariance, safety/AST checks. No trading
-   content (uses the accepted fixture contour, the exact precedent of
-   `test_hep3_bar_range.py:197-215`).
+   evidence: owner-style registries, fixture-contour full path,
+   profile-identity A/B (P4), run-level synthetic parameter-effect A/B
+   (P5, accepted fixture values only — §11.1), prefix invariance,
+   safety/AST checks. No trading content (uses the accepted fixture
+   contour, the exact precedent of `test_hep3_bar_range.py:197-215`).
 2. **Read-only experiment manifest format** — a deterministic JSON
    (definition/profile/risk/policy hashes + dataset hash + run ids)
    emitted from public APIs after a run; makes A/B "differ only by
@@ -1502,15 +1598,18 @@ Convert the readiness claims of HE-P10 + this audit into **executed,
 repeatable evidence** inside the repository's own test suite, without
 defining any trading strategy: (a) prove the owner-style registry wiring
 (K1) works for all four production blocks through the REAL HE-3 path;
-(b) prove A/B profile comparison mechanics on existing APIs; (c) prove
+(b) prove profile-identity A/B mechanics end-to-end (§11.1 level 1, case
+P4) AND parameter-effect A/B at run level using only accepted fixture
+parameter values (§11.1 level 4 remainder, case P5); (c) prove
 prefix invariance per the §9.6 protocol; (d) re-assert the safety
 invariants (execution disabled, zero orders/fills, RECONCILED audit, no
 fabricated profitability) in the harness itself.
 
 ### 15.2 Prerequisites
 
-- Baseline = this audit's delivery (c3af8cea + this report) or later
-  owner-approved baseline; full suite green (1847/1 as of §3.3).
+- Baseline = this audit's delivery (c3af8cea + this report, corrected in
+  v1.1 at `557fd5fd`) or later owner-approved baseline; full suite green
+  (1997/1 across 12 packages as of §3.3).
 - No protected-file changes (§17).
 
 ### 15.3 Allowed files
@@ -1558,11 +1657,29 @@ Positive: (P1) owner-style registries for all four production blocks +
 fixture contour assemble and run DELIVERED; (P2) finalize_audit returns
 RECONCILED for all five layers; (P3) HE-4 result collected;
 `execution_enabled is False`; order/fill counts 0; only
-`order_not_created`/EXECUTION_NOT_PERMITTED reasons; (P4) A/B: two
-profiles with identical params but different profile_id/version →
-RunIdentity differs exactly in profile fields; sections B-G statistically
-identical; (P5) A/B: (already covered by fixture contour semantics —
-values are accepted data) — no new values invented.
+`order_not_created`/EXECUTION_NOT_PERMITTED reasons.
+A/B cases — two DISTINCT proofs, per the §11.1 evidence levels (v1.1
+correction: the v1 revision conflated them):
+- (P4) **Profile Identity A/B** (§11.1 level 1): two profiles with
+  IDENTICAL params (the accepted fixture values) but different
+  profile_id/profile_version → RunIdentity differs exactly in the
+  profile fields; sections B-G statistically identical; result_sha256
+  differs (identity fields are in the payload). This proves identity
+  plumbing ONLY — it does not prove any parameter effect.
+- (P5) **Parameter-effect A/B, run level** (§11.1 level 4 remainder):
+  two profiles of the SAME accepted fixture-contour definition differing
+  in ONE accepted fixture parameter value (e.g., `score_threshold`,
+  which the accepted fixture stores as 1.5, `h6_test_fixtures.py:104`,
+  and whose unit-level effect 1.5-vs-2.5 is already proven by
+  `test_d_scoring.py::test_D01/D02`); identical dataset, run_id and
+  assembly; assert the decision-journal difference that follows directly
+  from source semantics (scoring `score >= threshold`:
+  `scoring_evaluator.py`). All values are accepted fixture data or
+  synthetic test values explicitly marked **NON-TRADING / no strategy
+  meaning**; this case proves value consumption END-TO-END, not a real
+  strategy (§11.1 level 5 stays owner-gated). If implementing P5 without
+  inventing any value were found impossible, P5 must be reported
+  NOT_IMPLEMENTED rather than substituted by P4.
 Negative: (N1) assembly WITHOUT explicit registries using a
 production-block definition fails with the catalog/registry error
 (proves K1 fail-closedness); (N2) `execution_enabled` cannot be found on
@@ -1584,7 +1701,8 @@ environment imports (precedent `test_safety.py`,
   (per-package invocation, §3.3); no protected file modified
   (`git status` shows only the new test module).
 - The harness output demonstrates: registries-wiring proof (P1),
-  zero-execution proof (P3), A/B identity diff (P4), prefix invariance
+  zero-execution proof (P3), profile-identity A/B (P4) AND run-level
+  parameter-effect proof (P5, synthetic values only), prefix invariance
   (D2), determinism (D1).
 - The stage report records exact commands, interpreter, and results —
   same standard as §3.3 of this audit.
@@ -1596,8 +1714,11 @@ restores the baseline bit-for-bit. No data migration, no persisted state.
 
 ### 15.10 Why this and not documentation-only or strategy integration
 
-- Documentation-only would leave the three READY_WITH_TECHNICAL_WORK
-  matrix items (18-20) unproven; the harness makes them executable facts.
+- Documentation-only would leave the three owner-independent
+  READY_WITH_TECHNICAL_WORK matrix items (18-20) unproven, and would
+  leave item 13's documented contract requirements unproven as well
+  (item 13 additionally requires an owner catalog decision); the harness
+  makes items 18-20 executable facts.
 - A full strategy integration (HE-P10's roadmap HE-P12) is premature:
   it requires owner decisions 1-8 (§14) which do not exist yet.
 - The harness is small (one module), isolated (tests only), and directly
@@ -1614,7 +1735,7 @@ D=deterministic replay, N=negative/fail-closed.
 
 | # | Test concern | Class | Existing coverage (verified) | New in HE-P12 harness |
 | --- | --- | --- | --- | --- |
-| 1 | Baseline suite preservation | R | entire suite (§3.3: 1847/1) | harness must not break it (run after adding) |
+| 1 | Baseline suite preservation | R | entire suite (§3.3: 1997/1 across 12 packages) | harness must not break it (run after adding) |
 | 2 | Definition schema validation | U/N | H2 test_a_definitions; decision tests | reuse (no duplication) |
 | 3 | Profile validation | U/N | H2 test_b_profiles | reuse |
 | 4 | Four-block registration | I/N | pack_03-06; test_hep1 | P1 re-exercises through VirtualRunConfig |
@@ -1629,19 +1750,23 @@ D=deterministic replay, N=negative/fail-closed.
 | 13 | Audit reconciliation | I | test_he3_t07; glue tests | P2 |
 | 14 | Deterministic replay | D | pack_10; test_he4_t05/t06 | D1 |
 | 15 | Prefix invariance | D | **not covered anywhere** (verified by search) | D2 — NEW, highest value |
-| 16 | Profile A/B comparison | I | **not covered as a pair-run comparison** (t05 covers same-profile repeat only) | P4 — NEW |
+| 16 | Profile A/B comparison | I | identity/binding/consumption and UNIT-level effect covered (test_G01/G02/G04/G09, test_D01/D02/D03); **no two-profile pair RUN exists** (t05 covers same-profile repeat only — verified by search) | P4 (identity) + P5 (parameter effect, synthetic values) — NEW |
 | 17 | Result provenance (result_sha256 coverage) | U | test_he4_digest_covers_full_payload | reuse |
 | 18 | No fake profitability metrics | N | test_he4_t01/t08/t09/t10 | N3 re-asserts |
 | 19 | Registry default fail-closedness (K1) | N | **not covered as an explicit negative** (pack tests always pass registries or use fixture contour deliberately) | N1 — NEW |
 | 20 | Stale-context / integrity violations | N | risk test_g; composition corrections C/E tests | reuse |
 
-Note on row 9 and 15/16/19: the "missing coverage" statements were
+Note on rows 9, 15, 16 and 19: the "missing coverage" statements were
 verified by searching test directories for prefixes/keywords
 (`prefix`, `cool`, `repeat`, `compare`) and by reading the test lists of
 `test_he4_results.py`, `test_hep9_computation_pack.py`,
 `test_he3_virtual_integration.py` — no existing test asserts prefix
-invariance across two different datasets or a two-profile RunIdentity
-diff. (Statement of negative evidence, not a claim of absence beyond
+invariance across two different datasets, and no existing test executes
+a two-profile pair run (identity or parameter-effect) through the full
+HE-3 path. Parameter binding/consumption/effect AT UNIT LEVEL are
+covered (test_G01/G02/G04/G09, test_D01/D02/D03 — see §11.1); the
+missing piece is specifically the run-level pair-run evidence.
+(Statement of negative evidence, not a claim of absence beyond
 this repository's tests.)
 
 ---
@@ -1709,9 +1834,11 @@ Justification:
    re-verified at baseline `c3af8cea` (§5 data flow; §6 entry/exit; §7
    risk; §8 schemas; §9 no-look-ahead; §10 metrics; §11 A/B).
 2. The test base is real and was independently executed by this audit:
-   1847 passed / 1 skipped / 0 failed (§3.3), including the full
-   historical_engine package (497) — reproducing the HE-P9-reported
-   Linux numbers.
+   **1997 passed / 1 skipped / 0 failed** across the 12 packages with
+   collected tests (§3.3; v1.1 corrected the v1 arithmetic error and
+   re-executed the identical invocations on the corrected baseline with
+   identical per-package counts), including the full historical_engine
+   package (497) — reproducing the HE-P9-reported Linux numbers.
 3. Virtual execution is disabled by construction with no configuration
    path to enable it; the harness-level negative tests pass (zero
    orders/fills; EXECUTION_NOT_PERMITTED; RECONCILED audit).
@@ -1723,11 +1850,14 @@ Justification:
    derived from the repository.
 5. Technical work that does NOT require owner decisions exists and is
    proposed as the next stage (§15): a test-only readiness harness
-   covering the three remaining READY_WITH_TECHNICAL_WORK matrix items.
-6. HE-P10 is confirmed in substance (38/46 claim groups CONFIRMED, 6 with
-   qualification, 2 partially, 0 incorrect — §4.16); the corrections
-   K1-K5 of this audit are operational clarifications, not architectural
-   defects.
+   covering the three owner-independent READY_WITH_TECHNICAL_WORK matrix
+   items (rows 18-20). The fourth READY_WITH_TECHNICAL_WORK item (row 13,
+   exit signal generation) additionally requires an owner catalog
+   decision and stays outside the harness scope (§6 C10, §12 summary).
+6. HE-P10 is confirmed in substance (68 claim rows reviewed: 60 CONFIRMED,
+   5 with qualification, 2 partially, 1 addition, 0 incorrect — §4.16);
+   the corrections K1-K5 of this audit are operational clarifications,
+   not architectural defects.
 
 The verdict is NOT `READY_FOR_NEXT_TECHNICAL_STAGE` alone because the
 meaningful next content stage (a real strategy definition + run) is
@@ -1738,7 +1868,9 @@ no architectural blocker exists (§12: zero BLOCKED/NOT_VERIFIED items).
 
 ## 20. Source Evidence Index
 
-All references verified at baseline `c3af8cea3cc6c5fd790c91c88cc6beeca5a19e70`.
+All references verified at baseline `c3af8cea3cc6c5fd790c91c88cc6beeca5a19e70`
+(re-confirmed unchanged at `557fd5fd30a8a393aafd0ef01040f4074a833385`,
+whose only delta versus `c3af8cea` is this document).
 Line numbers are exact where given; HE-P10 drifts are marked (±1).
 
 **HE-1 (historical data)**
@@ -1854,6 +1986,27 @@ Line numbers are exact where given; HE-P10 drifts are marked (±1).
 - `decision_engine/decision_config.py` — `DecisionOutputBinding` :37
   (HE-P10 said :36, ±1); `DecisionConfig` :102 (±1);
   `compute_decision_config_sha256` :138-170 — VERIFIED_IN_SOURCE.
+- `decision_engine/scoring_evaluator.py` — `_read_weight`/
+  `_read_threshold` read weight and threshold from `normalized_params`
+  (consumption sites for §11.1 levels 3-4) — VERIFIED_IN_SOURCE.
+
+**Parameter binding/consumption/effect evidence (§11.1 levels 2-4)**
+- `decision_engine/tests/test_g_params_profiles.py` —
+  `test_G01_definition_level_operand` (:28-50; profile value
+  `entry_value_min`=4.0 reaches the condition trace as operand and
+  determines the outcome), `test_G02_instance_level_operand` (:52-73),
+  `test_G04_two_profiles_different_config_hash` (:96-108; different
+  param values → different config_hash),
+  `test_G09_threshold_name_in_config_hash` (:218-228) — VERIFIED_BY_TEST.
+- `decision_engine/tests/test_d_scoring.py` — `test_D01` (:83-94;
+  score_threshold=1.5 → ENTRY_CANDIDATE, score 2.0),
+  `test_D02` (:96-105; score_threshold=2.5 → ENTRY_REJECTED /
+  SCORE_BELOW_THRESHOLD), `test_D03` (:107-115; 2.0 → ENTRY_CANDIDATE
+  via `>=` semantics) — unit-level parameter effect, VERIFIED_BY_TEST.
+- `decision_engine/tests/h6_test_fixtures.py` — `DEMO_PARAMS` :95-105
+  (accepted fixture parameter values incl. `score_threshold`: 1.5,
+  `entry_value_min`: 4.0) — VERIFIED_IN_SOURCE (accepted fixture data;
+  used by §15.7 P5 design; NOT trading recommendations).
 
 **H7.x**
 - `decision_stream/reader.py` — `consume` :558 — VERIFIED_IN_SOURCE.
