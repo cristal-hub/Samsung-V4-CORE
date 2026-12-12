@@ -467,16 +467,27 @@ class TestWindowsJunctionReparse:
                 "junction at the storage-root position cannot be "
                 f"created in this test environment: {exc}")
         report = run_recovery(str(link), RECOVER_EXISTING, api=fake_api)
-        _assert_r3_classification_preserved(report)
-        listed, opened = traversal_spy
-        real_prefix = str(cycle.root_path) + os.sep
-        assert [p for p in listed
-                if p == str(cycle.root_path) or
-                p.startswith(real_prefix)] == []
-        assert [p for p in opened
-                if p.startswith(real_prefix)] == []
-        assert report.inventory.root_entries == ()
-        assert report.inventory.uninventoried_paths == (".",)
+        # Коррекция R7-A (R5-A): фактический контракт fixture этого
+        # модуля — РОВНО (listed, opened, deactivate) (см.
+        # _activate_spy; spy с четырьмя значениями — fixture другого
+        # модуля r5c). Деактивация spy — в finally: восстановление
+        # os.listdir/builtins.open гарантировано и при падении
+        # утверждений. Ассерты безопасности (отсутствие
+        # перечисления/открытия через перенаправленный внешний
+        # storage root и корректная инвентаризация) сохранены.
+        listed, opened, _deactivate = traversal_spy
+        try:
+            _assert_r3_classification_preserved(report)
+            real_prefix = str(cycle.root_path) + os.sep
+            assert [p for p in listed
+                    if p == str(cycle.root_path) or
+                    p.startswith(real_prefix)] == []
+            assert [p for p in opened
+                    if p.startswith(real_prefix)] == []
+            assert report.inventory.root_entries == ()
+            assert report.inventory.uninventoried_paths == (".",)
+        finally:
+            _deactivate()
 
 
 # --- сохранение R5-A (§9) и read-only инвариант (§8.5) ------------------------

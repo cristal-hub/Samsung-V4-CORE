@@ -315,6 +315,9 @@ class TestRealWindowsIntegration:
         assert found.schema_version == 1
         assert found.storage_root.volume_root.startswith("C:") or \
             found.storage_root.volume_root[0:2].isalpha()
-        assert sorted(os.listdir(root_path)) == [
+        # Коррекция R7-A: фактический листинг сортируется, ожидание
+        # приводится к тому же порядку (независимое от порядка точное
+        # сравнение); состав РОВНО пять записей сохранён.
+        assert sorted(os.listdir(root_path)) == sorted([
             MANIFEST_FILENAME, "acks", "journals", "metadata",
-            "snapshots"]
+            "snapshots"])

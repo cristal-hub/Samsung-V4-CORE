@@ -67,6 +67,34 @@ def _production_sources():
             for name in names if name.endswith(".py")]
 
 
+# Коррекция R7-A (R5-C): РОВНО десять модулей плана R5 §16.3. Позже
+# принятые этапы легитимно добавили в recovery/ модули replay.py (R6)
+# и crosslayer.py (R7); они не подлежат классификации R5 и аудируются
+# собственными наборами R6/R7.
+_R5_OWNED_MODULES = (
+    "__init__.py",
+    "ack_chain.py",
+    "discovery.py",
+    "engine.py",
+    "errors.py",
+    "metadata_bind.py",
+    "report.py",
+    "results.py",
+    "segment_inventory.py",
+    "tail_classification.py",
+)
+
+
+def _r5_owned_sources():
+    """Источник аудита G62/G63: РОВНО R5-owned модули. Fail-closed:
+    отсутствие любого из десяти модулей плана §16.3 — отказ."""
+    sources = dict(_production_sources())
+    missing = [name for name in _R5_OWNED_MODULES
+               if name not in sources]
+    assert missing == [], f"R5-owned modules missing: {missing}"
+    return [(name, sources[name]) for name in sorted(_R5_OWNED_MODULES)]
+
+
 def _call_name(node):
     func = node.func
     if isinstance(func, ast.Name):
@@ -90,7 +118,7 @@ def test_G63_structural_ast_audit_read_only():
     запрещённых операций: ни durable_write_once, ни init_storage, ни
     записи/удаления/переименования/замены; open — ТОЛЬКО на чтение
     ('rb'/'r'); никаких импортов write-поверхностей и слоёв."""
-    sources = _production_sources()
+    sources = _r5_owned_sources()
     assert len(sources) == 10  # РОВНО 10 модулей плана §16.3
     for name, path in sources:
         with open(path, "r", encoding="utf-8") as handle:
@@ -137,8 +165,11 @@ def test_G63_structural_ast_audit_read_only():
 
 def test_G62_no_broker_live_execution_imports():
     """G62: никаких broker/live/execution-activation импортов в
-    production R5 (план §16.4 п.2)."""
-    for name, path in _production_sources():
+    production R5 (план §16.4 п.2). Коррекция R7-A (R5-C): скан
+    применяется к РОВНО R5-owned модулям (план §16.3); ограничения
+    на них сохранены без исключений; replay.py (R6) и crosslayer.py
+    (R7) аудируются собственными наборами."""
+    for name, path in _r5_owned_sources():
         with open(path, "r", encoding="utf-8") as handle:
             tree = ast.parse(handle.read(), filename=name)
         for node in ast.walk(tree):

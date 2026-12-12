@@ -83,6 +83,23 @@ def _production_python_files():
     return sorted(found)
 
 
+def _r2_r3_production_python_files():
+    # Коррекция R7-A: архитектурный запрет торговых/брокерских
+    # импортов относится к поверхностям R2/R3 (каталоги platform и
+    # storage). Пакет recovery (позже принятые этапы R5–R7) легитимно
+    # использует публичные API virtual_position и
+    # execution_audit_glue и этим сканом не охватывается; строгие
+    # ограничения на recovery-модули проверяются наборами R5/R7.
+    found = []
+    for root in (os.path.join(_PROD_ROOT, "platform"),
+                 os.path.join(_PROD_ROOT, "storage")):
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for fn in sorted(filenames):
+                if fn.endswith(".py"):
+                    found.append(os.path.join(dirpath, fn))
+    return sorted(found)
+
+
 def _storage_python_files():
     return [p for p in _production_python_files()
             if p.startswith(_STORAGE_ROOT)]
@@ -106,10 +123,15 @@ class TestStructuralNoFutureStages:
 
     def test_no_future_stage_directories_created(self):
         # Каталоги будущих этапов в production-пакете не создаются.
+        # Коррекция R7-A: позже принятые этапы легитимно добавили
+        # каталоги flush (R4) и recovery (R5–R7); интерпретатор Python
+        # может создавать __pycache__ — он игнорируется. Любой иной
+        # неожиданный каталог по-прежнему отклоняется.
         present = sorted(
             fn for fn in os.listdir(_PROD_ROOT)
-            if os.path.isdir(os.path.join(_PROD_ROOT, fn)))
-        assert present == ["platform", "storage"]
+            if os.path.isdir(os.path.join(_PROD_ROOT, fn))
+            and fn != "__pycache__")
+        assert present == ["flush", "platform", "recovery", "storage"]
 
     def test_no_future_module_imports(self):
         violations = []
@@ -139,8 +161,11 @@ class TestStructuralNoFutureStages:
         assert violations == []
 
     def test_no_trading_or_broker_imports(self):
+        # Коррекция R7-A: скан ограничен поверхностями R2/R3
+        # (_r2_r3_production_python_files); полный запрет импортов на
+        # этих модулях сохранён без исключений.
         violations = []
-        for path, tree in _iter_ast_trees(_production_python_files()):
+        for path, tree in _iter_ast_trees(_r2_r3_production_python_files()):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:

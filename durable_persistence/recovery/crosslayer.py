@@ -1868,6 +1868,12 @@ def run_crosslayer(recovery_report, replay_result, *, engine, vpm, ledger,
             not getattr(replay_result, "replay_validated", False) or \
             getattr(replay_result, "outcome", None) is not None or \
             tuple(getattr(replay_result, "errors", ()) or ()):
+        # Коррекция R7-A (совместимость с Python 3.11): многострочное
+        # выражение внутри f-строки недопустимо до PEP 701 (Python 3.12).
+        # Счётчик ошибок replay вынесен в отдельный оператор; текст
+        # диагностики не изменён.
+        replay_error_count = len(
+            tuple(getattr(replay_result, "errors", ()) or ()))
         errors.append(_error_entry(
             stage=_STATE_CROSS,
             error_type="ReplayResult (R6) не является зелёным N5",
@@ -1877,8 +1883,7 @@ def run_crosslayer(recovery_report, replay_result, *, engine, vpm, ledger,
                 f"(replay_validated="
                 f"{getattr(replay_result, 'replay_validated', None)!r}, "
                 f"outcome={getattr(replay_result, 'outcome', None)!r}, "
-                f"errors={len(tuple(getattr(replay_result, 'errors', ())
-                                   or ()))}) — машина §2.8 требует все "
+                f"errors={replay_error_count}) — машина §2.8 требует все "
                 "три слоя восстановленными независимо"),
         ))
         return blocked()

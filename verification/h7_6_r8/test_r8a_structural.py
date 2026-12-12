@@ -238,6 +238,11 @@ def test_r8_package_contains_no_production_code():
         "R8_A_PROCESS_KILL_AUDIT_REPORT.md",
         "R8_A_SHA256_BEFORE.json", "R8_A_SHA256_AFTER.json",
         "R8_A_TRACEABILITY_N01_N17.md",
+        # Коррекция R7-A: owner-provided evidence-файл результатов
+        # прогона R8-A (verification-only данные владельца, не
+        # production-код); ограничение «никакого production-кода и
+        # никаких неожиданных файлов» сохранено.
+        "R8_A_RUN_RESULTS_EVIDENCE.json",
     }
     for name in names:
         if name.endswith(".py") or name.endswith(".md") or \

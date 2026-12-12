@@ -135,7 +135,20 @@ def test_RC1b_absolute_path_r3_contract_unchanged(tmp_path,
     """§5: абсолютный граничный случай — контракт R3 НЕ изменён:
     drive-less абсолютный POSIX-путь получает ШТАТНУЮ классификацию
     R3 (InvalidPathError «no explicit drive component»), guard не
-    добавляет и не подменяет отказов."""
+    добавляет и не подменяет отказов.
+
+    Коррекция R7-A (R5-B): случай по определению POSIX-специфичен;
+    на Windows os.path.abspath() всегда возвращает валидный путь с
+    буквой диска (например C:\\Temp\\...), и условие из докстринга
+    невоспроизводимо. Тест выполняется только на POSIX; на Windows —
+    ЯВНЫЙ skip с причиной. Классификация InvalidPathError R3 и её
+    сообщение проверяются как прежде; production-код R3 не изменялся."""
+    if os.name != "posix":
+        pytest.skip(
+            "POSIX_ONLY: drive-less absolute path is a POSIX-specific "
+            "R3 contract case; on Windows os.path.abspath() always "
+            "returns a drive-letter path (e.g. C:\\Temp\\...), so the "
+            "documented condition cannot be reproduced")
     cycle = _two_cycle(make_cycle("r5-rc1b"))
     report = run_recovery(os.path.abspath(cycle.root_path),
                           RECOVER_EXISTING, api=fake_api)
