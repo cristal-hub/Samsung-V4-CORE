@@ -1,9 +1,20 @@
 # PRODUCTION BLOCK CATALOG
-# SAMSUNG V4 CORE — HISTORICAL ENGINE — TASK HE-P1-IMPLEMENTATION
-# КАТАЛОГ-ДОКУМЕНТ ВЛАДЕЛЬЦА ДЛЯ БУДУЩИХ PRODUCTION-БЛОКОВ
+# SAMSUNG V4 CORE — HISTORICAL ENGINE
+# КАТАЛОГ-ДОКУМЕНТ ВЛАДЕЛЬЦА ДЛЯ PRODUCTION-БЛОКОВ
+# Поставки: HE-P1-IMPLEMENTATION (создание), HE-P1-A1 (Часть A/Часть B),
+# HE-P3-IMPLEMENTATION (первая production-запись bar_range, §0/§5).
 
-Базовая линия: `e4d6b833d07add26884905e4c7eee3377b89e82b` (ветка main;
+Базовая линия HE-P1 (создание документа):
+`e4d6b833d07add26884905e4c7eee3377b89e82b` (ветка main;
 HEAD верифицирован, рабочее дерево чистое на момент поставки).
+
+Обновление HE-P3-IMPLEMENTATION: базовая линия
+`0e6fe1dd7b51003efd1ab8cf1b2f1b97403050a7` (HEAD верифицирован,
+дерево чистое). Добавлена ПЕРВАЯ production-запись `bar_range`
+(§0 и §5) — только вместе с реальным `implementation_ref`, реальным
+тестовым подтверждением и фактической регистрацией в реальном
+владельческом `BlockRegistry` публичным API. Остальной текст
+предыдущих поставок (HE-P1, HE-P1-A1) сохранён без изменений.
 
 Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE
 ORDERS / NO REAL MONEY / NO BROKER EXECUTION / NO AUTOMATIC EXECUTION
@@ -18,19 +29,22 @@ API. Принятый каталог H.2 (31 блок, SPECIFIED ONLY) наст�
 
 ---
 
-## 0. Состояние каталога на момент поставки HE-P1
+## 0. Состояние каталога (обновлено HE-P3)
 
-**Production-блоков НЕ существует. Перечень записей ПУСТ.**
+**Зарегистрированный production-блок: 1 — `bar_range` (HE-P3).**
 
 | block_id | block_version | статус | заявка |
 | --- | --- | --- | --- |
-| — (пусто) | — | — | ни один production-блок ещё не заявлен |
+| `bar_range` | `1.0.0` | `IMPLEMENTED` | HE-P3-IMPLEMENTATION: первый production BlockExecutor; формула `high - low` ровно по принятой спецификации HE-P2 (§5.1, контракт не переосмыслен); регистрация — публичный API H.2 (`BlockRegistry.register`) + H.3 (`register_production_executors` -> `ExecutiveBlockRegistry.register`); владельческая метаинформация и test evidence — §5 |
 
-Первый вычислительный production-блок — предмет ОТДЕЛЬНОЙ задачи
-(HE-P2, после аудита). Настоящий документ не объявляет реализованными
-никакие блоки; любая будущая запись появляется здесь только вместе с
-реальным `implementation_ref`, реальным тестовым подтверждением и
-записью в реальном владельческом `BlockRegistry`.
+На момент поставки HE-P1 перечень был ПУСТ (первоначальная формулировка
+§0: «Production-блоков НЕ существует» — сохранена в истории поставки
+HE-P1). Задача HE-P3-IMPLEMENTATION добавила первую запись строго по
+чек-листу §4: запись появилась только вместе с реальным
+`implementation_ref`, реальным тестовым подтверждением и записью в
+РЕАЛЬНОМ владельческом `BlockRegistry`. Принятый каталог H.2
+(31 блок, SPECIFIED ONLY) по-прежнему не расширяется; fixture-каталог
+не изменяется.
 
 ---
 
@@ -209,5 +223,70 @@ specification_registry=...)`.
 `executive_registry` → `VirtualIntegrationBuilder.build` → прогон на
 реальном dataset HE-1 (отдельная задача HE-P2/HE-P3).
 
-Настоящий чек-лист — процесс БУДУЩИХ задач; на момент HE-P1 ни один
-шаг не выполнен, записи отсутствуют (§0).
+Настоящий чек-лист — процесс БУДУЩИХ задач. На момент HE-P1 ни один
+шаг не был выполнен, записи отсутствовали (первоначальный §0). Задача
+HE-P3-IMPLEMENTATION выполнила шаги 4.1-4.5 для блока `bar_range` —
+факты исполнения шагов и test evidence зафиксированы в §5 и в отчёте
+`historical_engine/HE_P3_IMPLEMENTATION_REPORT.md`.
+
+---
+
+## 5. Production-запись `bar_range` (Часть B: метаинформация владельца, HE-P3)
+
+Раздел ведётся ТОЛЬКО в настоящем документе (правило §1.2): перечисленные
+ниже владельческие поля и ссылки на тесты НЕ входят в объект, переданный
+в `BlockRegistry.register(mapping)` (запрет §1.1 соблюдён — mapping
+содержит ровно 16 ключей `_ENTRY_KEYS`, точная форма — §5.1 принятой
+спецификации HE-P2).
+
+### 5.1 Факт регистрации (шаги 4.1-4.3 чек-листа)
+
+| Поле | Значение |
+| --- | --- |
+| block_id / block_version | `bar_range` / `1.0.0` |
+| family / contract_version | `volatility` / `block_contract_v1` |
+| outputs | `("bar_range",)` — ровно один |
+| param_names / stateful | `()` / `False` (initial_state отсутствует) |
+| required_history_hint | `0` |
+| inputs | `["BAR_CLOSED"]` |
+| status | `IMPLEMENTED` |
+| fixture | `False` (рабочий реестр `allow_fixtures=False`) |
+| historical_engine_compatibility | `supported=false` — promote на TESTED/ENGINE_SUPPORTED, отдельное решение владельца |
+| implementation_ref | `historical_engine/production_blocks/bar_range.py::BAR_RANGE_EXECUTOR` (файл существует; атрибут разрешается в тот же экземпляр — тест `test_hep3_26`) |
+| H.2 регистрация | `BlockRegistry(allow_fixtures=False).register(<запись §5.1 спеки HE-P2>)` — публичный API |
+| H.3 регистрация | `register_production_executors((BAR_RANGE_EXECUTOR,), executive_registry=..., specification_registry=...)` — тонкая обвязка HE-P1, делегирует публичный `ExecutiveBlockRegistry.register`; fail-closed цепочка blocks.py:130-198 проходит |
+| Формула (не меняется) | `float(payload["bar"]["high"]) - float(payload["bar"]["low"])`; рекомендованный guard HE-P2 §4.4 включён |
+
+### 5.2 Test evidence (шаг 4.4 чек-листа)
+
+Тестовый модуль: `historical_engine/tests/test_hep3_bar_range.py`
+(32 теста `test_hep3_01` ... `test_hep3_32`; Python 3.11.6, Linux
+x86_64 — среда и команды зафиксированы в отчёте поставки; отчёт:
+`historical_engine/HE_P3_IMPLEMENTATION_REPORT.md`).
+
+| Группа | Тесты | Что подтверждено |
+| --- | --- | --- |
+| Числовые | `test_hep3_01`-`test_hep3_07` | 100.0-90.0=10.0; doji -> +0.0 (не -0.0); соседние double 1 ULP; subnormal-разности; int-payload -> float; магнитуды около 1e308/DBL_MAX без overflow; инвариант «конечный и >= 0.0» на детерминированном наборе |
+| Guard HE-P2 §4.4 | `test_hep3_08`, `test_hep3_09` | нечисловая бесконечность/отрицательная разность -> BlockExecutionError (ветка недостижима через валидированный вход ядра — тест-документация обороны в глубину) |
+| Контракт исполнителя | `test_hep3_10`-`test_hep3_19` | ровно один output; JSON-safe; stateless без next_state; идентичность повторного вычисления; лишний output/param/stateful отклонены при регистрации (blocks.py:170-189); лишний output/next_state/исключение отклонены ядром на событии (instance.py:621-668) с транзакционным сохранением состояния и возможностью повторной доставки |
+| Регистрация | `test_hep3_20`-`test_hep3_26` | корректная пара запись+executor регистрируется; неизвестный block_id/версия -> UnsupportedBlock; SPECIFIED -> UnsupportedBlock; fixture=true -> RegistryError в рабочем реестре; повторная регистрация -> отказ; implementation_ref разрешается в реальный модуль и ТОТ ЖЕ экземпляр |
+| Параметры/профиль | `test_hep3_27`, `test_hep3_28` | param_names=() параметров не требует; необъявленный параметр профиля -> ProfileError |
+| Runtime-интеграция | `test_hep3_29` | реальный `RuntimeInstance` + BAR_CLOSED: результат в `EventProcessingResult.block_outputs[instance_id]["bar_range"]`; state_version монотонна |
+| Сквозной HE-3 | `test_hep3_30`, `test_hep3_31` | `VirtualRunConfig` с владельческими реестрами: DELIVERED 8/8 (доказательство исполнения bar_range на каждом событии — отказ любого блока отклонил бы событие), инварианты режима (исполнение выключено, ноль ордеров/fills, только order_not_created/EXECUTION_NOT_PERMITTED, аудит RECONCILED), два прогона — идентичные digests |
+| AST-границы модуля | `test_hep3_32` | импорты только {math, strategy_runtime}; нет классов/ФС/времени/случайности/сети; глобальное состояние отсутствует (только __all__ и frozen-экземпляр) |
+
+Границы интеграции (зафиксированы, НЕ обходились): raw-значение
+`bar_range` журналами HE-3 автоматически не сохраняется (HE-P2 §8.4);
+используемая definition носит технический характер и НЕ является
+торговой стратегией; пороги/условия/BUY/SELL в поставке отсутствуют.
+
+### 5.3 Открытый вопрос поставки HE-P3 (требует решения владельца)
+
+Добавление файла `bar_range.py` в пакет (разрешено/предписано ТЗ
+HE-P3 §2.1) конфликтует с жёсткой фиксацией состава пакета в принятом
+AST-тесте HE-P1 (`test_hep1_production_blocks.py:142` — ровно
+`{"__init__.py", "registration.py"}`): тесты `test_hep1_11`/`test_hep1_12`
+без микроправки этого перечня не проходят. Точная минимальная правка
+(3 строки, предложения НЕ применены поставкой) и полный разбор — в
+отчёте HE_P3_IMPLEMENTATION_REPORT.md, раздел «Конфликт защищённых
+границ». Решение — за владельцем.
