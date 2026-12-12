@@ -31,6 +31,17 @@
 #     прямой BlockExecutor(...) (frozen dataclass);
 #   * все ЧЕТЫРЕ модуля инспектируются ТЕМИ ЖЕ правилами AST.
 #
+# ПРАВКА HE-P7 (ТОЛЬКО расширение утверждённых перечней; запреты не
+# ослаблены): принят третий production executor HE-P7 —
+# volume_value.py::VOLUME_VALUE_EXECUTOR:
+#   * точная инвентаризация пакета — РОВНО ПЯТЬ утверждённых файлов
+#     (+ volume_value.py); ЛЮБОЙ шестой python-модуль — отказ;
+#   * allowlist импортов НЕ расширен (math уже разрешён HE-P3-A1);
+#   * именностное разрешение деклараций дополнено ТОЛЬКО
+#     VOLUME_VALUE_EXECUTOR — ТОЛЬКО в volume_value.py и ТОЛЬКО как
+#     прямой BlockExecutor(...) (frozen dataclass);
+#   * все ПЯТЬ модулей инспектируются ТЕМИ ЖЕ правилами AST.
+#
 # ПРАВИЛА:
 #   * используются ТОЛЬКО существующие публичные API ядра:
 #     BlockExecutor / ExecutiveBlockRegistry / UnsupportedBlock /
@@ -88,6 +99,9 @@ from historical_engine.production_blocks.bar_range import (
 )
 from historical_engine.production_blocks.candle_body import (
     CANDLE_BODY_EXECUTOR,
+)
+from historical_engine.production_blocks.volume_value import (
+    VOLUME_VALUE_EXECUTOR,
 )
 from historical_engine.virtual_integration import (
     VirtualHistoryRunner,
@@ -165,13 +179,15 @@ def _spec_entry(block_id, block_version="1.0.0", *, status="REGISTERED",
 
 # --- AST-инспекция пакета (границы §6/§7; правка HE-P3-A1) -------------------
 
-# ТЗ HE-P3-A1 §3.1 + HE-P5 §7: ТОЧНЫЙ утверждённый состав
+# ТЗ HE-P3-A1 §3.1 + HE-P5 §7 + HE-P7 §7.5: ТОЧНЫЙ утверждённый состав
 # production-пакета — обвязка HE-P1 + принятые production executor'ы
-# HE-P3 (bar_range.py) и HE-P5 (candle_body.py). ЛЮБОЙ пятый
-# python-модуль отвергается (и любой удалённый утверждённый файл —
-# тоже; без wildcard и «молчаливых» исключений).
+# HE-P3 (bar_range.py), HE-P5 (candle_body.py) и HE-P7
+# (volume_value.py). ЛЮБОЙ шестой python-модуль отвергается (и любой
+# удалённый утверждённый файл — тоже; без wildcard и «молчаливых»
+# исключений).
 _APPROVED_PACKAGE_FILES = frozenset(
-    {"__init__.py", "registration.py", "bar_range.py", "candle_body.py"})
+    {"__init__.py", "registration.py", "bar_range.py", "candle_body.py",
+     "volume_value.py"})
 
 
 def _assert_package_inventory(sources):
@@ -271,11 +287,12 @@ def _assert_no_registry_classes_or_calls(name, tree):
                     f"{name}: пакет создаёт реестр {func.attr}"
 
 
-# ТЗ HE-P3-A1 §3.3 + HE-P5 §7: ИМЕННОСТНОЕ разрешение переменных
-# уровня модуля.
+# ТЗ HE-P3-A1 §3.3 + HE-P5 §7 + HE-P7 §7.5: ИМЕННОСТНОЕ разрешение
+# переменных уровня модуля.
 #   __all__              — в файлах обвязки HE-P1 (как прежде);
 #   BAR_RANGE_EXECUTOR   — ТОЛЬКО в bar_range.py (HE-P3);
-#   CANDLE_BODY_EXECUTOR — ТОЛЬКО в candle_body.py (HE-P5).
+#   CANDLE_BODY_EXECUTOR — ТОЛЬКО в candle_body.py (HE-P5);
+#   VOLUME_VALUE_EXECUTOR — ТОЛЬКО в volume_value.py (HE-P7).
 # Произвольные глобалы запрещены ВЕЗДЕ (в executor-модулях — тоже);
 # дополнительных деклараций в файлах обвязки не разрешено ничего.
 _APPROVED_MODULE_DECLARATIONS = {
@@ -283,6 +300,7 @@ _APPROVED_MODULE_DECLARATIONS = {
     "registration.py": frozenset({"__all__"}),
     "bar_range.py": frozenset({"__all__", "BAR_RANGE_EXECUTOR"}),
     "candle_body.py": frozenset({"__all__", "CANDLE_BODY_EXECUTOR"}),
+    "volume_value.py": frozenset({"__all__", "VOLUME_VALUE_EXECUTOR"}),
 }
 
 # Декларации production-исполнителей назначаются ТОЛЬКО прямой
@@ -291,15 +309,17 @@ _APPROVED_MODULE_DECLARATIONS = {
 # действует для КАЖДОЙ именностно разрешённой декларации executor).
 _PRODUCTION_EXECUTOR_CONSTRUCTOR = "BlockExecutor"
 _PRODUCTION_EXECUTOR_DECLARATIONS = frozenset(
-    {"BAR_RANGE_EXECUTOR", "CANDLE_BODY_EXECUTOR"})
+    {"BAR_RANGE_EXECUTOR", "CANDLE_BODY_EXECUTOR",
+     "VOLUME_VALUE_EXECUTOR"})
 
 
 def _assert_module_level_declarations(name, tree):
     """Правило T11 (глобалы) для ОДНОГО файла: переменные уровня модуля
     ограничены ИМЕННОСТНО утверждённым набором; назначение ЛЮБОЙ
     разрешённой декларации production-исполнителя (BAR_RANGE_EXECUTOR /
-    CANDLE_BODY_EXECUTOR) обязано быть прямым вызовом BlockExecutor(...)
-    — неизменяемый экземпляр executor'а, а не реестр и не контейнер."""
+    CANDLE_BODY_EXECUTOR / VOLUME_VALUE_EXECUTOR) обязано быть прямым
+    вызовом BlockExecutor(...) — неизменяемый экземпляр executor'а,
+    а не реестр и не контейнер."""
     allowed = _APPROVED_MODULE_DECLARATIONS[name]
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -534,16 +554,17 @@ def test_hep1_10_no_hidden_replacement_of_existing_executor():
 # --- T11: отсутствие собственных альтернативных registry / глобального состояния ----------
 
 def test_hep1_11_no_alternative_registries_or_global_state():
-    """AST (все ЧЕТЫРЕ файла пакета; правки HE-P3-A1/HE-P5): пакет не
-    определяет классов-реестров (единственный класс — типизированная
+    """AST (все ПЯТЬ файлов пакета; правки HE-P3-A1/HE-P5/HE-P7): пакет
+    не определяет классов-реестров (единственный класс — типизированная
     ошибка обвязки, наследник Exception), не вызывает конструкторы
     BlockRegistry/ExecutiveBlockRegistry и не содержит глобального
     изменяемого состояния уровня модуля. Разрешения глобалов —
     ИМЕННОСТНЫЕ: __all__ в файлах обвязки; __all__ и неизменяемый
     экземпляр BAR_RANGE_EXECUTOR (прямой BlockExecutor(...), frozen
     dataclass) — только в bar_range.py; CANDLE_BODY_EXECUTOR — только
-    в candle_body.py. Проверки — те же пофайловые правила, что
-    упражняют регрессии T16–T21."""
+    в candle_body.py; VOLUME_VALUE_EXECUTOR — только в volume_value.py.
+    Проверки — те же пофайловые правила, что упражняют регрессии
+    T16–T21."""
     sources = _package_sources()
     for name, source_text in sources.items():
         tree = ast.parse(source_text)
@@ -554,14 +575,14 @@ def test_hep1_11_no_alternative_registries_or_global_state():
 # --- T12: отсутствие импортов торговых/исполнительных слоёв ----------------------------
 
 def test_hep1_12_no_trading_or_execution_layer_imports():
-    """AST (все ЧЕТЫРЕ файла пакета; правки HE-P3-A1/HE-P5): импорты
-    пакета ограничены allowlist (__future__/typing/math/
+    """AST (все ПЯТЬ файлов пакета; правки HE-P3-A1/HE-P5/HE-P7):
+    импорты пакета ограничены allowlist (__future__/typing/math/
     strategy_runtime/block_registry + относительные внутри пакета; math
-    добавлен ТОЛЬКО для конечной проверки чисел HE-P2 §4.4 и HE-P5 НЕ
-    расширялся); ни один торговый/исполнительный слой, ни
-    os/sys/json/random/uuid/secrets/подпроцессы/сеть/время не
-    импортируются. bar_range.py и candle_body.py инспектируются ТЕМ ЖЕ
-    правилом — не исключены и не пропущены."""
+    добавлен ТОЛЬКО для конечной проверки чисел HE-P2 §4.4; HE-P5 и
+    HE-P7 allowlist НЕ расширяли); ни один торговый/исполнительный
+    слой, ни os/sys/json/random/uuid/secrets/подпроцессы/сеть/время не
+    импортируются. bar_range.py, candle_body.py и volume_value.py
+    инспектируются ТЕМ ЖЕ правилом — не исключены и не пропущены."""
     sources = _package_sources()
     for name, source_text in sources.items():
         _assert_no_forbidden_imports(name, ast.parse(source_text))
@@ -661,28 +682,35 @@ def test_hep1_15_missing_executor_in_owner_registry_refused_at_build(
 # _assert_package_inventory) — БЕЗ параллельной/ослабленной реализации.
 
 def test_hep1_16_package_inventory_exactly_approved_files():
-    """HE-P3-A1 §4.1 + HE-P5 §7: production-пакет содержит РОВНО четыре
-    утверждённых python-файла (обвязка HE-P1 + bar_range HE-P3 +
-    candle_body HE-P5); фактический листинг каталога сверяется с
-    утверждённым инвентарём (_package_sources ->
-    _assert_package_inventory), без wildcard и без молчаливого
-    игнорирования посторонних файлов."""
+    """HE-P3-A1 §4.1 + HE-P5 §7 + HE-P7 §7.5: production-пакет содержит
+    РОВНО пять утверждённых python-файлов (обвязка HE-P1 + bar_range
+    HE-P3 + candle_body HE-P5 + volume_value HE-P7); фактический
+    листинг каталога сверяется с утверждённым инвентарём
+    (_package_sources -> _assert_package_inventory), без wildcard и
+    без молчаливого игнорирования посторонних файлов; пятый
+    утверждённый файл НЕ расширяет перечень до wildcard — любой
+    ШЕСТОЙ модуль по-прежнему отказ."""
     sources = _package_sources()
     assert set(sources) == {"__init__.py", "registration.py",
-                            "bar_range.py", "candle_body.py"}
+                            "bar_range.py", "candle_body.py",
+                            "volume_value.py"}
     # детерминированный порядок фактического листинга:
     assert sorted(sources) == ["__init__.py", "bar_range.py",
-                               "candle_body.py", "registration.py"]
+                               "candle_body.py", "registration.py",
+                               "volume_value.py"]
 
 
 def test_hep1_17_executor_modules_are_actually_ast_inspected():
-    """HE-P3-A1 §4.2 + HE-P5 §7: bar_range.py и candle_body.py РЕАЛЬНО
-    проходят AST-инспекцию: все структурные правила применены к их
-    фактическим исходникам, а внесённое в копию исходника нарушение
-    отвергается ТЕМ ЖЕ правилом (модули не исключены и не пропущены)."""
+    """HE-P3-A1 §4.2 + HE-P5 §7 + HE-P7 §7.5: bar_range.py,
+    candle_body.py и volume_value.py РЕАЛЬНО проходят AST-инспекцию:
+    все структурные правила применены к их фактическим исходникам, а
+    внесённое в копию исходника нарушение отвергается ТЕМ ЖЕ правилом
+    (модули не исключены и не пропущены)."""
     sources = _package_sources()
-    assert "bar_range.py" in sources and "candle_body.py" in sources
-    for module_name in ("bar_range.py", "candle_body.py"):
+    assert "bar_range.py" in sources and "candle_body.py" in sources \
+        and "volume_value.py" in sources
+    for module_name in ("bar_range.py", "candle_body.py",
+                        "volume_value.py"):
         real = sources[module_name]
         tree = ast.parse(real)
         # действующие правила — на реальном модуле (проходят):
@@ -715,7 +743,7 @@ def test_hep1_18_math_permitted_unrelated_imports_still_forbidden():
     assert {"os", "sys", "json", "random", "datetime", "subprocess",
             "historical_engine", "runtime_test_blocks"} \
         <= _FORBIDDEN_IMPORT_ROOTS
-    # действующее правило на всех ЧЕТЫРЁХ реальных файлах — проходит:
+    # действующее правило на всех ПЯТИ реальных файлах — проходит:
     for name, source_text in _package_sources().items():
         _assert_no_forbidden_imports(name, ast.parse(source_text))
     # посторонние импорты ТЕМ ЖЕ правилом отвергаются:
@@ -727,10 +755,11 @@ def test_hep1_18_math_permitted_unrelated_imports_still_forbidden():
 
 
 def test_hep1_19_production_executor_declarations_frozen_instances():
-    """HE-P3-A1 §4.4 + HE-P5 §7 (+§3.3): декларации production-
-    исполнителей разрешены ИМЕННОСТНО (BAR_RANGE_EXECUTOR — только в
-    bar_range.py; CANDLE_BODY_EXECUTOR — только в candle_body.py) и
-    каждая — НЕИЗМЕНЯЕМЫЙ BlockExecutor (frozen dataclass), а не
+    """HE-P3-A1 §4.4 + HE-P5 §7 + HE-P7 §7.5 (+§3.3): декларации
+    production-исполнителей разрешены ИМЕННОСТНО (BAR_RANGE_EXECUTOR —
+    только в bar_range.py; CANDLE_BODY_EXECUTOR — только в
+    candle_body.py; VOLUME_VALUE_EXECUTOR — только в volume_value.py)
+    и каждая — НЕИЗМЕНЯЕМЫЙ BlockExecutor (frozen dataclass), а не
     реестр и не изменяемый контейнер."""
     # именностные наборы зафиксированы ТОЧНО:
     assert _APPROVED_MODULE_DECLARATIONS == {
@@ -738,6 +767,8 @@ def test_hep1_19_production_executor_declarations_frozen_instances():
         "registration.py": frozenset({"__all__"}),
         "bar_range.py": frozenset({"__all__", "BAR_RANGE_EXECUTOR"}),
         "candle_body.py": frozenset({"__all__", "CANDLE_BODY_EXECUTOR"}),
+        "volume_value.py": frozenset({"__all__",
+                                      "VOLUME_VALUE_EXECUTOR"}),
     }
     # реальные исходники executor-модулей проходят действующее правило:
     sources = _package_sources()
@@ -745,9 +776,13 @@ def test_hep1_19_production_executor_declarations_frozen_instances():
         "bar_range.py", ast.parse(sources["bar_range.py"]))
     _assert_module_level_declarations(
         "candle_body.py", ast.parse(sources["candle_body.py"]))
+    _assert_module_level_declarations(
+        "volume_value.py", ast.parse(sources["volume_value.py"]))
     # runtime: импортированные экземпляры — BlockExecutor (frozen):
-    for executor, expected_id in ((BAR_RANGE_EXECUTOR, "bar_range"),
-                                  (CANDLE_BODY_EXECUTOR, "candle_body")):
+    for executor, expected_id in (
+            (BAR_RANGE_EXECUTOR, "bar_range"),
+            (CANDLE_BODY_EXECUTOR, "candle_body"),
+            (VOLUME_VALUE_EXECUTOR, "volume_value")):
         assert isinstance(executor, BlockExecutor)
         assert not isinstance(executor,
                               (dict, list, set, BlockRegistry,
@@ -758,9 +793,9 @@ def test_hep1_19_production_executor_declarations_frozen_instances():
 
 
 def test_hep1_20_unexpected_module_level_declaration_still_rejected():
-    """HE-P3-A1 §4.5 + HE-P5 §7: посторонняя декларация уровня модуля в
-    ЛЮБОМ из четырёх файлов отвергается действующим правилом;
-    именностное разрешение не допускает ни новых глобалов в
+    """HE-P3-A1 §4.5 + HE-P5 §7 + HE-P7 §7.5: посторонняя декларация
+    уровня модуля в ЛЮБОМ из пяти файлов отвергается действующим
+    правилом; именностное разрешение не допускает ни новых глобалов в
     executor-модулях, ни «перетекания» разрешённых деклараций в файлы
     обвязки, ни подмены executor'а контейнером/реестром (AnnAssign
     покрывается тем же правилом)."""
@@ -777,7 +812,13 @@ def test_hep1_20_unexpected_module_level_declaration_still_rejected():
         ("candle_body.py", "CANDLE_BODY_EXECUTOR = {}\n"),
         ("candle_body.py", "CANDLE_BODY_EXECUTOR = BlockRegistry()\n"),
         ("candle_body.py", "BAR_RANGE_EXECUTOR = None\n"),
-        ("registration.py", "CANDLE_BODY_EXECUTOR = None\n"),
+        ("volume_value.py", "THRESHOLD = 0.5\n"),
+        ("volume_value.py", "SECOND_EXECUTOR = None\n"),
+        ("volume_value.py", "VOLUME_VALUE_EXECUTOR = {}\n"),
+        ("volume_value.py", "VOLUME_VALUE_EXECUTOR = BlockRegistry()\n"),
+        ("volume_value.py", "BAR_RANGE_EXECUTOR = None\n"),
+        ("volume_value.py", "CANDLE_BODY_EXECUTOR = None\n"),
+        ("registration.py", "VOLUME_VALUE_EXECUTOR = None\n"),
     )
     for name, extra in cases:
         with pytest.raises(AssertionError):
@@ -785,14 +826,16 @@ def test_hep1_20_unexpected_module_level_declaration_still_rejected():
 
 
 def test_hep1_21_unexpected_extra_python_module_still_rejected():
-    """HE-P3-A1 §4.6 + HE-P5 §7: ЛЮБОЙ лишний (пятый) python-модуль
-    production-пакета отвергается точной инвентаризацией
+    """HE-P3-A1 §4.6 + HE-P5 §7 + HE-P7 §7.5: ЛЮБОЙ лишний (шестой)
+    python-модуль production-пакета отвергается точной инвентаризацией
     _assert_package_inventory — как и удаление утверждённого файла;
     инвентаризация применяется и к фактическому листингу каталога
-    (через _package_sources)."""
+    (через _package_sources); пятый утверждённый файл volume_value.py
+    НЕ расширяет инвентаризацию до wildcard."""
     approved = {"__init__.py": "", "registration.py": "",
-                "bar_range.py": "", "candle_body.py": ""}
-    _assert_package_inventory(approved)  # ровно утверждённые четыре — ок
+                "bar_range.py": "", "candle_body.py": "",
+                "volume_value.py": ""}
+    _assert_package_inventory(approved)  # ровно утверждённые пять — ок
     with pytest.raises(AssertionError):
         _assert_package_inventory({**approved, "helper_utils.py": ""})
     with pytest.raises(AssertionError):
@@ -800,8 +843,19 @@ def test_hep1_21_unexpected_extra_python_module_still_rejected():
     with pytest.raises(AssertionError):
         _assert_package_inventory({**approved,
                                    "candle_body_helper.py": ""})
+    with pytest.raises(AssertionError):
+        _assert_package_inventory({**approved,
+                                   "volume_value_helper.py": ""})
+    with pytest.raises(AssertionError):
+        _assert_package_inventory({**approved,
+                                   "volume_value_v2.py": ""})
     # удаление утверждённого файла — тоже отказ:
     with pytest.raises(AssertionError):
         _assert_package_inventory({"__init__.py": "",
                                    "registration.py": "",
                                    "bar_range.py": ""})
+    with pytest.raises(AssertionError):
+        _assert_package_inventory({"__init__.py": "",
+                                   "registration.py": "",
+                                   "bar_range.py": "",
+                                   "candle_body.py": ""})
