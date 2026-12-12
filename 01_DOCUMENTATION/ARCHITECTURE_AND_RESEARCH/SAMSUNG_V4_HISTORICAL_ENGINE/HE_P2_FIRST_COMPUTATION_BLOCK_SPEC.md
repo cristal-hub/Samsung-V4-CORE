@@ -101,7 +101,7 @@ definition остаётся РЕКОМЕНДАЦИЕЙ, а не обязател
 | Параметры из профиля, `DefinitionProfileMismatch` | `instance.py:177-198, 271-278` | `param_names=()` → профиль не нужен |
 | `ExecutiveBlockRegistry.register(executor, *, specification_registry)` и fail-closed цепочка | `blocks.py:130-198` | условия регистрации (§7) |
 | Исполнимые статусы: `fixture=True` либо `IMPLEMENTED/TESTED/ENGINE_SUPPORTED` | `blocks.py:22-25, 158-169`; `block_registry/model.py:71-83` | путь статуса `IMPLEMENTED` |
-| Запись каталога: 16 обязательных полей, `implementation_ref` обязателен для `IMPLEMENTED` | `block_registry/model.py:73-78` (`_ENTRY_KEYS`), `:222-232` (статусные правила) | §5 |
+| Запись каталога: 16 ключей всего — 15 обязательных и 1 опциональный `implementation_ref`; для статуса `IMPLEMENTED` `implementation_ref` обязателен | `block_registry/model.py:73-78` (`_ENTRY_KEYS`), `:222-232` (статусные правила) | §5 |
 | Статусы каталога; ENGINE_SUPPORTED требует endorsement | `model.py:20-33, 222-245`; `registry.py:85-107` (promote монотонный, контракт побитово) | §5 |
 | Рабочий реестр: `BlockRegistry(allow_fixtures=False)` — дефолт | `block_registry/registry.py:39-55` | production-каталог без fixture |
 | `BlockInstance` = {instance_id, block_id, block_version, role}; `BlockRole` = 4 значения | `strategy_definitions/model.py:98, 145-156, 110-114` | декларация блока в definition |
