@@ -90,9 +90,9 @@ One implementation-grade specification for HE-P16: the Exit Family contract laye
 | 5 | Which protected files must remain unchanged? | The full manifest of §16 — all production packages, catalogs, schemas, and previous-stage tests; any exception requires a separate explicit owner act. |
 | 6 | What are the exact contracts and their responsibilities? | §6: TC-1 PositionContext (immutable self-verifying pinned N-1 position snapshot), TC-2 HistoricalContext (closed-bar window, no lookahead), TC-3 State Document (strict versioned identity-bound block state format), TC-4 ExitResult (structured evaluation result). |
 | 7 | What is the correct dependency graph? | §15.4 — `exit_contracts` → {H.2 validators, H.3 read-only types, VPM public read API}; glue → contracts; nothing imports contracts except new glue/executors/tests; graph proven acyclic. |
-| 8 | Which implementation stages can safely proceed? | Stage B (all four contracts + adapter scaffolding), Stage C (PositionContext provider), Stage D (HistoricalContext provider mechanics), Stage E (state infrastructure), D′ (trade results/metrics) — none requires an unresolved owner decision (§17, §20). |
+| 8 | Which implementation stages can safely proceed? | Stage B (four contracts + adapter scaffolding) is the first isolated implementation stage. Only after B is completed, reviewed, accepted, and committed may C (PositionContext provider), D (HistoricalContext provider), and E (state infrastructure) begin; C/D/E may then proceed in parallel where their file allowlists remain disjoint. D′ is an independent branch (§17, §20). |
 | 9 | Which owner decisions still block implementation? | Stage B–F: none. Stage G (`time_exit` executor): OD-3 (values + counting conventions) and the final OD-2 bool mapping. Price-based executors: additionally OD-1. atr/trailing: OD-4/OD-5. break_even: OD-6. partial_close: OD-7. Research fills: the research-fill decision (§13). Full register in §12. |
-| 10 | What is the smallest safe first implementation stage? | **Recommended first slice (§20): TC-1…TC-4 + adapter scaffolding (fail-closed, empty mapping table) + PositionContext provider + wiring glue — one task, new files only, zero protected-file changes, zero unresolved-decision dependencies.** |
+| 10 | What is the smallest safe first implementation stage? | **Recommended first slice (§20): Stage B only — TC-1…TC-4 + fail-closed adapter scaffolding with an empty mapping table, as new files only. Stage C is a dependent follow-up and cannot start until Stage B is accepted and committed.** |
 | 11 | What tests prove each contract? | §18 — per-contract unit matrices, provider matrices, adapter matrices, state matrices, integration matrix, all labeled (existing production / new unit / integration / contract simulation / future-required / non-trading fixture). |
 | 12 | How do we prove historical execution remains deterministic and isolated? | Invariants I-1…I-20 (§19), commit-bound regression (12 packages, 2,053+1 record; focused 41 executed by this task at `d511faa5`), byte-identical protected manifests, determinism/prefix-replay suites, execution-disabled triple proof (§18.7). |
 | 13 | How do we prevent lookahead, state leakage, incorrect exits, and unauthorized execution? | Structural: frozen N-1 anchoring + exact anchor equality; `sequence ≤ current` window; protocol dedup/epoch/transactions; BAR_CLOSED-only progression with the sequence-number ban; fail-closed adapter with empty pre-ratification mapping; three-layer execution disable (§19). |
@@ -1041,7 +1041,7 @@ The deep-research layout (top-level `exit_contracts/` package with `providers/` 
 
 | Module (exact path) | Responsibility | Public surface | Dependencies (allowed) | Forbidden dependencies | Errors | Tests | Stage |
 |---|---|---|---|---|---|---|---|
-| `exit_contracts/__init__.py` | public API only: the four envelope classes, factories, adapter, provider facades, error classes, version constants | re-exports only | own submodules | everything outside the package except stdlib | — | import-surface test | B |
+| `exit_contracts/__init__.py` | Stage B public API only: the four envelope classes, factories, adapter scaffolding, error classes, version constants. Provider facades are added only in their respective later provider stages. | re-exports only already-existing submodules | own submodules | everything outside the package except stdlib | — | import-surface test | B; provider exports C/D |
 | `exit_contracts/versioning.py` | supported-version gates (ATD-8) + version errors | `SupportedVersions`, `UnsupportedVersionError` | stdlib | all repo packages | `UnsupportedVersionError` | version-gate unit tests | B |
 | `exit_contracts/errors.py` | error taxonomy (§6.5) | `ExitContractError` + family | stdlib | all repo packages | — | error-pinning tests | B |
 | `exit_contracts/position_context.py` | TC-1 envelope (§6.1) | `PositionContext`, `PositionSection`, `PositionContextFactory`, errors | `errors.py`, `versioning.py`, H.2 `validators.canonical`, `validators.immutability` | `virtual_position`, decision/execution layers, broker/network/candidate | `PositionContextInvalidError`, `PositionContextStaleError` | C-1…C-10 (§18.2) | B |
@@ -1414,25 +1414,35 @@ The dedicated invariant register (task §18). For each: owner (responsible compo
 
 ### 20.2. Recommendation
 
-**Option B — one task: Stage B + Stage C combined.** Exact scope:
+**Option A — Stage B only: TC-1…TC-4 + adapter scaffolding.** This is the recommended first implementation task. It is the smallest coherent contract-layer delivery, has no dependency on a provider, requires no unresolved trading-semantic owner decision, and preserves the dependency graph in §17.1. Stage C is deliberately excluded.
 
-- **New files (allowlist):** `exit_contracts/{__init__.py, versioning.py, errors.py, position_context.py, historical_context.py, state_document.py, exit_result.py, exit_result_adapter.py, providers/__init__.py, providers/position_context_provider.py}` + package tests + `exit_glue/position_context_wiring.py` [PROPOSAL name] + glue tests. Nothing else.
-- **Exact APIs:** as §6.1.5/§6.2.3/§6.3.4/§6.4.5/§7.2/§8.3 (PROPOSAL signatures — the implementing agent may refine internals but not the public semantics).
-- **Exact tests:** §18.2 C-1…C-10, HC-1…HC-8, S-1…S-12, R-1…R-10, A-1…A-12, versioning/errors; §18.3 P-1…P-12, G-1…G-6; §18.5 adapter rows marked "yes".
-- **Exact forbidden paths:** every existing tracked file (§16.2 row B+C); specifically `decision_engine/*`, `strategy_runtime/*`, `virtual_position/*` (except read-only public-API import by the provider), catalog JSON, all tests of previous stages.
-- **Exact acceptance gates:** Gate 0 (baseline integrity) + Gate 1 (contract correctness) + Gate 2 (dependency correctness) + Gate 3 (context correctness) + Gate 5 (adapter correctness, empty-table form) + Gate 6 (safety) + Gate 7 (regression + byte-identical protected manifest) + Gate 8 (evidence) — §21.
-- **Rollback:** delete the new package and glue files (nothing references them [FACT — zero references today]).
-- **SHA protection:** SHA-256 manifest of all 1,020 tracked files before and after; only the allowlisted new files may appear.
-- **Evidence requirements:** exact commands + environment (Python 3.12.16 / pytest 9.0.2 / commit `d511faa5…` successor) + test output + updated spec↔code traceability rows (§22).
+- **New files (allowlist):** the eight Stage B core modules listed in §16.2 row B — exit_contracts/__init__.py, versioning.py, errors.py, position_context.py, historical_context.py, state_document.py, exit_result.py, exit_result_adapter.py — plus package-internal tests only. No providers/ package, provider facade, or exit_glue/ file is created in Stage B.
+- **Exact APIs:** TC-1…TC-4 and adapter scaffolding as §6.1.5/§6.2.3/§6.3.4/§6.4.5/§7.2. All proposed signatures remain PROPOSAL; implementation may refine internals but may not change public semantics or owner-ratified boundaries.
+- **Exact tests:** §18.2 C-1…C-10, HC-1…HC-8, S-1…S-12, R-1…R-10, A-1…A-12, versioning/error tests, JSON/canonical-hash/immutability tests, and a package-internal AST import-allowlist/acyclicity test. Provider tests P-1…P-12 and glue tests G-1…G-6 are explicitly deferred to Stage C.
+- **Exact forbidden paths:** every existing tracked file; all production packages; all previous-stage tests; providers/*; exit_glue/*; decision_engine/*; strategy_runtime/*; virtual_position/*; catalog JSON; configuration; all existing documentation. Stage B is new-files-only.
+- **Exact acceptance gates:** Gate 0 + Gate 1 + Gate 2 + Gate 4 (state-document contract correctness) + Gate 5 (empty-table adapter proof) + Gate 6 + Gate 7 + Gate 8. Gate 3 provider acceptance is deferred to C/D; Stage B must still prove that its envelopes reject invalid/stale data structurally, without claiming provider integration.
+- **Rollback:** delete only the Stage B allowlisted new files. No existing file is restored or rewritten because none may change.
+- **SHA protection:** generate a pre-stage SHA-256 manifest for all tracked files; post-stage every pre-existing tracked-file hash must match exactly. Only the exact Stage B additions may appear. Record the manifest and git status evidence.
+- **Evidence requirements:** exact commands, environment, commit-bound test output, pre/post manifests, import graph result, and updated specification-to-code traceability in the Stage B report.
 
-### 20.3. Unresolved items that do NOT block this slice (explicit)
+**Mandatory boundary:** Stage C MUST NOT begin in the same task, branch delivery, or parallel GLM assignment. Stage B must first be delivered, independently reviewed, accepted, and committed. Only then may Stage C be specified against the actual accepted Stage B APIs.
 
-Final OD-2 bool mapping (adapter ships empty-table fail-closed); OD-3 values/conventions; OD-1/OD-4/OD-5/OD-6/OD-7 (no executor is implemented in this slice); OD-8; research-fill decision (no fills anywhere); OD-L1/OD-H1/OD-T0. The slice is genuinely unblocked. [PROPOSAL verified against §12]
+### 20.3. Unresolved items that do NOT block Stage B
 
-### 20.4. If the owner prefers strict stage separation
+Final OD-2 bool mapping (adapter remains empty-table/fail-closed); OD-3 values and counting conventions; OD-1/OD-4/OD-5/OD-6/OD-7 (no Exit Block executor is implemented); OD-8; research-fill decision (no fills anywhere); OD-L1/OD-H1/OD-T0. These do not authorize any signal-producing mapping, executor, order, fill, or execution activation. [PROPOSAL verified against §12]
 
-Option A (contracts only) remains fully specified by §17.2 Stage B alone; nothing in this document forces the combination. The recommendation stands: B delivers proof, not just structure, with the same zero protected-file cost. [PROPOSAL]
+### 20.4. Stage C entry gate — explicit sequential dependency
 
+Stage C (PositionContext provider) may start only after all of the following are true:
+
+1. Stage B delivery exists on main and its exact commit SHA is recorded.
+2. Stage B has passed independent review against §6, §15, §16.2 row B, §18.2, and §21.
+3. All Stage B tests and the required protected regression are green, with commit-bound evidence.
+4. The pre/post SHA-256 manifests prove every pre-existing tracked file is byte-identical.
+5. The Stage B public API is inspected and frozen as the input contract for Stage C.
+6. The owner/assistant explicitly opens Stage C; no dependent work starts merely because Stage B ZIP was delivered.
+
+Only after this gate may Stage C create providers/position_context_provider.py, provider exports, exit_glue/position_context_wiring.py, and their tests under §16.2 row C. Stage C must use the actual accepted Stage B API, not an assumed or speculative interface.
 ---
 
 ## 21. Implementation quality gates
@@ -1582,4 +1592,4 @@ Method: HE-P15 §12 (SHA-256 manifest of all tracked files, before/after; `git s
 
 ### 25.7. Final expected result (task §25)
 
-**What exactly do we build next:** the first slice of §20 — `exit_contracts` (TC-1…TC-4 + versioning/errors + adapter scaffolding with the empty ratified-safe mapping table) plus the PositionContext provider and its wiring glue — as new files only, under the §16 allowlist and the §21 gates, with the §18 test matrices as acceptance evidence; followed by the §17 stage order (D/E parallel, F wiring, G `time_exit` after the owner ratifies the final OD-2 mapping and OD-3 values/conventions, H, D′/E′, J last). **In what order:** §17.1 acyclic graph. **Using which contracts and APIs:** §6-§9 (normative field sets; PROPOSAL signatures). **Under which protected boundaries:** §16 (byte-identical manifest; stop condition; per-stage allowlists). **How we prove correctness and safety:** §18 test architecture, §19 invariant register I-1…I-20, §21 gates 0-8, §22 traceability.
+**What exactly do we build next:** Stage B only — exit_contracts (TC-1…TC-4 + versioning/errors + fail-closed adapter scaffolding with an empty mapping table) and its package-internal tests, as new files only under §16.2 row B. After Stage B is delivered, independently reviewed, accepted, and committed, Stage C (PositionContext provider) may be specified and started against the actual Stage B API. There is no B+C combined task and no parallel start of C. The later order follows §17: C/D/E become eligible only after B is accepted; F follows its prerequisites; G time_exit remains blocked until final OD-2 mapping and OD-3 values/conventions are owner-ratified; H follows its per-block decisions; D′/E′ follow their own dependency; J remains last. **In what order:** §17.1 acyclic graph. **Using which contracts and APIs:** §6-§9 (normative field sets; PROPOSAL signatures). **Under which protected boundaries:** §16 (byte-identical manifest; stop condition; per-stage allowlists). **How we prove correctness and safety:** §18 test architecture, §19 invariant register I-1…I-20, §21 gates 0-8, §22 traceability.
