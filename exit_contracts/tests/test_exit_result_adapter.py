@@ -15,8 +15,15 @@
 # (AST-матрица в test_import_boundaries.py); отсутствие truthiness/
 # coercion/default mapping; отказ непустой таблицы при конструировании;
 # provenance-поля; PolicyBinding-инварианты.
+#
+# CORRECTION 01 (A): владение таблицей MappingRules — защитная копия +
+# неизменяемая оболочка; мутация исходного словаря после создания
+# правил/адаптера не меняет поведение (A1-A6, ТЗ коррекции §4.3).
 
 from __future__ import annotations
+
+import enum
+from dataclasses import FrozenInstanceError
 
 import pytest
 
@@ -447,3 +454,134 @@ def test_ad_no_forbidden_concepts_in_reasons():
 def test_ad_error_category():
     assert ExitResultAdapterError.CATEGORY is ErrorCategory.TECHNICAL
     assert issubclass(ExitResultAdapterError, ExitContractError)
+
+
+# ==========================================================================
+# CORRECTION 01 (A) — НЕИЗМЕНЯЕМЫЕ MAPPING RULES (ТЗ коррекции §4)
+# ==========================================================================
+
+class _ForeignVocabulary(enum.Enum):
+    """Ключ из ЧУЖОГО закрытого словаря (не TradingOutcome): для проверки
+    отказа на неизвестных ключах."""
+
+    NOT_A_TRADING_OUTCOME = "NOT_A_TRADING_OUTCOME"
+
+
+def _rules(source) -> MappingRules:
+    """MappingRules с единственной поддерживаемой (пустой) версией."""
+    return MappingRules(table_version=MAPPING_TABLE_VERSION_UNRATIFIED,
+                        outcome_to_bool=source)
+
+
+def test_ad_c01_a1_source_dict_mutation_does_not_affect_rules():
+    """A1: мутация исходного словаря после создания НЕ меняет
+    MappingRules (владеет собственным снимком)."""
+    source = {}
+    rules = _rules(source)
+    source[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    source[TradingOutcome.NO_EXIT] = False
+    assert len(rules.outcome_to_bool) == 0
+
+
+def test_ad_c01_a2_source_dict_mutation_does_not_affect_adapter():
+    """A2: мутация исходного словаря после создания адаптера НЕ даёт ему
+    новых правил: EXIT_CANDIDATE_FULL не превращается в bool (OD-2)."""
+    source = {}
+    rules = _rules(source)
+    adapter = ExitResultAdapter(rules)
+    source[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    decision = adapter.adapt(
+        fx.evaluated_result(TradingOutcome.EXIT_CANDIDATE_FULL))
+    assert decision.kind is AdaptedExitKind.NO_BOOL
+    assert decision.kind.value not in ("MAPPED_TRUE", "MAPPED_FALSE")
+    assert decision.reason == REASON_NO_BOOL_UNMAPPED
+    # Ключевой закрепляющий инвариант Stage B сохраняется после мутации:
+    for outcome in ALL_OUTCOMES:
+        decision = adapter.adapt(fx.evaluated_result(outcome))
+        assert decision.kind is AdaptedExitKind.NO_BOOL, outcome
+
+
+def test_ad_c01_a3_public_field_mutation_refused():
+    """A3: изменение mapping через публичное поле невозможно."""
+    rules = fx.empty_mapping_rules()
+    # (a) присваивание самого поля отклонено frozen dataclass'ом.
+    with pytest.raises(FrozenInstanceError):
+        rules.outcome_to_bool = {
+            TradingOutcome.EXIT_CANDIDATE_FULL: True}
+    # (b) присваивание элемента отклонено неизменяемой оболочкой.
+    with pytest.raises(TypeError):
+        rules.outcome_to_bool[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    # (c) методы мутации недоступны у неизменяемого представления.
+    mutations = (
+        lambda: rules.outcome_to_bool.update(
+            {TradingOutcome.NO_EXIT: False}),
+        lambda: rules.outcome_to_bool.clear(),
+        lambda: rules.outcome_to_bool.pop(TradingOutcome.NO_EXIT),
+        lambda: rules.outcome_to_bool.popitem(),
+        lambda: rules.outcome_to_bool.setdefault(
+            TradingOutcome.NO_EXIT, False),
+    )
+    for mutation in mutations:
+        with pytest.raises((TypeError, AttributeError)):
+            mutation()
+    # Ни одна попытка не изменила состояние.
+    assert len(rules.outcome_to_bool) == 0
+
+
+def test_ad_c01_a4_no_mutable_internal_reference_leaks():
+    """A4: публичное чтение не выдаёт изменяемую внутреннюю ссылку
+    (обход защиты через повторное получение ссылки невозможен)."""
+    source = {}
+    rules = _rules(source)
+    view = rules.outcome_to_bool
+    # Возвращённый объект — НЕ исходный словарь вызывающей стороны.
+    assert view is not source
+    # Повторное чтение даёт тот же неизменяемый снимок.
+    assert rules.outcome_to_bool is view
+    # Мутация полученной ссылки отклоняется.
+    with pytest.raises(TypeError):
+        view[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    # Даже мутация исходного словаря после чтения не влияет на снимок.
+    source[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    assert len(view) == 0
+    assert len(rules.outcome_to_bool) == 0
+
+
+def test_ad_c01_a5_fail_closed_behavior_preserved():
+    """A5: пустая таблица по-прежнему не преобразует ни один
+    TradingOutcome ни в True, ни в False — в том числе после попытки
+    внешней мутации исходного словаря."""
+    source = {}
+    rules = _rules(source)
+    adapter = ExitResultAdapter(rules)
+    source[TradingOutcome.EXIT_CANDIDATE_FULL] = True
+    source[TradingOutcome.NO_EXIT] = False
+    for outcome in ALL_OUTCOMES:
+        decision = adapter.adapt(fx.evaluated_result(outcome))
+        assert decision.kind is AdaptedExitKind.NO_BOOL, outcome
+        assert decision.kind.value not in ("MAPPED_TRUE", "MAPPED_FALSE")
+    for status in NON_EVALUATED:
+        decision = adapter.adapt(fx.not_evaluated_result(status))
+        assert decision.kind is AdaptedExitKind.NO_BOOL, status
+
+
+def test_ad_c01_a6_strict_validation_preserved():
+    """A6: строгая валидация ключей/значений сохранена при владении
+    защитной копией; пустая таблица остаётся допустимой."""
+    # строковые ключи запрещены (никаких wildcard'ов)
+    with pytest.raises(ExitResultAdapterError):
+        _rules({"NO_EXIT": True})
+    # неизвестные ключи: чужой enum, произвольный объект, None, int
+    for foreign_key in (_ForeignVocabulary.NOT_A_TRADING_OUTCOME,
+                        object(), None, 42):
+        with pytest.raises(ExitResultAdapterError):
+            _rules({foreign_key: True})
+    # недопустимые значения: только буквальные True/False, без коэрции
+    for bad_value in (1, 0, "True", None, [], 2.0, {}, object()):
+        with pytest.raises(ExitResultAdapterError):
+            _rules({TradingOutcome.NO_EXIT: bad_value})
+    # не-Mapping вход отклоняется
+    with pytest.raises(ExitResultAdapterError):
+        _rules([("NO_EXIT", True)])
+    # пустая таблица остаётся допустимой
+    assert len(_rules({}).outcome_to_bool) == 0

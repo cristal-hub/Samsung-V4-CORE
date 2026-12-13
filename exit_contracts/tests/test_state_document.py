@@ -341,3 +341,118 @@ def test_sd_no_internal_hash_mechanism():
     document, _ = _encoded()
     assert not hasattr(document, "document_sha256")
     assert not hasattr(document, "payload_sha256")
+
+
+# ==========================================================================
+# CORRECTION 01 (B) — ПОРЯДОК VERSION -> IDENTITY -> SCHEMA (§6.3.4)
+# ==========================================================================
+
+def _c01_decode(raw, *, expected_block_instance_id=None):
+    return StateDocumentCodec.decode(
+        raw, expected_schema_version=SCHEMA_V1,
+        expected_block_instance_id=expected_block_instance_id
+        or fx.FIXTURE_IDS["block_instance_id"])
+
+
+def test_sd_c01_b1_version_gate_precedes_schema():
+    """B1: неизвестная версия имеет приоритет над дефектами схемы."""
+    _, encoded = _encoded()
+    # (a) неизвестная версия + неизвестное поле (schema defect)
+    raw = dict(encoded)
+    raw["state_schema_version"] = "unknown_state_v9"
+    raw["unexpected_extra"] = 1
+    with pytest.raises(StateDocumentVersionError):
+        _c01_decode(raw)
+    # (b) неизвестная версия + отсутствующее обязательное поле
+    raw = {k: v for k, v in encoded.items() if k != "scope"}
+    raw["state_schema_version"] = "fixture_state_v0"  # «старая»
+    with pytest.raises(StateDocumentVersionError):
+        _c01_decode(raw)
+
+
+def test_sd_c01_b2_identity_precedes_schema():
+    """B2: несовпадение identity обнаруживается раньше дефектов схемы."""
+    _, encoded = _encoded()
+    # (a) чужой block_instance_id + неизвестное поле (версия корректна)
+    raw = dict(encoded)
+    raw["block_instance_id"] = "foreign-block-instance"
+    raw["unexpected_extra"] = 1
+    with pytest.raises(StateDocumentIdentityError):
+        _c01_decode(raw)
+    # (b) чужой block_instance_id + отсутствующее обязательное поле
+    raw = {k: v for k, v in encoded.items() if k != "payload"}
+    raw["block_instance_id"] = "foreign-block-instance"
+    with pytest.raises(StateDocumentIdentityError):
+        _c01_decode(raw)
+
+
+def test_sd_c01_b3_schema_checked_after_version_and_identity():
+    """B3: при корректных version и identity дефект схемы даёт
+    StateDocumentInvalidError."""
+    _, encoded = _encoded()
+    raw = {k: v for k, v in encoded.items() if k != "scope"}
+    with pytest.raises(StateDocumentInvalidError):
+        _c01_decode(raw)
+
+
+def test_sd_c01_b4_unknown_version_wins_with_correct_identity():
+    """B4: при корректной identity и некорректной схеме неизвестная
+    версия всё равно даёт StateDocumentVersionError."""
+    _, encoded = _encoded()
+    raw = dict(encoded)
+    raw["state_schema_version"] = "fixture_state_v2"  # «новая» неизвестная
+    raw["scope"] = "global"                           # дефект схемы
+    raw["unexpected_extra"] = 1                       # дефект схемы
+    with pytest.raises(StateDocumentVersionError):
+        _c01_decode(raw)
+
+
+def test_sd_c01_b5_identity_mismatch_wins_with_schema_defect():
+    """B5: при корректной версии и дополнительном дефекте схемы
+    mismatch identity даёт StateDocumentIdentityError."""
+    _, encoded = _encoded()
+    raw = dict(encoded)
+    raw["block_instance_id"] = "another-block"
+    raw["payload"] = "corrupted"  # дефект схемы
+    raw["scope"] = 123            # дефект схемы
+    with pytest.raises(StateDocumentIdentityError):
+        _c01_decode(raw)
+
+
+def test_sd_c01_b6_strict_restore_single_defect_types_unchanged():
+    """B6: строгий restore сохранён — каждый одиночный дефект по-прежнему
+    даёт свой типизированный класс (никакой миграции/repair/reset); тип
+    ошибки не подменялся ради порядка проверок."""
+    _, encoded = _encoded()
+    # неизвестное поле
+    raw = dict(encoded)
+    raw["future_field"] = "x"
+    with pytest.raises(StateDocumentInvalidError):
+        _c01_decode(raw)
+    # отсутствующее обязательное поле
+    raw = {k: v for k, v in encoded.items() if k != "block_instance_id"}
+    with pytest.raises(StateDocumentInvalidError):
+        _c01_decode(raw)
+    # отсутствующая версия — типизированный отказ на version gate
+    raw = {k: v for k, v in encoded.items() if k != "state_schema_version"}
+    with pytest.raises(StateDocumentInvalidError):
+        _c01_decode(raw)
+    # некорректный тип version (не строка)
+    raw = dict(encoded)
+    raw["state_schema_version"] = 1
+    with pytest.raises(StateDocumentVersionError):
+        _c01_decode(raw)
+    # unsupported «старая» версия — никакой миграции
+    raw = dict(encoded)
+    raw["state_schema_version"] = "fixture_state_v0"
+    with pytest.raises(StateDocumentVersionError):
+        _c01_decode(raw)
+    # identity mismatch (при корректной версии и корректной схеме)
+    with pytest.raises(StateDocumentIdentityError):
+        _c01_decode(dict(encoded),
+                    expected_block_instance_id="foreign-block-instance")
+    # повреждённый payload (после успешных version+identity)
+    raw = dict(encoded)
+    raw["payload"] = "corrupted"
+    with pytest.raises(StateDocumentInvalidError):
+        _c01_decode(raw)

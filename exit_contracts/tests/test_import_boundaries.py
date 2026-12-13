@@ -47,9 +47,13 @@ PRODUCTION_MODULES = [
 ]
 
 # Разрешённые stdlib-модули (фактический allowlist производственных
-# импортов Stage B).
+# импортов Stage B). CORRECTION 01 (A): добавлен "types" —
+# MappingProxyType (неизменяемая оболочка защитной копии таблицы
+# MappingRules; fail-closed OD-2). Спецификация §16.2 (row B) разрешает
+# адаптеру stdlib; запрещённые корни/подстроки ниже НЕ изменены.
 ALLOWED_STDLIB = {
     "__future__", "enum", "math", "dataclasses", "typing", "datetime",
+    "types",
 }
 
 # Разрешённые H.2-примитивы (только canonical/immutability; §6.1.5).

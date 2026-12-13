@@ -47,6 +47,14 @@
 #   strategy_runtime НЕ ИМПОРТИРУЕТСЯ — формат — чистая библиотека,
 #   потребляемая блоками и (позже) wiring glue; restore идёт через
 #   существующий snapshot/restore H.3 без изменений.
+#
+# CORRECTION 01 (B): порядок проверок decode() приведён к нормативному
+#   §6.3.4: (1) version gate -> (2) identity check -> (3) schema
+#   validation. Ошибки версии и identity имеют приоритет над ошибками
+#   схемы: неизвестная версия + дефект схемы -> StateDocumentVersionError;
+#   несовпадение identity + дефект схемы -> StateDocumentIdentityError.
+#   Формат документа, strict restore, запрет миграций/repair/reset и
+#   типы ошибок для отдельных дефектов НЕ изменились.
 
 from __future__ import annotations
 
@@ -177,11 +185,28 @@ class StateDocumentCodec:
     @staticmethod
     def decode(raw: Mapping[str, Any], *, expected_schema_version: str,
                expected_block_instance_id: str) -> StateDocument:
-        """Строгий decode: version gate -> identity check -> schema
-        валидация. Любое отклонение — типизированный отказ. Никогда не
-        ремонтирует, не мигрирует, не отбрасывает поля, не подставляет
-        значения по умолчанию (§6.3.3; ратифицированный OD-10).
+        """Строгий decode в НОРМАТИВНОМ ПОРЯДКЕ §6.3.4 (CORRECTION 01 B):
+
+          ШАГ 1 — version gate: наличие и допустимость
+            state_schema_version. Отсутствующая версия — типизированный
+            отказ; неизвестная/чужая версия — StateDocumentVersionError.
+            Никакой миграции, никакого fallback, никакого
+            автоматического исправления.
+          ШАГ 2 — identity check: block_instance_id против
+            expected_block_instance_id. Несовпадение —
+            StateDocumentIdentityError; обнаруживается РАНЬШЕ ошибок
+            schema-валидации.
+          ШАГ 3 — schema validation: ТОЛЬКО после успешных шагов 1-2 —
+            обязательные поля, неизвестные поля, типы, scope, payload,
+            вложенная структура, JSON-safety. Нарушение схемы —
+            StateDocumentInvalidError.
+
+        Любое отклонение — типизированный отказ. Никогда не ремонтирует,
+        не мигрирует, не отбрасывает поля, не подставляет значения по
+        умолчанию (§6.3.3; ратифицированный OD-10).
         """
+        # Валидация АРГУМЕНТОВ вызова (не схемы документа): имена
+        # expected_* обязаны быть корректными идентификаторами.
         expected_schema_version = _require_identifier(
             expected_schema_version, "expected_schema_version")
         expected_block_instance_id = _require_identifier(
@@ -193,18 +218,15 @@ class StateDocumentCodec:
                 f"{type(raw).__name__}")
 
         keys = set(raw.keys())
-        unknown = sorted(keys - _STATE_DOCUMENT_KEYS)
-        if unknown:
-            # Никакой толерантности и discard-and-continue (§6.3.3).
-            raise _fail_invalid(
-                f"неизвестные поля документа (fail-closed, никакого "
-                f"discard-and-continue): {unknown}")
-        missing = sorted(_STATE_DOCUMENT_KEYS - keys)
-        if missing:
-            raise _fail_invalid(
-                f"отсутствуют обязательные поля документа: {missing} "
-                f"(частичное восстановление запрещено)")
 
+        # --- ШАГ 1: VERSION GATE (§6.3.4; ратифицированный OD-10) -------
+        if "state_schema_version" not in keys:
+            # Отсутствующая версия — типизированный отказ на гейте (до
+            # identity и схемы); частичное восстановление запрещено.
+            raise _fail_invalid(
+                "отсутствует обязательное поле 'state_schema_version' "
+                "(version gate §6.3.4; частичное восстановление "
+                "запрещено)")
         raw_version = raw["state_schema_version"]
         if isinstance(raw_version, bool) or not isinstance(raw_version, str):
             raise StateDocumentVersionError(
@@ -221,6 +243,14 @@ class StateDocumentCodec:
                 f"никаких автоматических миграций, отказ fail-closed "
                 f"(OD-10 strict)")
 
+        # --- ШАГ 2: IDENTITY CHECK (ATD-5; E-15; OD-10 §4.1(3)) ----------
+        if "block_instance_id" not in keys:
+            # Отсутствующее обязательное identity-поле — типизированный
+            # отказ на identity-шаге (до схемы).
+            raise _fail_invalid(
+                "отсутствует обязательное поле 'block_instance_id' "
+                "(identity check §6.3.4; частичное восстановление "
+                "запрещено)")
         raw_block_instance_id = raw["block_instance_id"]
         if isinstance(raw_block_instance_id, bool) or \
                 not isinstance(raw_block_instance_id, str):
@@ -230,12 +260,25 @@ class StateDocumentCodec:
                 f"{type(raw_block_instance_id).__name__})")
         if raw_block_instance_id != expected_block_instance_id:
             # Восстановление чужого состояния запрещено (ATD-5; E-15
-            # линия identity-проверки).
+            # линия identity-проверки). Выявляется РАНЬШЕ schema-ошибок.
             raise StateDocumentIdentityError(
                 f"StateDocument: несовпадение identity: документ "
                 f"принадлежит block_instance_id="
                 f"{raw_block_instance_id!r}, восстановление требует "
                 f"{expected_block_instance_id!r} — отказ fail-closed")
+
+        # --- ШАГ 3: SCHEMA VALIDATION (после успешных шагов 1-2) ---------
+        unknown = sorted(keys - _STATE_DOCUMENT_KEYS)
+        if unknown:
+            # Никакой толерантности и discard-and-continue (§6.3.3).
+            raise _fail_invalid(
+                f"неизвестные поля документа (fail-closed, никакого "
+                f"discard-and-continue): {unknown}")
+        missing = sorted(_STATE_DOCUMENT_KEYS - keys)
+        if missing:
+            raise _fail_invalid(
+                f"отсутствуют обязательные поля документа: {missing} "
+                f"(частичное восстановление запрещено)")
 
         raw_scope = raw["scope"]
         if raw_scope != STATE_DOCUMENT_SCOPE_RUNTIME_INSTANCE:

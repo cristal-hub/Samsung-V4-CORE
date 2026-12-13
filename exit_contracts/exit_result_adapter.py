@@ -60,11 +60,19 @@
 # ГРАНИЦЫ ИМПОРТА: stdlib, exit_result.py, errors.py, versioning.py.
 #   ЗАПРЕЩЕНО: virtual_position, decision_engine, execution-слои,
 #   broker/network/candidate (§15.2; AST-тест закрепляет).
+#
+# CORRECTION 01 (A): MappingRules владеет СОБСТВЕННОЙ защитной копией
+#   таблицы, обёрнутой в неизменяемое представление (MappingProxyType).
+#   Мутация исходного словаря вызывающей стороны после создания правил
+#   и/или адаптера больше НЕ может изменить поведение адаптера — обход
+#   fail-closed политики OD-2 через внешнюю ссылку невозможен.
+#   Строгая валидация ключей/значений сохранена без изменений.
 
 from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Mapping, Optional
 
 from .errors import ExitResultAdapterError
@@ -182,6 +190,21 @@ class MappingRules:
     decision; внедрить нератифицированный маппинг через конструктор
     НЕВОЗМОЖНО — конструктор отклоняет непустую таблицу, см.
     ExitResultAdapter.__init__).
+
+    CORRECTION 01 (A) — владение таблицей:
+      MappingRules хранит СОБСТВЕННУЮ защитную копию переданного
+      отображения (снимок на момент создания), обёрнутую в неизменяемое
+      представление MappingProxyType. Гарантии после успешного создания:
+        * мутация исходного словаря вызывающей стороны НЕ меняет
+          MappingRules и НЕ меняет уже созданный ExitResultAdapter;
+        * присваивание/удаление элементов публичного поля отклоняется
+          (TypeError/AttributeError); присваивание самого поля отклонено
+          frozen-датаclass'ом;
+        * публичное чтение не выдаёт изменяемую внутреннюю ссылку.
+      Только буквальные True/False, только точные ключи TradingOutcome,
+      неизвестные ключи/wildcard'ы/строки запрещены; пустая таблица
+      допустима. Frozen dataclass сам по себе не защищает вложенный
+      mapping — потому защитная копия + неизменяемая оболочка.
     """
 
     table_version: str
@@ -194,7 +217,13 @@ class MappingRules:
                 f"MappingRules: поле 'outcome_to_bool': ожидается "
                 f"отображение TradingOutcome -> bool; получено "
                 f"{type(self.outcome_to_bool).__name__}")
-        for key, value in self.outcome_to_bool.items():
+        # CORRECTION 01 (A): снимок-владение. Валидация выполняется на
+        # собственной копии (не на ссылке вызывающей стороны): объект
+        # либо создаётся с неизменяемым снимком, либо не создаётся вовсе.
+        # dict(...) — неглубокая копия достаточна: ключи — члены закрытого
+        # enum, значения — буквальные bool (проверяется ниже).
+        owned = MappingProxyType(dict(self.outcome_to_bool))
+        for key, value in owned.items():
             if not isinstance(key, TradingOutcome):
                 raise ExitResultAdapterError(
                     f"MappingRules: ключ {key!r} вне закрытого словаря "
@@ -205,6 +234,7 @@ class MappingRules:
                     f"MappingRules: значение для {key.value} должно быть "
                     f"буквально True/False (никакой truthiness-коэрции); "
                     f"получено {value!r} (тип {type(value).__name__})")
+        object.__setattr__(self, "outcome_to_bool", owned)
 
 
 @dataclass(frozen=True)
