@@ -55,6 +55,19 @@
 #   несовпадение identity + дефект схемы -> StateDocumentIdentityError.
 #   Формат документа, strict restore, запрет миграций/repair/reset и
 #   типы ошибок для отдельных дефектов НЕ изменились.
+#
+# STAGE E (lifecycle, ТЗ Stage E; спецификация §6.3.1 слой 3 «Stage B
+#   (формат) / E (lifecycle)», §16.2 row E): добавлены РОВНО две
+#   lifecycle-операции codec — persist() (строгая персистенция: каноническая
+#   deep-frozen JSON-safe форма для storage-слоя H.3 RuntimeState.blocks) и
+#   load() (строгая загрузка из storage: делегирование decode() с той же
+#   политикой OD-10). Это ЕДИНСТВЕННЫЙ lifecycle-путь формата:
+#   build -> persist -> [H.3 snapshot/restore без изменений] -> load ->
+#   (обновление payload — ТОЛЬКО слой 2, блок-владелец) -> persist -> ...
+#   Никакой новой семантики, миграций, repair, reset-fallback, значений по
+#   умолчанию; поведение существующих build/encode/decode/StateDocument НЕ
+#   изменено. Reset — отдельный явный protocol-акт H.3 (with_reset,
+#   epoch+1), НИКОГДА не вызывается как fallback загрузки.
 
 from __future__ import annotations
 
@@ -322,6 +335,44 @@ class StateDocumentCodec:
             scope=STATE_DOCUMENT_SCOPE_RUNTIME_INSTANCE,
             payload=jsonable_copy(dict(payload)),
         )
+
+    # --- Stage E: lifecycle (TC-3 strict persistence) ------------------------
+
+    @staticmethod
+    def persist(document: StateDocument) -> Mapping[str, Any]:
+        """Строгая персистенция (Stage E lifecycle): каноническая форма
+        документа для storage-слоя H.3 (RuntimeState.blocks[block_instance_id]
+        и snapshot state.blocks).
+
+        Гарантии: ровно schema-поля документа; JSON-safe (валидация уже
+        выполнена конструктором); deep-frozen (изменение сохранённой
+        формы невозможно — TypeError на любой попытке записи); никаких
+        преобразований, значений по умолчанию и «улучшений» (OD-10).
+        Обратная операция — load() (тот же документ бит-в-бит по
+        canonical-сравнению).
+        """
+        if not isinstance(document, StateDocument):
+            raise _fail_invalid(
+                f"persist: ожидается StateDocument; получено "
+                f"{type(document).__name__}")
+        return deep_freeze(document.as_jsonable())
+
+    @staticmethod
+    def load(stored: Mapping[str, Any], *, expected_schema_version: str,
+             expected_block_instance_id: str) -> StateDocument:
+        """Строгая загрузка из storage (Stage E lifecycle): делегирование
+        decode() с нормативным порядком §6.3.4 (version gate -> identity ->
+        schema) и той же политикой OD-10 (никаких миграций, repair,
+        discard-and-continue, значений по умолчанию, reset-fallback).
+
+        Отказ — типизированный (StateDocumentVersionError /
+        StateDocumentIdentityError / StateDocumentInvalidError);
+        частичное восстановление запрещено.
+        """
+        return StateDocumentCodec.decode(
+            stored,
+            expected_schema_version=expected_schema_version,
+            expected_block_instance_id=expected_block_instance_id)
 
     @staticmethod
     def _build(*, state_schema_version: str, block_instance_id: str,

@@ -456,3 +456,255 @@ def test_sd_c01_b6_strict_restore_single_defect_types_unchanged():
     raw["payload"] = "corrupted"
     with pytest.raises(StateDocumentInvalidError):
         _c01_decode(raw)
+
+
+# =============================================================================
+# STAGE E: матрица S-13...S-16 — StateDocument LIFECYCLE (ТЗ Stage E;
+# спецификация §6.3.1 слой 3 «Stage B (формат) / E (lifecycle)», §16.2
+# row E). [NEW-UNIT]
+#
+# Покрывают: строгую персистенцию persist/load (TC-3 strict persistence);
+# реальный round-trip через ПУБЛИЧНЫЕ snapshot/restore API H.3
+# (RuntimeState -> build_snapshot_envelope -> validate_snapshot_envelope ->
+# rebuild_state_from_payload -> load; механика RuntimeInstance.snapshot()/
+# restore_snapshot() — instance.py:674/688 делегирует ровно в эти функции);
+# explicit-RESET семантику (epoch+1, состояние обнуляется; reset НИКОГДА
+# не вызывается как fallback строгой загрузки — OD-10).
+#
+# Импорт strategy_runtime ДОПУСТИМ ТОЛЬКО в тестах (границы §15.2/§11 —
+# производственные модули exit_contracts; AST-аудит производственных
+# модулей остаётся зелёным и дополняется в test_bar_progression.py).
+# =============================================================================
+
+import os  # noqa: E402  (stage E test bootstrap; production не импортирует)
+import sys  # noqa: E402
+
+from validators.immutability import jsonable_copy  # noqa: E402  (H.2 примитив, как в production)
+
+_REPO_ROOT_E = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+_H3_RUNTIME_ROOT_E = os.path.join(
+    _REPO_ROOT_E, "Samsung_V4_STAGE_H3", "SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME")
+if os.path.isdir(_H3_RUNTIME_ROOT_E):
+    if _H3_RUNTIME_ROOT_E not in sys.path:
+        sys.path.insert(0, _H3_RUNTIME_ROOT_E)
+    from strategy_runtime.errors import StateIntegrityError  # noqa: E402
+    from strategy_runtime.events import RuntimeEventType, make_event  # noqa: E402
+    from strategy_runtime.state import (  # noqa: E402
+        RuntimeState,
+        build_snapshot_envelope,
+        rebuild_state_from_payload,
+        validate_snapshot_envelope,
+    )
+else:  # pragma: no cover — среда без принятой базы H.3: fail-closed
+    raise RuntimeError("принятая база H.3 не найдена (fail-closed)")
+
+BLOCK_ID_E = fx.FIXTURE_IDS["block_instance_id"]
+# instrument_id для make_event (H.3 контракт: snake_case ^[a-z][a-z0-9_]{2,63}$)
+INSTRUMENT_E = "fixture_instrument_1"
+RUN_E = "execution_run_fixture_1"  # snake_case (контракт события H.3)
+
+
+def _h3_event(sequence_number, event_type, payload):
+    return make_event(
+        event_id=f"evt-{sequence_number:06d}",
+        event_type=event_type,
+        instrument_id=INSTRUMENT_E,
+        event_time="2026-01-02T10:00:00Z",
+        sequence_number=sequence_number,
+        payload=payload,
+        source="stage-e-fixture",
+        execution_run_id=RUN_E,
+        stream_epoch=1,
+    )
+
+
+# --- S-13: строгая персистенция persist/load -----------------------------------
+
+def test_s13_persist_load_roundtrip_identity_and_freeze():
+    document = fx.build_state_document({"counter": 3, "level": 100.5})
+    stored = StateDocumentCodec.persist(document)
+    # ровно schema-поля, deep-frozen (JSON-safety payload уже гарантирована
+    # конструктором документа; форма хранения — frozen mapping, как и
+    # ожидает storage-слой H.3: RuntimeState.payload() сериализует блоки
+    # через jsonable_copy)
+    assert set(stored.keys()) == {
+        "state_schema_version", "block_instance_id", "scope", "payload"}
+    json.dumps(jsonable_copy(stored))  # JSON-safe без преобразований
+    with pytest.raises(TypeError):
+        stored["payload"] = {}
+    with pytest.raises(TypeError):
+        stored["payload"]["counter"] = 9
+    # обратная операция: тот же документ (identity + payload)
+    loaded = StateDocumentCodec.load(
+        stored, expected_schema_version=fx and SCHEMA_V1,
+        expected_block_instance_id=BLOCK_ID_E)
+    assert loaded == document
+    assert loaded.as_jsonable() == document.as_jsonable()
+    # persist идемпотентен: форма хранения канонична
+    assert StateDocumentCodec.persist(loaded) == stored
+
+
+def test_s13_persist_refuses_non_document():
+    with pytest.raises(StateDocumentInvalidError):
+        StateDocumentCodec.persist({"state_schema_version": SCHEMA_V1})
+
+
+# --- S-14: strict persistence end-to-end (load = decode, OD-10) ----------------
+
+def test_s14_load_strict_refusals_typed():
+    document = fx.build_state_document({"counter": 1})
+    stored = StateDocumentCodec.persist(document)
+    # чужая версия (старая И новая) -> VersionError
+    corrupted = dict(stored)
+    corrupted["state_schema_version"] = "fixture_state_v0"
+    with pytest.raises(StateDocumentVersionError):
+        StateDocumentCodec.load(corrupted, expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id=BLOCK_ID_E)
+    corrupted["state_schema_version"] = "fixture_state_v2_newer"
+    with pytest.raises(StateDocumentVersionError):
+        StateDocumentCodec.load(corrupted, expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id=BLOCK_ID_E)
+    # чужой block instance -> IdentityError
+    with pytest.raises(StateDocumentIdentityError):
+        StateDocumentCodec.load(stored, expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id="foreign-block")
+    # неизвестное поле -> InvalidError (никакой discard-and-continue)
+    extended = dict(stored)
+    extended["extra_field"] = 1
+    with pytest.raises(StateDocumentInvalidError):
+        StateDocumentCodec.load(extended, expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id=BLOCK_ID_E)
+    # отсутствующее поле -> InvalidError (частичное восстановление запрещено)
+    partial = {k: v for k, v in stored.items() if k != "payload"}
+    with pytest.raises(StateDocumentInvalidError):
+        StateDocumentCodec.load(partial, expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id=BLOCK_ID_E)
+
+
+# --- S-15: реальный H.3 round-trip через публичные snapshot/restore API -------
+
+def test_s15_real_h3_snapshot_restore_roundtrip():
+    document = fx.build_state_document({"counter": 2, "level": 101.5})
+    stored = StateDocumentCodec.persist(document)
+    state = RuntimeState(state_version=1)
+    state = state.with_committed_event(
+        _h3_event(1, RuntimeEventType.MARKET_DATA_UPDATE, {"price": 10.0}),
+        block_updates={BLOCK_ID_E: stored},
+        new_state_version=2, session_open=True, last_price=10.0,
+        last_bar=None)
+    state = state.with_committed_event(
+        _h3_event(2, RuntimeEventType.BAR_CLOSED,
+                  {"bar": {"open": 10.0, "high": 10.5, "low": 9.5,
+                           "close": 10.2, "volume": 3}}),
+        block_updates={BLOCK_ID_E: stored},
+        new_state_version=3, session_open=True, last_price=10.2,
+        last_bar={"open": 10.0, "high": 10.5, "low": 9.5, "close": 10.2,
+                  "volume": 3})
+    state.integrity_check((BLOCK_ID_E,), (BLOCK_ID_E,))
+    identity_payload = {
+        "runtime_instance_id": "runtime-instance-stage-e-1",
+        "execution_run_id": RUN_E,
+        "instrument_id": INSTRUMENT_E,
+        "strategy_id": "stage-e-fixture-strategy",
+        "definition_hash": "de" * 32,
+        "profile_hash": "pr" * 32,
+        "config_hash": "cf" * 32,
+    }
+    envelope = build_snapshot_envelope(identity_payload, "ACTIVE", state)
+    identity_back, status_back, state_payload = \
+        validate_snapshot_envelope(envelope)
+    assert identity_back["runtime_instance_id"] == \
+        identity_payload["runtime_instance_id"]
+    assert status_back == "ACTIVE"
+    restored_state = rebuild_state_from_payload(
+        state_payload, (BLOCK_ID_E,), (BLOCK_ID_E,))
+    # state-identity: побитово одинаковый payload и отпечаток
+    assert restored_state.payload() == state.payload()
+    assert restored_state.state_sha256() == state.state_sha256()
+    # строгая загрузка документа из восстановленного storage
+    loaded = StateDocumentCodec.load(
+        restored_state.block_states[BLOCK_ID_E],
+        expected_schema_version=SCHEMA_V1,
+        expected_block_instance_id=BLOCK_ID_E)
+    assert loaded == document
+
+
+def test_s15_tampered_envelope_refused_by_h3_integrity():
+    document = fx.build_state_document({"counter": 2})
+    stored = StateDocumentCodec.persist(document)
+    state = RuntimeState(state_version=1)
+    state = state.with_committed_event(
+        _h3_event(1, RuntimeEventType.MARKET_DATA_UPDATE, {"price": 10.0}),
+        block_updates={BLOCK_ID_E: stored},
+        new_state_version=2, session_open=True, last_price=10.0,
+        last_bar=None)
+    envelope = build_snapshot_envelope({
+        "runtime_instance_id": "runtime-instance-stage-e-1",
+        "execution_run_id": RUN_E,
+        "instrument_id": INSTRUMENT_E,
+        "strategy_id": "stage-e-fixture-strategy",
+        "definition_hash": "de" * 32,
+        "profile_hash": "pr" * 32,
+        "config_hash": "cf" * 32,
+    }, "ACTIVE", state)
+    tampered = json.loads(json.dumps(jsonable_copy(envelope)))
+    # подмена block-состояния внутри конверта (если бы формат доверял
+    # payload без envelope-механики — это осталось бы незамеченным)
+    tampered["state"]["blocks"][BLOCK_ID_E]["payload"]["counter"] = 99
+    with pytest.raises(StateIntegrityError):
+        validate_snapshot_envelope(tampered)
+
+
+# --- S-16: explicit RESET; reset НИКОГДА не fallback загрузки (OD-10) ----------
+
+def test_s16_explicit_reset_zeroes_state_new_epoch():
+    document = fx.build_state_document({"counter": 7})
+    stored = StateDocumentCodec.persist(document)
+    state = RuntimeState(state_version=3)
+    state = state.with_committed_event(
+        _h3_event(1, RuntimeEventType.MARKET_DATA_UPDATE, {"price": 10.0}),
+        block_updates={BLOCK_ID_E: stored},
+        new_state_version=4, session_open=True, last_price=10.0,
+        last_bar=None)
+    # RESET — ОТДЕЛЬНЫЙ явный protocol-акт (H.3 with_reset; epoch+1):
+    # состояние блока = подготовленный НАЧАЛЬНЫЙ документ, journal
+    # (processed_event_ids/last_event) обнуляется, поток +1
+    initial = fx.build_state_document({"counter": 0})
+    reset_state = state.with_reset(
+        new_state_version=5, new_stream_epoch=2,
+        block_initial_states={BLOCK_ID_E:
+                              StateDocumentCodec.persist(initial)})
+    reset_state.integrity_check((BLOCK_ID_E,), (BLOCK_ID_E,))
+    assert reset_state.event_stream_epoch == 2
+    assert reset_state.events_processed == 0
+    assert reset_state.last_event is None
+    loaded = StateDocumentCodec.load(
+        reset_state.block_states[BLOCK_ID_E],
+        expected_schema_version=SCHEMA_V1,
+        expected_block_instance_id=BLOCK_ID_E)
+    assert loaded.payload["counter"] == 0
+
+
+def test_s16_load_failure_never_invokes_reset_fallback():
+    document = fx.build_state_document({"counter": 7})
+    stored = StateDocumentCodec.persist(document)
+    state = RuntimeState(state_version=3)
+    state = state.with_committed_event(
+        _h3_event(1, RuntimeEventType.MARKET_DATA_UPDATE, {"price": 10.0}),
+        block_updates={BLOCK_ID_E: stored},
+        new_state_version=4, session_open=True, last_price=10.0,
+        last_bar=None)
+    snapshot_before = state.payload()
+    corrupted = dict(stored)
+    corrupted["state_schema_version"] = "fixture_state_v0_old"
+    # отказ строгой загрузки НЕ «чинится» reset'ом: состояние
+    # экземпляра остаётся нетронутым, никакого неявного нового объекта
+    with pytest.raises(StateDocumentVersionError):
+        StateDocumentCodec.load(corrupted,
+                                expected_schema_version=SCHEMA_V1,
+                                expected_block_instance_id=BLOCK_ID_E)
+    assert state.payload() == snapshot_before
+    assert state.state_version == 4
+    assert state.event_stream_epoch == 1
+    assert state.block_states[BLOCK_ID_E] == stored
