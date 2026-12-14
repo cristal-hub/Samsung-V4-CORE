@@ -31,6 +31,27 @@
 #     контуру (F0-AR-3); состояние ЖИВОГО RuntimeInstance не
 #     модифицируется (для этого потребовались бы production block
 #     executor и изменение Definition — вне скоупа F1);
+#   * МОДЕЛЬ КОММИТОВ (Correction 01, замечание 1 — честно, без
+#     завышения): коммит реального RuntimeInstance выполняется ВНУТРИ
+#     SequentialEventLoop.run (dispatcher -> process_event ->
+#     self._state = new_state, instance.py:519), коммит контура — в
+#     observe_accepted ПОСЛЕ возврата loop.run: ДВА ОТДЕЛЬНЫХ коммита
+#     РАЗНЫХ контейнеров. Атомарность МЕЖДУ ними НЕ обеспечивается и в
+#     границах F1 не может быть обеспечена: (а) обращение порядка
+#     невозможно — сертификация F0-OD-B требует доказанного факта
+#     принятия (запись append-only журнала появляется только после
+#     коммита экземпляра); (б) встраивание коммита контура в коммит
+#     экземпляра требует изменения защищённой архитектуры H.3
+#     (production block executor / Definition — вне скоупа F1; см.
+#     GAP-F1-C01-01, OD-F1-C01-01). Терминация в окне оставляет
+#     экземпляр впереди контура ровно на одно событие (направление
+#     единственно возможное); живой процесс синхронизируется
+#     завершением observe_accepted, а на границе долговечности
+#     рассогласование пары снапшотов владельца обнаруживается
+#     fail-closed зеркалом курсора строгого restore
+#     (CONTOUR_RESTORE_CURSOR_MISMATCH, оба направления;
+#     доказательства: test_stage_f1_correction01_audit.py, сценарии
+#     рестарта A/B и reverse-direction);
 #   * PositionContextWiring НЕ подключается, composition root НЕ
 #     изменяется (F0-OD-A — отложено на F2), EXECUTION_DISABLED не
 #     активируется;
@@ -65,6 +86,7 @@ from runtime_orchestration.event_loop import EventLoopResult, \
 
 from exit_contracts.carriers import (
     BAR_PROGRESSION_STATE_SCHEMA_VERSION,
+    EVENT_TYPE_BAR_CLOSED,
     BarProgressionCodec,
     BarProgressionState,
     CertifiedAcceptedEvent,
@@ -294,8 +316,13 @@ class BarProgressionCarrierRuntime:
             после успешного DispatchOutcome; отказ producer'а
             пробрасывается как есть — типизированный refusal, никакого
             перевода в False/None/0), advance НЕИЗМЕНЁННОГО Stage E
-            носителя, атомарный commit события и persisted-формы
-            документа в RuntimeState.blocks. Возвращает сертификат.
+            носителя, коммит события и persisted-формы документа
+            ОДНИМ with_committed_event (атомарность ВНУТРИ
+            контейнерного состояния контура, прецедент S-23). Сам
+            этот коммит — ВТОРОЙ из двух (первый — коммит реального
+            экземпляра внутри loop.run; окно между ними не атомарно
+            и устранимо только изменением защищённой архитектуры —
+            шапка модуля, GAP-F1-C01-01). Возвращает сертификат.
           * другой ПРИНЯТЫЙ тип события — commit состояния БЕЗ
             прогрессии (§6.8.4: не-барные события не двигают
             прогрессию); возвращает None (это НЕ refusal — контракт
@@ -353,10 +380,32 @@ class BarProgressionCarrierRuntime:
                 f"{self._state.event_stream_epoch} — перенос состояния "
                 "между эпохами запрещён")
         if event.sequence_number != self._state.events_processed + 1:
-            # Зеркало инварианта курсора H.3 (state.py): контур
-            # обязателен к наблюдению ВСЕГО принятого потока подряд
-            # (или restore на той же точке) — иначе коммит нарушил бы
-            # согласованность events_processed/last_event.
+            # Зеркало инварианта курсора H.3 — инвариант ПОЛНОТЫ
+            # НАБЛЮДЕНИЯ контура; семантика Stage E НЕ изменена
+            # (Correction 01, замечание 2). Три РАЗНЫХ контракта:
+            #   (a) H.3 RuntimeInstance: непрерывность ПРИНЯТОГО потока —
+            #       process_event отклоняет событие с sequence_number
+            #       != last + 1 (OutOfOrderEvent -> dispatcher ->
+            #       H3_REJECTED, instance.py:453-461): gap-события не
+            #       доходят до контура через реальную обработку (sink
+            #       возвращает отказ драйверу как есть и НЕ наблюдает);
+            #   (b) H.3 RuntimeState: integrity_check структурно требует
+            #       last_event.sequence_number == events_processed
+            #       (state.py:312-318) — коммит gap-события в
+            #       контейнерный RuntimeState контура невозможен в
+            #       принципе;
+            #   (c) Stage E BarProgressionState: gaps РАЗРЕШЕНЫ
+            #       (§6.8.2; bar_progression.py:451-452 — «разности
+            #       sequence_number НИГДЕ не вычисляются»); носитель
+            #       НЕ изменён — контур просто не доходит до gap-пути
+            #       носителя, т.к. обязан наблюдать ВЕСЬ принятый поток
+            #       (или быть восстановленным на той же точке).
+            # Отказ здесь = использование контура с пропуском наблюдения
+            # (например, наблюдение только BAR_CLOSED при принятых
+            # не-барных событиях): fail-closed В ТОЧКЕ наблюдения с
+            # типизированной причиной контура, а не отложенный
+            # StateIntegrityError на коммите и не молчаливая
+            # рассинхронизация зеркала курсора при restore.
             raise _fail(
                 "CONTOUR_SEQUENCE_CONTINUITY_MISMATCH",
                 f"событие {event.event_id!r}: sequence_number "
@@ -658,10 +707,27 @@ def correlate_delivery_report(
       * progression_view носителя: progression_count == len(лента),
         last_bar_* == последний сертификат.
 
-    Возвращает детерминированную сводку; любое расхождение —
-    CorrelationMismatchError (никакой «частичной паритетности»).
+    ОБЪЁМ СРАВНЕНИЯ (Correction 01, замечание 3): producer сертифицирует
+    ТОЛЬКО BAR_CLOSED (F0-OD-B; event_certification.py), поэтому из
+    записей отчёта сравниваются ТОЛЬКО принятые BAR_CLOSED записи
+    данного инструмента (event_type == EVENT_TYPE_BAR_CLOSED).
+    Контракт самого отчёта это допускает: DeliveryReport.events —
+    записи ДОСТАВЛЕННЫХ (принятых runtime) событий с полем event_type;
+    штатный HE-2 драйвер формирует только BAR_CLOSED записи
+    (event_driver.py: _stream_events пропускает не-барные события,
+    сессионные события источника отключены — §7 HE-2), но report —
+    контрактный слой доставки, а не «только бары»: принятые события
+    других типов (гипотетическая композиция) имеют РАВНОЕ право быть
+    в отчёте. Такая non-BAR запись НЕ считается пропущенным
+    сертификатом и НЕ двигает прогрессию (не-барные события не
+    сертифицируются и не инкрементируют — §6.8.4); она честно видна в
+    сводке (non_bar_closed_records_skipped) — никакой маскировки.
 
-    ОГРАНИЧЕНИЕ (документировано честно): DeliveryRecord не несёт
+    Возвращает детерминированную сводку; любое расхождение в
+    СРАВНИВАЕМОМ объёме — CorrelationMismatchError (никакой «частичной
+    паритетности»).
+
+    ОГРАНИЧЕНИЯ (документированы честно): DeliveryRecord не несёт
     runtime_instance_id — поуровневая сверка поля выполняется по
     run-level execution_run_id отчёта; привязка сертификатов к
     конкретному экземпляру доказана в момент сертификации (trace
@@ -699,8 +765,21 @@ def correlate_delivery_report(
             reason_code="CORRELATION_STREAM_EPOCH_MISMATCH")
 
     certificates = tuple(certificates)
-    records = tuple(record for record in report.events
-                    if record.instrument_id == carrier.instrument_id)
+    # ОБЪЁМ СРАВНЕНИЯ = объём сертификации producer'а: только принятые
+    # BAR_CLOSED записи данного инструмента (Correction 01, замечание 3;
+    # F0-OD-B). Не-барные записи инструмента — вне сертификационного
+    # объёма: не parity-отказ и не двигатель прогрессии (§6.8.4);
+    # счётчик пропущенных — в сводку (честно, без маскировки).
+    records: "list[Any]" = []
+    non_bar_closed_records_skipped = 0
+    for record in report.events:
+        if record.instrument_id != carrier.instrument_id:
+            continue
+        if record.event_type != EVENT_TYPE_BAR_CLOSED:
+            non_bar_closed_records_skipped += 1
+            continue
+        records.append(record)
+    records = tuple(records)
     if len(certificates) != len(records):
         raise CorrelationMismatchError(
             f"correlation: лента сертификации ({len(certificates)}) != "
@@ -768,6 +847,8 @@ def correlate_delivery_report(
         "stream_epoch": carrier.stream_epoch,
         "certificate_count": len(certificates),
         "record_count": len(records),
+        "non_bar_closed_records_skipped": non_bar_closed_records_skipped,
+        "report_records_total": len(report.events),
         "progression_count": progression.progression_count,
         "last_bar_event_id": progression.last_bar_event_id,
         "last_bar_sequence_number": progression.last_bar_sequence_number,

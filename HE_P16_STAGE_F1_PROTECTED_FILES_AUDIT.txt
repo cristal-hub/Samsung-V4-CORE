@@ -1,3 +1,20 @@
+# HE-P16 STAGE F1 — PROTECTED FILES AUDIT (CORRECTION 01)
+# Аудит защищённых файлов против baseline SHA-256 (пути от корня репозитория).
+#
+# CORRECTION 01: исправлен дефект пути в baseline — строка-артефакт
+# генерации F0 «sha256sum: providers/position_context_provider.py: No
+# such file or directory» (путь без префикса exit_contracts/) удалена;
+# файл покрыт корректной записью baseline
+# exit_contracts/providers/position_context_provider.py
+# (SHA 4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e,
+# совпадает с фактическим). Значения хешей НЕ менялись.
+#
+# Итог: 26 PASS / 0 FAIL / 0 SKIP — все защищённые файлы побайтно
+# идентичны baseline. Проверка выполнена на HEAD
+# a747ab68dcf0587df845b9db629cc23011b76a26 (не менялся; tracked-файлы
+# без модификаций).
+# =====================================================================
+
 PASS  exit_contracts/carriers/bar_progression.py  b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e
 PASS  exit_contracts/carriers/__init__.py  38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506
 PASS  exit_contracts/state_document.py  59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b
@@ -8,7 +25,6 @@ PASS  exit_contracts/historical_context.py  d934467f7e474f289aa4f91d33930f22527d
 PASS  exit_contracts/__init__.py  49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0
 PASS  exit_contracts/errors.py  1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b
 PASS  exit_contracts/versioning.py  29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200
-SKIP (дефектная строка baseline): sha256sum: providers/position_context_provider.py: No such file or directory
 PASS  exit_glue/historical_context_wiring.py  c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c
 PASS  exit_glue/position_context_wiring.py  ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e
 PASS  virtual_execution/composition.py  d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38
@@ -26,4 +42,4 @@ PASS  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/
 PASS  decision_engine/decision_engine.py  a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d
 PASS  decision_engine/decision_input.py  d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2
 ----
-PASS=26 FAIL=0
+PASS=26 FAIL=0 SKIP=0

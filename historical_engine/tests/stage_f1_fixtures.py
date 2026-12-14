@@ -98,12 +98,19 @@ def load_spec_registry():
 
 def assemble_f1_instance(*, execution_run_id: str = DEFAULT_RUN_ID,
                          instrument_id: str = INSTRUMENT_ID,
-                         runtime_prefix: str = "rti_f1t"):
+                         runtime_prefix: str = "rti_f1t",
+                         activate: bool = True):
     """РЕАЛЬНЫЙ RuntimeInstance штатной сборкой H.5 (RuntimeAssembler).
 
     Определение НЕ содержит торгового смысла: три fixture-блока с
     константными выходами (метка [FIXTURE]). Возвращает экземпляр в
     ACTIVE (штатный RuntimeLifecycleController).
+
+    Correction 01 (аддитивно): activate=False возвращает экземпляр в
+    INITIALIZED — целевой статус restore_snapshot H.3 (рестарт после
+    терминации в окне коммитов; сценарии
+    test_stage_f1_correction01_audit.py). Все прежние вызовы
+    (activate по умолчанию) поведенчески идентичны.
     """
     from active_selection.manager import ActiveSelectionManager
     from parameter_profiles.model import ParameterProfile
@@ -216,7 +223,8 @@ def assemble_f1_instance(*, execution_run_id: str = DEFAULT_RUN_ID,
         strategy_id=STRATEGY_ID, profile_id=PROFILE_ID,
         profile_version="1.0.0", data_source_id="stage_f1_fixture")
     instance = assembled.instance
-    RuntimeLifecycleController().activate(instance)
+    if activate:
+        RuntimeLifecycleController().activate(instance)
     return instance
 
 

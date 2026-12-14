@@ -1,14 +1,49 @@
+# HE-P16 STAGE F1 — SHA256 MANIFEST (CORRECTION 01)
+# Полный набор файлов Stage F1 + Correction 01. Пути от корня репозитория.
+# Проверка владельцем: sha256sum -c HE_P16_STAGE_F1_SHA256_MANIFEST.txt
+#
+# Статусы:
+#   UNCHANGED  — файл байт-в-байт равен поставке F1 (манифест F1)
+#   MODIFIED   — изменён Correction 01 (см. CORRECTION_01_REPORT §8)
+#   NEW (C01)  — новый файл Correction 01
+#
+# Изменённые файлы (было -> стало):
+#   historical_engine/carrier_integration.py
+#     было: dbcd123831d1f6eb6bdaa67e275797bab37245e0ed6471a0cd8404b1512e11d6
+#   historical_engine/tests/stage_f1_fixtures.py
+#     было: f0fd21b09afab5900aaa01c026bb34fd84e2d95dfbb122bed397c04afbcfea08
+#   HE_P16_STAGE_F1_PROTECTED_FILES_AUDIT.txt
+#     было: 56296bca74679fdf67ffe0aae4459d201eed08604cb0e6a43d85ef57871e0f01
+#     (обновлён только текст шапки/итога: 26 PASS / 0 FAIL / 0 SKIP)
+# Все шесть прежних F1-тестовых файлов — UNCHANGED (SHA байт-в-байт).
+# =====================================================================
+
+# --- production-код Stage F1 ---------------------------------------------------
 c1954bf945d1b461815324b976b4c05be31e0eb2ba15dcb67ffd1679f6f0db17  historical_engine/event_certification.py
-dbcd123831d1f6eb6bdaa67e275797bab37245e0ed6471a0cd8404b1512e11d6  historical_engine/carrier_integration.py
-f0fd21b09afab5900aaa01c026bb34fd84e2d95dfbb122bed397c04afbcfea08  historical_engine/tests/stage_f1_fixtures.py
+53fe7508beddcaffadb03a6aced98208d84d200854db21f496b4a3d2243c463e  historical_engine/carrier_integration.py
+
+# --- тестовая база Stage F1 ([FIXTURE]/tests; прежние 6 файлов UNCHANGED) ------
+6d76b36360cea574af4861556ddd196715c26fae7812d83db219272b0e47fbbf  historical_engine/tests/stage_f1_fixtures.py
 0c7e86bac01fe86f5c236f5a55f00d1423a0905d4e82914b737e56d6644b8f9d  historical_engine/tests/test_stage_f1_import_boundaries.py
 99a31432a295bd4dc8c94f1c781f49a45ee925cb43ffa167f340cb89cce8e73f  historical_engine/tests/test_stage_f1_certification.py
 5efc9e268df7f3a3132962a5871a8a8a656c3d9f1ba4f8a62681cf2579687314  historical_engine/tests/test_stage_f1_carrier_runtime.py
 f0f61e04867dc70753e579d4f2b7db2de2174cd922c68248228458b26f3f55d4  historical_engine/tests/test_stage_f1_restore_tampering.py
 ec1516180b18a04f4495d09f9b710a0699ddb948bc0eff03252435aa8bf274e1  historical_engine/tests/test_stage_f1_delivery_correlation.py
 491d558d02aed043dcbc93da8235c5af7fff6907e77d562e6b077c1915efb291  historical_engine/tests/test_stage_f1_driver_end_to_end.py
+08fbc7d920a3cd27ce1a991657b9ef4e8e314dfe702ac9378bb01f9cd95b3d77  historical_engine/tests/test_stage_f1_correction01_audit.py
+
+# --- документы Stage F1 (UNCHANGED) --------------------------------------------
 09ff873b1b9c2a34de86adcecb8be72bf23eed8311d9c8e6aeca1341e109d81f  HE_P16_STAGE_F1_IMPLEMENTATION_REPORT.md
 6261a4720b0742bcd307ea58863db7f66820ffee8600621da48a654a2b7fd138  HE_P16_STAGE_F1_TEST_MATRIX.md
 35c3fcb872f42b87da05c4a74e03df87605d9c445519563028b5744fcdec7fb3  HE_P16_STAGE_F1_REGRESSION_LOG.txt
-56296bca74679fdf67ffe0aae4459d201eed08604cb0e6a43d85ef57871e0f01  HE_P16_STAGE_F1_PROTECTED_FILES_AUDIT.txt
 b8649fb49d1df577df6e209e5a470dd2ad3826a74bef724c96cae1d7ac29641a  README.md
+
+# --- документы Stage F1 (обновлён Correction 01) -------------------------------
+5b330166835cb56ba0b143ec128dc17cc6c9e269e86f792e8bf8f3f84aeffbc5  HE_P16_STAGE_F1_PROTECTED_FILES_AUDIT.txt
+
+# --- документы Correction 01 (NEW) ---------------------------------------------
+09353ad0172b002d43c09555caceeef50f9df64d010ac74297b41d81b3e7c2b2  HE_P16_STAGE_F1_CORRECTION_01_REPORT.md
+ed5a065250e0a3b73d44da83b37fda82eaac8d9f7bbd5606b55b82977ab78613  HE_P16_STAGE_F1_CORRECTION_01_TEST_REPORT.md
+aeed7a4f018142a3a566314a6a22d2a38db5220a7f30ef364c2ab74541b98819  HE_P16_STAGE_F1_API_AND_ARCHITECTURE_MAP.md
+654f735b7d6f29770d00df85dd791221a6a8b49a2ac7acb4fa52e63f43e0b47b  HE_P16_STAGE_F1_GAP_REGISTER.md
+86c869f65fe066ad62368b6abbeba89b8501f0aca7fc53873dfb79dbf0af5894  HE_P16_STAGE_F1_OWNER_DECISION_REGISTER.md
