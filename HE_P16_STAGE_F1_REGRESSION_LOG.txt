@@ -1,0 +1,55 @@
+# HE-P16 STAGE F1 — REGRESSION LOG
+# Полный per-package прогон на HEAD a747ab68dcf0587df845b9db629cc23011b76a26
+# (9 новых untracked F1-файлов; 0 модификаций отслеживаемых файлов).
+# Каждый набор запущен отдельно (прецедент F0 §4.6; H2/H3 из-за коллизии
+# basename test-модулей запускаются раздельно — то же поведение, что в F0).
+
+# — База H.3 / H.2 ------------------------------------------------------------
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests: 150 passed (1.60s)
+Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests:    159 passed, 1 skipped (0.93s)
+
+# — Пакеты ядра ---------------------------------------------------------------
+exit_contracts/tests:       445 passed (1.80s)
+exit_glue/tests:             85 passed (0.91s)
+runtime_orchestration/tests: 85 passed (0.99s)
+virtual_execution/tests:    312 passed (4.74s)
+virtual_position/tests:     207 passed (2.35s)
+decision_engine/tests:      180 passed (11.69s)
+decision_stream/tests:       62 passed (0.91s)
+signal_interpretation/tests: 53 passed (0.66s)
+risk_gate/tests:             93 passed (1.01s)
+audit_ledger/tests:         145 passed (1.34s)
+execution_audit_glue/tests:  54 passed, 3 warnings (1.95s)
+historical_engine/tests:    640 passed (10.82s)
+    [F0: 553 passed; +87 новых тестов Stage F1: 16 AST + 20 producer
+     + 16 контур + 15 restore/tamper + 17 корреляция + 3 сквозных;
+     все существующие 553 без изменений]
+
+# — Verification ---------------------------------------------------------------
+verification/h7_5_gate2_pre/tests: 89 passed (5.28s)
+verification/h7_6_r2: 108 passed, 9 skipped (0.67s)
+verification/h7_6_r3: 259 passed, 11 skipped (0.87s)
+verification/h7_6_r4: 218 passed, 5 skipped (2.31s)
+verification/h7_6_r5: 128 passed, 7 skipped (1.72s)
+verification/h7_6_r6: 106 passed, 2 skipped (2.88s)
+verification/h7_6_r7:  82 passed, 1 skipped (3.98s)
+verification/h7_6_r8:  39 passed (54.63s)
+
+# — candidate (документированный обход; НЕ зелёный набор, НЕ маскируется) ------
+# Из корня: pre-existing collection error, дословно как в F0 §4.6:
+#   ModuleNotFoundError: No module named 'main' (candidate/conftest.py:174;
+#   legacy-тестовая инфраструктура, candidate защищён, не исправлялся)
+cd candidate && python -m pytest tests:
+    9 failed, 549 passed, 35 skipped (7.33s)
+    [РОВНО состояние F0: все 9 — tests/test_screener.py (6) и
+     tests/test_strategy.py ADX (3); причина — заглушка
+     pandas_ta_classic без реального API (окружение legacy-пакета);
+     единственный набор с внешними зависимостями; ноль изменений от F1]
+
+# — ИТОГО ----------------------------------------------------------------------
+22 набора: 3699 passed + 36 skipped + 0 failed
+    = F0-базлайн (3612 passed + 36 skipped + 0 failed) + 87 новых F1.
+    Green-итог по наборам, кроме candidate: 3150 passed + 36 skipped
+    до F1 → 3237 passed + 36 skipped после (разница = 87 F1).
+    candidate учитывается отдельно: 549 passed + 35 skipped + 9 failed
+    (пре-существующее, не изменилось).

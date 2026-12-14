@@ -1,0 +1,778 @@
+# historical_engine/carrier_integration.py
+# SAMSUNG V4 — HISTORICAL ENGINE. HE-P16 STAGE F1.
+# CARRIER INTEGRATION — интеграция Stage E носителя закрытой bar-
+# прогрессии с реальным runtime processing (ТЗ Stage F1 §6.2/§6.3/§6.4).
+#
+# СОСТАВ:
+#   * BarProgressionCarrierRuntime — контур носителя одного runtime
+#     instance: build_initial при открытии, advance ТОЛЬКО
+#     caller-certified принятыми BAR_CLOSED (через ЕДИНСТВЕННЫЙ
+#     доверенный producer historical_engine/event_certification.py),
+#     persist в RuntimeState.blocks[block_instance_id], строгий restore
+#     после snapshot — ВСЁ через СУЩЕСТВУЮЩИЕ публичные API H.3
+#     (RuntimeState.with_committed_event, build_snapshot_envelope,
+#     validate_snapshot_envelope, rebuild_state_from_payload) и
+#     НЕИЗМЕНЁННЫЙ Stage E carrier (BarProgressionCodec). Прецедент —
+#     Stage E S-23 (test_s23_real_h3_snapshot_restore_roundtrip_carrier).
+#   * CertifiedProgressionSink — runtime_sink для штатного HE-2 драйвера
+#     (HistoricalEventDriver): протокол синглтон-батча, РЕАЛЬНАЯ
+#     обработка SequentialEventLoop.run (EventDispatcher ->
+#     RuntimeInstance.process_event), сертификация ТОЛЬКО после
+#     успешного DispatchOutcome, отказ -> результат возвращается
+#     драйверу как есть (HE-2-A STOPPED_RUNTIME_REJECTION, без
+#     повторов), отказ контура -> исключение (STOPPED_DELIVERY_ERROR).
+#   * correlate_delivery_report — пост-фактум сверка (F0-OD-C ВАРИАНТ
+#     C1 — ACCEPTED владельцем) завершённого DeliveryReport с лентой
+#     сертификации и состоянием носителя.
+#
+# ЧЕСТНЫЕ ГРАНИЦЫ F1 (не выдавать за большее):
+#   * контур ведёт СОБСТВЕННЫЙ контейнер состояния на публичных классах
+#     H.3 (RuntimeState) с РОВНО ОДНИМ block_instance_id, принадлежащим
+#     контуру (F0-AR-3); состояние ЖИВОГО RuntimeInstance не
+#     модифицируется (для этого потребовались бы production block
+#     executor и изменение Definition — вне скоупа F1);
+#   * PositionContextWiring НЕ подключается, composition root НЕ
+#     изменяется (F0-OD-A — отложено на F2), EXECUTION_DISABLED не
+#     активируется;
+#   * якорь (opened_event_anchor) — явный аргумент сборки контура
+#     (identity-привязка носителя, E-77); его семантическая привязка к
+#     событию входа в позицию — OD-3/F2, здесь НЕ решается и НЕ
+#     кодируется;
+#   * контур не следует сбросам (RESET_REQUESTED) — typed refusal
+#     (никаких скрытых reset/migration/fallback, OD-10).
+#
+# ГРАНИЦЫ ИМПОРТА (ТЗ Stage F1 §9; AST-тест): stdlib, strategy_runtime,
+#   runtime_orchestration (dispatcher/event_loop), exit_contracts
+#   (carriers/state_document), historical_engine.event_certification
+#   (единственный импортёр producer'а), historical_engine.event_driver
+#   (только EventDriverInputError для протокола sink). ЗАПРЕЩЕНЫ:
+#   decision_engine, decision_stream, signal_interpretation, risk_gate,
+#   virtual_position, virtual_execution, exit_glue, audit_ledger,
+#   execution_audit_glue, historical_engine.virtual_integration,
+#   брокерские/сетевые модули, clock/random, environment.
+#
+# БЕЗОПАСНОСТЬ: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
+#   NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION. Детерминизм:
+#   без wall-clock, случайности, сети.
+
+from __future__ import annotations
+
+from typing import Any, Mapping, Optional, Sequence, Tuple
+
+from runtime_orchestration.dispatcher import DispatchOutcome
+from runtime_orchestration.event_loop import EventLoopResult, \
+    SequentialEventLoop
+
+from exit_contracts.carriers import (
+    BAR_PROGRESSION_STATE_SCHEMA_VERSION,
+    BarProgressionCodec,
+    BarProgressionState,
+    CertifiedAcceptedEvent,
+)
+from exit_contracts.state_document import StateDocument, StateDocumentCodec
+
+from historical_engine.event_certification import certify_accepted_bar_closed
+from historical_engine.event_driver import EventDriverInputError
+
+from strategy_runtime.events import RuntimeEvent, RuntimeEventType
+from strategy_runtime.instance import RuntimeInstance
+from strategy_runtime.state import (
+    RuntimeState,
+    build_snapshot_envelope,
+    rebuild_state_from_payload,
+    validate_snapshot_envelope,
+)
+
+__all__ = [
+    "CARRIER_INTEGRATION_REASON_CODES",
+    "CarrierIntegrationError",
+    "CorrelationMismatchError",
+    "BarProgressionCarrierRuntime",
+    "CertifiedProgressionSink",
+    "correlate_delivery_report",
+]
+
+
+# --- типизированные отказы контура (fail-closed) ---------------------------------
+
+CARRIER_INTEGRATION_REASON_CODES = (
+    "CONTOUR_BLOCK_INSTANCE_ID_INVALID",
+    "CONTOUR_INSTANCE_NOT_RUNTIME_INSTANCE",
+    "CONTOUR_STREAM_EPOCH_INVALID",
+    "CONTOUR_STREAM_EPOCH_MISMATCH",
+    "CONTOUR_INSTRUMENT_MISMATCH",
+    "CONTOUR_SEQUENCE_CONTINUITY_MISMATCH",
+    "CONTOUR_RESET_NOT_SUPPORTED",
+    "CONTOUR_RESTORE_STATUS_UNSUPPORTED",
+    "CONTOUR_RESTORE_IDENTITY_MISMATCH",
+    "CONTOUR_RESTORE_STREAM_EPOCH_MISMATCH",
+    "CONTOUR_RESTORE_CURSOR_MISMATCH",
+    "SINK_BATCH_NOT_SINGLETON",
+    "SINK_EVENT_NOT_RUNTIME_EVENT",
+    "SINK_EVENT_LOOP_INVALID",
+    "SINK_OUTCOME_SHAPE_INVALID",
+    "SINK_UNBOUND_INSTANCE",
+    "CORRELATION_REPORT_NOT_DELIVERED",
+    "CORRELATION_REPORT_COUNTS_INCONSISTENT",
+    "CORRELATION_RUN_MISMATCH",
+    "CORRELATION_STREAM_EPOCH_MISMATCH",
+    "CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH",
+    "CORRELATION_PROGRESSION_MISMATCH",
+)
+
+
+class CarrierIntegrationError(Exception):
+    """Отказ контура носителя (fail-closed; документ и состояние не
+    изменяются). reason_code — из закрытого словаря; refusal никогда
+    не превращается в False/None/0/truthiness (ТЗ §6.2)."""
+
+    def __init__(self, message: str, *, reason_code: str) -> None:
+        if reason_code not in CARRIER_INTEGRATION_REASON_CODES:
+            raise ValueError(
+                f"reason_code {reason_code!r} вне закрытого словаря "
+                "CARRIER_INTEGRATION_REASON_CODES (fail-closed)")
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
+class CorrelationMismatchError(CarrierIntegrationError):
+    """Пост-фактум сверка не сошлась: лента сертификации != принятый
+    поток DeliveryReport/состояние носителя (parity-нарушение)."""
+
+
+def _fail(reason_code: str, detail: str) -> CarrierIntegrationError:
+    return CarrierIntegrationError(
+        f"carrier integration: {reason_code}: {detail}",
+        reason_code=reason_code)
+
+
+# --- контур носителя одного runtime instance -------------------------------------
+
+class BarProgressionCarrierRuntime:
+    """Контур Stage E носителя закрытой bar-прогрессии для ОДНОГО
+    runtime instance (F0-AR-3: block_instance_id принадлежит контуру).
+
+    Документ носителя живёт в RuntimeState.blocks[block_instance_id]
+    (публичный storage-слой H.3); каждый ПРИНЯТЫЙ реальным runtime
+    event коммитится через RuntimeState.with_committed_event ВМЕСТЕ с
+    текущей persisted-формой документа (атомарная согласованность
+    «событие <-> carrier state», прецедент Stage E S-23). Инкремент
+    прогрессии — ТОЛЬКО BarProgressionCodec.advance с сертификатом
+    доверенного producer'а; правила Stage E не изменяются (identity,
+    идемпотентность, gaps, out-of-order, typed refusal).
+
+    Restore — строгий (OD-10): validate_snapshot_envelope (tamper ->
+    StateIntegrityError), равенство identity конверта identity
+    привязанного экземпляра, rebuild_state_from_payload, строгий
+    BarProgressionCodec.restore с ПОЛНЫМ expected_* набором; никаких
+    миграций/repair/reset-fallback.
+    """
+
+    def __init__(self, *, block_instance_id: str, instance: RuntimeInstance,
+                 stream_epoch: int,
+                 opened_event_anchor: Mapping[str, Any]) -> None:
+        """Сборка контура: build_initial с полной identity привязанного
+        РЕАЛЬНОГО RuntimeInstance и явным якорем.
+
+        block_instance_id — идентификатор блока-владельца носителя
+        (неизменяемая identity контура); instance — реальный экземпляр
+        H.3 (источник identity; обработку событий ведёт штатный
+        dispatcher, контур состояние экземпляра не модифицирует);
+        stream_epoch — ожидаемый поток событий (int >= 1; проверяется
+        на каждом событии; сбросы контуром не отслеживаются);
+        opened_event_anchor — {"event_id", "sequence_number"} якоря
+        входа (E-77; семантика входа — OD-3/F2, здесь не решается).
+        """
+        if not isinstance(block_instance_id, str) or \
+                not block_instance_id.strip():
+            raise _fail(
+                "CONTOUR_BLOCK_INSTANCE_ID_INVALID",
+                f"block_instance_id: ожидается непустая строка; "
+                f"получено {block_instance_id!r}")
+        if not isinstance(instance, RuntimeInstance):
+            raise _fail(
+                "CONTOUR_INSTANCE_NOT_RUNTIME_INSTANCE",
+                f"instance: ожидается RuntimeInstance (H.3); получено "
+                f"{type(instance).__name__}")
+        if isinstance(stream_epoch, bool) or \
+                not isinstance(stream_epoch, int) or stream_epoch < 1:
+            raise _fail(
+                "CONTOUR_STREAM_EPOCH_INVALID",
+                f"stream_epoch: ожидается int >= 1; получено "
+                f"{stream_epoch!r}")
+        self._block_instance_id = block_instance_id
+        self._instance = instance
+        self._stream_epoch = stream_epoch
+        self._instrument_id = instance.instrument_id
+        self._execution_run_id = instance.execution_run_id
+        self._runtime_instance_id = instance.runtime_instance_id
+        self._anchor = dict(opened_event_anchor)
+        # Stage E carrier: build_initial с полной identity (НЕИЗМЕНЁННЫЙ
+        # контракт; валидация якоря и identity — внутри носителя).
+        self._document: StateDocument = BarProgressionCodec.build_initial(
+            block_instance_id=block_instance_id,
+            runtime_instance_id=self._runtime_instance_id,
+            execution_run_id=self._execution_run_id,
+            instrument_id=self._instrument_id,
+            stream_epoch=stream_epoch,
+            opened_event_anchor=opened_event_anchor,
+        )
+        # Собственный контейнер состояния на ПУБЛИЧНОМ классе H.3:
+        # РОВНО ОДИН блок-владелец (integrity_check зафиксирует состав).
+        self._state = RuntimeState(
+            state_version=1,
+            event_stream_epoch=stream_epoch,
+            block_states={block_instance_id:
+                          BarProgressionCodec.persist(self._document)},
+        )
+        self._state.integrity_check(
+            (block_instance_id,), (block_instance_id,))
+        self._certificates: "Tuple[CertifiedAcceptedEvent, ...]" = ()
+
+    # --- read-only представления ---------------------------------------------------
+
+    @property
+    def block_instance_id(self) -> str:
+        return self._block_instance_id
+
+    @property
+    def runtime_instance_id(self) -> str:
+        return self._runtime_instance_id
+
+    @property
+    def execution_run_id(self) -> str:
+        return self._execution_run_id
+
+    @property
+    def instrument_id(self) -> str:
+        return self._instrument_id
+
+    @property
+    def stream_epoch(self) -> int:
+        return self._stream_epoch
+
+    @property
+    def certification_log(self) -> "Tuple[CertifiedAcceptedEvent, ...]":
+        """Лента сертификатов, выданных ЭТИМ контуром в порядке
+        сертификации (после restore журнал начинается заново: восстановленный
+        payload несёт счётчик и provenance последнего инкремента, но не
+        runtime-объекты прежних сертификатов)."""
+        return tuple(self._certificates)
+
+    def state_payload(self) -> Mapping[str, Any]:
+        """Read-only canonical payload контейнерного состояния
+        (публичный RuntimeState.payload; для диагностики/parity)."""
+        return self._state.payload()
+
+    def state_sha256(self) -> str:
+        """Детерминированный отпечаток контейнерного состояния."""
+        return self._state.state_sha256()
+
+    def progression_view(self) -> BarProgressionState:
+        """Read-only представление прогрессии ЧЕРЕЗ СТРОГИЙ restore
+        текущей storage-формы (каждый вызов заново доказывает, что
+        живой block state реставрируем с полной identity)."""
+        return BarProgressionCodec.restore(
+            self._state.block_states[self._block_instance_id],
+            expected_block_instance_id=self._block_instance_id,
+            expected_runtime_instance_id=self._runtime_instance_id,
+            expected_execution_run_id=self._execution_run_id,
+            expected_instrument_id=self._instrument_id,
+            expected_stream_epoch=self._stream_epoch,
+            expected_opened_event_anchor=self._anchor,
+        )
+
+    # --- наблюдение принятых событий -----------------------------------------------
+
+    def observe_accepted(self, *, event: RuntimeEvent,
+                         outcome: DispatchOutcome) \
+            -> "Optional[CertifiedAcceptedEvent]":
+        """Обработка ОДНОГО принятого реальным runtime события.
+
+        Контракт:
+          * BAR_CLOSED — сертификация доверенным producer'ом (только
+            после успешного DispatchOutcome; отказ producer'а
+            пробрасывается как есть — типизированный refusal, никакого
+            перевода в False/None/0), advance НЕИЗМЕНЁННОГО Stage E
+            носителя, атомарный commit события и persisted-формы
+            документа в RuntimeState.blocks. Возвращает сертификат.
+          * другой ПРИНЯТЫЙ тип события — commit состояния БЕЗ
+            прогрессии (§6.8.4: не-барные события не двигают
+            прогрессию); возвращает None (это НЕ refusal — контракт
+            «не-барные события не сертифицируются и не инкрементируют»).
+          * отказ (outcome не успешный / kind=="reset") — typed refusal,
+            документ и состояние не изменяются.
+
+        Любая ошибка (producer/advance/commit) пробрасывается: caller
+        (sink/драйвер) останавливает прогон; частичных коммитов нет.
+        """
+        if not isinstance(event, RuntimeEvent):
+            raise _fail(
+                "SINK_EVENT_NOT_RUNTIME_EVENT",
+                f"event: ожидается RuntimeEvent; получено "
+                f"{type(event).__name__}")
+        if not isinstance(outcome, DispatchOutcome):
+            raise _fail(
+                "SINK_OUTCOME_SHAPE_INVALID",
+                f"outcome: ожидается DispatchOutcome; получено "
+                f"{type(outcome).__name__}")
+        if not outcome.accepted or outcome.reason_code != "OK":
+            # Отказанное событие НИКОГДА не продвигает carrier и не
+            # коммитится (HE-2-A: прогон останавливается драйвером).
+            raise _fail(
+                "SINK_OUTCOME_SHAPE_INVALID",
+                f"событие {event.event_id!r}: observe_accepted вызван "
+                f"для не-accepted исхода (accepted={outcome.accepted!r}, "
+                f"reason_code={outcome.reason_code!r}) — отклонённые "
+                "события не продвигают carrier")
+        if outcome.kind == "reset":
+            # Явный отказ (никакого скрытого reset/переноса между
+            # эпохами, OD-10); HE-2 не доставляет RESET_REQUESTED.
+            raise _fail(
+                "CONTOUR_RESET_NOT_SUPPORTED",
+                f"событие {event.event_id!r}: accepted kind='reset' — "
+                "контур F1 не следует сбросам потока (скрытый reset/"
+                "миграция запрещены OD-10); продолжение требует явного "
+                "пересобранного контура новой эпохи (owner action)")
+        if outcome.kind != "event":
+            raise _fail(
+                "SINK_OUTCOME_SHAPE_INVALID",
+                f"событие {event.event_id!r}: неизвестный kind "
+                f"{outcome.kind!r} — fail-closed")
+        if event.instrument_id != self._instrument_id:
+            raise _fail(
+                "CONTOUR_INSTRUMENT_MISMATCH",
+                f"событие {event.event_id!r}: instrument_id "
+                f"{event.instrument_id!r} != инструмента контура "
+                f"{self._instrument_id!r}")
+        if event.stream_epoch != self._state.event_stream_epoch:
+            raise _fail(
+                "CONTOUR_STREAM_EPOCH_MISMATCH",
+                f"событие {event.event_id!r}: stream_epoch "
+                f"{event.stream_epoch} != потока контура "
+                f"{self._state.event_stream_epoch} — перенос состояния "
+                "между эпохами запрещён")
+        if event.sequence_number != self._state.events_processed + 1:
+            # Зеркало инварианта курсора H.3 (state.py): контур
+            # обязателен к наблюдению ВСЕГО принятого потока подряд
+            # (или restore на той же точке) — иначе коммит нарушил бы
+            # согласованность events_processed/last_event.
+            raise _fail(
+                "CONTOUR_SEQUENCE_CONTINUITY_MISMATCH",
+                f"событие {event.event_id!r}: sequence_number "
+                f"{event.sequence_number} != events_processed + 1 "
+                f"({self._state.events_processed + 1}) — контур "
+                "пропустил принятые события (fail-closed)")
+
+        certificate: Optional[CertifiedAcceptedEvent] = None
+        document = self._document
+        if event.event_type is RuntimeEventType.BAR_CLOSED:
+            # 1) сертификат — ТОЛЬКО после доказанного принятия
+            #    (доверенный producer; отказ пробрасывается как есть).
+            certificate = certify_accepted_bar_closed(
+                event=event, outcome=outcome, instance=self._instance)
+            # 2) НЕИЗМЕНЁННЫЙ Stage E носитель: правила (identity/
+            #    идемпотентность/gaps/out-of-order) — внутри носителя.
+            document = BarProgressionCodec.advance(
+                self._document, event=certificate)
+
+        # 3) атомарный commit: событие + persisted-форма документа
+        #    (прецедент S-23; семантика курсора зеркалит H.3).
+        session_open = self._state.session_open
+        if event.event_type is RuntimeEventType.SESSION_STARTED:
+            session_open = True
+        elif event.event_type is RuntimeEventType.SESSION_ENDED:
+            session_open = False
+        last_price = float(event.payload["price"]) \
+            if event.event_type is RuntimeEventType.MARKET_DATA_UPDATE \
+            else self._state.last_price
+        last_bar = dict(event.payload["bar"]) \
+            if event.event_type is RuntimeEventType.BAR_CLOSED \
+            else self._state.last_bar
+        new_state = self._state.with_committed_event(
+            event,
+            block_updates={self._block_instance_id:
+                           BarProgressionCodec.persist(document)},
+            new_state_version=self._state.state_version + 1,
+            session_open=session_open,
+            last_price=last_price,
+            last_bar=last_bar,
+        )
+        new_state.integrity_check(
+            (self._block_instance_id,), (self._block_instance_id,))
+        # Транзакционность: внутренние ссылки меняются ТОЛЬКО после
+        # успешного integrity_check нового состояния.
+        self._state = new_state
+        self._document = document
+        if certificate is not None:
+            self._certificates = self._certificates + (certificate,)
+        return certificate
+
+    # --- snapshot / strict restore (OD-10) --------------------------------------------
+
+    def snapshot(self) -> Mapping[str, Any]:
+        """Snapshot контура: штатный конверт H.3 (build_snapshot_envelope)
+        с identity привязанного экземпляра; глубоко заморожен, штамп
+        целостности покрывает identity+status+state (tamper ->
+        StateIntegrityError при загрузке)."""
+        return build_snapshot_envelope(
+            self._instance.identity.as_dict(), "ACTIVE", self._state)
+
+    def restore_snapshot(self, envelope: Mapping[str, Any]) -> None:
+        """СТРОГИЙ restore контура из snapshot-конверта (без миграций/
+        repair/fallback; OD-10).
+
+        Порядок: (1) validate_snapshot_envelope — структура, версия
+        схемы, штамп целостности (tamper -> StateIntegrityError);
+        (2) статус конверта РОВНО "ACTIVE" (единственный статус, который
+        контур пишет); (3) identity конверта == identity привязанного
+        экземпляра (включая runtime_instance_id/execution_run_id/
+        instrument_id — точное равенство всех полей); (4)
+        rebuild_state_from_payload + integrity_check; (5) stream epoch
+        восстановленного состояния == ожидаемому потоку контура;
+        (5a) зеркало курсора H.3: events_processed/last_event
+        восстановленного состояния == живому курсору привязанного
+        экземпляра (ловит подмену курсора в пере-штампованном конверте
+        и рассинхронизацию контура с экземпляром; в рестарте владелец
+        восстанавливает экземпляр из его собственного snapshot'а
+        ПЕРВЫМ); (6) строгий BarProgressionCodec.restore storage-формы
+        носителя с ПОЛНЫМ expected_* набором (block + carrier identity +
+        якорь); (7) StateDocumentCodec.load — документ бит-в-бит.
+        Внутреннее состояние заменяется ТОЛЬКО после прохождения всех
+        шагов (частичный restore невозможен).
+        """
+        identity_payload, status, state_payload = \
+            validate_snapshot_envelope(envelope)
+        if status != "ACTIVE":
+            raise _fail(
+                "CONTOUR_RESTORE_STATUS_UNSUPPORTED",
+                f"restore: lifecycle_status конверта {status!r} != "
+                "'ACTIVE' — контур восстанавливается только из "
+                "собственных ACTIVE-снимков (fail-closed)")
+        if identity_payload != self._instance.identity.as_dict():
+            raise _fail(
+                "CONTOUR_RESTORE_IDENTITY_MISMATCH",
+                "restore: identity конверта не совпадает с identity "
+                "привязанного экземпляра (восстановление чужого/"
+                "изменённого состояния запрещено)")
+        restored_state = rebuild_state_from_payload(
+            state_payload,
+            (self._block_instance_id,), (self._block_instance_id,))
+        restored_state.integrity_check(
+            (self._block_instance_id,), (self._block_instance_id,))
+        if restored_state.event_stream_epoch != self._stream_epoch:
+            raise _fail(
+                "CONTOUR_RESTORE_STREAM_EPOCH_MISMATCH",
+                f"restore: event_stream_epoch состояния "
+                f"{restored_state.event_stream_epoch} != потока контура "
+                f"{self._stream_epoch} — перенос между эпохами "
+                "запрещён (OD-10)")
+        # Кросс-проверка согласованности с РЕАЛЬНЫМ привязанным
+        # экземпляром (зеркало курсора H.3): контур обязан
+        # восстанавливаться на ТОЙ ЖЕ точке потока, где находится
+        # экземпляр (в сценарии рестарта владелец сначала
+        # восстанавливает экземпляр из его собственного snapshot'а).
+        # Проверка ловит: подмену курсора в пере-штампованном конверте
+        # (штамп пересчитан подделывателем с доступом к примитивам H.2
+        # — доверенный слой, но зеркало курсора независимо от штампа)
+        # и рассинхронизацию контура с экземпляром (использование без
+        # observe части принятого потока).
+        live_state = self._instance.state_payload()
+        if live_state is None:
+            raise _fail(
+                "CONTOUR_RESTORE_CURSOR_MISMATCH",
+                "restore: привязанный экземпляр не имеет состояния "
+                "(не инициализирован) — контур не может доказать "
+                "согласованность курсора (fail-closed)")
+        if restored_state.events_processed != \
+                live_state["events_processed"]:
+            raise _fail(
+                "CONTOUR_RESTORE_CURSOR_MISMATCH",
+                f"restore: events_processed состояния "
+                f"{restored_state.events_processed} != курсора "
+                f"привязанного экземпляра "
+                f"{live_state['events_processed']} — восстановление на "
+                "чужой точке потока запрещено (зеркало курсора H.3; "
+                "в рестарте владелец восстанавливает экземпляр первым)")
+        restored_last_event = restored_state.last_event
+        live_last_event = live_state["last_event"]
+        if (restored_last_event is None) != (live_last_event is None):
+            raise _fail(
+                "CONTOUR_RESTORE_CURSOR_MISMATCH",
+                "restore: last_event состояния и экземпляра "
+                "расходятся (None vs запись) — восстановление на "
+                "чужой точке потока запрещено")
+        if restored_last_event is not None and \
+                restored_last_event.get("event_id") != \
+                live_last_event.get("event_id"):
+            raise _fail(
+                "CONTOUR_RESTORE_CURSOR_MISMATCH",
+                f"restore: last_event.event_id состояния "
+                f"{restored_last_event.get('event_id')!r} != "
+                f"экземпляра {live_last_event.get('event_id')!r} — "
+                "восстановление на чужой точке потока запрещено")
+        stored = restored_state.block_states[self._block_instance_id]
+        # Строгий restore носителя (Stage E, полная identity + якорь).
+        BarProgressionCodec.restore(
+            stored,
+            expected_block_instance_id=self._block_instance_id,
+            expected_runtime_instance_id=self._runtime_instance_id,
+            expected_execution_run_id=self._execution_run_id,
+            expected_instrument_id=self._instrument_id,
+            expected_stream_epoch=self._stream_epoch,
+            expected_opened_event_anchor=self._anchor,
+        )
+        # Документ бит-в-бит (тот же OD-10 decode: version -> identity
+        # -> schema; отказ — типизированный, частичное восстановление
+        # запрещено).
+        document = StateDocumentCodec.load(
+            stored,
+            expected_schema_version=BAR_PROGRESSION_STATE_SCHEMA_VERSION,
+            expected_block_instance_id=self._block_instance_id)
+        # Все шаги пройдены — атомарная замена внутренних объектов.
+        self._state = restored_state
+        self._document = document
+        self._certificates = ()
+
+
+# --- sink для штатного HE-2 драйвера ---------------------------------------------
+
+class CertifiedProgressionSink:
+    """runtime_sink HistoricalEventDriver (HE-2) -> РЕАЛЬНАЯ обработка
+    SequentialEventLoop.run -> сертификация принятых BAR_CLOSED ->
+    контур носителя. Возвращает фактический EventLoopResult драйверу
+    (семантика проверки HE-2-A сохраняется: has_failures ->
+    STOPPED_RUNTIME_REJECTION, без повторов и без сертификата).
+
+    Fail-closed: синглтон-батч (тот же протокол, что и принятый
+    HistoricalExecutionSink); исход обязан быть РОВНО один (P-7);
+    экземпляр-адресат обязан быть привязан к контуру (SINK_UNBOUND_
+    INSTANCE); отказ контура/producer'а пробрасывается (драйвер
+    классифицирует STOPPED_DELIVERY_ERROR; никакого скрытия).
+    """
+
+    def __init__(self, *, event_loop: SequentialEventLoop,
+                 carriers: Mapping[str, BarProgressionCarrierRuntime]) \
+            -> None:
+        if not isinstance(event_loop, SequentialEventLoop):
+            raise _fail(
+                "SINK_EVENT_LOOP_INVALID",
+                f"event_loop: ожидается SequentialEventLoop (H.5); "
+                f"получено {type(event_loop).__name__}")
+        if not isinstance(carriers, Mapping) or not carriers:
+            raise _fail(
+                "SINK_UNBOUND_INSTANCE",
+                "carriers: ожидается непустое отображение "
+                "{runtime_instance_id: BarProgressionCarrierRuntime}")
+        prepared: "dict[str, BarProgressionCarrierRuntime]" = {}
+        for key, carrier in carriers.items():
+            if not isinstance(carrier, BarProgressionCarrierRuntime):
+                raise _fail(
+                    "SINK_UNBOUND_INSTANCE",
+                    f"carriers[{key!r}]: ожидается "
+                    "BarProgressionCarrierRuntime; получено "
+                    f"{type(carrier).__name__}")
+            if key != carrier.runtime_instance_id:
+                raise _fail(
+                    "SINK_UNBOUND_INSTANCE",
+                    f"carriers: ключ {key!r} не равен "
+                    f"runtime_instance_id контура "
+                    f"{carrier.runtime_instance_id!r} (fail-closed)")
+            prepared[key] = carrier
+        self._event_loop = event_loop
+        self._carriers = prepared
+
+    @property
+    def carriers(self) -> Mapping[str, BarProgressionCarrierRuntime]:
+        return dict(self._carriers)
+
+    def __call__(self, batch: Sequence[Any]) -> EventLoopResult:
+        # --- синглтон-батч HE-2 (протокол принятого sink'а) -----------
+        if not isinstance(batch, Sequence) or \
+                isinstance(batch, (str, bytes)):
+            raise EventDriverInputError(
+                "sink: ожидается последовательность RuntimeEvent")
+        events = tuple(batch)
+        if len(events) != 1:
+            raise _fail(
+                "SINK_BATCH_NOT_SINGLETON",
+                f"ожидается РОВНО один RuntimeEvent (синглтон-батч "
+                f"HE-2); получено {len(events)}")
+        event = events[0]
+        if not isinstance(event, RuntimeEvent):
+            raise _fail(
+                "SINK_EVENT_NOT_RUNTIME_EVENT",
+                f"event: ожидается RuntimeEvent (контракт H.3); "
+                f"получено {type(event).__name__}")
+
+        # --- РЕАЛЬНАЯ обработка: loop -> dispatcher -> process_event --
+        result = self._event_loop.run(events)
+
+        # --- отказ -> результат драйверу как есть (HE-2-A); carrier
+        #     не продвигается, состояние не изменяется ----------------
+        if result.has_failures or result.failed_count > 0:
+            return result
+
+        outcomes = tuple(result.outcomes)
+        if len(outcomes) != 1:
+            raise _fail(
+                "SINK_OUTCOME_SHAPE_INVALID",
+                f"успешный батч обязан давать РОВНО один исход (P-7); "
+                f"получено {len(outcomes)}")
+        outcome = outcomes[0]
+        carrier = self._carriers.get(outcome.runtime_instance_id)
+        if carrier is None:
+            raise _fail(
+                "SINK_UNBOUND_INSTANCE",
+                f"исход указывает на runtime_instance_id "
+                f"{outcome.runtime_instance_id!r}, не привязанный к "
+                "контуру носителя (fail-closed: событие принято "
+                "экземпляром вне контура)")
+        # Отказ контура/producer'а пробрасывается как есть
+        # (типизированный refusal; драйвер остановит прогон).
+        carrier.observe_accepted(event=event, outcome=outcome)
+        return result
+
+
+# --- пост-фактум сверка с завершённым DeliveryReport (F0-OD-C, C1) ---------------
+
+def correlate_delivery_report(
+        *, certificates: Sequence[CertifiedAcceptedEvent],
+        carrier: BarProgressionCarrierRuntime,
+        report: Any) -> Mapping[str, Any]:
+    """Пост-фактум паритет-сверка (F0-OD-C вариант C1): завершённый
+    DeliveryReport против ленты сертификации логического прогона и
+    текущего состояния носителя.
+
+    certificates — ПОЛНАЯ лента сертификатов логического прогона для
+    данного носителя (в порядке сертификации; при прогоне с restore —
+    конкатенация лент контуров всех сегментов). Строгая сверка:
+      * status отчёта РОВНО "DELIVERED" (parity на остановленном
+        прогоне не объявляется);
+      * prepared == delivered == len(events) (контракт Stage D);
+      * execution_run_id / stream_epoch отчёта == identity носителя;
+      * по каждой позиции: event_id, sequence_number, instrument_id,
+        stream_epoch, event_type сертификата == записи отчёта
+        (порядок записей отчёта = порядок сертификации);
+      * нет лишних и нет пропущенных сертификатов;
+      * progression_view носителя: progression_count == len(лента),
+        last_bar_* == последний сертификат.
+
+    Возвращает детерминированную сводку; любое расхождение —
+    CorrelationMismatchError (никакой «частичной паритетности»).
+
+    ОГРАНИЧЕНИЕ (документировано честно): DeliveryRecord не несёт
+    runtime_instance_id — поуровневая сверка поля выполняется по
+    run-level execution_run_id отчёта; привязка сертификатов к
+    конкретному экземпляру доказана в момент сертификации (trace
+    producer'а) и здесь не пересчитывается.
+    """
+    from historical_engine.event_driver import DeliveryReport
+
+    if not isinstance(report, DeliveryReport):
+        raise _fail(
+            "CORRELATION_REPORT_NOT_DELIVERED",
+            f"report: ожидается DeliveryReport (HE-2); получено "
+            f"{type(report).__name__}")
+    if report.status != "DELIVERED":
+        raise _fail(
+            "CORRELATION_REPORT_NOT_DELIVERED",
+            f"report.status={report.status!r} != 'DELIVERED' — parity "
+            "не объявляется на остановленном прогоне")
+    if report.prepared_event_count != report.delivered_count or \
+            report.delivered_count != len(report.events):
+        raise _fail(
+            "CORRELATION_REPORT_COUNTS_INCONSISTENT",
+            f"отчёт несогласован: prepared={report.prepared_event_count}, "
+            f"delivered={report.delivered_count}, len(events)="
+            f"{len(report.events)} (контракт Stage D нарушен)")
+    if report.execution_run_id != carrier.execution_run_id:
+        raise CorrelationMismatchError(
+            "correlation: execution_run_id отчёта "
+            f"{report.execution_run_id!r} != носителя "
+            f"{carrier.execution_run_id!r}",
+            reason_code="CORRELATION_RUN_MISMATCH")
+    if report.stream_epoch != carrier.stream_epoch:
+        raise CorrelationMismatchError(
+            "correlation: stream_epoch отчёта "
+            f"{report.stream_epoch} != носителя {carrier.stream_epoch}",
+            reason_code="CORRELATION_STREAM_EPOCH_MISMATCH")
+
+    certificates = tuple(certificates)
+    records = tuple(record for record in report.events
+                    if record.instrument_id == carrier.instrument_id)
+    if len(certificates) != len(records):
+        raise CorrelationMismatchError(
+            f"correlation: лента сертификации ({len(certificates)}) != "
+            f"принятый поток отчёта ({len(records)}) для инструмента "
+            f"{carrier.instrument_id!r} — "
+            + ("есть пропущенные сертификаты"
+               if len(certificates) < len(records)
+               else "есть лишние сертификаты"),
+            reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+    for position, (certificate, record) in \
+            enumerate(zip(certificates, records)):
+        if certificate.event_id != record.event_id:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: event_id сертификата "
+                f"{certificate.event_id!r} != записи отчёта "
+                f"{record.event_id!r}",
+                reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+        if certificate.sequence_number != record.sequence_number:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: sequence_number "
+                f"сертификата {certificate.sequence_number} != записи "
+                f"отчёта {record.sequence_number}",
+                reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+        if certificate.instrument_id != record.instrument_id:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: instrument_id "
+                f"сертификата {certificate.instrument_id!r} != записи "
+                f"отчёта {record.instrument_id!r}",
+                reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+        if certificate.stream_epoch != record.stream_epoch:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: stream_epoch "
+                f"сертификата {certificate.stream_epoch} != записи "
+                f"отчёта {record.stream_epoch}",
+                reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+        if certificate.event_type != record.event_type:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: event_type "
+                f"сертификата {certificate.event_type!r} != записи "
+                f"отчёта {record.event_type!r}",
+                reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+
+    progression = carrier.progression_view()
+    last_certificate = certificates[-1] if certificates else None
+    expected_last_id = (last_certificate.event_id
+                        if last_certificate is not None else None)
+    expected_last_sequence = (last_certificate.sequence_number
+                              if last_certificate is not None else None)
+    if progression.progression_count != len(certificates) or \
+            progression.last_bar_event_id != expected_last_id or \
+            progression.last_bar_sequence_number != expected_last_sequence:
+        raise CorrelationMismatchError(
+            "correlation: состояние носителя не соответствует ленте "
+            f"сертификации (count={progression.progression_count}, "
+            f"last={progression.last_bar_event_id!r}/"
+            f"{progression.last_bar_sequence_number!r}; ожидается "
+            f"count={len(certificates)}, last={expected_last_id!r}/"
+            f"{expected_last_sequence!r})",
+            reason_code="CORRELATION_PROGRESSION_MISMATCH")
+
+    return {
+        "status": "CORRELATED",
+        "instrument_id": carrier.instrument_id,
+        "execution_run_id": carrier.execution_run_id,
+        "stream_epoch": carrier.stream_epoch,
+        "certificate_count": len(certificates),
+        "record_count": len(records),
+        "progression_count": progression.progression_count,
+        "last_bar_event_id": progression.last_bar_event_id,
+        "last_bar_sequence_number": progression.last_bar_sequence_number,
+        "first_record_event_id":
+            records[0].event_id if records else None,
+        "last_record_event_id":
+            records[-1].event_id if records else None,
+    }
