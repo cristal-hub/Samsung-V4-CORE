@@ -1,0 +1,125 @@
+# HE-P16 STAGE F1 — CORRECTION 03R — REGRESSION LOG
+# HEAD: 0ccbfe98859cfc7f4a2941e2ca37f8cb779affff (без изменений)
+# Python: 3.12.16 (Python 3.11 в песочнице отсутствует — зафиксировано)
+# ФИНАЛЬНЫЙ прогон после последнего изменения кода. Методология:
+# per-package pytest -q (прецедент логов Corrections 01–03).
+# Известные baseline-отказы: audit_ledger G6 (предсуществующий,
+# доказан на чистом baseline через stash); candidate collection
+# (ModuleNotFoundError, предсуществующий, идентичен логу C03).
+
+=== SUITE: correction03r_trusted_parity (NEW 03R)
+CMD: python3 -m pytest -q historical_engine/tests/test_stage_f1_correction03r_trusted_parity.py (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ...............................                                          [100%]
+OUT: 31 passed in 0.59s
+EXIT_CODE: 0
+=== SUITE: historical_engine/tests
+CMD: python3 -m pytest -q historical_engine/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ..................................                                       [100%]
+OUT: 754 passed in 11.07s
+EXIT_CODE: 0
+=== SUITE: H.3 strategy_runtime tests
+CMD: python3 -m pytest -q Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ......                                                                   [100%]
+OUT: 150 passed in 1.36s
+EXIT_CODE: 0
+=== SUITE: H.2 integrated tests
+CMD: python3 -m pytest -q Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ................                                                         [100%]
+OUT: 159 passed, 1 skipped in 0.74s
+EXIT_CODE: 0
+=== SUITE: exit_contracts tests
+CMD: python3 -m pytest -q exit_contracts/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .............                                                            [100%]
+OUT: 445 passed in 1.05s
+EXIT_CODE: 0
+=== SUITE: exit_glue tests
+CMD: python3 -m pytest -q exit_glue/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .............                                                            [100%]
+OUT: 85 passed in 0.54s
+EXIT_CODE: 0
+=== SUITE: runtime_orchestration tests
+CMD: python3 -m pytest -q runtime_orchestration/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .............                                                            [100%]
+OUT: 85 passed in 0.71s
+EXIT_CODE: 0
+=== SUITE: virtual_execution tests
+CMD: python3 -m pytest -q virtual_execution/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ........................                                                 [100%]
+OUT: 312 passed in 4.06s
+EXIT_CODE: 0
+=== SUITE: virtual_position tests
+CMD: python3 -m pytest -q virtual_position/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ...............................................................          [100%]
+OUT: 207 passed in 1.92s
+EXIT_CODE: 0
+=== SUITE: decision_engine tests
+CMD: python3 -m pytest -q decision_engine/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ....................................                                     [100%]
+OUT: 180 passed in 7.14s
+EXIT_CODE: 0
+=== SUITE: decision_stream tests
+CMD: python3 -m pytest -q decision_stream/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ..............................................................           [100%]
+OUT: 62 passed in 0.64s
+EXIT_CODE: 0
+=== SUITE: signal_interpretation tests
+CMD: python3 -m pytest -q signal_interpretation/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .....................................................                    [100%]
+OUT: 53 passed in 0.43s
+EXIT_CODE: 0
+=== SUITE: risk_gate tests
+CMD: python3 -m pytest -q risk_gate/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .....................                                                    [100%]
+OUT: 93 passed in 0.73s
+EXIT_CODE: 0
+=== SUITE: audit_ledger tests
+CMD: python3 -m pytest -q audit_ledger/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: FAILED audit_ledger/tests/test_group_g_boundaries_ast.py::test_G6_package_composition
+OUT: 1 failed, 144 passed in 0.91s
+EXIT_CODE: 1
+=== SUITE: execution_audit_glue tests
+CMD: python3 -m pytest -q execution_audit_glue/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+OUT: 54 passed, 3 warnings in 1.41s
+EXIT_CODE: 0
+=== SUITE: verification/h7_5_gate2_pre tests
+CMD: python3 -m pytest -q verification/h7_5_gate2_pre/tests (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .................                                                        [100%]
+OUT: 89 passed in 5.07s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r2
+CMD: python3 -m pytest -q verification/h7_6_r2 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: s............s......ssss....s................                            [100%]
+OUT: 108 passed, 9 skipped in 0.52s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r3
+CMD: python3 -m pytest -q verification/h7_6_r3 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: sssssss...............................................                   [100%]
+OUT: 259 passed, 11 skipped in 0.59s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r4
+CMD: python3 -m pytest -q verification/h7_6_r4 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ....sss                                                                  [100%]
+OUT: 218 passed, 5 skipped in 2.05s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r5
+CMD: python3 -m pytest -q verification/h7_6_r5 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .......s...s...................................................          [100%]
+OUT: 128 passed, 7 skipped in 1.54s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r6
+CMD: python3 -m pytest -q verification/h7_6_r6 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ...................................s                                     [100%]
+OUT: 106 passed, 2 skipped in 2.63s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r7
+CMD: python3 -m pytest -q verification/h7_6_r7 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: ...........                                                              [100%]
+OUT: 82 passed, 1 skipped in 3.80s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r8
+CMD: python3 -m pytest -q verification/h7_6_r8 (cwd=/home/z/my-project/work/Samsung-V4-CORE)
+OUT: .......................................                                  [100%]
+OUT: 39 passed in 23.15s
+EXIT_CODE: 0
+=== DONE
