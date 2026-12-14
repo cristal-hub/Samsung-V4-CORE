@@ -1,0 +1,125 @@
+# HE-P16 STAGE F1 — CORRECTION 03R.1 — REGRESSION LOG
+# HEAD: 0ba675fd9a1f0a9777db3e45af2a093a9da3de61 (история не менялась)
+# Python: 3.12.16 (Python 3.11 в песочнице отсутствует — на 3.11 НЕ запускалось)
+# ФИНАЛЬНЫЙ per-package прогон после последнего изменения кода.
+# Известные baseline-отказы (доказаны на чистом 0ba675fd через stash):
+#   audit_ledger test_G6_package_composition (1 failed);
+#   candidate/tests collection: ModuleNotFoundError: No module named 'main'.
+# Запуск: 2026-12-14 (UTC).
+
+=== SUITE: correction03r_trusted_parity (NEW 03R)
+CMD: python3 -m pytest -q historical_engine/tests/test_stage_f1_correction03r_trusted_parity.py (cwd=/home/z/my-project/work/r1_review)
+OUT: ...............................                                          [100%]
+OUT: 31 passed in 0.62s
+EXIT_CODE: 0
+=== SUITE: historical_engine/tests
+CMD: python3 -m pytest -q historical_engine/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ..............................................                           [100%]
+OUT: 766 passed in 11.02s
+EXIT_CODE: 0
+=== SUITE: H.3 strategy_runtime tests
+CMD: python3 -m pytest -q Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ......                                                                   [100%]
+OUT: 150 passed in 1.68s
+EXIT_CODE: 0
+=== SUITE: H.2 integrated tests
+CMD: python3 -m pytest -q Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ................                                                         [100%]
+OUT: 159 passed, 1 skipped in 0.86s
+EXIT_CODE: 0
+=== SUITE: exit_contracts tests
+CMD: python3 -m pytest -q exit_contracts/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .............                                                            [100%]
+OUT: 445 passed in 1.53s
+EXIT_CODE: 0
+=== SUITE: exit_glue tests
+CMD: python3 -m pytest -q exit_glue/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .............                                                            [100%]
+OUT: 85 passed in 0.72s
+EXIT_CODE: 0
+=== SUITE: runtime_orchestration tests
+CMD: python3 -m pytest -q runtime_orchestration/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .............                                                            [100%]
+OUT: 85 passed in 0.97s
+EXIT_CODE: 0
+=== SUITE: virtual_execution tests
+CMD: python3 -m pytest -q virtual_execution/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ........................                                                 [100%]
+OUT: 312 passed in 4.52s
+EXIT_CODE: 0
+=== SUITE: virtual_position tests
+CMD: python3 -m pytest -q virtual_position/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ...............................................................          [100%]
+OUT: 207 passed in 2.43s
+EXIT_CODE: 0
+=== SUITE: decision_engine tests
+CMD: python3 -m pytest -q decision_engine/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ....................................                                     [100%]
+OUT: 180 passed in 7.49s
+EXIT_CODE: 0
+=== SUITE: decision_stream tests
+CMD: python3 -m pytest -q decision_stream/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: ..............................................................           [100%]
+OUT: 62 passed in 0.89s
+EXIT_CODE: 0
+=== SUITE: signal_interpretation tests
+CMD: python3 -m pytest -q signal_interpretation/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .....................................................                    [100%]
+OUT: 53 passed in 0.61s
+EXIT_CODE: 0
+=== SUITE: risk_gate tests
+CMD: python3 -m pytest -q risk_gate/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .....................                                                    [100%]
+OUT: 93 passed in 0.99s
+EXIT_CODE: 0
+=== SUITE: audit_ledger tests
+CMD: python3 -m pytest -q audit_ledger/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: FAILED audit_ledger/tests/test_group_g_boundaries_ast.py::test_G6_package_composition
+OUT: 1 failed, 144 passed in 1.27s
+EXIT_CODE: 1
+=== SUITE: execution_audit_glue tests
+CMD: python3 -m pytest -q execution_audit_glue/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+OUT: 54 passed, 3 warnings in 1.66s
+EXIT_CODE: 0
+=== SUITE: verification/h7_5_gate2_pre tests
+CMD: python3 -m pytest -q verification/h7_5_gate2_pre/tests (cwd=/home/z/my-project/work/r1_review)
+OUT: .................                                                        [100%]
+OUT: 89 passed in 5.11s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r2
+CMD: python3 -m pytest -q verification/h7_6_r2 (cwd=/home/z/my-project/work/r1_review)
+OUT: s............s......ssss....s................                            [100%]
+OUT: 108 passed, 9 skipped in 0.71s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r3
+CMD: python3 -m pytest -q verification/h7_6_r3 (cwd=/home/z/my-project/work/r1_review)
+OUT: sssssss...............................................                   [100%]
+OUT: 259 passed, 11 skipped in 0.91s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r4
+CMD: python3 -m pytest -q verification/h7_6_r4 (cwd=/home/z/my-project/work/r1_review)
+OUT: ....sss                                                                  [100%]
+OUT: 218 passed, 5 skipped in 2.32s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r5
+CMD: python3 -m pytest -q verification/h7_6_r5 (cwd=/home/z/my-project/work/r1_review)
+OUT: .......s...s...................................................          [100%]
+OUT: 128 passed, 7 skipped in 1.57s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r6
+CMD: python3 -m pytest -q verification/h7_6_r6 (cwd=/home/z/my-project/work/r1_review)
+OUT: ...................................s                                     [100%]
+OUT: 106 passed, 2 skipped in 2.81s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r7
+CMD: python3 -m pytest -q verification/h7_6_r7 (cwd=/home/z/my-project/work/r1_review)
+OUT: ...........                                                              [100%]
+OUT: 82 passed, 1 skipped in 3.93s
+EXIT_CODE: 0
+=== SUITE: verification/h7_6_r8
+CMD: python3 -m pytest -q verification/h7_6_r8 (cwd=/home/z/my-project/work/r1_review)
+OUT: .......................................                                  [100%]
+OUT: 39 passed in 23.06s
+EXIT_CODE: 0
+=== DONE

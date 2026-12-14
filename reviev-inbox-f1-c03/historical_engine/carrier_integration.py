@@ -1176,10 +1176,16 @@ class BarProgressionCarrierRuntime:
         instance.py:497-508) обязано доказывать, что:
           (1) экземпляр имеет committed-состояние;
           (2) ПОСЛЕДНИЙ коммит экземпляра — ИМЕННО наблюдаемое событие
-              (last_event.event_id == event.event_id И
-              last_event.sequence_number == event.sequence_number И
-              events_processed == event.sequence_number) — witness
+              ПО ВСЕМ ПЯТИ журнальным полям last_event (Correction
+              03R.1; RuntimeState.with_committed_event формирует ровно
+              event_id/event_type/event_time/sequence_number/source —
+              state.py): каждое поле переданного RuntimeEvent обязано
+              совпасть с соответствующим полем last_event; дополнительно
+              events_processed == event.sequence_number — witness
               свежий и принадлежит этому событию, а не «похожему»;
+              подмена event_type/event_time/source при совпадающих
+              event_id/sequence_number отказывается ( Correction 03R
+              проверяла только event_id+sequence_number);
           (3) [только BAR_CLOSED] last_bar committed-состояния ==
               payload["bar"] наблюдаемого события по ВСЕМ ПЯТИ OHLCV-
               полям — payload, фактически закоммиченный runtime,
@@ -1226,17 +1232,34 @@ class BarProgressionCarrierRuntime:
                 f"событие {event.event_id!r}: committed-состояние "
                 "экземпляра без last_event (нет ни одного коммита) — "
                 "факт обработки события не доказан (fail-closed)")
-        if last_event.get("event_id") != event.event_id or \
-                last_event.get("sequence_number") != event.sequence_number:
-            raise _fail(
-                "PARITY_RUNTIME_WITNESS_MISMATCH",
-                f"событие {event.event_id!r}: последний коммит "
-                f"экземпляра — другое событие "
-                f"(last_event={last_event.get('event_id')!r}/"
-                f"{last_event.get('sequence_number')!r}) — witness "
-                "устарел или принадлежит другому событию: observe "
-                "допустим ТОЛЬКО немедленно после обработки ЭТОГО "
-                "события привязанным экземпляром (fail-closed)")
+        # Correction 03R.1: ПОЛНАЯ связка last_event по ВСЕМ ПЯТИ
+        # журнальным полям (authoritative RuntimeState.with_committed_
+        # event формирует ровно пять: event_id, event_type, event_time,
+        # sequence_number, source — state.py). Проверка только
+        # event_id+sequence (Correction 03R) не доказывала
+        # соответствие остальных полей: подмена event_type/event_time/
+        # source при совпадающих event_id/sequence_number доходила до
+        # witness'а нераспознанной. Теперь любое расхождение ЛЮБОГО из
+        # пяти полей — typed refusal с именем поля и обоими значениями.
+        # События-подделки B при genuinely обработанном A отказываются
+        # независимо от того, какие поля подменены.
+        for field, event_value in (
+                ("event_id", event.event_id),
+                ("event_type", event.event_type.value),
+                ("event_time", event.event_time),
+                ("sequence_number", event.sequence_number),
+                ("source", event.source)):
+            witness_value = last_event.get(field)
+            if witness_value != event_value:
+                raise _fail(
+                    "PARITY_RUNTIME_WITNESS_MISMATCH",
+                    f"событие {event.event_id!r}: поле '{field}' "
+                    f"переданного события ({event_value!r}) != last_event "
+                    f"последнего коммита экземпляра ({witness_value!r}) "
+                    "— последний коммит принадлежит другому событию, "
+                    "witness устарел, либо передано подменённое событие "
+                    "при совпадающих остальных журнальных полях "
+                    "(Correction 03R.1; fail-closed)")
         if witness.get("events_processed") != event.sequence_number:
             raise _fail(
                 "PARITY_RUNTIME_WITNESS_MISMATCH",
