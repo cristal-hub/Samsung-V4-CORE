@@ -311,16 +311,23 @@ def RuntimeEvent_from_mapping(mapping):
 
 def _capture(payload, *, event_id="bar_closed-c02-capture",
              sequence_number=1):
-    """Вызов capture-функции с синтетическим payload ([FIXTURE]:
-    defensive-глубина слоя захвата проверяется напрямую, т.к. H.3
-    запрещает сборку события с некорректным payload — см. следующий
-    тест). Функция не типопроверяет event (это делает observe_accepted)
-    — достаточно носителя payload/event_id/sequence_number."""
+    """Вызов defensive-валидации payload ([FIXTURE]: defensive-глубина
+    слоя захвата проверяется напрямую, т.к. H.3 запрещает сборку события
+    с некорректным payload — см. следующий тест).
+
+    [АДАПТАЦИЯ CORRECTION 03/03R, задокументирована: Correction 03
+    добавила полное provenance из реальных объектов (event + outcome);
+    Correction 03R ввела в самой фабрике _accepted_bar_parity типовые
+    гварды RuntimeEvent/DispatchOutcome (повышение стоимости обхода
+    T2.5), а defensive-валидация payload выделена в отдельную функцию
+    _validated_parity_bar_values. Helper вызывает РОВНО её — смысл
+    defensive-тестов (PARITY_PAYLOAD_INVALID на malformed payload)
+    сохранён без изменения; типовые гварды фабрики проверяются тестами
+    Correction 03R (SINK_EVENT_NOT_RUNTIME_EVENT /
+    SINK_OUTCOME_SHAPE_INVALID).]"""
     from historical_engine import carrier_integration
-    fake_event = SimpleNamespace(event_id=event_id,
-                                 sequence_number=sequence_number,
-                                 payload=payload)
-    return carrier_integration._accepted_bar_parity(fake_event)
+    return carrier_integration._validated_parity_bar_values(
+        event_id=event_id, payload=payload)
 
 
 @pytest.mark.parametrize("payload", [
@@ -378,18 +385,40 @@ def test_c02_parity_h3_never_builds_malformed_bar_events():
 
 
 def test_c02_parity_capture_positive_returns_raw_values():
-    """Позитивный контроль capture ([FIXTURE]): валидный payload ->
-    наблюдение с RAW значениями (int volume остаётся int по значению —
-    сравнение значений строгое; преобразований нет)."""
-    observation = _capture({"bar": {"open": 10.0, "high": 12.0,
-                                    "low": 9.0, "close": 11.0,
-                                    "volume": 250}})
+    """Позитивный контроль capture ([FIXTURE]): РЕАЛЬНЫЙ RuntimeEvent с
+    валидным payload + РЕАЛЬНЫЙ DispatchOutcome -> наблюдение с RAW
+    значениями (int volume остаётся int по значению — сравнение значений
+    строгое; преобразований нет).
+
+    [АДАПТАЦИЯ CORRECTION 03R: фабрика требует реальные типы
+    (RuntimeEvent/DispatchOutcome), поэтому позитив собирается из
+    штатных объектов публичных контрактов H.3/H.5, а не синтетических
+    носителей.]"""
+    from runtime_orchestration.dispatcher import DispatchOutcome
+    from historical_engine import carrier_integration
+    event = RuntimeEvent_from_mapping({
+        "event_id": "bar_closed-c02-capture", "event_type": "BAR_CLOSED",
+        "instrument_id": INSTRUMENT_ID,
+        "event_time": "2026-01-05T10:00:00Z", "sequence_number": 1,
+        "payload": {"bar": {"open": 10.0, "high": 12.0, "low": 9.0,
+                            "close": 11.0, "volume": 250}},
+        "source": "stage_f1_fixture",
+        "execution_run_id": DEFAULT_RUN_ID, "stream_epoch": 1})
+    outcome = DispatchOutcome(
+        runtime_instance_id="rti_f1t_c02_capture", accepted=True,
+        kind="event", state_version_after=2, stream_epoch_after=1,
+        reason_code="OK", error=None)
+    observation = carrier_integration._accepted_bar_parity(event, outcome)
     assert isinstance(observation, AcceptedBarParity)
     assert observation.event_id == "bar_closed-c02-capture"
     assert observation.sequence_number == 1
     assert observation.open == 10.0 and observation.high == 12.0
     assert observation.low == 9.0 and observation.close == 11.0
     assert observation.volume == 250
+    assert observation.runtime_instance_id == "rti_f1t_c02_capture"
+    assert observation.instrument_id == INSTRUMENT_ID
+    assert observation.execution_run_id == DEFAULT_RUN_ID
+    assert observation.stream_epoch == 1
 
 
 def test_c02_parity_payload_deep_frozen_runtime_backed(delivered):

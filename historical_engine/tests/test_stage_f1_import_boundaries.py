@@ -64,6 +64,14 @@ ALLOWED_IMPORTS = {
     },
     "carrier_integration": {
         "__future__", "typing",
+        # Correction 03 (задокументированное расширение allowlist,
+        # ТЗ Stage F1 §9): stdlib-примитивы самоподтверждения
+        # доверенного parity-наблюдения — hashlib (sha256 дайджеста
+        # самосогласованности содержимого) и json (каноническая
+        # сериализация payload дайджеста). Оба детерминированы, не
+        # входят в запрещённые модули недетерминизма/сети.
+        "hashlib",
+        "json",
         "runtime_orchestration.dispatcher",
         "runtime_orchestration.event_loop",
         "exit_contracts.carriers",

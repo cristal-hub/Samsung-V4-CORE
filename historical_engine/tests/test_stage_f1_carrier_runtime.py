@@ -446,8 +446,35 @@ def test_f1_reason_codes_closed_dictionary():
     запрещён на уровне конструктора ошибки (fail-closed).
     Correction 02: словарь расширен РОВНО тремя кодами payload parity
     (PARITY_PAYLOAD_INVALID, CORRELATION_PAYLOAD_MISMATCH,
-    CORRELATION_PARITY_COVERAGE_MISMATCH): 22 -> 25."""
-    assert len(CARRIER_INTEGRATION_REASON_CODES) == 25
+    CORRELATION_PARITY_COVERAGE_MISMATCH): 22 -> 25.
+    Correction 03: словарь расширен РОВНО шестью кодами подлинности
+    parity-наблюдения (PARITY_TRUST_TOKEN_INVALID,
+    PARITY_PROVENANCE_INVALID, PARITY_OBSERVATION_UNTRUSTED,
+    PARITY_INTEGRITY_MISMATCH, PARITY_RESTORE_SHAPE_INVALID,
+    PARITY_RESTORE_INTEGRITY_MISMATCH): 25 -> 31.
+    Correction 03R: словарь расширен РОВНО пятью кодами runtime
+    witness / авторитетного журнала / identity сертификатов / нуля
+    сравнений (PARITY_RUNTIME_WITNESS_MISMATCH,
+    CORRELATION_LAST_BAR_WITNESS_MISMATCH,
+    CORRELATION_CERTIFICATE_CARRIER_MISMATCH,
+    CORRELATION_PARITY_JOURNAL_MISMATCH,
+    CORRELATION_NO_PARITY_COMPARISON): 31 -> 36."""
+    assert len(CARRIER_INTEGRATION_REASON_CODES) == 36
+    # Новые коды Correction 03 присутствуют в закрытом словаре.
+    for code in ("PARITY_TRUST_TOKEN_INVALID",
+                 "PARITY_PROVENANCE_INVALID",
+                 "PARITY_OBSERVATION_UNTRUSTED",
+                 "PARITY_INTEGRITY_MISMATCH",
+                 "PARITY_RESTORE_SHAPE_INVALID",
+                 "PARITY_RESTORE_INTEGRITY_MISMATCH"):
+        assert code in CARRIER_INTEGRATION_REASON_CODES
+    # Новые коды Correction 03R присутствуют в закрытом словаре.
+    for code in ("PARITY_RUNTIME_WITNESS_MISMATCH",
+                 "CORRELATION_LAST_BAR_WITNESS_MISMATCH",
+                 "CORRELATION_CERTIFICATE_CARRIER_MISMATCH",
+                 "CORRELATION_PARITY_JOURNAL_MISMATCH",
+                 "CORRELATION_NO_PARITY_COMPARISON"):
+        assert code in CARRIER_INTEGRATION_REASON_CODES
     with pytest.raises(ValueError):
         CarrierIntegrationError("forged", reason_code="NOT_A_CODE")
 

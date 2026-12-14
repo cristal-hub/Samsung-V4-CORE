@@ -1,11 +1,14 @@
 # HE-P16 — STAGE F1 GAP REGISTER
-# РЕГИСТР ГЭПОВ STAGE F1 (введён Correction 01; обновлён Correction 02)
+# РЕГИСТР ГЭПОВ STAGE F1 (введён Correction 01; обновлён Correction 02;
+# дополнен интеграцией Correction 03R1 в корень)
 
 **HEAD-контекст:** записи заведены на baseline Correction 01
 `a747ab68dcf0587df845b9db629cc23011b76a26`; обновление статусов —
-Correction 02, проверка выполнена на текущем HEAD
-`237f82df03a3c8516d63807ad1766741adfdf70e` (владелец закоммитил
-поставку Correction 01 коммитами `2b43e68` + `237f82d`).
+Correction 02, проверка выполнена на HEAD
+`237f82df03a3c8516d63807ad1766741adfdf70e`; проверка независимого
+аудита 03R1 — на HEAD `0bba1d59076c0898d4178f124818776fea886e74`.
+**Исходный HEAD поставки интеграции Correction 03R1 (настоящая
+редакция регистра):** `8da7ed400d914422d3dee23c02c06e69c0c0d8c4`.
 **Принципы регистра:** честность превыше полноты заявления; каждый gap —
 это то, что НЕ обеспечивается и НЕ может быть обеспечено в границах
 этапа без изменения защищённой архитектуры или без owner decision.
@@ -40,6 +43,21 @@ Workaround'ы не создаются и не именуются «исправ�
 | **Суть** | В поставке Correction 01 `correlate_delivery_report()` сравнивал ТОЛЬКО identity-поля (event_id, sequence_number, instrument_id, stream_epoch, event_type); OHLCV-содержимое не сравнивалось, при этом документация (комментарий producer'а event_certification.py, формулировки отчётов) создавала впечатление проверенного payload-паритета. Сравнение метаданных не является проверкой OHLCV |
 | **Разрешение (Correction 02)** | Payload parity РЕАЛЬНО реализована через существующие публичные API БЕЗ изменения защищённых контрактов: (1) `AcceptedBarParity` — иммутабельное наблюдение payload ПРИНЯТОГО BAR_CLOSED события, снимается ТОЛЬКО в `observe_accepted` ПОСЛЕ успешного DispatchOutcome и успешной сертификации с объекта события, фактически обработанного runtime; (2) `correlate_delivery_report(..., parity_records=…)` сравнивает ВСЕ ПЯТЬ OHLCV-полей каждой записи отчёта с наблюдением — строго (типы, конечность, точное равенство), БЕЗ округления/допусков/нормализации; (3) неполная/перепутанная лента наблюдений — fail-closed `CORRELATION_PARITY_COVERAGE_MISMATCH`; (4) доказательная цепочка и тесты — `HE_P16_STAGE_F1_CORRECTION_02_PAYLOAD_PARITY_AUDIT.md` + `test_stage_f1_correction02_payload_parity.py` (30 тестов: позитив с четырьмя свидетельствами, per-field негативы, одинаковые метаданные при различном OHLCV, missing/malformed payload, coverage, мульти-сегментный рестарт) |
 | **Урок для регистра** | Заявление свойства и реализация свойства проверяются раздельно: заявление без реализованного механизма — дефект документации (данный gap); формально зелёный тест, не доказывающий заявленное свойство, не приемлем (инструкция владельца) |
+
+---
+
+## GAP-AUD-01 — non-BAR payload witness limitation
+
+| Поле | Значение |
+|---|---|
+| **Статус** | **OPEN / KNOWN LIMITATION** |
+| **Обнаружен** | Независимый аудит Correction 03R1 (HEAD `0bba1d59…`, отчёт `F1_03R1_FINDINGS_AND_RISKS.md`, находка AUD-IND-01; эмпирическое доказательство — adversarial-кейс G-01) |
+| **Компонент** | `historical_engine/carrier_integration.py`: `BarProgressionCarrierRuntime._verify_runtime_witness` |
+| **Суть** | Для non-BAR событий runtime witness проверяет пять полей committed `last_event` H.3: `event_id`, `event_type`, `event_time`, `sequence_number`, `source` (плюс `events_processed == sequence_number`). Сам payload non-BAR события НЕ сравнивается с committed payload H.3 — payload не-барного события не входит в committed-состояние (`RuntimeState.with_committed_event` формирует `last_event` только из пяти журнальных полей; `last_bar` обновляется только BAR_CLOSED) |
+| **Точное поведение** | При сохранении всех пяти журнальных полей и курсора (подмена ТОЛЬКО payload, например `price` в MARKET_DATA_UPDATE) witness проходит; зеркальный `last_price` carrier расходится с `last_price` RuntimeInstance (эмпирически: carrier 999.0 при 123.5 у экземпляра). Журналы сертификации/parity, сертификаты и документ прогрессии НЕ затрагиваются — они формируются только из BAR_CLOSED, чей payload защищён проверкой `last_bar` по всем пяти OHLCV. Для BAR_CLOSED подмена payload отказывается (witness last_bar); для non-BAR — отказ только при расхождении журнальных полей |
+| **Влияние** | Ограничено зеркальным полем `last_price` container-состояния carrier; потребителей этого поля в контуре F1 нет. Не является дефектом заявленного объёма Correction 03R1: поставка закрывала связку пяти журнальных полей last_event (дефект 03R — проверка только event_id+sequence_number) — она закрыта и доказана |
+| **Почему не устраняется в F1** | Устранение требует хранения payload не-барных событий в committed-состоянии — изменение защищённого H.3 (`RuntimeState`/`with_committed_event`), вне границ Stage F1. Изменять H.3 ради закрытия этого gap'а ЗАПРЕЩЕНО (инструкция владельца при интеграции 03R1) |
+| **Решение** | Исправление НЕ входит в поставку интеграции Correction 03R1. Кандидаты: будущий durable-этап или отдельное owner decision (аналогично GAP-F1-C01-01). До решения — известное ограничение, документировано также в docstring `_verify_runtime_witness` (честная граница) |
 
 ---
 
