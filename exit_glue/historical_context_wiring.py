@@ -16,6 +16,22 @@
 #     broker/network/активации исполнения).
 #   * ТЗ Stage D §5 (acceptance provenance), §6 (контракт провайдера),
 #     §9 (wiring), §11 (границы импорта).
+#   * CORRECTION-01 (bound event authenticity): перед вызовом провайдера
+#     и до построения конверта wiring ДОКАЗЫВАЕТ по DeliveryReport.events,
+#     что переданная пара (bound_event_id, bound_event_sequence) — РОВНО
+#     одно реально принятое событие: единственность event_id по всему
+#     отчёту, точное равенство sequence_number/instrument_id/
+#     stream_epoch, event_type BAR_CLOSED, строгая типизация полей
+#     записи (bool не принимается вместо int), на отчёте, прошедшем
+#     полный provenance-конвейер источника. Любое нарушение — typed
+#     отказ (fail-closed); никакой подмены ID по sequence и наоборот,
+#     никакой сортировки/ремонта отчёта, никакой интерпретации
+#     отсутствия доказательства как разрешения. Отказ provenance-конвейера
+#     НЕ заменяет проверку разрешением: провайдер повторяет то же чтение
+#     на тех же замороженных объектах и выдаёт тот же typed отказ
+#     (MISSING/INVALID) — конверт построен не будет.
+#     Подлинность пары доказывается ТОЛЬКО на provenance-чистом отчёте;
+#     иные отказы provenance сохраняют режим отказов Stage D.
 #
 # ПРАВИЛА МОДУЛЯ (ТЗ §9):
 #   * ТОЛЬКО provisioning окна HistoricalContext: никаких exit-условий,
@@ -93,6 +109,16 @@ WIRING_IDENTITY_STRUCTURE_INVALID = "WIRING_IDENTITY_STRUCTURE_INVALID"
 # перекрестные сверки identity против отчёта (typed exception)
 WIRING_RUN_IDENTITY_MISMATCH = "RUN_IDENTITY_MISMATCH"
 WIRING_STREAM_EPOCH_MISMATCH = "STREAM_EPOCH_MISMATCH"
+# CORRECTION-01: доказательство подлинности bound event (typed exception
+# ДО вызова провайдера; нарушение любого условия подлинности пары
+# (bound_event_id, bound_event_sequence) запрещает построение окна)
+WIRING_BOUND_EVENT_NOT_FOUND = "BOUND_EVENT_NOT_FOUND"
+WIRING_BOUND_EVENT_DUPLICATE = "BOUND_EVENT_DUPLICATE"
+WIRING_BOUND_EVENT_MALFORMED = "BOUND_EVENT_MALFORMED"
+WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH = "BOUND_EVENT_INSTRUMENT_MISMATCH"
+WIRING_BOUND_EVENT_EPOCH_MISMATCH = "BOUND_EVENT_EPOCH_MISMATCH"
+WIRING_BOUND_EVENT_SEQUENCE_MISMATCH = "BOUND_EVENT_SEQUENCE_MISMATCH"
+WIRING_BOUND_EVENT_NOT_BAR_CLOSED = "BOUND_EVENT_NOT_BAR_CLOSED"
 # защитные исходы после вызова провайдера (typed OUTCOME, не exception)
 WIRING_RESULT_INVARIANT_VIOLATED = "PROVIDER_RESULT_INVARIANT_VIOLATED"
 WIRING_CONTEXT_RECEPTION_FAILED = "CONTEXT_RECEPTION_FAILED"
@@ -620,6 +646,10 @@ class HistoricalContextWiring:
     def __init__(self, dataset: Any, report: Any) -> None:
         self._source = HistoricalDatasetDeliveryWindowSource(dataset,
                                                              report)
+        # read-only ссылка на отчёт (тот же замороженный объект, что
+        # удерживает источник; CORRECTION-01: сканирование подлинности
+        # bound event по DeliveryReport.events)
+        self._report = report
         # детерминированные поля provenance (замороженные объекты)
         self._dataset_sha256: str = dataset.manifest.dataset_sha256
         self._report_status: str = report.status
@@ -665,6 +695,10 @@ class HistoricalContextWiring:
                 f"запрошенного {request.stream_epoch!r} — отчёт чужой "
                 "эпохи потока")
 
+        # 2b) CORRECTION-01: доказательство подлинности bound event —
+        #     ДО вызова провайдера и до построения конверта (fail-closed)
+        self._verify_bound_event_authenticity(request)
+
         # 3) провайдер НА КАЖДЫЙ вызов (никакого кэша, P-11-линейка)
         provider = HistoricalContextProvider(self._source, request)
         result = provider.build_for_event()
@@ -693,6 +727,133 @@ class HistoricalContextWiring:
             context=result.context,
             reason=result.reason,
             provenance=self._provenance(request, result))
+
+    # --- CORRECTION-01: подлинность bound event ---------------------------------
+
+    def _verify_bound_event_authenticity(
+            self, request: HistoricalWindowRequest) -> None:
+        """Доказательство подлинности bound event (CORRECTION-01): пара
+        (bound_event_id, bound_event_sequence) обязана быть РОВНО одним
+        реально принятым событием отчёта. Выполняется ДО вызова
+        провайдера; любое нарушение — HistoricalContextProvisioningError
+        с закрытым словарём причин (fail-closed).
+
+        Порядок доказательства:
+          1. полный provenance-конвейер источника на текущем чтении
+             (замороженные объекты, никакого кэша) — подлинность
+             доказывается ТОЛЬКО на provenance-чистом отчёте. Отказ
+             конвейера НЕ является разрешением: провайдер повторит то
+             же чтение на тех же объектах и выдаст тот же typed отказ
+             (MISSING/INVALID) — конверт построен не будет (режим
+             отказов Stage D не меняется);
+          2. ровно одна запись с event_id == bound_event_id по ВСЕМУ
+             report.events (0 -> NOT_FOUND; >1 -> DUPLICATE; никакой
+             выборки «ближайшего»);
+          3. строгая типизация полей matched-записи (bool не принимается
+             вместо int; True == 1 не проходит как sequence);
+          4. точные равенства instrument_id/stream_epoch/sequence_number
+             запросу и event_type == BAR_CLOSED (никакой подмены ID по
+             sequence и наоборот, никакой автоподмены инструмента).
+        """
+        # 1) provenance-конвейер источника (ТЗ CORRECTION-01 п.6: запись
+        #    удовлетворяет действующим проверкам provenance/identity)
+        try:
+            self._source.read_accepted_records(
+                instrument_id=request.instrument_id,
+                stream_epoch=request.stream_epoch)
+        except SourceReadError:
+            # доказательство приёмки разрушено/недоступно: конверт в
+            # этом вызове построен не будет — провайдер на тех же
+            # замороженных объектах выдаёт тот же typed отказ. Scan
+            # подлинности на разрушенном provenance не выполняется и
+            # ничего не разрешает.
+            return
+        # 2) ровно одна запись с данным event_id по всему отчёту
+        matches: "list[tuple[int, Any]]" = []
+        for position, record in enumerate(self._report.events):
+            event_id = _attr(record, "event_id")
+            if event_id is not _MISSING and \
+                    not isinstance(event_id, bool) and \
+                    isinstance(event_id, str) and \
+                    event_id == request.bound_event_id:
+                matches.append((position, record))
+        if not matches:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_NOT_FOUND,
+                f"bound_event_id {request.bound_event_id!r} отсутствует "
+                f"в report.events ({len(self._report.events)} записей) — "
+                "пара (id, sequence) не доказана как принятое событие; "
+                "окно не строится (fail-closed)")
+        if len(matches) > 1:
+            positions = [position for position, _record in matches]
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_DUPLICATE,
+                f"bound_event_id {request.bound_event_id!r} встречается "
+                f"в report.events более одного раза (позиции {positions}) "
+                "— единственность event_id нарушена (fail-closed)")
+        position, record = matches[0]
+        where = f"запись {position} (event_id={request.bound_event_id!r})"
+        # 3) строгая типизация matched-записи (никаких коэрций; bool не
+        #    проходит вместо int: True == 1 запрещён)
+        event_type = _attr(record, "event_type")
+        instrument_id = _attr(record, "instrument_id")
+        stream_epoch = _attr(record, "stream_epoch")
+        sequence_number = _attr(record, "sequence_number")
+        if event_type is _MISSING or instrument_id is _MISSING or \
+                stream_epoch is _MISSING or sequence_number is _MISSING:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_MALFORMED,
+                f"{where}: обязательные поля записи отсутствуют "
+                f"(event_type={event_type!r}, instrument_id="
+                f"{instrument_id!r}, stream_epoch={stream_epoch!r}, "
+                f"sequence_number={sequence_number!r}) — форма "
+                "DeliveryRecord нарушена (fail-closed)")
+        if isinstance(instrument_id, bool) or \
+                not isinstance(instrument_id, str) or not instrument_id:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_MALFORMED,
+                f"{where}: instrument_id обязан быть непустой строкой; "
+                f"получено {instrument_id!r}")
+        if isinstance(stream_epoch, bool) or \
+                not isinstance(stream_epoch, int) or stream_epoch < 1:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_MALFORMED,
+                f"{where}: stream_epoch обязан быть int >= 1 (bool "
+                f"запрещён); получено {stream_epoch!r}")
+        if isinstance(sequence_number, bool) or \
+                not isinstance(sequence_number, int) or \
+                sequence_number < 0:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_MALFORMED,
+                f"{where}: sequence_number обязан быть int >= 0 (bool "
+                f"запрещён); получено {sequence_number!r}")
+        # 4) точные равенства identity (никаких подстановок)
+        if instrument_id != request.instrument_id:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH,
+                f"{where}: instrument_id {instrument_id!r} != "
+                f"запрошенного {request.instrument_id!r} — bound event "
+                "чужого инструмента (fail-closed)")
+        if stream_epoch != request.stream_epoch:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_EPOCH_MISMATCH,
+                f"{where}: stream_epoch {stream_epoch!r} != "
+                f"запрошенного {request.stream_epoch!r} — bound event "
+                "чужой эпохи потока (fail-closed)")
+        if sequence_number != request.bound_event_sequence:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_SEQUENCE_MISMATCH,
+                f"{where}: sequence_number {sequence_number!r} != "
+                f"переданного bound_event_sequence "
+                f"{request.bound_event_sequence!r} — пара "
+                "(event_id, sequence_number) не соответствует одному "
+                "принятому событию (fail-closed)")
+        if event_type != EVENT_TYPE_BAR_CLOSED:
+            raise HistoricalContextProvisioningError(
+                WIRING_BOUND_EVENT_NOT_BAR_CLOSED,
+                f"{where}: event_type {event_type!r} != "
+                f"{EVENT_TYPE_BAR_CLOSED!r} — bound event не является "
+                "закрытым баром (fail-closed)")
 
     # --- служебные ------------------------------------------------------------------
 
@@ -814,6 +975,13 @@ __all__ = [
     "WIRING_IDENTITY_STRUCTURE_INVALID",
     "WIRING_RUN_IDENTITY_MISMATCH",
     "WIRING_STREAM_EPOCH_MISMATCH",
+    "WIRING_BOUND_EVENT_NOT_FOUND",
+    "WIRING_BOUND_EVENT_DUPLICATE",
+    "WIRING_BOUND_EVENT_MALFORMED",
+    "WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH",
+    "WIRING_BOUND_EVENT_EPOCH_MISMATCH",
+    "WIRING_BOUND_EVENT_SEQUENCE_MISMATCH",
+    "WIRING_BOUND_EVENT_NOT_BAR_CLOSED",
     "WIRING_RESULT_INVARIANT_VIOLATED",
     "WIRING_CONTEXT_RECEPTION_FAILED",
 ]
