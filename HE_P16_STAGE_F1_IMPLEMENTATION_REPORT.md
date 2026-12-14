@@ -3,6 +3,7 @@
 
 **Статус: ВЫПОЛНЕНО И ПРОВЕРЕНО (не объявляется «завершённым» без приложенных доказательств: тесты и аудит приложены, все гейты пройдены).**
 **HEAD на начало и конец работ: `a747ab68dcf0587df845b9db629cc23011b76a26` (не менялся; commit/push/PR/merge не выполнялись — по ТЗ).**
+[Correction 02: значение — baseline поставки F1 (историческое); текущий HEAD на момент проверки Correction 02 — `237f82df03a3c8516d63807ad1766741adfdf70e` — см. HE_P16_STAGE_F1_CORRECTION_02_REPORT.md.]
 **Режим проекта: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY.**
 
 ---

@@ -13,6 +13,11 @@
 # идентичны baseline. Проверка выполнена на HEAD
 # a747ab68dcf0587df845b9db629cc23011b76a26 (не менялся; tracked-файлы
 # без модификаций).
+# [Correction 02: данный аудит — ИСТОРИЧЕСКИЙ (baseline C01). Повторная
+#  проверка Correction 02 на HEAD 237f82df03a3c8516d63807ad1766741adfdf70e
+#  ДО и ПОСЛЕ изменений Correction 02: 26 PASS / 0 FAIL / 0 SKIP,
+#  byte-identical — см.
+#  HE_P16_STAGE_F1_CORRECTION_02_SHA256_MANIFEST.txt.]
 # =====================================================================
 
 PASS  exit_contracts/carriers/bar_progression.py  b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e

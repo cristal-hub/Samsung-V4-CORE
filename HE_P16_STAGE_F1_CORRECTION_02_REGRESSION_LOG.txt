@@ -1,0 +1,45 @@
+# HE-P16 STAGE F1 — CORRECTION 02 — REGRESSION LOG
+# Полный per-package прогон на HEAD 237f82df03a3c8516d63807ad1766741adfdf70e
+# (проверка Correction 02: решение OD-F1-C01-01 вариант A + payload parity).
+# Фактический запуск: scripts/f1_c01_regression.sh (протокол F0 §4.6: наборы
+# запускаются РАЗДЕЛЬНО — коллизия basename test-модулей H2/H3).
+
+# — Новые наборы Correction 02 ------------------------------------------
+historical_engine/tests/test_stage_f1_correction02_payload_parity.py: 31 passed (0.7s)
+historical_engine/tests/test_stage_f1_correction02_decision_a.py:      6 passed (0.4s)
+
+# — Полный per-package прогон (фактические выводы pytest -q) --------------
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests 150 passed in 1.61s (3750 ms)
+Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests              159 passed, 1 skipped in 0.90s (3000 ms)
+exit_contracts/tests                                       445 passed in 1.70s (3654 ms)
+exit_glue/tests                                            85 passed in 0.87s (2915 ms)
+runtime_orchestration/tests                                85 passed in 0.95s (3056 ms)
+virtual_execution/tests                                    312 passed in 4.73s (6699 ms)
+virtual_position/tests                                     207 passed in 2.40s (4451 ms)
+decision_engine/tests                                      180 passed in 11.73s (13738 ms)
+decision_stream/tests                                      62 passed in 1.07s (3301 ms)
+signal_interpretation/tests                                53 passed in 0.64s (2934 ms)
+risk_gate/tests                                            93 passed in 1.07s (3123 ms)
+audit_ledger/tests                                         145 passed in 1.26s (3597 ms)
+execution_audit_glue/tests                                 54 passed, 3 warnings in 1.86s (4162 ms)
+historical_engine/tests                                    686 passed in 11.46s (13606 ms)
+verification/h7_5_gate2_pre                                89 passed in 5.25s (7288 ms)
+verification/h7_6_r2                                       108 passed, 9 skipped in 0.66s (2685 ms)
+verification/h7_6_r3                                       259 passed, 11 skipped in 0.77s (2698 ms)
+verification/h7_6_r4                                       218 passed, 5 skipped in 2.13s (4214 ms)
+verification/h7_6_r5                                       128 passed, 7 skipped in 1.50s (3647 ms)
+verification/h7_6_r6                                       106 passed, 2 skipped in 2.73s (4989 ms)
+verification/h7_6_r7                                       82 passed, 1 skipped in 3.92s (6348 ms)
+verification/h7_6_r8                                       39 passed in 55.45s (57864 ms)
+----
+candidate (документированный НЕ-зелёный набор, прецедент F0/F1):
+candidate/tests: 9 failed, 549 passed, 35 skipped in 7.32s
+
+# — ИТОГО ----------------------------------------------------------------
+22 набора: 3745 passed + 36 skipped + 0 failed
+    = C01 (3708 passed + 36 skipped) + 37 новых тестов Correction 02
+      (31 payload parity + 6 decision A). Все существующие — без изменений.
+    candidate учитывается отдельно (документированный НЕ-зелёный набор):
+    549 passed + 35 skipped + 9 failed — РОВНО состояние F0/C01
+    (tests/test_screener.py x6 + tests/test_strategy.py ADX x3; заглушка
+    pandas_ta_classic; ноль изменений от Correction 02).

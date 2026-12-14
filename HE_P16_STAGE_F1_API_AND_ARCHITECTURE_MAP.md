@@ -1,7 +1,10 @@
 # HE-P16 — STAGE F1 API AND ARCHITECTURE MAP
-# КАРТА ПУБЛИЧНОЙ ПОВЕРХНОСТИ И АРХИТЕКТУРЫ STAGE F1 (пополнено Correction 01)
+# КАРТА ПУБЛИЧНОЙ ПОВЕРХНОСТИ И АРХИТЕКТУРЫ STAGE F1 (пополнено Correction 01;
+# обновлено Correction 02 — payload parity API)
 
-**HEAD: `a747ab68dcf0587df845b9db629cc23011b76a26`.**
+**HEAD-контекст:** карта составлена на baseline Correction 01
+`a747ab68dcf0587df845b9db629cc23011b76a26`; актуализация Correction 02
+выполнена на текущем HEAD `237f82df03a3c8516d63807ad1766741adfdf70e`.
 **Назначение:** единая карта того, что F1 добавляет, что использует, что
 НЕ трогает; модель коммитов и потоков restore/корреляции; разграничение
 контрактов H.3 stream / H.3 container / Stage E progression.
@@ -30,12 +33,13 @@
 | Элемент | Контракт |
 |---|---|
 | `BarProgressionCarrierRuntime(*, block_instance_id, instance, stream_epoch, opened_event_anchor)` | Контур Stage E носителя для ОДНОГО runtime instance (F0-AR-3: ровно один block_instance_id). Собственный контейнер — публичный `RuntimeState` H.3; состояние живого экземпляра НЕ модифицируется |
-| `.observe_accepted(*, event, outcome) -> Optional[CertifiedAcceptedEvent]` | BAR_CLOSED: certify → advance (Stage E codec) → коммит события и persisted-формы документа ОДНИМ `with_committed_event` (атомарность ВНУТРИ контура). Другой принятый тип: коммит без прогрессии, `None` (контракт §6.8.4, НЕ refusal). Отказ/не-accepted/reset: typed refusal, состояние побитово неизменно |
+| `.observe_accepted(*, event, outcome) -> Optional[CertifiedAcceptedEvent]` | BAR_CLOSED: certify → parity-наблюдение payload (`_accepted_bar_parity`: RAW значения payload ТОЛЬКО с объекта события, обработанного runtime — Correction 02) → advance (Stage E codec) → коммит события и persisted-формы документа ОДНИМ `with_committed_event` (атомарность ВНУТРИ контура). Другой принятый тип: коммит без прогрессии, `None` (контракт §6.8.4, НЕ refusal). Отказ/не-accepted/reset: typed refusal, состояние побитово неизменно |
 | `.snapshot() / .restore_snapshot(envelope)` | Штатный конверт H.3; строгий restore: validate → ACTIVE → identity == → rebuild+integrity → epoch → зеркало курсора живого экземпляра → строгий `BarProgressionCodec.restore` (полный expected_*) → `StateDocumentCodec.load`; замена внутренних объектов только после всех шагов |
-| `.certification_log` / `.progression_view()` / `.state_payload()` / `.state_sha256()` | Read-only представления (лента сегмента; строгий restore-пересборка; canonical payload; отпечаток) |
+| `.certification_log` / `.parity_log` (Correction 02) / `.progression_view()` / `.state_payload()` / `.state_sha256()` | Read-only представления (лента сертификатов сегмента; лента parity-наблюдений payload принятых BAR_CLOSED — 1:1 с сертификационной лентой, сегментная семантика как у сертификатов; строгий restore-пересборка; canonical payload; отпечаток) |
 | `CertifiedProgressionSink(*, event_loop, carriers)` | runtime_sink HE-2: синглтон-батч, РЕАЛЬНАЯ обработка `SequentialEventLoop.run`, исход РОВНО один (P-7), адресат привязан к контуру; отказ runtime → результат драйверу как есть (HE-2-A); отказ контура/producer → проброс (STOPPED_DELIVERY_ERROR) |
-| `correlate_delivery_report(*, certificates, carrier, report)` | Пост-фактум сверка (F0-OD-C, вариант C1): статус РОВНО DELIVERED; счётчики согласованы; run/epoch равны; лента == принятые **BAR_CLOSED** записи инструмента (Correction 01: объём сравнения == объём сертификации); progression == лента; любая расхождение в сравниваемом объёме — `CorrelationMismatchError` |
-| `CarrierIntegrationError` / `CorrelationMismatchError` / `CARRIER_INTEGRATION_REASON_CODES` | Закрытый словарь 22 причин (CONTOUR_*, SINK_*, CORRELATION_*) |
+| `correlate_delivery_report(*, certificates, carrier, report, parity_records=None)` | Пост-фактум сверка (F0-OD-C, вариант C1): статус РОВНО DELIVERED; счётчики согласованы; run/epoch равны; лента == принятые **BAR_CLOSED** записи инструмента (Correction 01: объём сравнения == объём сертификации); **PAYLOAD PARITY (Correction 02): ВСЕ ПЯТЬ OHLCV-полей каждой записи == parity-наблюдению (типы int/float, bool запрещён; конечность NaN/±Inf запрещены; точное равенство — без округления/допусков/нормализации); неполное/перепутанное покрытие наблюдений — CORRELATION_PARITY_COVERAGE_MISMATCH**; progression == лента; любое расхождение в сравниваемом объёме — `CorrelationMismatchError`; сводка: `payload_parity="VERIFIED"`, `parity_fields_compared`, `parity_observation_count` |
+| `AcceptedBarParity` (Correction 02) | Иммутабельное наблюдение payload ПРИНЯТОГО BAR_CLOSED события (event_id, sequence_number, open, high, low, close, volume — RAW). Создаётся ТОЛЬКО в observe_accepted после успешного исхода и сертификации; альтернативных источников нет (ни отчёт, ни caller-supplied значения) |
+| `CarrierIntegrationError` / `CorrelationMismatchError` / `CARRIER_INTEGRATION_REASON_CODES` | Закрытый словарь 25 причин (CONTOUR_*, SINK_*, CORRELATION_*, PARITY_PAYLOAD_INVALID; Correction 02: 22 → 25 — ровно три кода payload parity) |
 
 ### 1.3 Тестовые файлы ( слой [FIXTURE] / tests — не production)
 

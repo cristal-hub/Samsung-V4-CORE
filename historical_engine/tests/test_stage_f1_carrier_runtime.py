@@ -443,8 +443,11 @@ def test_f1_contour_construction_fail_closed(contour_env):
 
 def test_f1_reason_codes_closed_dictionary():
     """Закрытый словарь причин контура; неизвестный reason_code
-    запрещён на уровне конструктора ошибки (fail-closed)."""
-    assert len(CARRIER_INTEGRATION_REASON_CODES) == 22
+    запрещён на уровне конструктора ошибки (fail-closed).
+    Correction 02: словарь расширен РОВНО тремя кодами payload parity
+    (PARITY_PAYLOAD_INVALID, CORRELATION_PAYLOAD_MISMATCH,
+    CORRELATION_PARITY_COVERAGE_MISMATCH): 22 -> 25."""
+    assert len(CARRIER_INTEGRATION_REASON_CODES) == 25
     with pytest.raises(ValueError):
         CarrierIntegrationError("forged", reason_code="NOT_A_CODE")
 

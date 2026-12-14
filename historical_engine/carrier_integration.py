@@ -21,9 +21,54 @@
 #     успешного DispatchOutcome, отказ -> результат возвращается
 #     драйверу как есть (HE-2-A STOPPED_RUNTIME_REJECTION, без
 #     повторов), отказ контура -> исключение (STOPPED_DELIVERY_ERROR).
+#   * AcceptedBarParity + capture в observe_accepted (Correction 02) —
+#     наблюдение payload ПРИНЯТОГО BAR_CLOSED события, снятое ТОЛЬКО
+#     с объекта события, фактически обработанного runtime, ПОСЛЕ
+#     успешного DispatchOutcome и успешной сертификации; хранится
+#     контуром параллельно ленте сертификации (1:1, сегментная
+#     семантика как у certification_log).
 #   * correlate_delivery_report — пост-фактум сверка (F0-OD-C ВАРИАНТ
 #     C1 — ACCEPTED владельцем) завершённого DeliveryReport с лентой
-#     сертификации и состоянием носителя.
+#     сертификации, лентой parity-наблюдений и состоянием носителя:
+#     identity-поля КАЖДОЙ позиции + ВСЕ ПЯТЬ OHLCV-полей (Correction
+#     02 — payload parity реализована, не заявлена голословно).
+#
+# ЦЕПОЧКА ДОКАЗАТЕЛЬСТВА PAYLOAD PARITY (Correction 02; аудит
+# HE_P16_STAGE_F1_CORRECTION_02_PAYLOAD_PARITY_AUDIT.md):
+#   (1) RuntimeEvent — frozen dataclass, payload deep-frozen на
+#       сборке (events.py:351, validators.immutability.deep_freeze):
+#       mutation невозможна — любая попытка TypeError; OHLCV —
+#       скаляры float/int, разделяемые замороженной структурой;
+#   (2) HistoricalEventDriver._stream_events снимает OHLCV записи
+#       отчёта из event.payload["bar"] ТОГО ЖЕ объекта события
+#       плана (event_driver.py:500-512); run() передаёт sink'у
+#       РОВНО ЭТОТ объект (self._plan, event_driver.py:570);
+#   (3) CertifiedProgressionSink передаёт батч в loop.run БЕЗ
+#       изменений; SequentialEventLoop -> EventDispatcher.dispatch ->
+#       RuntimeInstance.process_event принимают объект как есть
+#       (event_loop.py:259, dispatcher.py:207);
+#   (4) DispatchOutcome привязан к ЭТОМУ событию полным набором
+#       журнальных полей append-only trace (event_certification.py);
+#   (5) parity-наблюдение снимается в observe_accepted ПОСЛЕ
+#       успешного исхода из ТОГО ЖЕ замороженного payload — если бы
+#       payload мог измениться между построением плана и принятием,
+#       корреляция зафиксировала бы расхождение (это и есть
+#       проверяемое свойство, а не предположение);
+#   (6) независимое свидетельство на стороне runtime: committed
+#       RuntimeState экземпляра хранит last_bar = принятый payload
+#       ["bar"] (instance.py:497-500) — доступно публично через
+#       state_payload() и проверяется тестами как перекрёстный
+#       свидетель.
+#
+# РЕШЕНИЕ ВЛАДЕЛЬЦА OD-F1-C01-01 — ACCEPTED, ВАРИАНТ A (Correction
+# 02; реестр HE_P16_STAGE_F1_OWNER_DECISION_REGISTER.md): неатомарность
+# двух коммитов ПРИНЯТА как архитектурная граница Stage F1; crash-
+# window признан допустимым; strict restore обязан обнаруживать
+# рассогласование и завершаться fail-closed; автоматическое
+# восстановление/исправление/догоняющее продвижение carrier и
+# молчаливое принятие несовпадающих состояний ЗАПРЕЩЕНЫ; атомарность
+# НЕ заявляется. Будущий durable persistence обязан сохранять пару
+# (RuntimeInstance, carrier state) одной согласованной записью.
 #
 # ЧЕСТНЫЕ ГРАНИЦЫ F1 (не выдавать за большее):
 #   * контур ведёт СОБСТВЕННЫЙ контейнер состояния на публичных классах
@@ -51,7 +96,10 @@
 #     fail-closed зеркалом курсора строгого restore
 #     (CONTOUR_RESTORE_CURSOR_MISMATCH, оба направления;
 #     доказательства: test_stage_f1_correction01_audit.py, сценарии
-#     рестарта A/B и reverse-direction);
+#     рестарта A/B и reverse-direction; продолжение
+#     test_stage_f1_correction02_decision_a.py — контракт
+#     OD-F1-C01-01 вариант A: без auto-repair, без догоняющего
+#     продвижения, без молчаливого принятия);
 #   * PositionContextWiring НЕ подключается, composition root НЕ
 #     изменяется (F0-OD-A — отложено на F2), EXECUTION_DISABLED не
 #     активируется;
@@ -96,7 +144,9 @@ from exit_contracts.state_document import StateDocument, StateDocumentCodec
 from historical_engine.event_certification import certify_accepted_bar_closed
 from historical_engine.event_driver import EventDriverInputError
 
-from strategy_runtime.events import RuntimeEvent, RuntimeEventType
+from strategy_runtime.events import (InvalidEvent, RuntimeEvent,
+                                     RuntimeEventType,
+                                     validate_bar_payload)
 from strategy_runtime.instance import RuntimeInstance
 from strategy_runtime.state import (
     RuntimeState,
@@ -109,6 +159,7 @@ __all__ = [
     "CARRIER_INTEGRATION_REASON_CODES",
     "CarrierIntegrationError",
     "CorrelationMismatchError",
+    "AcceptedBarParity",
     "BarProgressionCarrierRuntime",
     "CertifiedProgressionSink",
     "correlate_delivery_report",
@@ -139,7 +190,10 @@ CARRIER_INTEGRATION_REASON_CODES = (
     "CORRELATION_RUN_MISMATCH",
     "CORRELATION_STREAM_EPOCH_MISMATCH",
     "CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH",
+    "CORRELATION_PAYLOAD_MISMATCH",
+    "CORRELATION_PARITY_COVERAGE_MISMATCH",
     "CORRELATION_PROGRESSION_MISMATCH",
+    "PARITY_PAYLOAD_INVALID",
 )
 
 
@@ -166,6 +220,149 @@ def _fail(reason_code: str, detail: str) -> CarrierIntegrationError:
     return CarrierIntegrationError(
         f"carrier integration: {reason_code}: {detail}",
         reason_code=reason_code)
+
+
+# --- payload parity: наблюдение принятого payload (Correction 02) -----------------
+
+# Сравниваемые OHLCV-поля (ровно пять; порядок фиксирован).
+_PARITY_FIELDS = ("open", "high", "low", "close", "volume")
+
+
+def _finite_number(value: Any) -> bool:
+    """Строго число (int/float, bool запрещён), конечное (без
+    NaN/±Infinity). Без импортов сверх allowlist: NaN обнаруживается
+    самонеравенством, бесконечности — сравнением с float("inf")."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if value != value:  # NaN
+        return False
+    return value != float("inf") and value != float("-inf")
+
+
+class AcceptedBarParity:
+    """Иммутабельное наблюдение payload ОДНОГО ПРИНЯТОГО BAR_CLOSED
+    события (Correction 02).
+
+    Строится ТОЛЬКО функцией _accepted_bar_parity — из payload объекта
+    RuntimeEvent, фактически обработанного runtime, ПОСЛЕ успешного
+    DispatchOutcome и успешной сертификации (вызывается в
+    observe_accepted). Альтернативных источников нет: ни отчёт, ни
+    caller-supplied значения не принимаются. Значения — RAW значения
+    замороженного payload["bar"] (без округления/допусков/нормализации).
+    Сегментная семантика совпадает с certification_log: строгий restore
+    начинает ленту заново (наблюдения прежних сегментов конкатенирует
+    владелец — те же правила, что для ленты сертификатов).
+    """
+
+    __slots__ = ("_event_id", "_sequence_number", "_open", "_high",
+                 "_low", "_close", "_volume")
+
+    def __init__(self, *, event_id: str, sequence_number: int,
+                 open: float, high: float, low: float, close: float,
+                 volume: float) -> None:
+        object.__setattr__(self, "_event_id", event_id)
+        object.__setattr__(self, "_sequence_number", sequence_number)
+        object.__setattr__(self, "_open", open)
+        object.__setattr__(self, "_high", high)
+        object.__setattr__(self, "_low", low)
+        object.__setattr__(self, "_close", close)
+        object.__setattr__(self, "_volume", volume)
+
+    @property
+    def event_id(self) -> str:
+        return self._event_id
+
+    @property
+    def sequence_number(self) -> int:
+        return self._sequence_number
+
+    @property
+    def open(self) -> float:
+        return self._open
+
+    @property
+    def high(self) -> float:
+        return self._high
+
+    @property
+    def low(self) -> float:
+        return self._low
+
+    @property
+    def close(self) -> float:
+        return self._close
+
+    @property
+    def volume(self) -> float:
+        return self._volume
+
+    def as_dict(self) -> "dict[str, Any]":
+        """JSON-совместимое представление наблюдения (диагностика)."""
+        return {
+            "event_id": self._event_id,
+            "sequence_number": self._sequence_number,
+            "open": self._open, "high": self._high,
+            "low": self._low, "close": self._close,
+            "volume": self._volume,
+        }
+
+    def __eq__(self, other: Any) -> bool:
+        if not isinstance(other, AcceptedBarParity):
+            return NotImplemented
+        return self.as_dict() == other.as_dict()
+
+    def __hash__(self) -> int:
+        return hash((self._event_id, self._sequence_number,
+                     self._open, self._high, self._low,
+                     self._close, self._volume))
+
+    def __repr__(self) -> str:
+        return (f"AcceptedBarParity(event_id={self._event_id!r}, "
+                f"sequence_number={self._sequence_number})")
+
+
+def _accepted_bar_parity(event: RuntimeEvent) -> AcceptedBarParity:
+    """Снятие parity-наблюдения с ПРИНЯТОГО BAR_CLOSED события.
+
+    Источник — РОВНО payload объекта события, обработанного runtime
+    (заморожен на сборке H.3; см. цепочку доказательства в шапке
+    модуля). Защитная глубина: структура payload повторно проверяется
+    ШТАТНЫМ публичным валидатором H.3 validate_bar_payload (тем же,
+    которым событие проверялось на сборке — никакой дублирующей
+    логики и никакого ослабления); любое нарушение — typed refusal
+    PARITY_PAYLOAD_INVALID (для реально принятого BAR_CLOSED
+    недостижимо по контракту сборки H.3, но fail-closed обязан
+    существовать и в defensive-слое).
+    """
+    payload = event.payload
+    if not isinstance(payload, Mapping) or "bar" not in payload:
+        raise _fail(
+            "PARITY_PAYLOAD_INVALID",
+            f"событие {event.event_id!r}: payload без 'bar' — "
+            "контракт BAR_CLOSED нарушен (fail-closed; для события, "
+            "прошедшего сборку H.3, недостижимо)")
+    bar = payload["bar"]
+    try:
+        validate_bar_payload(bar, "parity.bar")
+    except InvalidEvent as exc:
+        raise _fail(
+            "PARITY_PAYLOAD_INVALID",
+            f"событие {event.event_id!r}: штатный валидатор H.3 "
+            f"отклонил payload['bar'] ({exc})") from exc
+    values: "dict[str, Any]" = {}
+    for field in _PARITY_FIELDS:
+        value = bar[field]
+        if not _finite_number(value):
+            raise _fail(
+                "PARITY_PAYLOAD_INVALID",
+                f"событие {event.event_id!r}: payload['bar']['{field}']"
+                f"={value!r} — не конечное число (bool/NaN/Inf запрещены)")
+        values[field] = value
+    return AcceptedBarParity(
+        event_id=event.event_id,
+        sequence_number=event.sequence_number,
+        open=values["open"], high=values["high"], low=values["low"],
+        close=values["close"], volume=values["volume"])
 
 
 # --- контур носителя одного runtime instance -------------------------------------
@@ -250,6 +447,10 @@ class BarProgressionCarrierRuntime:
         self._state.integrity_check(
             (block_instance_id,), (block_instance_id,))
         self._certificates: "Tuple[CertifiedAcceptedEvent, ...]" = ()
+        # Лента parity-наблюдений payload принятых BAR_CLOSED (Correction
+        # 02; 1:1 с лентой сертификации, сегментная семантика — см.
+        # parity_log).
+        self._parity: "Tuple[AcceptedBarParity, ...]" = ()
 
     # --- read-only представления ---------------------------------------------------
 
@@ -280,6 +481,19 @@ class BarProgressionCarrierRuntime:
         payload несёт счётчик и provenance последнего инкремента, но не
         runtime-объекты прежних сертификатов)."""
         return tuple(self._certificates)
+
+    @property
+    def parity_log(self) -> "Tuple[AcceptedBarParity, ...]":
+        """Лента parity-наблюдений payload принятых BAR_CLOSED событий
+        (Correction 02) в порядке принятия; ПОЗИЦИОННО 1:1 с
+        certification_log (каждый сертификат обязан иметь ровно одно
+        наблюдение — снимаются в одном observe_accepted). Сегментная
+        семантика как у certification_log: строгий restore начинает
+        ленту заново; для мульти-сегментного прогона владелец
+        конкатенирует ленты сегментов (те же правила, что и для
+        сертификатов) и передаёт их в correlate_delivery_report
+        параметром parity_records."""
+        return tuple(self._parity)
 
     def state_payload(self) -> Mapping[str, Any]:
         """Read-only canonical payload контейнерного состояния
@@ -315,14 +529,20 @@ class BarProgressionCarrierRuntime:
           * BAR_CLOSED — сертификация доверенным producer'ом (только
             после успешного DispatchOutcome; отказ producer'а
             пробрасывается как есть — типизированный refusal, никакого
-            перевода в False/None/0), advance НЕИЗМЕНЁННОГО Stage E
-            носителя, коммит события и persisted-формы документа
+            перевода в False/None/0), parity-наблюдение payload
+            ПРИНЯТОГО события (Correction 02: снимается ТОЛЬКО здесь,
+            с объекта события, обработанного runtime; никакие
+            caller-supplied OHLCV не принимаются), advance НЕИЗМЕНЁННОГО
+            Stage E носителя, коммит события и persisted-формы документа
             ОДНИМ with_committed_event (атомарность ВНУТРИ
             контейнерного состояния контура, прецедент S-23). Сам
             этот коммит — ВТОРОЙ из двух (первый — коммит реального
-            экземпляра внутри loop.run; окно между ними не атомарно
-            и устранимо только изменением защищённой архитектуры —
-            шапка модуля, GAP-F1-C01-01). Возвращает сертификат.
+            экземпляра внутри loop.run; окно между ними не атомарно —
+            РЕШЕНИЕ ВЛАДЕЛЬЦА OD-F1-C01-01, ВАРИАНТ A ACCEPTED:
+            неатомарность принята как граница F1, crash-window
+            обнаруживается строгим restore fail-closed; автоматическое
+            восстановление/догоняющее продвижение запрещены).
+            Возвращает сертификат.
           * другой ПРИНЯТЫЙ тип события — commit состояния БЕЗ
             прогрессии (§6.8.4: не-барные события не двигают
             прогрессию); возвращает None (это НЕ refusal — контракт
@@ -414,12 +634,18 @@ class BarProgressionCarrierRuntime:
                 "пропустил принятые события (fail-closed)")
 
         certificate: Optional[CertifiedAcceptedEvent] = None
+        observation: Optional[AcceptedBarParity] = None
         document = self._document
         if event.event_type is RuntimeEventType.BAR_CLOSED:
             # 1) сертификат — ТОЛЬКО после доказанного принятия
             #    (доверенный producer; отказ пробрасывается как есть).
             certificate = certify_accepted_bar_closed(
                 event=event, outcome=outcome, instance=self._instance)
+            # 1a) parity-наблюдение payload (Correction 02): снимается
+            #     ТОЛЬКО здесь — с объекта события, фактически
+            #     обработанного runtime, ПОСЛЕ успешного исхода и
+            #     успешной сертификации. Альтернативных источников нет.
+            observation = _accepted_bar_parity(event)
             # 2) НЕИЗМЕНЁННЫЙ Stage E носитель: правила (identity/
             #    идемпотентность/gaps/out-of-order) — внутри носителя.
             document = BarProgressionCodec.advance(
@@ -455,6 +681,7 @@ class BarProgressionCarrierRuntime:
         self._document = document
         if certificate is not None:
             self._certificates = self._certificates + (certificate,)
+            self._parity = self._parity + (observation,)
         return certificate
 
     # --- snapshot / strict restore (OD-10) --------------------------------------------
@@ -582,6 +809,7 @@ class BarProgressionCarrierRuntime:
         self._state = restored_state
         self._document = document
         self._certificates = ()
+        self._parity = ()
 
 
 # --- sink для штатного HE-2 драйвера ---------------------------------------------
@@ -688,14 +916,27 @@ class CertifiedProgressionSink:
 def correlate_delivery_report(
         *, certificates: Sequence[CertifiedAcceptedEvent],
         carrier: BarProgressionCarrierRuntime,
-        report: Any) -> Mapping[str, Any]:
+        report: Any,
+        parity_records: "Optional[Sequence[AcceptedBarParity]]" = None
+        ) -> Mapping[str, Any]:
     """Пост-фактум паритет-сверка (F0-OD-C вариант C1): завершённый
-    DeliveryReport против ленты сертификации логического прогона и
-    текущего состояния носителя.
+    DeliveryReport против ленты сертификации, ленты parity-наблюдений
+    payload и текущего состояния носителя.
 
     certificates — ПОЛНАЯ лента сертификатов логического прогона для
     данного носителя (в порядке сертификации; при прогоне с restore —
-    конкатенация лент контуров всех сегментов). Строгая сверка:
+    конкатенация лент контуров всех сегментов).
+
+    parity_records (Correction 02) — ПОЛНАЯ лента parity-наблюдений
+    payload (AcceptedBarParity) того же логического прогона; None
+    означает «взять carrier.parity_log()» (односегментный прогон).
+    Мульти-сегментный прогон передаёт конкатенацию лент сегментов —
+    те же правила, что и для сертификатов. Расхождение длины лент или
+    привязки наблюдения к сертификату — CORRELATION_PARITY_COVERAGE_
+    MISMATCH (fail-closed: наблюдение payload — обязательный
+    свидетель, «частичный parity» не объявляется).
+
+    Строгая сверка:
       * status отчёта РОВНО "DELIVERED" (parity на остановленном
         прогоне не объявляется);
       * prepared == delivered == len(events) (контракт Stage D);
@@ -704,6 +945,17 @@ def correlate_delivery_report(
         stream_epoch, event_type сертификата == записи отчёта
         (порядок записей отчёта = порядок сертификации);
       * нет лишних и нет пропущенных сертификатов;
+      * PAYLOAD PARITY (Correction 02): по каждой позиции ВСЕ ПЯТЬ
+        OHLCV-полей записи отчёта (open/high/low/close/volume) ==
+        значениям parity-наблюдения, снятого контуром с payload
+        ПРИНЯТОГО события в момент observe_accepted. Сравнение
+        строгое: типы (int/float, bool запрещён), конечность
+        (NaN/±Infinity запрещены), точное равенство значений — БЕЗ
+        округления, допусков и нормализации (действующие контракты
+        допусков не определяют; оба источника — RAW значения одного
+        и того же замороженного payload, см. цепочку доказательства
+        в шапке модуля). Расхождение/некорректное значение —
+        CORRELATION_PAYLOAD_MISMATCH;
       * progression_view носителя: progression_count == len(лента),
         last_bar_* == последний сертификат.
 
@@ -723,9 +975,10 @@ def correlate_delivery_report(
     сертифицируются и не инкрементируют — §6.8.4); она честно видна в
     сводке (non_bar_closed_records_skipped) — никакой маскировки.
 
-    Возвращает детерминированную сводку; любое расхождение в
-    СРАВНИВАЕМОМ объёме — CorrelationMismatchError (никакой «частичной
-    паритетности»).
+    Возвращает детерминированную сводку (payload_parity="VERIFIED" —
+    parity объявляется ТОЛЬКО при фактически выполненном сравнении
+    всех полей); любое расхождение в СРАВНИВАЕМОМ объёме —
+    CorrelationMismatchError (никакой «частичной паритетности»).
 
     ОГРАНИЧЕНИЯ (документированы честно): DeliveryRecord не несёт
     runtime_instance_id — поуровневая сверка поля выполняется по
@@ -789,6 +1042,20 @@ def correlate_delivery_report(
                if len(certificates) < len(records)
                else "есть лишние сертификаты"),
             reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+
+    # --- PAYLOAD PARITY (Correction 02): лента наблюдений payload ----
+    if parity_records is None:
+        parity_records = carrier.parity_log
+    parity_records = tuple(parity_records)
+    if len(parity_records) != len(certificates):
+        raise CorrelationMismatchError(
+            f"correlation: лента parity-наблюдений ({len(parity_records)})"
+            f" != лента сертификации ({len(certificates)}) — покрытие "
+            "payload-свидетельствами неполно (мульти-сегментный прогон "
+            "обязан передать конкатенацию лент сегментов параметром "
+            "parity_records; сегментная семантика как у сертификатов)",
+            reason_code="CORRELATION_PARITY_COVERAGE_MISMATCH")
+
     for position, (certificate, record) in \
             enumerate(zip(certificates, records)):
         if certificate.event_id != record.event_id:
@@ -821,6 +1088,41 @@ def correlate_delivery_report(
                 f"сертификата {certificate.event_type!r} != записи "
                 f"отчёта {record.event_type!r}",
                 reason_code="CORRELATION_CERTIFICATES_VS_RECORDS_MISMATCH")
+
+        # --- PAYLOAD PARITY (Correction 02): ВСЕ ПЯТЬ OHLCV-полей ---
+        # Наблюдение обязано быть привязано к ЭТОМУ сертификату
+        # (позиционное 1:1) и быть настоящим AcceptedBarParity.
+        observation = parity_records[position]
+        if not isinstance(observation, AcceptedBarParity) or \
+                observation.event_id != certificate.event_id or \
+                observation.sequence_number != certificate.sequence_number:
+            raise CorrelationMismatchError(
+                f"correlation: позиция {position}: parity-наблюдение "
+                f"{observation!r} не привязано к сертификату "
+                f"{certificate.event_id!r}/"
+                f"{certificate.sequence_number} (порядок лент нарушен "
+                "или подмена наблюдения)",
+                reason_code="CORRELATION_PARITY_COVERAGE_MISMATCH")
+        for field in _PARITY_FIELDS:
+            record_value = getattr(record, field)
+            if not _finite_number(record_value):
+                raise CorrelationMismatchError(
+                    f"correlation: позиция {position} "
+                    f"({certificate.event_id!r}): поле '{field}' записи "
+                    f"отчёта {record_value!r} — не конечное число "
+                    "(bool/NaN/Inf/не-число запрещены; сравнение "
+                    "payload строгое)",
+                    reason_code="CORRELATION_PAYLOAD_MISMATCH")
+            accepted_value = getattr(observation, field)
+            if record_value != accepted_value:
+                raise CorrelationMismatchError(
+                    f"correlation: позиция {position} "
+                    f"({certificate.event_id!r}): payload parity "
+                    f"нарушен по полю '{field}': запись отчёта "
+                    f"{record_value!r} != OHLCV ПРИНЯТОГО события "
+                    f"{accepted_value!r} (сравнение строгое, без "
+                    "округления и допусков)",
+                    reason_code="CORRELATION_PAYLOAD_MISMATCH")
 
     progression = carrier.progression_view()
     last_certificate = certificates[-1] if certificates else None
@@ -856,4 +1158,11 @@ def correlate_delivery_report(
             records[0].event_id if records else None,
         "last_record_event_id":
             records[-1].event_id if records else None,
+        # PAYLOAD PARITY (Correction 02): объявляется ТОЛЬКО потому,
+        # что сравнение ВСЕХ пяти полей КАЖДОЙ позиции фактически
+        # выполнено выше (любое расхождение -> CorrelationMismatchError,
+        # до этой строки код не доходит).
+        "payload_parity": "VERIFIED",
+        "parity_observation_count": len(parity_records),
+        "parity_fields_compared": len(_PARITY_FIELDS) * len(records),
     }

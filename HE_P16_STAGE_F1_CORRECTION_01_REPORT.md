@@ -3,6 +3,7 @@
 
 **Статус: ВЫПОЛНЕНО И ПРОВЕРЕНО (замечание 1 устранено ДОКУМЕНТИРОВАННЫМ GAP'ом с запросом owner decision; замечания 2 и 3 устранены полностью).**
 **HEAD на начало и конец работ: `a747ab68dcf0587df845b9db629cc23011b76a26` (не менялся; commit/push/PR/merge не выполнялись — по ТЗ).**
+[Correction 02: значение — baseline Correction 01 (историческое); текущий HEAD на момент проверки Correction 02 — `237f82df03a3c8516d63807ad1766741adfdf70e`. Актуальный статус замечаний: замечание 1 — OD-F1-C01-01 ACCEPTED вариант A (см. HE_P16_STAGE_F1_CORRECTION_02_OWNER_DECISION.md); payload parity — реализована и доказана (HE_P16_STAGE_F1_CORRECTION_02_PAYLOAD_PARITY_AUDIT.md; GAP-F1-C01-02 RESOLVED).]
 **Режим проекта: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY.**
 
 **Защищённые поверхности (Stage B–E, H.3, Dispatcher, EventLoop, Composition и

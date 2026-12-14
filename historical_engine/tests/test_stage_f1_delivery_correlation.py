@@ -385,10 +385,15 @@ def test_f1_correlation_detects_progression_mismatch(delivered):
         stream_epoch=1, opened_event_anchor=_anchor(events))
     victim.restore_snapshot(restamped)
     assert victim.progression_view().progression_count == 5
+    # Correction 02: контракт корреляции строже (payload parity) —
+    # восстановленная жертва несёт пустую сегментную parity-ленту;
+    # тестовый слой передаёт РЕАЛЬНЫЕ parity-наблюдения прогона.
+    # Intent теста — прогрессионный mismatch — сохранён.
     with pytest.raises(CorrelationMismatchError) as exc_info:
         correlate_delivery_report(
             certificates=delivered.carrier.certification_log,
-            carrier=victim, report=delivered.report)
+            carrier=victim, report=delivered.report,
+            parity_records=delivered.carrier.parity_log)
     assert exc_info.value.reason_code == "CORRELATION_PROGRESSION_MISMATCH"
     # Позитивный контроль: нетронутый контур коррелирует без отказов.
     summary = correlate_delivery_report(

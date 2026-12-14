@@ -1,6 +1,11 @@
 # HE-P16 STAGE F1 — REGRESSION LOG
 # Полный per-package прогон на HEAD a747ab68dcf0587df845b9db629cc23011b76a26
 # (9 новых untracked F1-файлов; 0 модификаций отслеживаемых файлов).
+# [Correction 02: данный лог — ИСТОРИЧЕСКИЙ (baseline F1/C01, указанный
+#  HEAD); строки лога не переписываются. Актуальный лог Correction 02 —
+#  HE_P16_STAGE_F1_CORRECTION_02_REGRESSION_LOG.txt (прогон на HEAD
+#  237f82df03a3c8516d63807ad1766741adfdf70e: 3745 passed + 36 skipped +
+#  0 failed).]
 # Каждый набор запущен отдельно (прецедент F0 §4.6; H2/H3 из-за коллизии
 # basename test-модулей запускаются раздельно — то же поведение, что в F0).
 

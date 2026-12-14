@@ -51,8 +51,14 @@
 #      входит (контракт записи H.3), поэтому два события с одинаковым
 #      полным набором журнальных полей, но разным payload, на слое
 #      trace неразличимы — сертификат payload не переносит (только
-#      identity), и расхождение payload ловится пост-фактум сверкой с
-#      DeliveryReport (OHLCV-время каждой записи отчёта).
+#      identity). Расхождение payload ловится ОТДЕЛЬНЫМ слоем
+#      (Correction 02; carrier_integration.py): контур снимает
+#      parity-наблюдение OHLCV payload ПРИНЯТОГО события в
+#      observe_accepted (с объекта события, обработанного runtime,
+#      после успешного исхода и успешной сертификации), а
+#      correlate_delivery_report сверяет наблюдение с OHLCV каждой
+#      записи DeliveryReport (все пять полей, строго, без округления/
+#      допусков) — расхождение payload = CorrelationMismatchError.
 #   4. Полная identity берётся ТОЛЬКО из реального RuntimeInstance
 #      (runtime_instance_id, execution_run_id, instrument_id) и
 #      события (stream_epoch); caller-supplied identity не принимается:

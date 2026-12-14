@@ -470,26 +470,39 @@ def test_f1_re_stamped_progression_count_boundary_and_post_factum_catch(env):
     victim.restore_snapshot(restamped)  # честная граница: проходит
     assert victim.progression_view().progression_count == 99
     # ПОСТ-ФАКТУМ: корреляция с реальной лентой (3) ловит подмену.
+    # Correction 02: контракт корреляции строже — parity-наблюдения
+    # payload обязательны (восстановленная жертва несёт пустую
+    # сегментную ленту — тестовый слой передаёт РЕАЛЬНЫЕ наблюдения
+    # прогона; intent теста — прогрессионный mismatch — сохранён).
     with pytest.raises(CorrelationMismatchError) as exc_info:
         correlate_delivery_report(
-            certificates=real_tape, carrier=victim, report=_fake_report(env))
+            certificates=real_tape, carrier=victim, report=_fake_report(env),
+            parity_records=env.carrier.parity_log)
     assert exc_info.value.reason_code == "CORRELATION_PROGRESSION_MISMATCH"
 
 
 def _fake_report(env):
     """Минимальный DELIVERED-отчёт-свидетель из РЕАЛЬНОЙ ленты
-    (тестовый слой; полный контракт отчёта — HE-2 драйверные тесты)."""
+    (тестовый слой; полный контракт отчёта — HE-2 драйверные тесты).
+    Correction 02: OHLCV записей берётся из payload РЕАЛЬНЫХ событий
+    плана (payload parity в корреляции теперь сравнивает все пять
+    полей; intent теста — прогрессионный mismatch, не payload)."""
     from historical_engine.event_driver import DeliveryRecord, DeliveryReport
-    records = tuple(
-        DeliveryRecord(
+    events_by_sequence = {event.sequence_number: event
+                          for event in env.events}
+    records = []
+    for position, item in enumerate(env.carrier.certification_log):
+        bar = events_by_sequence[item.sequence_number].payload["bar"]
+        records.append(DeliveryRecord(
             index=position, event_id=item.event_id,
             event_type=item.event_type, figi="BBG000000101", ticker="F1A",
             instrument_id=item.instrument_id,
-            event_time=f"2026-01-05T10:{item.sequence_number * 5 - 5:02d}:00Z",
+            event_time=events_by_sequence[item.sequence_number].event_time,
             sequence_number=item.sequence_number,
             stream_epoch=item.stream_epoch,
-            open=100.0, high=102.0, low=99.0, close=101.0, volume=1000.0)
-        for position, item in enumerate(env.carrier.certification_log))
+            open=bar["open"], high=bar["high"], low=bar["low"],
+            close=bar["close"], volume=bar["volume"]))
+    records = tuple(records)
     return DeliveryReport(
         status="DELIVERED", dataset_sha256="f" * 64,
         bindings=("BBG000000101|F1A|" + env.carrier.instrument_id,),
