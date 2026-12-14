@@ -17,12 +17,27 @@
 # ВАЖНО (§16.3): существующий HE-P15 AST harness НЕ расширяется
 # (protected file); проверка — package-internal (рекомендованный
 # вариант (a) спецификации).
+#
+# CORRECTION 01 (Stage C — актуализация границы после ратификации
+# Stage C): тест был написан на Stage B, когда provider facades ещё не
+# существовали; после легитимного добавления Stage C (§16.2 row C:
+# subpackage exit_contracts/providers/ + glue-пакет exit_glue/)
+# проверки-отсутствия этих компонентов стали регрессионным блокером.
+# CORRECTION 01 заменяет ТОЛЬКО их на проверки архитектурных границ
+# Stage C (test_stage_c_*: AST-allowlist провайдера и glue, отсутствие
+# обратных зависимостей, кросс-пакетная ацикличность, рантайм-направление
+# в чистом интерпретаторе). ВСЕ Stage B ограничения сохранены: корневой
+# export surface, AST-allowlist, направления зависимостей, ацикличность,
+# запрет обхода public API и доступа к внутренним VPM механизмам.
+# Production-код Stage B и Stage C не менялся (byte-identical).
 
 from __future__ import annotations
 
 import ast
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -88,11 +103,12 @@ def _production_source(module_name: str) -> str:
         return handle.read()
 
 
-def _module_imports(module_name: str):
-    """(absolute_modules, relative_targets) из AST производственного
-    модуля: Import/ImportFrom узлы без skip-фильтров."""
-    tree = ast.parse(_production_source(module_name),
-                     filename=f"exit_contracts/{module_name}.py")
+def _collect_imports(source: str, filename: str):
+    """(absolute_modules, relative_targets) из AST произвольного
+    исходника: Import/ImportFrom узлы без skip-фильтров. CORRECTION 01
+    (Stage C): обобщение парсера для сканирования Stage C файлов;
+    поведение для Stage B модулей не изменено."""
+    tree = ast.parse(source, filename=filename)
     absolute = set()
     relative_targets = set()
     for node in ast.walk(tree):
@@ -106,6 +122,14 @@ def _module_imports(module_name: str):
             else:
                 relative_targets.add(node.module or "")
     return absolute, relative_targets
+
+
+def _module_imports(module_name: str):
+    """(absolute_modules, relative_targets) из AST производственного
+    модуля: Import/ImportFrom узлы без skip-фильтров."""
+    return _collect_imports(
+        _production_source(module_name),
+        filename=f"exit_contracts/{module_name}.py")
 
 
 # --- AST import allowlist ------------------------------------------------------
@@ -257,7 +281,11 @@ def test_import_surface_pinned():
 
 
 def test_import_surface_no_provider_facades():
-    # Stage B: provider facades НЕ экспортируются (§15.2 row 1).
+    # CORRECTION 01 (Stage C): фасады провайдера НЕ поднимаются в
+    # корневой export surface Stage B (§15.2 row 1) — контракт сохранён
+    # без изменений. Устаревшие проверки-отсутствия `providers/` и
+    # `exit_glue/` (Stage B-эра, до ратификации §16.2 row C) заменены
+    # проверками архитектурных границ Stage C (test_stage_c_* ниже).
     forbidden_exports = {"PositionContextProvider", "ProviderStatus",
                          "PositionContextResult",
                          "VirtualPositionReadFacade",
@@ -265,14 +293,17 @@ def test_import_surface_no_provider_facades():
                          "HistoricalContextResult"}
     leaked = forbidden_exports & set(dir(package))
     assert not leaked, f"provider-фасады просочились в Stage B: {leaked}"
-    assert not os.path.isdir(os.path.join(_PACKAGE_DIR, "providers")), \
-        "providers/ запрещён в Stage B (§16.2 row B)"
-    assert not os.path.isdir(os.path.join(_REPO_ROOT, "exit_glue")), \
-        "exit_glue/ запрещён в Stage B"
+    # Корневой __all__ — контрактная поверхность; фасады запрещены и в нём.
+    leaked_all = forbidden_exports & set(package.__all__)
+    assert not leaked_all, (
+        f"provider-фасады просочились в __all__ Stage B: {leaked_all}")
 
 
 def test_import_surface_no_stray_package_files():
     # В пакете ровно восемь production-модулей + tests/ (allowlist ТЗ §3).
+    # CORRECTION 01 (Stage C): дополнительно присутствует ратифицированный
+    # subpackage providers/ (§16.2 row C) — он НЕ является корневым
+    # production-модулем; его границы проверяют test_stage_c_* тесты ниже.
     entries = sorted(os.listdir(_PACKAGE_DIR))
     production = sorted(f"{name}.py" for name in PRODUCTION_MODULES)
     assert [e for e in entries if e.endswith(".py")] == production, \
@@ -282,6 +313,339 @@ def test_import_surface_no_stray_package_files():
     # матрица запускается как package-internal suite).
     assert not os.path.exists(
         os.path.join(_PACKAGE_DIR, "tests", "__init__.py"))
+
+
+# --- Stage C границы (CORRECTION 01: актуализация после Stage C) ----------------
+
+# Ратифицированные компоненты Stage C (спецификация §16.2 row C; отчёт
+# HE_P16_STAGE_C_POSITION_CONTEXT_PROVIDER): subpackage providers/ внутри
+# exit_contracts и glue-пакет exit_glue/ на корне репозитория.
+# Сканируемые производственные файлы Stage C (fixed registry):
+_STAGE_C_FILES = {
+    "providers.__init__":
+        os.path.join(_PACKAGE_DIR, "providers", "__init__.py"),
+    "providers.position_context_provider":
+        os.path.join(_PACKAGE_DIR, "providers",
+                     "position_context_provider.py"),
+    "exit_glue.__init__":
+        os.path.join(_REPO_ROOT, "exit_glue", "__init__.py"),
+    "exit_glue.position_context_wiring":
+        os.path.join(_REPO_ROOT, "exit_glue", "position_context_wiring.py"),
+}
+
+_STAGE_C_PROVIDER_NODES = ("providers.__init__",
+                           "providers.position_context_provider")
+_STAGE_C_GLUE_NODES = ("exit_glue.__init__",
+                       "exit_glue.position_context_wiring")
+
+# AST-allowlist Stage C (root-level; тот же allowlist-подход, что и для
+# Stage B выше):
+#   roots                    — разрешённые корни абсолютных импортов;
+#   relative                 — разрешённые относительные цели (providers);
+#   exit_contracts_targets   — разрешённые цели exit_contracts.*;
+#   virtual_position_allowed — разрешённые импорты virtual_position.*
+#     (провайдер: ЗАПРЕЩЕНЫ вовсе — реконсиляция §8.3, источник данных
+#     абстрагирован фасадом; wiring: только публичный КОРЕНЬ пакета,
+#     без обхода к приватным механизмам VPM).
+# Всё вне allowlist запрещено; forbidden-корни §15.4 и I-17-токены
+# проверяются поверх allowlist (defense in depth).
+_STAGE_C_ALLOWLIST = {
+    "providers.__init__": {
+        "roots": set(),
+        "relative": {"position_context_provider"},
+        "exit_contracts_targets": set(),
+        "virtual_position_allowed": set(),
+    },
+    # Провайдер зависит ТОЛЬКО от stdlib и Stage B контракта
+    # position_context; virtual_position НЕ импортируется вовсе;
+    # exit_glue НЕ импортируется (направление glue -> provider).
+    "providers.position_context_provider": {
+        "roots": {"__future__", "abc", "enum", "dataclasses", "typing",
+                  "exit_contracts"},
+        "relative": set(),
+        "exit_contracts_targets": {"exit_contracts.position_context"},
+        "virtual_position_allowed": set(),
+    },
+    # Ленивая поверхность glue (PEP 562): пакетный __init__ без импортов
+    # подмодулей; importlib — внутри module __getattr__.
+    "exit_glue.__init__": {
+        "roots": {"typing", "importlib"},
+        "relative": set(),
+        "exit_contracts_targets": set(),
+        "virtual_position_allowed": set(),
+    },
+    # Wiring: stdlib + контракт Stage B + provider + ПАКЕТНЫЙ публичный
+    # корень virtual_position (PositionView/PositionInputError).
+    "exit_glue.position_context_wiring": {
+        "roots": {"__future__", "dataclasses", "typing", "exit_contracts",
+                  "virtual_position"},
+        "relative": set(),
+        "exit_contracts_targets": {
+            "exit_contracts.position_context",
+            "exit_contracts.providers.position_context_provider",
+        },
+        "virtual_position_allowed": {"virtual_position"},
+    },
+}
+
+
+def _read_stage_c_source(qualified: str) -> str:
+    path = _STAGE_C_FILES[qualified]
+    assert os.path.isfile(path), (
+        f"{qualified}: ратифицированный файл Stage C отсутствует "
+        f"(регрессия Stage C): {path}")
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _assert_stage_c_import_allowlist(qualified: str):
+    """AST-allowlist одного Stage C файла; возвращает (absolute,
+    relative) для переиспользования графовым тестом."""
+    source = _read_stage_c_source(qualified)
+    absolute, relative = _collect_imports(source, filename=qualified)
+    rules = _STAGE_C_ALLOWLIST[qualified]
+    roots = {name.split(".")[0] for name in absolute}
+    # Запрещённые корни и broker/network-токены (defense in depth).
+    # Нюанс Stage C: FORBIDDEN_IMPORT_ROOTS — граница Stage B; корень,
+    # явно разрешённый allowlist'ом ЭТОГО Stage C файла (например
+    # публичный корень virtual_position в wiring), нарушением не является.
+    violated = sorted((roots & FORBIDDEN_IMPORT_ROOTS) - rules["roots"])
+    assert not violated, (
+        f"{qualified}: запрещённые импорты (§15.4): {violated}")
+    for name in absolute:
+        lowered = name.lower()
+        for token in ("broker", "network", "socket", "urllib", "http",
+                      "requests", "grpc", "websocket"):
+            assert token not in lowered, (
+                f"{qualified}: запрещённый import {name!r} (I-17)")
+    # Root-level allowlist: всё остальное запрещено.
+    extra = sorted(roots - rules["roots"])
+    assert not extra, (
+        f"{qualified}: импорты вне Stage C allowlist (§15.2/§15.4): {extra}")
+    # Цели exit_contracts.*: только разрешённый контрактный поднабор.
+    contracts_used = {name for name in absolute
+                      if name.split(".")[0] == "exit_contracts"}
+    unexpected = sorted(contracts_used - rules["exit_contracts_targets"])
+    assert not unexpected, (
+        f"{qualified}: импорты exit_contracts.* вне allowlist: {unexpected}")
+    # Относительные импорты: только внутри собственного namespace.
+    if qualified.startswith("providers."):
+        escape = sorted(relative - rules["relative"])
+        assert not escape, (
+            f"{qualified}: относительные импорты вне allowlist: {escape}")
+    else:
+        assert not relative, (
+            f"{qualified}: относительные импорты запрещены: "
+            f"{sorted(relative)}")
+    # VPM public API discipline: virtual_position.* — только в пределах
+    # разрешённого поднабора (обход к приватным механизмам запрещён).
+    vp_used = {name for name in absolute
+               if name.split(".")[0] == "virtual_position"}
+    forbidden_vp = sorted(vp_used - rules["virtual_position_allowed"])
+    assert not forbidden_vp, (
+        f"{qualified}: импорты virtual_position.* вне публичного корня "
+        f"пакета (обход public API VPM запрещён): {forbidden_vp}")
+    return absolute, relative
+
+
+def test_stage_c_provider_package_import_boundary():
+    # CORRECTION 01 (Stage C): provider package существует и импортируется
+    # допустимым способом (§15.2 row C). Замена устаревшей проверки-
+    # отсутствия `providers/` на проверку архитектурных границ.
+    assert os.path.isdir(os.path.join(_PACKAGE_DIR, "providers")), (
+        "exit_contracts/providers/ — ратифицированный компонент Stage C "
+        "(§16.2 row C); отсутствие — регрессия Stage C")
+    import exit_contracts.providers as providers
+    # Публичная поверхность provider package: уникальна и разрешается
+    # (прецедент test_import_surface_pinned для Stage B).
+    assert len(providers.__all__) == len(set(providers.__all__))
+    for name in providers.__all__:
+        assert hasattr(providers, name), name
+    # Stage D не протаскивается через Stage C (ТЗ §19: никаких
+    # placeholder-модулей Stage D/E).
+    stage_d_leak = sorted({"HistoricalContextProvider", "BarWindowSource",
+                           "HistoricalContextResult"}
+                          & set(providers.__all__))
+    assert not stage_d_leak, (
+        f"фасады Stage D просочились в Stage C provider surface: "
+        f"{stage_d_leak}")
+    # AST-allowlist обоих файлов провайдера.
+    for qualified in _STAGE_C_PROVIDER_NODES:
+        _assert_stage_c_import_allowlist(qualified)
+
+
+def test_stage_c_exit_glue_no_reverse_dependency():
+    # CORRECTION 01 (Stage C): направление единственное —
+    # exit_glue -> exit_contracts (§15.3). Обратные рёбра запрещены:
+    #   (1) Stage B production-модули не импортируют exit_glue и
+    #       exit_contracts.providers (явная defense in depth поверх
+    #       allowlist-тестов выше; "exit_glue" в FORBIDDEN_IMPORT_ROOTS
+    #       сохранён без изменений);
+    #   (2) провайдер не импортирует exit_glue (иначе цикл
+    #       glue -> provider -> glue);
+    #   (3) glue-файлы соблюдают собственный AST-allowlist.
+    for module_name in PRODUCTION_MODULES:
+        absolute, relative = _module_imports(module_name)
+        reverse = sorted(
+            name for name in absolute
+            if name == "exit_glue" or name.startswith("exit_glue.")
+            or name == "exit_contracts.providers"
+            or name.startswith("exit_contracts.providers."))
+        assert not reverse, (
+            f"{module_name}: обратная зависимость Stage B -> Stage C "
+            f"запрещена (§15.3): {reverse}")
+        assert not any(target.split(".")[0] == "providers"
+                       for target in relative), (
+            f"{module_name}: относительный импорт в providers/ запрещён")
+    for qualified in _STAGE_C_PROVIDER_NODES:
+        absolute, _ = _collect_imports(_read_stage_c_source(qualified),
+                                       filename=qualified)
+        reverse = sorted(
+            name for name in absolute
+            if name == "exit_glue" or name.startswith("exit_glue."))
+        assert not reverse, (
+            f"{qualified}: провайдер не может зависеть от exit_glue "
+            f"(цикл glue -> provider -> glue): {reverse}")
+    for qualified in _STAGE_C_GLUE_NODES:
+        _assert_stage_c_import_allowlist(qualified)
+
+
+def test_stage_c_cross_package_dependency_graph_acyclic():
+    # CORRECTION 01 (Stage C): кросс-пакетный граф Stage B + provider +
+    # glue ацикличен; слоистые направления §15.3 сохранены: Stage B —
+    # нижний слой (не зависит от Stage C), provider — средний, glue —
+    # верхний. Внешние корни (stdlib, validators, virtual_position) вне
+    # графа; рёбра — относительные импорты и exit_contracts.*.
+    graph = {name: set() for name in PRODUCTION_MODULES}
+    graph.update({name: set() for name in _STAGE_C_FILES})
+    # Stage B рёбра (прецедент _package_dependency_graph).
+    for module_name in PRODUCTION_MODULES:
+        absolute, relative = _module_imports(module_name)
+        for target in relative:
+            if target in graph:
+                graph[module_name].add(target)
+        for name in absolute:
+            parts = name.split(".")
+            if parts[0] == "exit_contracts" and len(parts) > 1 \
+                    and parts[1] in graph:
+                graph[module_name].add(parts[1])
+    # providers.__init__ -> providers.position_context_provider.
+    init_absolute, init_relative = _collect_imports(
+        _read_stage_c_source("providers.__init__"),
+        filename="providers.__init__")
+    for target in init_relative:
+        node = f"providers.{target}"
+        assert node in graph, f"неизвестный относительный импорт: {target}"
+        graph["providers.__init__"].add(node)
+    # provider -> Stage B контракт.
+    provider_absolute, _ = _collect_imports(
+        _read_stage_c_source("providers.position_context_provider"),
+        filename="providers.position_context_provider")
+    for name in provider_absolute:
+        parts = name.split(".")
+        if parts[0] == "exit_contracts" and len(parts) > 1 \
+                and parts[1] != "providers" and parts[1] in graph:
+            graph["providers.position_context_provider"].add(parts[1])
+    # wiring -> provider + Stage B контракт.
+    wiring_absolute, _ = _collect_imports(
+        _read_stage_c_source("exit_glue.position_context_wiring"),
+        filename="exit_glue.position_context_wiring")
+    for name in wiring_absolute:
+        parts = name.split(".")
+        if parts[0] == "exit_contracts" and len(parts) > 1:
+            if parts[1] == "providers":
+                node = "providers." + ".".join(parts[2:])
+                assert node in graph, (
+                    f"неизвестный импорт provider surface: {name}")
+                graph["exit_glue.position_context_wiring"].add(node)
+            elif parts[1] in graph:
+                graph["exit_glue.position_context_wiring"].add(parts[1])
+    # Ацикличность кросс-пакетного графа.
+    cycle = _has_cycles(graph)
+    assert cycle is None, \
+        f"обнаружен кросс-пакетный цикл импортов: {cycle}"
+    # Слоистые направления: Stage B замкнут в себе; provider не зависит
+    # от glue; glue указывает только вниз (provider + Stage B).
+    stage_b_nodes = set(PRODUCTION_MODULES)
+    provider_nodes = set(_STAGE_C_PROVIDER_NODES)
+    glue_nodes = set(_STAGE_C_GLUE_NODES)
+    for node in stage_b_nodes:
+        assert graph[node] <= stage_b_nodes, (
+            f"{node}: Stage B не зависит от Stage C (§15.3): "
+            f"{sorted(graph[node] - stage_b_nodes)}")
+    for node in provider_nodes:
+        assert not (graph[node] & glue_nodes), (
+            f"{node}: provider не зависит от glue (§15.3)")
+    for node in glue_nodes:
+        assert graph[node] <= stage_b_nodes | provider_nodes, (
+            f"{node}: glue указывает только на provider/Stage B: "
+            f"{sorted(graph[node] - stage_b_nodes - provider_nodes)}")
+
+
+_RUNTIME_BOUNDARY_PROBE_TEMPLATE = '''
+# CORRECTION 01 (Stage C): рантайм-пруф направления зависимостей в
+# ЧИСТОМ интерпретаторе (без pytest / sys.modules загрязнения).
+import os
+import sys
+
+repo_root = __REPO_ROOT__
+h2_root = os.path.join(
+    repo_root, "Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED")
+sys.path.insert(0, repo_root)
+sys.path.insert(0, h2_root)
+
+FORBIDDEN = {"PositionContextProvider", "ProviderStatus",
+             "PositionContextResult", "VirtualPositionReadFacade",
+             "HistoricalContextProvider", "BarWindowSource",
+             "HistoricalContextResult"}
+
+# (1) Stage B отдельно: glue и providers НЕ загружаются автоматически.
+import exit_contracts
+assert "exit_glue" not in sys.modules
+assert "exit_contracts.providers" not in sys.modules
+assert not (FORBIDDEN & set(dir(exit_contracts)))
+
+# (2) Провайдер импортируется ТОЛЬКО явно; glue по-прежнему не загружен.
+import exit_contracts.providers
+assert "exit_glue" not in sys.modules
+assert hasattr(exit_contracts.providers, "PositionContextProvider")
+assert not (FORBIDDEN & set(dir(exit_contracts)))
+
+# (3) Полная цепочка Stage C через ленивую поверхность glue; корневой
+#     namespace Stage B не мутирует (фасады не поднимаются в корень).
+import exit_glue
+assert exit_glue.PositionContextWiring.__name__ == "PositionContextWiring"
+assert not (FORBIDDEN & set(dir(exit_contracts)))
+assert not hasattr(exit_contracts, "exit_glue")
+
+# (4) Обратный порядок загрузки: кросс-пакетных циклов нет.
+for _name in ("exit_contracts", "exit_contracts.providers", "exit_glue",
+              "exit_glue.position_context_wiring",
+              "exit_contracts.providers.position_context_provider"):
+    del sys.modules[_name]
+import exit_glue
+import exit_contracts
+import exit_glue.position_context_wiring
+import exit_contracts.providers
+print("STAGE_C_RUNTIME_BOUNDARY_OK")
+'''
+
+
+def test_stage_c_runtime_fresh_import_direction():
+    # CORRECTION 01 (Stage C): рантайм-подтверждение границ в чистом
+    # интерпретаторе (subprocess): автоматических загрузок glue нет,
+    # фасады не просачиваются в корень, порядок загрузки произвольный.
+    code = _RUNTIME_BOUNDARY_PROBE_TEMPLATE.replace(
+        "__REPO_ROOT__", repr(_REPO_ROOT))
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code],
+        capture_output=True, text=True, timeout=180,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert result.returncode == 0, (
+        "рантайм-границы Stage C нарушены (чистый интерпретатор)\n"
+        f"stdout (tail): {result.stdout[-2000:]}\n"
+        f"stderr (tail): {result.stderr[-2000:]}")
+    assert "STAGE_C_RUNTIME_BOUNDARY_OK" in result.stdout
 
 
 # --- version gates / error hierarchy / общие инварианты ----------------------------
