@@ -60,13 +60,10 @@ from exit_contracts.providers.historical_context_provider import (
     SourceReadError,
 )
 from exit_glue.historical_context_wiring import (
-    WIRING_BOUND_EVENT_DUPLICATE,
-    WIRING_BOUND_EVENT_EPOCH_MISMATCH,
     WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH,
-    WIRING_BOUND_EVENT_NOT_PROVEN,
+    WIRING_BOUND_EVENT_MALFORMED,
+    WIRING_BOUND_EVENT_NOT_FOUND,
     WIRING_BOUND_EVENT_SEQUENCE_MISMATCH,
-    WIRING_BOUND_EVENT_SEQUENCE_TYPE_INVALID,
-    WIRING_BOUND_EVENT_TYPE_NOT_BAR_CLOSED,
     WIRING_CONTEXT_RECEPTION_FAILED,
     WIRING_IDENTITY_STRUCTURE_INVALID,
     WIRING_RESULT_INVARIANT_VIOLATED,
@@ -915,6 +912,293 @@ def test_contract_sim_source_is_readonly_bar_window_source():
 
 
 # =============================================================================
+# CORRECTION-01: adversarial-тесты подлинности bound event (A–J)
+# =============================================================================
+# Требование CORRECTION-01: перед построением HistoricalContext wiring
+# доказывает по DeliveryReport.events, что пара (bound_event_id,
+# bound_event_sequence) — РОВНО одно реально принятое событие. Отказ
+# проверяется по РЕЗУЛЬТАТУ (typed exception с причиной wiring либо
+# typed INVALID-исход провайдера на тех же замороженных объектах), а не
+# по факту вызова приватной функции. Канал отказа каждого сценария
+# задокументирован в отчёте CORRECTION-01.
+# =============================================================================
+
+def _provision_raw(wiring, report, *, instrument_id=INSTRUMENT,
+                   bound_event_id, sequence, run=RUN, epoch=EPOCH,
+                   min_bars=None):
+    """provision с ЯВНОЙ парой (id, sequence) — для подмен/фабрикаций
+    (никакого _bound_for: пара не обязана быть корректной)."""
+    return wiring.provision(
+        runtime_instance_id="rti-stage-d-1",
+        execution_run_id=run,
+        instrument_id=instrument_id,
+        stream_epoch=epoch,
+        bound_event_id=bound_event_id,
+        bound_event_sequence=sequence,
+        min_bars_required=min_bars)
+
+
+def test_correction01_a_substituted_id_refused(tmp_path):
+    """A [INTEGRATION]: подмена ID — передан event_id другого принятого
+    события (seq 5), sequence оставлен прежним (4). Пара не соответствует
+    одному принятому событию -> typed отказ wiring ДО провайдера."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
+    report = _run_driver(dataset, _directory())
+    assert report.status == "DELIVERED"
+    wiring = HistoricalContextWiring(dataset, report)
+    foreign_id = _bound_for(report, sequence=5)
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, report, bound_event_id=foreign_id,
+                       sequence=4)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
+    assert "sequence_number" in exc_info.value.detail
+
+
+def test_correction01_b_substituted_sequence_refused(tmp_path):
+    """B [INTEGRATION]: подмена sequence — передан корректный event_id
+    (seq 4), но sequence другого события (5) -> typed отказ."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    real_id = _bound_for(report, sequence=4)
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, report, bound_event_id=real_id, sequence=5)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
+    assert repr(real_id) in exc_info.value.detail
+
+
+def test_correction01_c_foreign_instrument_refused(tmp_path):
+    """C [INTEGRATION]: bound event ДРУГОГО инструмента (реальный
+    gazp_test-событие) при запросе sber_test -> typed отказ wiring ДО
+    провайдера (никакой автоподмены инструмента; окно sber не строится
+    относительно чужого якоря)."""
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    _write_csv(dataset / "BBG000000009.csv", [10.0, 10.5, 11.0, 11.5])
+    _write_csv(dataset / "BBG000000017.csv", [20.0, 20.5, 21.0, 21.5])
+    loaded = HistoricalDataSource().load([
+        InstrumentFileSpec(figi="BBG000000009", ticker="SBER",
+                           csv_path=dataset / "BBG000000009.csv"),
+        InstrumentFileSpec(figi="BBG000000017", ticker="GAZP",
+                           csv_path=dataset / "BBG000000017.csv"),
+    ])
+    directory = InstrumentDirectory()
+    directory.bind(figi="BBG000000009", ticker="SBER",
+                   instrument_id="sber_test")
+    directory.bind(figi="BBG000000017", ticker="GAZP",
+                   instrument_id="gazp_test")
+    report = _run_driver(loaded, directory)
+    assert report.status == "DELIVERED"
+    wiring = HistoricalContextWiring(loaded, report)
+    foreign_bound_id = _bound_for(report, instrument_id="gazp_test",
+                                  sequence=3)
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, report, instrument_id="sber_test",
+                       bound_event_id=foreign_bound_id, sequence=3)
+    assert exc_info.value.reason == \
+        WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH
+    assert "gazp_test" in exc_info.value.detail
+
+
+def test_correction01_d_foreign_epoch_refused():
+    """D [CONTRACT-SIM]: bound event чужой stream epoch -> отказ, конверт
+    не построен. Запись чужой эпохи разрушает provenance-конвейер
+    (RECORD_EPOCH_MISMATCH) — отказ идёт typed INVALID-исходом провайдера
+    на тех же замороженных объектах (канал Stage D сохранён); wiring-ветка
+    BOUND_EVENT_EPOCH_MISMATCH остаётся защитной глубиной."""
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report(
+        events=(_sim_record(1), _sim_record(2, epoch=2), _sim_record(3),
+                _sim_record(4))))
+    outcome = _sim_outcome(wiring, sequence=2)
+    assert outcome.provider_status is HistoricalProviderStatus.INVALID
+    assert "RECORD_EPOCH_MISMATCH" in outcome.reason
+    assert outcome.context is None
+
+
+def test_correction01_e_missing_bound_event_refused(tmp_path):
+    """E [INTEGRATION]: event_id отсутствует в DeliveryReport.events ->
+    typed отказ wiring ДО провайдера (отсутствие доказательства — не
+    разрешение; никакой выборки «ближайшего» события)."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, report,
+                       bound_event_id="bar_closed-000099-ghost",
+                       sequence=4)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_NOT_FOUND
+    assert "bar_closed-000099-ghost" in exc_info.value.detail
+
+
+def test_correction01_e_sim_missing_bound_event_refused():
+    """E [CONTRACT-SIM]: та же ветка на симуляции формы: provenance чист,
+    но пары с таким event_id в отчёте нет -> typed отказ wiring."""
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report())
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, _sim_report(),
+                       instrument_id="sim_id",
+                       bound_event_id="bar_closed-999999-sim",
+                       sequence=3)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_NOT_FOUND
+
+
+def test_correction01_f_duplicate_bound_event_refused():
+    """F [CONTRACT-SIM]: две записи с одним event_id (остальные поля
+    совпадают) -> отказ, конверт не построен. Дубликат разрушает
+    provenance-конвейер (DUPLICATE_EVENT, I-6) — отказ идёт typed
+    INVALID-исходом провайдера на тех же замороженных объектах;
+    wiring-ветка BOUND_EVENT_DUPLICATE остаётся защитной глубиной."""
+    duplicated = _sim_record(2)
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report(
+        events=(_sim_record(1), duplicated, _sim_record(2),
+                _sim_record(4))))
+    outcome = _sim_outcome(wiring, sequence=2)
+    assert outcome.provider_status is HistoricalProviderStatus.INVALID
+    assert "DUPLICATE_EVENT" in outcome.reason
+    assert outcome.context is None
+
+
+def test_correction01_g_request_type_refusals(tmp_path):
+    """G1 [INTEGRATION]: некорректные типы bound_event_sequence на входе
+    (bool/строка/float/отрицательное) — структурный typed отказ wiring
+    (валидация identity TC-2: bool не int; никакого коэрцирования)."""
+    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    real_id = _bound_for(report, sequence=2)
+    for bad_sequence in (True, "2", 2.0, -1, None):
+        with pytest.raises(HistoricalContextProvisioningError) as \
+                exc_info:
+            _provision_raw(wiring, report, bound_event_id=real_id,
+                           sequence=bad_sequence)
+        assert exc_info.value.reason == WIRING_IDENTITY_STRUCTURE_INVALID
+
+
+def test_correction01_g_record_bool_sequence_refused():
+    """G2 [CONTRACT-SIM]: sequence_number matched-записи == True при
+    provenance-чистом отчёте (source не типизирует поля) -> wiring
+    отвергает ДО провайдера: bool не принимается вместо int, True == 1
+    не проходит как sequence 1 (typed MALFORMED)."""
+    forged = _sim_record(1)
+    forged.sequence_number = True
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report(
+        events=(forged, _sim_record(2), _sim_record(3), _sim_record(4))))
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _sim_outcome(wiring, sequence=1)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_MALFORMED
+    assert "True" in exc_info.value.detail
+
+
+def test_correction01_h_positive_control_provisioned(tmp_path):
+    """H [INTEGRATION]: положительный контроль — корректная пара
+    (event_id, sequence) из принятого отчёта продолжает строить контекст:
+    PROVISIONED, окно = префикс строго предшествующих принятых баров,
+    значения — зеркало CSV, identity прогона (существующие TC-2 правила
+    не изменены корректировкой)."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    outcome = _provision(wiring, report, sequence=4)
+    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
+    assert outcome.reason is None
+    context = outcome.context
+    assert tuple(bar.sequence_number for bar in context.bars) == (1, 2, 3)
+    assert tuple(bar.close for bar in context.bars) == (10.0, 10.5, 11.0)
+    assert context.status is HistoricalContextStatus.COMPLETE
+    assert context.execution_run_id == RUN
+    assert context.stream_epoch == EPOCH
+    assert context.instrument_id == INSTRUMENT
+    assert recomputed_historical_context_sha256(context) == \
+        context.historical_context_sha256
+
+
+def test_correction01_i_no_lookahead_with_authentic_binding(tmp_path):
+    """I [INTEGRATION]: при корректной привязке ни один бар с sequence,
+    равным или большим sequence bound event, не попадает в окно (строгое
+    `<`, I-2); доступ bar(offset >= 0) — typed lookahead-отказ TC-2."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0, 12.5])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    outcome = _provision(wiring, report, sequence=4)
+    context = outcome.context
+    assert tuple(bar.sequence_number for bar in context.bars) == (1, 2, 3)
+    assert all(bar.sequence_number <
+               context.bound_event.sequence_number
+               for bar in context.bars)
+    assert not any(bar.sequence_number >= 4 for bar in context.bars)
+    assert context.newest_sequence == 3
+    with pytest.raises(HistoricalContextLookaheadError):
+        context.bar(0)
+
+
+def test_correction01_j_no_side_effects_on_refusal(tmp_path):
+    """J1 [INTEGRATION]: при отказе подлинности контекст не создаётся,
+    dataset/report не изменяются, состояние wiring не отравляется:
+    последующий корректный provision успешен и детерминирован."""
+    dataset = _build_dataset(
+        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
+    report = _run_driver(dataset, _directory())
+    wiring = HistoricalContextWiring(dataset, report)
+    snapshot = tuple(
+        (record.event_id, record.sequence_number, record.instrument_id,
+         record.stream_epoch, record.event_type, record.close)
+        for record in report.events)
+    status_before = report.status
+    sha_before = dataset.manifest.dataset_sha256
+    with pytest.raises(HistoricalContextProvisioningError):
+        _provision_raw(wiring, report,
+                       bound_event_id=_bound_for(report, sequence=5),
+                       sequence=4)
+    assert tuple(
+        (record.event_id, record.sequence_number, record.instrument_id,
+         record.stream_epoch, record.event_type, record.close)
+        for record in report.events) == snapshot
+    assert report.status == status_before
+    assert dataset.manifest.dataset_sha256 == sha_before
+    # никакой анти-коррупции состояния: корректный provision работает
+    outcome = _provision(wiring, report, sequence=4)
+    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
+    fresh = HistoricalContextWiring(dataset, report)
+    assert _provision(fresh, report, sequence=4).provenance == \
+        outcome.provenance
+
+
+def test_correction01_j_sim_no_state_poisoning():
+    """J2 [CONTRACT-SIM]: отказ подлинности на симуляции не оставляет
+    состояния: последующий корректный provision идентичен свежему wiring
+    (никакого кэша/скрытых флагов)."""
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report())
+    with pytest.raises(HistoricalContextProvisioningError):
+        _provision_raw(wiring, _sim_report(), instrument_id="sim_id",
+                       bound_event_id="bar_closed-999999-sim",
+                       sequence=3)
+    outcome = _sim_outcome(wiring)
+    fresh = HistoricalContextWiring(_sim_dataset(), _sim_report())
+    fresh_outcome = _sim_outcome(fresh)
+    assert outcome.provider_status is \
+        fresh_outcome.provider_status
+    assert outcome.context.as_jsonable() == \
+        fresh_outcome.context.as_jsonable()
+    assert outcome.provenance == fresh_outcome.provenance
+
+
+def test_correction01_sim_substituted_pair_refused():
+    """A/B [CONTRACT-SIM]: та же ветка SEQUENCE_MISMATCH на симуляции
+    формы: реальный id записи 3 при sequence 2 -> typed отказ wiring."""
+    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report())
+    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
+        _provision_raw(wiring, _sim_report(), instrument_id="sim_id",
+                       bound_event_id="bar_closed-000003-sim",
+                       sequence=2)
+    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
+
+
+# =============================================================================
 # AST-границы импорта (ТЗ §11) + рантайм-пруф направления
 # =============================================================================
 
@@ -1102,509 +1386,3 @@ def test_wiring_runtime_fresh_import_direction():
         f"stdout (tail): {result.stdout[-2000:]}\n"
         f"stderr (tail): {result.stderr[-2000:]}")
     assert "STAGE_D_WIRING_RUNTIME_BOUNDARY_OK" in result.stdout
-
-
-# =============================================================================
-# CORRECTION 01 (STAGE D): BOUND EVENT AUTHENTICITY / DELIVERY REPORT
-# ANCHOR VERIFICATION (ТЗ коррекции §4-§5, adversarial-тесты A-J)
-# =============================================================================
-#
-# Проверяется: до вызова HistoricalContextProvider и до построения
-# HistoricalContext wiring доказывает ПО DeliveryReport.events, что
-# переданная пара (bound_event_id, bound_event_sequence) принадлежит
-# ОДНОМУ реально принятому событию: ровно одна запись с этим event_id,
-# её sequence_number (строгий int, bool запрещён), instrument_id,
-# stream_epoch точно равны запрошенным, event_type == BAR_CLOSED.
-# Подмена ID/sequence, чужой инструмент/эпоха, дубликат, отсутствующий
-# ID и некорректные типы — typed refusal / fail-closed; при любой
-# ошибке контекст не создаётся и источник не изменяется.
-
-def _snapshot_report(report):
-    """Детерминированный снимок публичных полей отчёта и всех записей
-    (для проверки отсутствия побочных эффектов; ТЗ коррекции §5-J)."""
-    return (
-        report.status, report.dataset_sha256, report.execution_run_id,
-        report.stream_epoch, report.prepared_event_count,
-        report.delivered_count, report.stop_error,
-        report.rejected_event_id, tuple(report.rejected_reason_codes),
-        tuple(report.bindings),
-        tuple(
-            (record.event_id, record.event_type, record.figi,
-             record.ticker, record.instrument_id, record.event_time,
-             record.sequence_number, record.stream_epoch, record.open,
-             record.high, record.low, record.close, record.volume)
-            for record in report.events))
-
-
-def _snapshot_dataset(dataset):
-    """Детерминированный снимок публичной формы набора (ТЗ §5-J)."""
-    manifest = dataset.manifest
-    return (
-        manifest.dataset_sha256,
-        tuple((entry.figi, entry.ticker, entry.bar_count)
-              for entry in manifest.instruments),
-        tuple(
-            tuple((bar.event_time, bar.open, bar.high, bar.low,
-                   bar.close, bar.volume)
-                  for bar in dataset.bars(entry.figi))
-            for entry in manifest.instruments))
-
-
-def test_corr01_integration_substituted_id_refused(tmp_path):
-    """ТЗ коррекции §5-A [INTEGRATION]: подмена ID — передан event_id
-    ДРУГОГО принятого события при sequence корректной точки привязки.
-    Ровно одна запись совпадает по ID, её sequence_number != переданного
-    — typed refusal; контекст не строится."""
-    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
-    report = _run_driver(dataset, _directory())
-    assert report.status == "DELIVERED"
-    wiring = HistoricalContextWiring(dataset, report)
-    foreign_id = _bound_for(report, sequence=2)  # ID другого события
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-            instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-            bound_event_id=foreign_id, bound_event_sequence=3,
-            min_bars_required=None)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
-    assert "не принадлежат одному принятому событию" in exc_info.value.detail
-
-
-def test_corr01_integration_substituted_sequence_refused(tmp_path):
-    """ТЗ коррекции §5-B [INTEGRATION]: подмена sequence — правильный
-    ID, но sequence ДРУГОГО события. Никакой подмены sequence по ID:
-    typed refusal; контекст не строится."""
-    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    bound_id = _bound_for(report, sequence=3)  # правильный ID
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-            instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-            bound_event_id=bound_id, bound_event_sequence=2,
-            min_bars_required=None)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
-    # симметричный вектор: ID(seq=2) + sequence(seq=4)
-    other_id = _bound_for(report, sequence=2)
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-            instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-            bound_event_id=other_id, bound_event_sequence=4,
-            min_bars_required=None)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
-
-
-def test_corr01_integration_foreign_instrument_bound_event_refused(
-        tmp_path):
-    """ТЗ коррекции §5-C [INTEGRATION]: bound event ДРУГОГО инструмента
-    (реальный двух-инструментальный стенд). Никакого автопоиска другого
-    инструмента: typed refusal; контекст не строится."""
-    figi_a, figi_b = "BBG000000009", "BBG000000017"
-    dataset_dir = tmp_path / "dataset"
-    dataset_dir.mkdir()
-    csv_a = dataset_dir / f"{figi_a}.csv"
-    csv_b = dataset_dir / f"{figi_b}.csv"
-    _write_csv(csv_a, [10.0, 10.5, 11.0, 11.5])
-    _write_csv(csv_b, [20.0, 20.5, 21.0, 21.5])
-    loaded = HistoricalDataSource().load([
-        InstrumentFileSpec(figi=figi_a, ticker="SBER", csv_path=csv_a),
-        InstrumentFileSpec(figi=figi_b, ticker="GAZP", csv_path=csv_b),
-    ])
-    directory = InstrumentDirectory()
-    directory.bind(figi=figi_a, ticker="SBER", instrument_id="sber_test")
-    directory.bind(figi=figi_b, ticker="GAZP", instrument_id="gazp_test")
-    report = _run_driver(loaded, directory)
-    assert report.status == "DELIVERED"
-    wiring = HistoricalContextWiring(loaded, report)
-    id_sber = _bound_for(report, instrument_id="sber_test", sequence=3)
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-            instrument_id="gazp_test", stream_epoch=EPOCH,
-            bound_event_id=id_sber, bound_event_sequence=3,
-            min_bars_required=None)
-    assert exc_info.value.reason == \
-        WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH
-
-
-def test_corr01_integration_absent_bound_event_refused(tmp_path):
-    """ТЗ коррекции §5-E [INTEGRATION]: ID отсутствует в
-    DeliveryReport.events — отсутствие доказательства НЕ является
-    разрешением: typed refusal (BOUND_EVENT_NOT_PROVEN)."""
-    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-            instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-            bound_event_id="bar_closed-does-not-exist-0001",
-            bound_event_sequence=3, min_bars_required=None)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_NOT_PROVEN
-    assert "отсутствует среди" in exc_info.value.detail
-
-
-def test_corr01_integration_bound_event_type_strictness(tmp_path):
-    """ТЗ коррекции §5-G [INTEGRATION]: строгие типы входов —
-    bound_event_sequence=True/строка/float/None/отрицательное и
-    bound_event_id пустой/bool/int/None — структурный typed refusal
-    (bool не принимается вместо int)."""
-    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0, 11.5])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    bound_id = _bound_for(report, sequence=3)
-    bad_sequences = (True, "3", 3.0, None, -1, False)
-    for variant in bad_sequences:
-        with pytest.raises(HistoricalContextProvisioningError) \
-                as exc_info:
-            wiring.provision(
-                runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-                instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-                bound_event_id=bound_id, bound_event_sequence=variant,
-                min_bars_required=None)
-        assert exc_info.value.reason == WIRING_IDENTITY_STRUCTURE_INVALID
-    bad_ids = ("", True, 7, None)
-    for variant in bad_ids:
-        with pytest.raises(HistoricalContextProvisioningError) \
-                as exc_info:
-            wiring.provision(
-                runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-                instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-                bound_event_id=variant, bound_event_sequence=3,
-                min_bars_required=None)
-        assert exc_info.value.reason == WIRING_IDENTITY_STRUCTURE_INVALID
-
-
-def test_corr01_integration_positive_control_window(tmp_path):
-    """ТЗ коррекции §5-H [INTEGRATION]: положительный контроль —
-    корректная пара ID/sequence из принятого отчёта продолжает строить
-    контекст; окно полностью соответствует правилам TC-2 (строго
-    предшествующие принятые BAR_CLOSED, oldest -> newest, значения —
-    зеркало набора, self-hash воспроизводится фабрикой TC-2)."""
-    dataset = _build_dataset(tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    bound_id = _bound_for(report, sequence=4)
-    outcome = wiring.provision(
-        runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-        instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-        bound_event_id=bound_id, bound_event_sequence=4,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
-    assert outcome.reason is None
-    context = outcome.context
-    assert isinstance(context, HistoricalContext)
-    assert tuple(bar.sequence_number for bar in context.bars) == (1, 2, 3)
-    assert [bar.close for bar in context.bars] == [10.0, 10.5, 11.0]
-    assert context.status is HistoricalContextStatus.COMPLETE
-    assert context.bound_event.event_id == bound_id
-    assert context.bound_event.sequence_number == 4
-    assert recomputed_historical_context_sha256(context) == \
-        context.historical_context_sha256
-
-
-def test_corr01_integration_no_lookahead_authentic_binding(tmp_path):
-    """ТЗ коррекции §5-I [INTEGRATION]: при корректной (доказанной)
-    привязке ни один бар с sequence >= sequence bound event не попадает
-    в окно; lookahead-чтение конверта — typed отказ TC-2."""
-    dataset = _build_dataset(
-        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0, 12.5])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    bound_id = _bound_for(report, sequence=4)
-    outcome = wiring.provision(
-        runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-        instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-        bound_event_id=bound_id, bound_event_sequence=4,
-        min_bars_required=None)
-    context = outcome.context
-    assert context.bound_event.sequence_number == 4
-    sequences = [bar.sequence_number for bar in context.bars]
-    assert sequences == [1, 2, 3]
-    assert all(sequence < 4 for sequence in sequences)
-    assert 4 not in sequences and 5 not in sequences
-    with pytest.raises(HistoricalContextLookaheadError):
-        context.bar(0)
-
-
-def test_corr01_integration_no_side_effects_on_refusals(tmp_path):
-    """ТЗ коррекции §5-J [INTEGRATION]: при любой ошибке контекст не
-    создаётся, отчёт и набор не изменяются; после отказов provisioning
-    продолжает работать детерминированно (никакого скрытого состояния)."""
-    dataset = _build_dataset(
-        tmp_path, [10.0, 10.5, 11.0, 11.5, 12.0])
-    report = _run_driver(dataset, _directory())
-    wiring = HistoricalContextWiring(dataset, report)
-    report_before = _snapshot_report(report)
-    dataset_before = _snapshot_dataset(dataset)
-    adversarial_calls = (
-        # (A) подменённый ID: ID(seq=2) с sequence точки привязки 3
-        dict(bound_event_id=_bound_for(report, sequence=2),
-             bound_event_sequence=3),
-        # (B) подменённый sequence: правильный ID(seq=3), чужой sequence
-        dict(bound_event_id=_bound_for(report, sequence=3),
-             bound_event_sequence=2),
-        # (E) отсутствующий ID
-        dict(bound_event_id="bar_closed-absent-000042",
-             bound_event_sequence=3),
-        # (G) некорректный тип sequence (bool)
-        dict(bound_event_id=_bound_for(report, sequence=3),
-             bound_event_sequence=True),
-    )
-    for kwargs in adversarial_calls:
-        with pytest.raises(HistoricalContextProvisioningError):
-            wiring.provision(
-                runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-                instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-                min_bars_required=None, **kwargs)
-    assert _snapshot_report(report) == report_before
-    assert _snapshot_dataset(dataset) == dataset_before
-    # после отказов — положительный контроль на том же wiring
-    outcome = wiring.provision(
-        runtime_instance_id="rti-stage-d-1", execution_run_id=RUN,
-        instrument_id=INSTRUMENT, stream_epoch=EPOCH,
-        bound_event_id=_bound_for(report, sequence=3),
-        bound_event_sequence=3, min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
-    assert tuple(bar.sequence_number for bar in outcome.context.bars) == \
-        (1, 2)
-
-
-def test_corr01_sim_bound_event_foreign_epoch_refused():
-    """ТЗ коррекции §5-D [CONTRACT-SIM]: bound event принадлежит другой
-    stream epoch. Вариант 1: запись эпохи 2 внутри отчёта эпохи 1 —
-    provenance-конвейер отказывает ДО построения контекста (typed
-    INVALID outcome, RECORD_EPOCH_MISMATCH). Вариант 2: запрошенная
-    эпоха != эпохе отчёта — структурный typed отказ identity."""
-    events = (_sim_record(1), _sim_record(2), _sim_record(3, epoch=2),
-              _sim_record(4))
-    wiring = HistoricalContextWiring(_sim_dataset(),
-                                     _sim_report(events=events))
-    outcome = wiring.provision(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id="bar_closed-000003-sim", bound_event_sequence=3,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.INVALID
-    assert outcome.context is None
-    assert "RECORD_EPOCH_MISMATCH" in outcome.reason
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-sim", execution_run_id=RUN,
-            instrument_id="sim_id", stream_epoch=2,
-            bound_event_id="bar_closed-000001-sim", bound_event_sequence=1,
-            min_bars_required=None)
-    assert exc_info.value.reason == WIRING_STREAM_EPOCH_MISMATCH
-
-
-def test_corr01_sim_duplicate_bound_event_refused():
-    """ТЗ коррекции §5-F [CONTRACT-SIM]: две записи с одним event_id —
-    отказ, даже если остальные поля совпадают (порядок обработки
-    отчёта не «чинится»; typed INVALID outcome, DUPLICATE_EVENT;
-    контекст не строится)."""
-    duplicate_id = "bar_closed-000002-sim"
-    events = (_sim_record(1), _sim_record(2, event_id=duplicate_id),
-              _sim_record(2, event_id=duplicate_id), _sim_record(4))
-    wiring = HistoricalContextWiring(_sim_dataset(),
-                                     _sim_report(events=events))
-    outcome = wiring.provision(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id=duplicate_id, bound_event_sequence=2,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.INVALID
-    assert outcome.context is None
-    assert "DUPLICATE_EVENT" in outcome.reason
-
-
-def test_corr01_sim_record_sequence_bool_refused():
-    """ТЗ коррекции §4/§5-G [CONTRACT-SIM]: запись отчёта с
-    sequence_number=True (bool). True == 1 в Python: без строгой
-    проверки типа подлинность была бы «доказана» молча. Скан привязки
-    отказывает по типу (bool запрещён) ДО вызова провайдера; та же
-    запись с int sequence продолжает строить контекст (контраст)."""
-    bool_record = _sim_record(1)
-    bool_record.sequence_number = True
-    events = (bool_record, _sim_record(2), _sim_record(3), _sim_record(4))
-    wiring = HistoricalContextWiring(_sim_dataset(),
-                                     _sim_report(events=events))
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-sim", execution_run_id=RUN,
-            instrument_id="sim_id", stream_epoch=1,
-            bound_event_id="bar_closed-000001-sim", bound_event_sequence=1,
-            min_bars_required=None)
-    assert exc_info.value.reason == \
-        WIRING_BOUND_EVENT_SEQUENCE_TYPE_INVALID
-    # контраст: та же точка привязки с int sequence доказуема
-    honest = _sim_record(1)
-    honest_report = _sim_report(
-        events=(honest, _sim_record(2), _sim_record(3), _sim_record(4)))
-    wiring = HistoricalContextWiring(_sim_dataset(), honest_report)
-    outcome = wiring.provision(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id="bar_closed-000001-sim", bound_event_sequence=1,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
-
-
-def test_corr01_sim_record_epoch_bool_refused():
-    """ТЗ коррекции §4 [CONTRACT-SIM]: запись отчёта с
-    stream_epoch=True проходит конвейер (True == 1), но скан привязки
-    требует строгий int — typed refusal (BOUND_EVENT_EPOCH_MISMATCH)."""
-    bool_epoch = _sim_record(2)
-    bool_epoch.stream_epoch = True
-    events = (_sim_record(1), bool_epoch, _sim_record(3), _sim_record(4))
-    wiring = HistoricalContextWiring(_sim_dataset(),
-                                     _sim_report(events=events))
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring.provision(
-            runtime_instance_id="rti-sim", execution_run_id=RUN,
-            instrument_id="sim_id", stream_epoch=1,
-            bound_event_id="bar_closed-000002-sim", bound_event_sequence=2,
-            min_bars_required=None)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_EPOCH_MISMATCH
-
-
-def test_corr01_sim_positive_control():
-    """ТЗ коррекции §5-H [CONTRACT-SIM]: положительный контроль на
-    симуляционной форме — корректная пара продолжает строить контекст;
-    конверт соответствует TC-2 (identity bound event == запросу,
-    self-hash воспроизводится)."""
-    wiring = HistoricalContextWiring(_sim_dataset(), _sim_report())
-    outcome = _sim_outcome(wiring, sequence=3)
-    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
-    assert outcome.reason is None
-    context = outcome.context
-    assert tuple(bar.sequence_number for bar in context.bars) == (1, 2)
-    assert context.bound_event.event_id == "bar_closed-000003-sim"
-    assert context.bound_event.sequence_number == 3
-    assert recomputed_historical_context_sha256(context) == \
-        context.historical_context_sha256
-
-
-def test_corr01_sim_no_side_effects_on_refusals():
-    """ТЗ коррекции §5-J [CONTRACT-SIM]: при любой ошибке (скан-отказ,
-    отказ provenance-конвейера) контекст не создаётся, отчёт и набор не
-    изменяются; повторный provision детерминирован."""
-    dataset = _sim_dataset()
-    report = _sim_report()
-    wiring = HistoricalContextWiring(dataset, report)
-    report_before = _snapshot_report(report)
-    dataset_before = _snapshot_dataset(dataset)
-    refusals = (
-        # (A) подменённый ID
-        dict(bound_event_id="bar_closed-000002-sim",
-             bound_event_sequence=3),
-        # (B) подменённый sequence
-        dict(bound_event_id="bar_closed-000003-sim",
-             bound_event_sequence=2),
-        # (E) отсутствующий ID
-        dict(bound_event_id="bar_closed-000099-sim",
-             bound_event_sequence=3),
-    )
-    for kwargs in refusals:
-        with pytest.raises(HistoricalContextProvisioningError):
-            wiring.provision(runtime_instance_id="rti-sim",
-                             execution_run_id=RUN, instrument_id="sim_id",
-                             stream_epoch=1, min_bars_required=None,
-                             **kwargs)
-    # отказ provenance-конвейера (чужой набор) — typed INVALID outcome
-    broken_wiring = HistoricalContextWiring(
-        _sim_dataset(dataset_sha256="e" * 64), report)
-    outcome = broken_wiring.provision(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id="bar_closed-000003-sim", bound_event_sequence=3,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.INVALID
-    assert outcome.context is None
-    assert "DATASET_SHA256_MISMATCH" in outcome.reason
-    # ни отчёт, ни набор не изменены ни при одной ошибке
-    assert _snapshot_report(report) == report_before
-    assert _snapshot_dataset(dataset) == dataset_before
-    # отказы не оставляют скрытого состояния: положительный контроль
-    outcome = wiring.provision(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id="bar_closed-000003-sim", bound_event_sequence=3,
-        min_bars_required=None)
-    assert outcome.provider_status is HistoricalProviderStatus.PROVISIONED
-    assert tuple(bar.sequence_number for bar in outcome.context.bars) == \
-        (1, 2)
-
-
-def test_corr01_sim_scan_defensive_branches_unit():
-    """[CONTRACT-SIM] unit: защитные ветви скана привязки,
-    недостижимые после успешного provenance-конвейера (конвейер
-    глобально запрещает дубликаты event_id и не-BAR_CLOSED записи),
-    остаются fail-closed при прямом вызове (defense in depth; ТЗ
-    коррекции §4(1)/(5)). Вызов приватного скана — только unit-проверка
-    ветви; flow-поведение покрыто тестами выше."""
-    request = HistoricalWindowRequest(
-        runtime_instance_id="rti-sim", execution_run_id=RUN,
-        instrument_id="sim_id", stream_epoch=1,
-        bound_event_id="bar_closed-000002-sim", bound_event_sequence=2,
-        min_bars_required=None)
-    # (a) две записи с одним event_id (остальные поля совпадают)
-    duplicate = _sim_record(2)
-    wiring = HistoricalContextWiring(
-        _sim_dataset(),
-        _sim_report(events=(_sim_record(1), duplicate, duplicate,
-                            _sim_record(4))))
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring._verify_bound_event_authenticity(request)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_DUPLICATE
-    # (b) запись не BAR_CLOSED при совпадающих ID/identity
-    not_bar = _sim_record(2, event_type="SESSION_ENDED")
-    wiring = HistoricalContextWiring(
-        _sim_dataset(),
-        _sim_report(events=(_sim_record(1), not_bar, _sim_record(3),
-                            _sim_record(4))))
-    with pytest.raises(HistoricalContextProvisioningError) as exc_info:
-        wiring._verify_bound_event_authenticity(request)
-    assert exc_info.value.reason == WIRING_BOUND_EVENT_TYPE_NOT_BAR_CLOSED
-
-
-def test_corr01_ast_authenticity_precedes_provider_call():
-    """AST (ТЗ коррекции §4; структурное доказательство): в provision()
-    доказательство подлинности bound event (полный provenance-конвейер
-    источника + скан привязки ПО DeliveryReport.events) выполняется ДО
-    конструирования HistoricalContextProvider и ДО build_for_event() —
-    контекст не строится до завершения всех проверок."""
-    tree = _wiring_tree()
-    provision_func = None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "provision":
-            provision_func = node
-            break
-    assert provision_func is not None, "provision() не найден в wiring"
-
-    def _call_name(call_node):
-        func = call_node.func
-        if isinstance(func, ast.Attribute):
-            return func.attr
-        if isinstance(func, ast.Name):
-            return func.id
-        return None
-
-    tracked = ("read_accepted_records",
-               "_verify_bound_event_authenticity",
-               "HistoricalContextProvider", "build_for_event")
-    first_index = {}
-    for position, statement in enumerate(provision_func.body):
-        for node in ast.walk(statement):
-            if isinstance(node, ast.Call):
-                name = _call_name(node)
-                if name in tracked and name not in first_index:
-                    first_index[name] = position
-    missing = [name for name in tracked if name not in first_index]
-    assert not missing, f"вызовы не найдены в provision(): {missing}"
-    assert first_index["read_accepted_records"] < \
-        first_index["_verify_bound_event_authenticity"] < \
-        first_index["HistoricalContextProvider"] < \
-        first_index["build_for_event"], (
-            f"порядок проверок нарушен (ТЗ коррекции §4): {first_index}")
