@@ -1236,7 +1236,7 @@ def _sha256_inventory(root):
         relative = path.relative_to(root)
         if set(relative.parts) & INVENTORY_EXCLUDED_COMPONENTS:
             continue
-        inventory[str(relative)] = hashlib.sha256(
+        inventory[relative.as_posix()] = hashlib.sha256(
             path.read_bytes()).hexdigest()
     return inventory
 
