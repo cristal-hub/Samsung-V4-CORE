@@ -1,0 +1,32 @@
+# HE-P16 STAGE F1 — CORRECTION 03 — REGRESSION LOG
+# HEAD: b9767608d2e960d94ebd41c0d22230d59da863f3
+# Python: Python 3.12.16
+# Фактический запуск: 2026-12-14T15:07:46Z (per-package, pytest -q)
+
+# — Новый набор Correction 03 —
+test_stage_f1_correction03_trusted_parity.py: 37 passed in 0.62s
+
+# — Полный per-package прогон —
+historical_engine/tests: 723 passed in 10.48s
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests: 150 passed in 1.61s
+Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests: 159 passed, 1 skipped in 0.83s
+exit_contracts/tests: 445 passed in 1.47s
+exit_glue/tests: 85 passed in 0.70s
+runtime_orchestration/tests: 85 passed in 0.95s
+virtual_execution/tests: 312 passed in 4.47s
+virtual_position/tests: 207 passed in 2.26s
+decision_engine/tests: 180 passed in 7.56s
+decision_stream/tests: 62 passed in 0.84s
+signal_interpretation/tests: 53 passed in 0.59s
+risk_gate/tests: 93 passed in 0.98s
+audit_ledger/tests: 1 failed, 144 passed in 1.24s
+execution_audit_glue/tests: 54 passed, 3 warnings in 1.61s
+candidate/tests: E   ModuleNotFoundError: No module named 'main'
+verification/h7_5_gate2_pre/tests: 89 passed in 5.12s
+verification/h7_6_r2: 108 passed, 9 skipped in 0.69s
+verification/h7_6_r3: 259 passed, 11 skipped in 0.88s
+verification/h7_6_r4: 218 passed, 5 skipped in 2.57s
+verification/h7_6_r5: 128 passed, 7 skipped in 1.71s
+verification/h7_6_r6: 106 passed, 2 skipped in 2.79s
+verification/h7_6_r7: 82 passed, 1 skipped in 3.93s
+verification/h7_6_r8: 39 passed in 23.38s
