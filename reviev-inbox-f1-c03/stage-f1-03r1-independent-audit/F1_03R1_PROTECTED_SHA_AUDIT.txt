@@ -1,0 +1,52 @@
+# F1_03R1_PROTECTED_SHA_AUDIT.txt
+# НЕЗАВИСИМЫЙ пересчёт SHA256 защищённых файлов (аудит 03R1).
+# Источники baseline: HE_P16_STAGE_F1_PROTECTED_FILES_AUDIT.txt
+#   (принятый C01/C02 baseline, закоммичен в HEAD) + таблица
+#   поставки 03R1. Файлы читаются из НЕТРОНУТОГО клона HEAD
+#   0bba1d59076c0898d4178f124818776fea886e74 (tracked-файлы чисты).
+# Тройная верификация каждого файла:
+#   (1) baseline-файл C01/C02; (2) фактический файл @HEAD;
+#   (3) git blob в трёх коммитах истории (byte-identical).
+#
+# Baseline entries: 26; delivery entries: 26
+# Расхождений baseline-файл vs таблица поставки: 0
+#
+# ФАКТ | BASELINE-OK | HISTORY (C01/C02/HEAD) | PATH
+# --------------------------------------------------------------------------------------------------------------
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | decision_engine/decision_engine.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | decision_engine/decision_input.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/__init__.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/carriers/__init__.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/carriers/bar_progression.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/errors.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/exit_result.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/exit_result_adapter.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/historical_context.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/position_context.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/providers/__init__.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/providers/historical_context_provider.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/providers/position_context_provider.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/state_document.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_contracts/versioning.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_glue/historical_context_wiring.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | exit_glue/position_context_wiring.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | historical_engine/event_driver.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | historical_engine/virtual_integration.py
+MATCH     | OK          | C01 b:OK C02:OK HEAD :OK               | virtual_execution/composition.py
+#
+# ПРОИЗВОДСТВЕННЫЕ ГРАНИЦЫ
+# root historical_engine/carrier_integration.py actual@HEAD : 034fb54ad67c1566ebf762a9039593573c2ecb1cfc78fb3cc356006bac0e9df8
+#   == C02 baseline 034fb54ad67c1566…: True
+#   == HEAD blob: True (в корень 03R1 НЕ переносился)
+# review-копия 03R1: 04e378d90607d9a409fe24cd6aeae34262c0ae9ddcb982afcf74f6d96383e845 (отличается от корня — ожидаемо)
+# таблица поставки 03R1 не искажает baseline: True
+#
+# === ИТОГ НЕЗАВИСИМОГО АУДИТА: MATCH=26/26  MISMATCH=0  UNVERIFIED=0 ===
+# Baseline восстановлен однозначно (файл C01/C02 в корне HEAD +
+# byte-identical история в трёх коммитах) — UNVERIFIED=0.
