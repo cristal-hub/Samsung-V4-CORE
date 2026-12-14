@@ -1,0 +1,10 @@
+751,752c751,752
+< ac3563fe2d2de0ce3a0abfc857641b5fcb4678d0ccb31ae23db6ffd664b4017c  exit_contracts/carriers/__init__.py
+< d8a9511c2f1a11d37f40a88856f313f6b8a2e6deb9a2f75ed69e3bcb6e9488bc  exit_contracts/carriers/bar_progression.py
+---
+> 38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506  exit_contracts/carriers/__init__.py
+> b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e  exit_contracts/carriers/bar_progression.py
+764c764
+< 212ab48915bb57ee2236a178939827dca95c689c0b0598b538325eab09bb5ce8  exit_contracts/tests/test_bar_progression.py
+---
+> 17aaee3b35939e3fc618942cf83df327a99cdd9ea18a983bc51609c5370b45a8  exit_contracts/tests/test_bar_progression.py

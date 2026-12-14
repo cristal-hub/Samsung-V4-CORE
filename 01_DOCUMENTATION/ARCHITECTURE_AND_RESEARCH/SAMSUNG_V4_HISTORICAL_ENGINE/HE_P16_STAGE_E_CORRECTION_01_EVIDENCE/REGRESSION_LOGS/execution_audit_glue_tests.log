@@ -1,0 +1,16 @@
+......................................................                   [100%]
+=============================== warnings summary ===============================
+virtual_execution/tests/test_correction_c.py:58
+  /home/z/my-project/work/svc-core-p2/virtual_execution/tests/test_correction_c.py:58: PytestUnknownMarkWarning: Unknown pytest.mark.h75_impl - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    MARKER = pytest.mark.h75_impl
+
+virtual_execution/tests/test_recovery.py:45
+  /home/z/my-project/work/svc-core-p2/virtual_execution/tests/test_recovery.py:45: PytestUnknownMarkWarning: Unknown pytest.mark.h75_impl - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    MARKER = pytest.mark.h75_impl
+
+virtual_execution/tests/test_gate9_post.py:73
+  /home/z/my-project/work/svc-core-p2/virtual_execution/tests/test_gate9_post.py:73: PytestUnknownMarkWarning: Unknown pytest.mark.h75_impl - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    MARKER = pytest.mark.h75_impl
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+54 passed, 3 warnings in 1.94s
