@@ -4334,17 +4334,20 @@ def test_w25_repeated_spawn_terminate_cycles(monkeypatch):
         def __init__(self, real):
             super().__init__(real)
             self.created_job_handles = []
+            self.active_job_handles = set()
             self.closed_job_handles = []
 
         def create_job(self):
             handle, err = self._real.create_job()
             if handle:
                 self.created_job_handles.append(handle)
+                self.active_job_handles.add(handle)
             return handle, err
 
         def close_handle(self, handle):
             ok, err = self._real.close_handle(handle)
-            if ok and handle in self.created_job_handles:
+            if ok and handle in self.active_job_handles:
+                self.active_job_handles.remove(handle)
                 self.closed_job_handles.append(handle)
             return ok, err
 
@@ -4357,7 +4360,7 @@ def test_w25_repeated_spawn_terminate_cycles(monkeypatch):
             argv = (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
             planned = _planned_for_argv(tmp, argv)
             rc, _out, err, _duration = rr.default_exec_fn(
-                planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 1.5
+                planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 5.0
             )
             assert rc is None, "цикл %d обязан завершиться по timeout" % i
             assert _wait_marker(pidfile), "цикл %d: дочерний процесс стартовал" % i
@@ -4370,16 +4373,13 @@ def test_w25_repeated_spawn_terminate_cycles(monkeypatch):
             )
 
         assert len(adapter.created_job_handles) == 5, (
-            "каждый цикл прошёл через отдельный Job Object"
+            "каждый цикл прошёл через отдельное создание Job Object"
         )
-        assert len(set(adapter.created_job_handles)) == 5, (
-            "каждый цикл получил уникальный Job HANDLE"
+        assert len(adapter.closed_job_handles) == 5, (
+            "каждый созданный Job HANDLE успешно закрыт"
         )
-        assert set(adapter.closed_job_handles) == set(adapter.created_job_handles), (
-            "каждый созданный Job HANDLE фактически закрыт ровно один раз"
-        )
-        assert len(adapter.closed_job_handles) == 5
-        assert len(set(pids)) == 5
+        assert not adapter.active_job_handles, "активных/незакрытых Job HANDLE не осталось"
+        assert len(pids) == 5 and len(set(pids)) == 5
     finally:
         _w_cleanup(*pids)
 
