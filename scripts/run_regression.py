@@ -48,6 +48,18 @@
       - ошибка записи drift-отчёта -> итоговый статус REPORT ERROR (exit 4)
         с fallback-evidence в system temp (R1.2 FIX-03).
 
+Поставка R1.3 (Windows process-tree termination hardening): schema v3
+  НЕ изменяется, contract exit-кодов НЕ изменяется. Windows-механика
+  завершения дерева переписана: единый WinAPI-адаптер kernel32 (полные
+  argtypes/restype, pointer-sized HANDLE, GetLastError-диагностика;
+  R1.3 FIX-01), доказательное подтверждение завершения (счётчик членов
+  задания + пер-PID-проба OpenProcess/GetExitCodeProcess + замыкание
+  по снимку Toolhelp32; R1.3 FIX-02), полная диагностика taskkill-fallback
+  (rc/stdout/stderr/timeout/ошибка запуска; rc=0 не является
+  доказательством; R1.3 FIX-03), идемпотентный владелец HANDLE задания
+  (ровно одно CloseHandle на любом пути, R1.3 FIX-05). POSIX-механика
+  групп не изменялась (R1.3 FIX-06).
+
 Назначение и границы (задание T-0 + R1):
   * каждый regression-набор запускается ОТДЕЛЬНЫМ pytest-процессом
     (никакого общего pytest-discovery);
@@ -76,9 +88,14 @@
   * Windows: CTRL_C_EVENT консоли доставляется всем процессам, привязанным
     к консоли, включая дочерний pytest; возможны два исхода: дочерний
     процесс завершается сам (exit code 2) и/или runner завершает дерево
-    через taskkill /F /T. В обоих случаях набор НЕ может получить PASS:
-    runner классифицирует как INTERRUPTED (child exit 2) либо завершает
-    набор сам и помечает INTERRUPTED; JSON пишется; exit 130.
+    (Job Object: TerminateJobObject с подтверждением; fallback — taskkill
+    /F /T с полной диагностикой; R1.3). Завершение дерева подтверждается
+    доказательствами (счётчик членов задания, пер-PID-проба, замыкание
+    по снимку процессов); при неподтверждённом завершении в stderr-хвост
+    пишется явное предупреждение runner'а. В обоих случаях набор НЕ может
+    получить PASS: runner классифицирует как INTERRUPTED (child exit 2)
+    либо завершает набор сам и помечает INTERRUPTED; JSON пишется;
+    exit 130.
   * Гарантии «нет ложного PASS после прерывания» и «JSON всегда пишется»
     одинаковы на обеих платформах; механика доставки сигнала различается
     и не переносится с POSIX на Windows (см. HE_P16_R1_WINDOWS_COMPATIBILITY_REPORT.md).
@@ -483,7 +500,10 @@ REGISTRY: Tuple[Suite, ...] = (
         min_expected_passed=119,
         floor_class=FLOOR_CLASS_PLATFORM_VARIABLE,  # калибровка R1.2 FIX-04 (PLATFORM_VARIABLE): floor = минимум passed
         # по платформам = Linux-счётчик калибровочного прогона R1.2: 119 passed + 7 skipped
-        # (все skipped Windows-only; см. HE_P16_R1_1_PASS_FLOOR_POLICY.md §6-§7 — процедура перекалибровки)
+        # (все skipped Windows-only; см. HE_P16_R1_1_PASS_FLOOR_POLICY.md §6-§7 — процедура перекалибровки).
+        # R1.3: счётчик Linux самотестов вырос до 143 passed + 24 skipped (блоки C5/C6/C7 +
+        # 19 Windows-only W-тестов); floor=119 сохранён БЕЗ изменения (задание R1.3 §8) —
+        # floor является минимумом и рост набора не ограничивает; перекалибровка — решение владельца (§7 политики).
     ),
     # — Legacy ----------------------------------------------------------------
     Suite(
@@ -847,6 +867,349 @@ def classify_suite_exit(
 ExecFn = Callable[[PlannedSuite, Dict[str, str], Optional[float]], Tuple[Optional[int], str, str, float]]
 
 
+# --------------------------------------------------------------------------- #
+# Windows WinAPI adapter (R1.3 FIX-01): ЕДИНСТВЕННОЕ место объявлений kernel32
+# --------------------------------------------------------------------------- #
+
+_IS_WINDOWS = os.name == "nt"
+
+# ctypes — stdlib; типы и структуры платформенно-независимы (wintypes
+# импортируется и на POSIX — используется только таблицей объявлений и тестами).
+import ctypes  # noqa: E402
+import ctypes.wintypes as _wt  # noqa: E402
+
+_WINAPI_ERROR_EXCEPTION = -1   # отказ уровня ctypes: API не был выполнен
+_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value  # беззнаковая форма INVALID_HANDLE_VALUE
+
+_TASKKILL_ARGV_BASE: Tuple[str, ...] = ("taskkill", "/F", "/T")  # R1.3 FIX-03; точка подмены в тестах запуска
+_TASKKILL_TIMEOUT_SEC = 30.0
+
+_JOB_TERMINATE_EXIT_CODE = 1
+_JOB_INFOCLASS_EXTENDED_LIMIT = 9     # JobObjectExtendedLimitInformation
+_JOB_INFOCLASS_BASIC_ACCOUNTING = 1   # JobObjectBasicAccountingInformation
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE_EXIT_CODE = 259
+_TH32CS_SNAPPROCESS = 0x00000002
+
+
+def _winapi_get_last_error() -> int:
+    """GetLastError последнего ctypes-вызова (DLL открыта с use_last_error=True).
+
+    Ограничение платформы: ctypes.get_last_error существует ТОЛЬКО на Windows
+    (импортируется в ctypes под условием _os.name == "nt"), поэтому на POSIX
+    hook возвращает 0 и подменяется в контролируемых тестах адаптера. Код
+    снимается НЕМЕДЛЕННО после API-вызова (до любых промежуточных вызовов).
+    """
+    if _IS_WINDOWS:
+        return ctypes.get_last_error()
+    return 0
+
+
+def _winapi_format_error(code: int) -> str:
+    """Читаемое сообщение для кода WinAPI-ошибки (nt: ctypes.FormatError).
+
+    Никогда не бросает исключений; отрицательный код (отказ уровня ctypes)
+    форматируется явной меткой.
+    """
+    formatter = getattr(ctypes, "FormatError", None)
+    if formatter is not None and code >= 0:
+        try:
+            message = formatter(code)
+            if message:
+                return "%d (%s)" % (code, message)
+        except Exception:
+            pass
+    return "%d" % code if code >= 0 else "ctypes-level failure"
+
+
+class _IO_COUNTERS(ctypes.Structure):
+    """IO_COUNTERS (WinAPI): счётчики ввода-вывода задания."""
+
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_ulonglong),
+        ("WriteOperationCount", ctypes.c_ulonglong),
+        ("OtherOperationCount", ctypes.c_ulonglong),
+        ("ReadTransferCount", ctypes.c_ulonglong),
+        ("WriteTransferCount", ctypes.c_ulonglong),
+        ("OtherTransferCount", ctypes.c_ulonglong),
+    ]
+
+
+class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+    """JOBOBJECT_BASIC_LIMIT_INFORMATION (WinAPI)."""
+
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_longlong),
+        ("PerJobUserTimeLimit", ctypes.c_longlong),
+        ("LimitFlags", _wt.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", _wt.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", _wt.DWORD),
+        ("UILimit", _wt.DWORD),
+    ]
+
+
+class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION (WinAPI)."""
+
+    _fields_ = [
+        ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
+        ("IoInfo", _IO_COUNTERS),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION(ctypes.Structure):
+    """JOBOBJECT_BASIC_ACCOUNTING_INFORMATION (WinAPI): источник ActiveProcesses."""
+
+    _fields_ = [
+        ("TotalUserTime", ctypes.c_longlong),
+        ("TotalKernelTime", ctypes.c_longlong),
+        ("ThisPeriodTotalUserTime", ctypes.c_longlong),
+        ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+        ("TotalPageFaultCount", _wt.DWORD),
+        ("TotalProcesses", _wt.DWORD),
+        ("ActiveProcesses", _wt.DWORD),
+        ("TotalTerminatedProcesses", _wt.DWORD),
+    ]
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    """PROCESSENTRY32W (WinAPI): запись снимка процессов Toolhelp32."""
+
+    _fields_ = [
+        ("dwSize", _wt.DWORD),
+        ("cntUsage", _wt.DWORD),
+        ("th32ProcessID", _wt.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),  # ULONG_PTR (pointer-sized)
+        ("th32ModuleID", _wt.DWORD),
+        ("cntThreads", _wt.DWORD),
+        ("th32ParentProcessID", _wt.DWORD),
+        ("pcPriClassBase", ctypes.c_long),       # LONG
+        ("dwFlags", _wt.DWORD),
+        ("szExeFile", _wt.WCHAR * 260),
+    ]
+
+
+# Единая таблица прототипов kernel32 (R1.3 FIX-01): имя -> (argtypes, restype).
+# HANDLE — wintypes.HANDLE (c_void_p, pointer-sized): усечение на x64 исключено.
+_KERNEL32_PROTOTYPES: Dict[str, Tuple[Tuple[Any, ...], Any]] = {
+    "CreateJobObjectW": (
+        (_wt.LPVOID, _wt.LPWSTR), _wt.HANDLE,
+    ),
+    "SetInformationJobObject": (
+        (_wt.HANDLE, _wt.DWORD, _wt.LPVOID, _wt.DWORD), _wt.BOOL,
+    ),
+    "AssignProcessToJobObject": (
+        (_wt.HANDLE, _wt.HANDLE), _wt.BOOL,
+    ),
+    "TerminateJobObject": (
+        (_wt.HANDLE, _wt.UINT), _wt.BOOL,
+    ),
+    "QueryInformationJobObject": (
+        (_wt.HANDLE, _wt.DWORD, _wt.LPVOID, _wt.DWORD, _wt.LPDWORD), _wt.BOOL,
+    ),
+    "CloseHandle": (
+        (_wt.HANDLE,), _wt.BOOL,
+    ),
+    "OpenProcess": (
+        (_wt.DWORD, _wt.BOOL, _wt.DWORD), _wt.HANDLE,
+    ),
+    "GetExitCodeProcess": (
+        (_wt.HANDLE, ctypes.POINTER(_wt.DWORD)), _wt.BOOL,
+    ),
+    "CreateToolhelp32Snapshot": (
+        (_wt.DWORD, _wt.DWORD), _wt.HANDLE,
+    ),
+    "Process32FirstW": (
+        (_wt.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)), _wt.BOOL,
+    ),
+    "Process32NextW": (
+        (_wt.HANDLE, ctypes.POINTER(_PROCESSENTRY32W)), _wt.BOOL,
+    ),
+}
+
+
+class _Kernel32Adapter:
+    """Единый адаптер kernel32 (R1.3 FIX-01).
+
+    Инварианты:
+      * argtypes/restype применяются РОВНО ОДИН раз при создании (DLL не
+        переоткрывается; повторных объявлений в коде нет);
+      * HANDLE — pointer-sized (wintypes.HANDLE == c_void_p): корректно на
+        32- и 64-битной Windows;
+      * обёртки НЕ бросают исключений от самого API: возвращают
+        (результат, код_ошибки); код _WINAPI_ERROR_EXCEPTION означает отказ
+        уровня ctypes (API не выполнен) — он никогда не маскируется;
+      * GetLastError снимается немедленно после вызова (_winapi_get_last_error).
+    """
+
+    def __init__(self, lib: Any = None) -> None:
+        self._lib = ctypes.WinDLL("kernel32", use_last_error=True) if lib is None else lib
+        self.declared: Dict[str, Tuple[Tuple[Any, ...], Any]] = {}
+        for name, (argtypes, restype) in _KERNEL32_PROTOTYPES.items():
+            fn = getattr(self._lib, name)
+            fn.argtypes = list(argtypes)
+            fn.restype = restype
+            self.declared[name] = (tuple(argtypes), restype)
+
+    # -- Job Object -----------------------------------------------------------
+
+    def create_job(self) -> Tuple[int, int]:
+        """CreateJobObjectW(NULL, NULL). Возвращает (handle|0, GetLastError).
+
+        NULL (0) — отказ создания; INVALID_HANDLE_VALUE не возвращается этим
+        API (правило зафиксировано в HE_P16_R1_3_WINDOWS_API_AUDIT.md §2).
+        """
+        try:
+            hjob = self._lib.CreateJobObjectW(None, None)
+        except Exception:
+            return 0, _WINAPI_ERROR_EXCEPTION
+        return (int(hjob) if hjob else 0), _winapi_get_last_error()
+
+    def set_job_limits(self, hjob: int) -> Tuple[bool, int]:
+        """SetInformationJobObject: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE через
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION."""
+        info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        try:
+            ok = self._lib.SetInformationJobObject(
+                hjob, _JOB_INFOCLASS_EXTENDED_LIMIT,
+                ctypes.byref(info), ctypes.sizeof(info),
+            )
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+    def assign_process(self, hjob: int, hprocess: int) -> Tuple[bool, int]:
+        """AssignProcessToJobObject (hprocess заимствуется у Popen: владелец —
+        subprocess.Popen, runner не дублирует и не закрывает его)."""
+        try:
+            ok = self._lib.AssignProcessToJobObject(hjob, hprocess)
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+    def terminate_job(self, hjob: int, exit_code: int = _JOB_TERMINATE_EXIT_CODE) -> Tuple[bool, int]:
+        """TerminateJobObject: ИНИЦИАЦИЯ завершения всех членов задания.
+
+        TRUE не является подтверждением смерти членов — подтверждение
+        выполняется опросом QueryInformationJobObject (см. _windows_kill_tree).
+        """
+        try:
+            ok = self._lib.TerminateJobObject(hjob, exit_code)
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+    def query_job_accounting(self, hjob: int) -> Tuple[bool, Optional[int], int]:
+        """QueryInformationJobObject(BasicAccountingInformation).
+
+        Возвращает (ok, ActiveProcesses|None, GetLastError): None — механизм
+        недоступен (использовать как доказательство смерти нельзя).
+        """
+        info = _JOBOBJECT_BASIC_ACCOUNTING_INFORMATION()
+        try:
+            ok = self._lib.QueryInformationJobObject(
+                hjob, _JOB_INFOCLASS_BASIC_ACCOUNTING,
+                ctypes.byref(info), ctypes.sizeof(info), None,
+            )
+        except Exception:
+            return False, None, _WINAPI_ERROR_EXCEPTION
+        if not ok:
+            return False, None, _winapi_get_last_error()
+        return True, int(info.ActiveProcesses), 0
+
+    # -- HANDLE / процессы ----------------------------------------------------
+
+    def close_handle(self, handle: int) -> Tuple[bool, int]:
+        """CloseHandle: (ok, GetLastError). Отказ НЕ глотается — контракт
+        вызывающего кода обязан зафиксировать его в диагностике (FIX-05)."""
+        try:
+            ok = self._lib.CloseHandle(handle)
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+    def open_process(self, pid: int) -> Tuple[int, int]:
+        """OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION): (handle|0, GetLastError).
+
+        NULL + ERROR_ACCESS_DENIED (5) — существование процесса не опровергнуто
+        (защищённый процесс): консервативная трактовка в _windows_probe_alive.
+        """
+        try:
+            handle = self._lib.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        except Exception:
+            return 0, _WINAPI_ERROR_EXCEPTION
+        return (int(handle) if handle else 0), _winapi_get_last_error()
+
+    def get_exit_code(self, handle: int) -> Tuple[bool, int, int]:
+        """GetExitCodeProcess: (ok, код_выхода, GetLastError)."""
+        code = _wt.DWORD(0)
+        try:
+            ok = self._lib.GetExitCodeProcess(handle, ctypes.byref(code))
+        except Exception:
+            return False, 0, _WINAPI_ERROR_EXCEPTION
+        if not ok:
+            return False, 0, _winapi_get_last_error()
+        return True, int(code.value), 0
+
+    def create_snapshot(self, flags: int = _TH32CS_SNAPPROCESS, pid: int = 0) -> Tuple[int, int]:
+        """CreateToolhelp32Snapshot: (handle, GetLastError).
+
+        Возвращает INVALID_HANDLE_VALUE (_INVALID_HANDLE_VALUE) при отказе —
+        правило этого API (в отличие от CreateJobObjectW, возвращающего NULL).
+        """
+        try:
+            handle = self._lib.CreateToolhelp32Snapshot(flags, pid)
+        except Exception:
+            return _INVALID_HANDLE_VALUE, _WINAPI_ERROR_EXCEPTION
+        if handle is None:
+            return 0, _winapi_get_last_error()
+        return int(handle), _winapi_get_last_error()
+
+    def process32_first(self, snapshot: int, entry: _PROCESSENTRY32W) -> Tuple[bool, int]:
+        """Process32FirstW(snapshot, entry)."""
+        try:
+            ok = self._lib.Process32FirstW(snapshot, ctypes.byref(entry))
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+    def process32_next(self, snapshot: int, entry: _PROCESSENTRY32W) -> Tuple[bool, int]:
+        """Process32NextW(snapshot, entry). FALSE + ERROR_NO_MORE_FILES —
+        нормальное окончание перечисления."""
+        try:
+            ok = self._lib.Process32NextW(snapshot, ctypes.byref(entry))
+        except Exception:
+            return False, _WINAPI_ERROR_EXCEPTION
+        return bool(ok), _winapi_get_last_error()
+
+
+_KERNEL32_ADAPTER: Optional[_Kernel32Adapter] = None
+
+
+def _kernel32() -> Optional[_Kernel32Adapter]:
+    """Единая точка доступа к адаптеру kernel32 (синглтон; DLL открыта один раз).
+
+    На POSIX возвращает None (Windows-механика недоступна). Тесты подменяют
+    функцию целиком для контролируемой оркестрации (mock НЕ заменяет
+    реальную Windows-приёмку).
+    """
+    global _KERNEL32_ADAPTER
+    if not _IS_WINDOWS:
+        return None
+    if _KERNEL32_ADAPTER is None:
+        _KERNEL32_ADAPTER = _Kernel32Adapter()
+    return _KERNEL32_ADAPTER
+
+
 def _posix_resolve_pgid(proc: subprocess.Popen) -> Optional[int]:
     """Разрешение pgid дерева с учётом гонки "родитель умер раньше" (R1.2 FIX-02).
 
@@ -980,152 +1343,499 @@ def _posix_kill_tree(
     return diag
 
 
-def _windows_setup_job_object(proc: subprocess.Popen) -> Optional[int]:
-    """Windows: Job Object с JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (R1.2 FIX-02).
+@dataclass
+class _WindowsJob:
+    """Владелец HANDLE Job Object'а одного suite-запуска (R1.3 FIX-02/FIX-05).
 
-    Ядровой механизм: TerminateJobObject атомарно завершает ВСЕХ членов
-    задания (включая потомков-сирот, чей родитель уже умер). Любая ошибка
-    ctypes => None => вызывающий код падает на taskkill /F /T fallback
-    (уровень R1 не ухудшается). На POSIX вызов недоступен и возвращает None.
-    Остаточный race "Popen -> Assign" (потомок, порождённый ДО назначения
-    в задание, не входит в него) документирован в
-    HE_P16_R1_1_PROCESS_TREE_REPORT.md §3.2.
+    Инварианты:
+      * hjob имеет ЕДИНСТВЕННОГО владельца — этот объект; фактический
+        CloseHandle выполняется ровно один раз (close() идемпотентен);
+      * при частичном отказе создания (Set/Assign) handle закрывается
+        здесь же — утечки не возникает;
+      * каждая стадия отказа фиксируется явно (stage + win32_error +
+        error_message) и никогда не маскируется;
+      * hjob == 0 — handle отсутствует (POSIX, отказ создания или закрыт).
     """
-    if os.name != "nt":
-        return None
+
+    hjob: int = 0
+    assigned: bool = False
+    stage: str = "not_attempted"  # not_attempted|adapter_unavailable|create|set_limits|assign|ready|closed
+    win32_error: int = 0          # код WinAPI-ошибки последней неудавшейся стадии (0 = нет)
+    error_message: str = ""       # человекочитаемая диагностика стадии отказа
+    closed: bool = False
+    close_ok: bool = False
+    close_error: int = 0
+
+    def close(self) -> None:
+        """Идемпотентное закрытие задания: ровно один фактический CloseHandle (FIX-05).
+
+        Повторный вызов — безопасный no-op. Отказ CloseHandle фиксируется в
+        close_ok/close_error и никогда не теряется. Для задания без handle
+        (POSIX/отказ создания) закрытие не требуется — это не отказ.
+        KILL_ON_JOB_CLOSE при закрытии живого задания завершает оставшихся
+        членов — последний рубеж после всех доказательных механизмов.
+        """
+        if self.closed:
+            return
+        self.closed = True
+        if not self.hjob:
+            self.close_ok = True
+            return
+        adapter = _kernel32()
+        if adapter is None:
+            self.close_ok = False
+            self.close_error = _WINAPI_ERROR_EXCEPTION
+            self.error_message = (self.error_message + "; " if self.error_message else "") + (
+                "CloseHandle недоступен: kernel32 adapter отсутствует"
+            )
+            return
+        ok, err = adapter.close_handle(self.hjob)
+        self.close_ok = ok
+        self.close_error = err
+        if not ok:
+            self.error_message = (self.error_message + "; " if self.error_message else "") + (
+                "CloseHandle failed: %s" % _winapi_format_error(err)
+            )
+        # stage НЕ перезаписывается: он сохраняет стадию жизненного цикла
+        # (ready/create/set_limits/assign), состояние закрытия фиксирует closed=True
+
+    def describe(self) -> Dict[str, Any]:
+        """Диагностическая сводка состояния (только JSON-сериализуемые типы)."""
+        return {
+            "hjob": self.hjob,
+            "assigned": self.assigned,
+            "stage": self.stage,
+            "win32_error": self.win32_error,
+            "error": self.error_message,
+            "closed": self.closed,
+            "close_ok": self.close_ok,
+            "close_error": self.close_error,
+        }
+
+
+def _windows_setup_job_object(proc: subprocess.Popen) -> _WindowsJob:
+    """Windows: создание Job Object (KILL_ON_JOB_CLOSE) и назначение процесса.
+
+    Контракт (R1.3 FIX-02 §3.1):
+      * отказ любого шага фиксируется ЯВНО (стадия + код WinAPI + сообщение);
+      * при отказе после создания handle закрывается здесь же (без утечки);
+      * назначение НЕ считается состоявшимся без TRUE от AssignProcessToJobObject;
+      * на POSIX возвращается job со stage=not_attempted (механика недоступна).
+
+    Остаточный race "Popen -> Assign" (потомок, порождённый ДО назначения, не
+    входит в задание) задокументирован в R1.1 §3.2; закрыть его средствами
+    stdlib невозможно (CREATE_SUSPENDED не помогает: Popen не возвращает
+    дескриптор главного потока для ResumeThread), поэтому он компенсируется
+    пост-проверкой замыкания потомков в _windows_kill_tree (W04/W18).
+    """
+    job = _WindowsJob()
+    if not _IS_WINDOWS:
+        return job
+    adapter = _kernel32()
+    if adapter is None:
+        job.stage = "adapter_unavailable"
+        job.error_message = "kernel32 adapter недоступен"
+        return job
+    hjob, err = adapter.create_job()
+    if not hjob:
+        job.stage = "create"
+        job.win32_error = err
+        job.error_message = "CreateJobObjectW failed: %s" % _winapi_format_error(err)
+        return job
+    job.hjob = hjob
+    ok, err = adapter.set_job_limits(job.hjob)
+    if not ok:
+        job.stage = "set_limits"
+        job.win32_error = err
+        job.error_message = "SetInformationJobObject failed: %s" % _winapi_format_error(err)
+        job.close()  # без утечки handle (FIX-05)
+        return job
+    ok, err = adapter.assign_process(job.hjob, int(proc.handle))
+    if not ok:
+        job.stage = "assign"
+        job.win32_error = err
+        job.error_message = "AssignProcessToJobObject failed: %s" % _winapi_format_error(err)
+        job.close()  # без утечки handle (FIX-05)
+        return job
+    job.assigned = True
+    job.stage = "ready"
+    return job
+
+
+def _windows_snapshot_process_table() -> Tuple[Dict[int, int], str]:
+    """Единый снимок процессов Toolhelp32: {pid: parent_pid} (R1.3 FIX-03).
+
+    Handle снимка закрывается ровно один раз при любом исходе (FIX-05);
+    отказ CloseHandle снимка не глотается, а попадает в error.
+    Возвращает (таблица, error): error != "" означает, что механизм
+    недоступен и доказательства через снимок НЕ заявляются.
+    """
+    adapter = _kernel32()
+    if adapter is None:
+        return {}, "kernel32 adapter недоступен"
+    snapshot, err = adapter.create_snapshot(_TH32CS_SNAPPROCESS, 0)
+    if snapshot in (0, _INVALID_HANDLE_VALUE):
+        return {}, "CreateToolhelp32Snapshot failed: %s" % _winapi_format_error(err)
+    table: Dict[int, int] = {}
+    close_ok, close_err = False, 0
     try:
-        import ctypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
-        JobObjectExtendedLimitInformation = 9
-
-        class IO_COUNTERS(ctypes.Structure):
-            _fields_ = [
-                ("ReadOperationCount", ctypes.c_ulonglong),
-                ("WriteOperationCount", ctypes.c_ulonglong),
-                ("OtherOperationCount", ctypes.c_ulonglong),
-                ("ReadTransferCount", ctypes.c_ulonglong),
-                ("WriteTransferCount", ctypes.c_ulonglong),
-                ("OtherTransferCount", ctypes.c_ulonglong),
-            ]
-
-        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_longlong),
-                ("PerJobUserTimeLimit", ctypes.c_longlong),
-                ("LimitFlags", ctypes.c_uint32),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", ctypes.c_uint32),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", ctypes.c_uint32),
-                ("UILimit", ctypes.c_uint32),
-            ]
-
-        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
-                ("IoInfo", IO_COUNTERS),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        hjob = kernel32.CreateJobObjectW(None, None)
-        if not hjob:
-            return None
-        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not kernel32.SetInformationJobObject(
-            hjob, JobObjectExtendedLimitInformation,
-            ctypes.byref(info), ctypes.sizeof(info),
-        ):
-            kernel32.CloseHandle(hjob)
-            return None
-        if not kernel32.AssignProcessToJobObject(hjob, proc.handle):
-            kernel32.CloseHandle(hjob)
-            return None
-        return hjob
-    except Exception:
-        # деградация на taskkill-fallback — задокументированный контракт;
-        # сообщение об ошибке не маскируется: путь фиксируется как "job unavailable"
-        return None
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        ok, _ = adapter.process32_first(snapshot, entry)
+        while ok:
+            pid = int(entry.th32ProcessID)
+            if pid != 0:  # System Idle Process не участвует в деревьях
+                table[pid] = int(entry.th32ParentProcessID)
+            entry = _PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+            ok, _ = adapter.process32_next(snapshot, entry)
+    finally:
+        close_ok, close_err = adapter.close_handle(snapshot)
+    if not close_ok:
+        return table, "CloseHandle(snapshot) failed: %s" % _winapi_format_error(close_err)
+    return table, ""
 
 
-def _windows_terminate_job(job_handle: Optional[int]) -> bool:
-    """Windows: TerminateJobObject — атомарное завершение всех членов задания."""
-    if not job_handle or os.name != "nt":
-        return False
+def _windows_snapshot_descendant_pids(root_pid: int) -> Tuple[List[int], str]:
+    """Снимок ВСЕХ живых потомков root_pid на момент снимка (BFS по
+    ParentProcessId; R1.3 FIX-03).
+
+    Корень может быть уже мёртв — поиск ведётся по связи parent==root_pid
+    (Windows НЕ пере-родительит процессы: сироты сохраняют исходный
+    th32ParentProcessID). Возвращает (pids, error).
+    """
+    table, error = _windows_snapshot_process_table()
+    if error:
+        return [], error
+    descendants: List[int] = []
+    frontier = [root_pid]
+    seen = {root_pid}
+    while frontier:
+        parent_pids = set(frontier)
+        frontier = []
+        for pid, parent in table.items():
+            if parent in parent_pids and pid not in seen:
+                seen.add(pid)
+                descendants.append(pid)
+                frontier.append(pid)
+    return sorted(descendants), ""
+
+
+def _windows_live_tree_closure(root_pid: int, known_pids: Sequence[int]) -> Tuple[List[int], str]:
+    """Живые процессы дерева ПОСЛЕ завершения (замыкание по снимку; W18).
+
+    Старт: root_pid + known_pids (снимок до завершения). Любой ЖИВОЙ процесс
+    пост-снимка, чей ParentProcessId входит во множество дерева, считается
+    принадлежащим дереву — покрывает поздних потомков (рождённых после
+    пред-снимка) и сирот с умершим промежуточным звеном (Windows не
+    пере-родительит). Итерируется до неподвижной точки.
+    Возвращает (живые pids дерева, error).
+    """
+    table, error = _windows_snapshot_process_table()
+    if error:
+        return [], error
+    tree_pids = {root_pid} | set(known_pids)
+    live_owned: List[int] = []
+    changed = True
+    while changed:
+        changed = False
+        for pid, parent in table.items():
+            if pid in tree_pids:
+                continue
+            if parent in tree_pids:
+                tree_pids.add(pid)
+                live_owned.append(pid)
+                changed = True
+    return sorted(set(live_owned)), ""
+
+
+def _windows_probe_alive(pids: Sequence[int]) -> Tuple[List[int], int, int]:
+    """Пер-PID-проба OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION) +
+    GetExitCodeProcess (R1.3 FIX-03/§4 матрицы).
+
+    Критерий смерти: OpenProcess вернул NULL с кодом, отличным от
+    ERROR_ACCESS_DENIED (типично ERROR_INVALID_PARAMETER — процесса нет),
+    ЛИБО код выхода != STILL_ACTIVE. ACCESS_DENIED и отказ чтения кода
+    выхода трактуется КОНСЕРВАТИВНО как «жив»: нельзя заявлять завершение
+    без доказательства. Каждый успешно открытый handle закрывается
+    немедленно; отказ CloseHandle фиксируется (FIX-05).
+    Возвращает (живые pids, inconclusive, close_failures).
+    """
+    adapter = _kernel32()
+    if adapter is None:
+        return list(pids), len(pids), 0  # механизм недоступен: консервативно все «живы»
+    alive: List[int] = []
+    inconclusive = 0
+    close_failures = 0
+    for pid in pids:
+        handle, err = adapter.open_process(pid)
+        if not handle:
+            if err == 5:  # ERROR_ACCESS_DENIED: существование не опровергнуто
+                alive.append(pid)
+                inconclusive += 1
+            continue  # прочие коды (INVALID_PARAMETER и т.п.) => процесса нет
+        try:
+            ok, code, _err2 = adapter.get_exit_code(handle)
+        finally:
+            ok_close, _ = adapter.close_handle(handle)
+            if not ok_close:
+                close_failures += 1
+        if not ok:
+            alive.append(pid)  # код выхода недоступен: консервативно «жив»
+            inconclusive += 1
+            continue
+        if code == _STILL_ACTIVE_EXIT_CODE:
+            alive.append(pid)
+    return alive, inconclusive, close_failures
+
+
+def _windows_run_taskkill(pid: int) -> Dict[str, Any]:
+    """taskkill /F /T /PID (R1.3 FIX-03): ПОЛНАЯ фиксация исхода вызова.
+
+    rc==0 НЕ является доказательством завершения дерева — это только факт
+    успешной попытки; доказательства дают _windows_probe_alive и
+    _windows_live_tree_closure. Фиксируются: код возврата, tails вывода,
+    факт timeout, ошибка запуска (в т.ч. отсутствие taskkill).
+    """
+    result: Dict[str, Any] = {
+        "attempted": False,
+        "rc": None,
+        "timed_out": False,
+        "spawn_error": "",
+        "stdout_tail": "",
+        "stderr_tail": "",
+    }
+    argv = list(_TASKKILL_ARGV_BASE) + ["/PID", str(pid)]
     try:
-        import ctypes
+        completed = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=_TASKKILL_TIMEOUT_SEC,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        result["attempted"] = True
+        result["timed_out"] = True
+        return result
+    except (OSError, subprocess.SubprocessError) as exc:
+        result["spawn_error"] = "%s: %s" % (type(exc).__name__, exc)
+        return result
+    result["attempted"] = True
+    result["rc"] = int(completed.returncode)
+    result["stdout_tail"] = _tail(completed.stdout or "", 10)
+    result["stderr_tail"] = _tail(completed.stderr or "", 10)
+    return result
 
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        return bool(kernel32.TerminateJobObject(job_handle, 1))
-    except Exception:
-        return False
 
+def _windows_kill_tree(
+    proc: subprocess.Popen,
+    job: Optional[_WindowsJob] = None,
+    *,
+    grace_sec: float = TREE_KILL_GRACE_SEC,
+) -> Dict[str, Any]:
+    """Windows: завершение дерева процессов с ДОКАЗАТЕЛЬСТВОМ результата (R1.3).
 
-def _windows_close_job(job_handle: Optional[int]) -> None:
-    """Windows: CloseHandle задания (kill-on-close no-op, если членов нет)."""
-    if not job_handle or os.name != "nt":
-        return
-    try:
-        import ctypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CloseHandle(job_handle)
-    except Exception:
-        pass
-
-
-def _windows_kill_tree(proc: subprocess.Popen, job_handle: Optional[int] = None) -> Dict[str, Any]:
-    """Windows: завершение дерева. Первичный механизм — Job Object
-    (TerminateJobObject, ядровая гарантия для всех членов включая сироты);
-    при его недоступности — taskkill /F /T fallback (гарантии для сирот
-    вне цепочки обхода нет — честно group_terminated=False).
-    НЕ является переносом POSIX-решения."""
+    Контракт:
+      * состав дерева фиксируется снимком Toolhelp32 ДО завершения;
+      * механизм 1 (Job Object, первичный): TerminateJobObject + ограниченный
+        опрос QueryInformationJobObject до ActiveProcesses==0 — доказательство
+        смерти всех членов задания;
+      * механизм 2 (fallback, документированный): taskkill /F /T с полной
+        диагностикой (rc/tails/timeout/ошибка запуска); rc==0 НЕ является
+        доказательством; гарантии для сирот вне снимка отсутствуют;
+      * родитель: proc.kill() + ограниченное ожидание (parent_reaped);
+      * доказательство дерева: пер-PID проба (OpenProcess/GetExitCodeProcess,
+        консервативная) + пост-замыкание по снимку (поздние потомки/сироты);
+      * group_terminated=True ТОЛЬКО при полном доказательстве; при
+        недоступности доказательственных механизмов — False + диагностика;
+      * Job handle закрывается ЗДЕСЬ (после всех механизмов, diag["job"]);
+        KILL_ON_JOB_CLOSE — последний рубеж.
+    НЕ является переносом POSIX-решения.
+    """
     diag: Dict[str, Any] = {
         "pgid": None,
         "sigterm_group": False,
         "sigkill_group": False,
         "group_terminated": False,
         "parent_reaped": False,
+        "platform": "windows",
+        "mechanism": "none",
+        "pid_reuse_caveat": True,
     }
-    if job_handle is not None and _windows_terminate_job(job_handle):
-        diag["sigkill_group"] = True
-        diag["group_terminated"] = True
+    adapter = _kernel32()
+
+    # 1. Состав дерева до завершения (доказательная база)
+    captured, capture_error = _windows_snapshot_descendant_pids(proc.pid)
+    diag["captured_pids"] = captured
+    diag["capture_error"] = capture_error
+    tree_pids: Set[int] = set(captured)
+    tree_pids.add(proc.pid)
+
+    # 2. Механизм завершения
+    term_info: Dict[str, Any] = {}
+    accounting_confirmed = False
+    terminated_via_job = False
+    job_usable = job is not None and job.assigned and bool(job.hjob)
+    if job_usable:
+        if adapter is None:
+            term_info["terminate"] = False
+            term_info["terminate_error"] = _WINAPI_ERROR_EXCEPTION
+            term_info["error"] = "kernel32 adapter недоступен"
+        else:
+            ok, err = adapter.terminate_job(job.hjob, _JOB_TERMINATE_EXIT_CODE)
+            term_info["terminate"] = ok
+            term_info["terminate_error"] = err
+            terminated_via_job = ok
+            if ok:
+                diag["sigkill_group"] = True
+                # ограниченное подтверждение смерти членов: ActiveProcesses -> 0
+                deadline = time.monotonic() + max(grace_sec, 0.0)
+                active: Optional[int] = None
+                query_error = 0
+                while True:
+                    ok_q, active, query_error = adapter.query_job_accounting(job.hjob)
+                    if (not ok_q) or active == 0 or time.monotonic() >= deadline:
+                        break
+                    time.sleep(TREE_KILL_POLL_SEC)
+                term_info["active_count_after"] = active if ok_q else None
+                term_info["active_query_error"] = query_error
+                if ok_q and active == 0:
+                    accounting_confirmed = True
+                    term_info["active_confirmed"] = True
+                elif ok_q:
+                    term_info["active_confirmed"] = False
+                else:
+                    term_info["active_confirmed"] = None  # механизм подтверждения недоступен
+
+    # taskkill выполняется ТОЛЬКО при недоступности/отказе Job-механизма:
+    # в этот момент родитель ещё не завершён runner'ом (pid не переиспользуем);
+    # после успешного TerminateJobObject taskkill по уже мёртвому pid опасен
+    # (риск попадания в переиспользованный pid) и не выполняется.
+    if terminated_via_job:
+        diag["mechanism"] = "job_object"
+        diag["taskkill"] = {
+            "attempted": False, "rc": None, "timed_out": False,
+            "spawn_error": "", "stdout_tail": "", "stderr_tail": "",
+        }
     else:
-        # taskkill /F /T fallback (stdlib-путь уровня R1)
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-        except (subprocess.SubprocessError, OSError):
-            pass
+        # Job недоступен (не создан / назначение не подтверждено / Terminate
+        # отказал) — явно документированный fallback; его гарантии слабее (FIX-03)
+        diag["mechanism"] = "taskkill_fallback"
+        diag["taskkill"] = _windows_run_taskkill(proc.pid)
+
+    # 3. Родитель: завершение + ограниченный сбор
     try:
         proc.kill()
     except (ProcessLookupError, OSError):
-        pass
+        pass  # уже завершён — нормальная гонка
     try:
         proc.wait(timeout=TREE_KILL_REAP_SEC)
         diag["parent_reaped"] = True
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, ValueError):
         pass
+
+    # 4. Доказательство завершения дерева (пер-PID проба + пост-замыкание)
+    if adapter is None:
+        probe_alive, probe_inconclusive, probe_close_failures = (
+            sorted(tree_pids), len(tree_pids), 0,
+        )
+        probe_error = "kernel32 adapter недоступен"
+    else:
+        probe_alive, probe_inconclusive, probe_close_failures = _windows_probe_alive(sorted(tree_pids))
+        probe_error = ""
+    live_descendants, closure_error = _windows_live_tree_closure(proc.pid, tree_pids)
+    diag["probe"] = {
+        "alive_pids": probe_alive,
+        "inconclusive": probe_inconclusive,
+        "close_failures": probe_close_failures,
+        "error": probe_error,
+        "live_descendants": live_descendants,
+        "closure_error": closure_error,
+    }
+    closure_clean = (not closure_error) and (not live_descendants)
+    probe_proof = (
+        (not probe_alive)
+        and closure_clean
+        and (not capture_error)
+        and (not probe_error)
+    )
+    job_proof = accounting_confirmed and closure_clean
+    if job_proof or probe_proof:
+        diag["group_terminated"] = True
+
+    # 5. Закрытие задания (после всех механизмов; KILL_ON_JOB_CLOSE — рубеж)
+    if job is not None:
+        job.close()
+        job_diag = job.describe()
+        job_diag.update(term_info)
+        diag["job"] = job_diag
+    else:
+        diag["job"] = None
     return diag
 
 
-def _kill_process_tree(proc: subprocess.Popen, job_handle: Optional[int] = None) -> Dict[str, Any]:
+def _windows_terminate_job_leftovers(
+    job: Optional[_WindowsJob],
+    *,
+    grace_sec: float = TREE_KILL_GRACE_SEC,
+) -> Optional[Dict[str, Any]]:
+    """Штатное завершение suite (R1.3 §3.5): члены задания, пережившие
+    дочерний pytest, завершаются ЯВНО с диагностикой — никаких скрытых kill
+    через KILL_ON_JOB_CLOSE при закрытии handle.
+
+    TerminateJobObject на задании без членов — безвредный no-op (TRUE),
+    поэтому при недоступности счётчика завершение выполняется безусловно;
+    счётчик подтверждает результат ограниченным опросом.
+    Возвращает диагностику или None (POSIX / задания нет).
+    """
+    if job is None or not job.assigned or not job.hjob:
+        return None
+    adapter = _kernel32()
+    info: Dict[str, Any] = {"checked": True}
+    if adapter is None:
+        info["error"] = "kernel32 adapter недоступен"
+        return info
+    ok, active, err = adapter.query_job_accounting(job.hjob)
+    if not ok:
+        info["active_count_before"] = None
+        info["query_error"] = err
+        ok_t, err_t = adapter.terminate_job(job.hjob, _JOB_TERMINATE_EXIT_CODE)
+        info["terminated"] = ok_t
+        info["terminate_error"] = err_t
+        return info
+    info["active_count_before"] = active
+    if active == 0:
+        info["terminated"] = False
+        info["note"] = "членов задания нет — завершение не требовалось"
+        return info
+    ok_t, err_t = adapter.terminate_job(job.hjob, _JOB_TERMINATE_EXIT_CODE)
+    info["terminated"] = ok_t
+    info["terminate_error"] = err_t
+    if not ok_t:
+        return info
+    deadline = time.monotonic() + max(grace_sec, 0.0)
+    while time.monotonic() < deadline:
+        ok_q, active_q, _ = adapter.query_job_accounting(job.hjob)
+        if ok_q and active_q == 0:
+            active = 0
+            break
+        time.sleep(TREE_KILL_POLL_SEC)
+    info["active_count_after"] = active
+    return info
+
+
+def _kill_process_tree(
+    proc: subprocess.Popen,
+    job: Optional[_WindowsJob] = None,
+    *,
+    grace_sec: float = TREE_KILL_GRACE_SEC,
+) -> Dict[str, Any]:
     """Платформенная диспетчеризация завершения дерева; возвращает диагностику
     (см. _posix_kill_tree / _windows_kill_tree)."""
-    if os.name == "posix":
-        return _posix_kill_tree(proc)
-    return _windows_kill_tree(proc, job_handle=job_handle)
+    if not _IS_WINDOWS:
+        return _posix_kill_tree(proc, grace_sec=grace_sec)
+    return _windows_kill_tree(proc, job=job, grace_sec=grace_sec)
 
 
 def _reap_output(proc: subprocess.Popen) -> Tuple[str, str]:
@@ -1149,11 +1859,14 @@ def default_exec_fn(
     процессов набора завершается (платформенно-корректно), KeyboardInterrupt
     пробрасывается в execute_plan. Дочерний процесс не остаётся без контроля.
 
-    R1.2 FIX-02: Windows — дочерний процесс назначается Job Object сразу
-    после Popen (TerminateJobObject при timeout/прерывании; CloseHandle при
-    штатном завершении); POSIX — завершение ВСЕЙ группы с ограниченным
-    ожиданием и диагностикой. Если очистка группы не подтверждена, в
-    stderr-хвост результата попадает явное предупреждение runner'а.
+    R1.2 FIX-02 / R1.3: Windows — дочерний процесс назначается Job Object
+    сразу после Popen (единый WinAPI-адаптер, полная диагностика стадий);
+    timeout / Ctrl+C / НЕОЖИДАННЫЙ отказ communicate — завершение дерева
+    с доказательством результата; штатное завершение — ЯВНАЯ проверка
+    членов задания (никаких скрытых kill через KILL_ON_JOB_CLOSE); HANDLE
+    задания закрывается ровно один раз на ЛЮБОМ пути (идемпотентный
+    владелец + finally; FIX-05). POSIX — завершение ВСЕЙ группы с
+    ограниченным ожиданием и диагностикой (механика R1.2 сохранена).
     """
     started = time.monotonic()
     proc = subprocess.Popen(
@@ -1170,38 +1883,74 @@ def default_exec_fn(
         # процесс назначается Job Object (см. _windows_setup_job_object).
         start_new_session=(os.name == "posix"),
     )
-    job_handle = _windows_setup_job_object(proc) if os.name == "nt" else None
+    job = _windows_setup_job_object(proc)
+    if job is None:  # совместимость с подменами тестов R1.2 (lambda proc: None)
+        job = _WindowsJob()
     try:
-        if timeout_sec is not None and timeout_sec > 0:
-            stdout, stderr = proc.communicate(timeout=timeout_sec)
-        else:
-            stdout, stderr = proc.communicate()
-    except subprocess.TimeoutExpired:
-        diag = _kill_process_tree(proc, job_handle=job_handle)
-        _windows_close_job(job_handle)
-        out2, err2 = _reap_output(proc)
+        try:
+            if timeout_sec is not None and timeout_sec > 0:
+                stdout, stderr = proc.communicate(timeout=timeout_sec)
+            else:
+                stdout, stderr = proc.communicate()
+        except subprocess.TimeoutExpired:
+            diag = _kill_process_tree(proc, job=job)
+            out2, err2 = _reap_output(proc)
+            duration = time.monotonic() - started
+            if not diag.get("group_terminated", False):
+                warning = (
+                    "[RUNNER WARNING] cleanup: завершение группы процессов не подтверждено "
+                    "в пределах лимитов; диагностика: %s"
+                    % json.dumps(diag, sort_keys=True)
+                )
+                err2 = ((err2 or "") + "\n" + warning).strip()
+            return None, out2, err2, duration
+        except KeyboardInterrupt:
+            # вторичный отказ cleanup НЕ вытесняет KeyboardInterrupt
+            try:
+                _kill_process_tree(proc, job=job)
+                _reap_output(proc)
+            except Exception:
+                pass
+            raise
+        except BaseException:
+            # неожиданный отказ communicate (например OSError на пайпах):
+            # дерево и HANDLE задания не остаются без контроля (R1.3 FIX-02/05)
+            try:
+                _kill_process_tree(proc, job=job)
+            except Exception:
+                pass  # вторичный отказ не вытесняет исходное исключение
+            raise
         duration = time.monotonic() - started
-        if not diag.get("group_terminated", False):
+        # Штатное завершение: ЯВНАЯ проверка членов задания (никаких скрытых
+        # kill) + ЯВНОЕ закрытие HANDLE с диагностикой (R1.3 FIX-02 §3.5)
+        err_tail = stderr or ""
+        leftover_info = _windows_terminate_job_leftovers(job)
+        if leftover_info is not None and (
+            leftover_info.get("active_count_before")
+            or leftover_info.get("terminated") is False
+        ):
             warning = (
-                "[RUNNER WARNING] cleanup: завершение группы процессов не подтверждено "
-                "в пределах лимитов; диагностика: %s"
-                % json.dumps(diag, sort_keys=True)
+                "[RUNNER WARNING] job cleanup: состояние членов задания после выхода "
+                "дочернего процесса зафиксировано runner'ом; диагностика: %s"
+                % json.dumps(leftover_info, sort_keys=True)
             )
-            err2 = ((err2 or "") + "\n" + warning).strip()
-        return None, out2, err2, duration
-    except KeyboardInterrupt:
-        _kill_process_tree(proc, job_handle=job_handle)
-        _windows_close_job(job_handle)
-        _reap_output(proc)
-        raise
-    duration = time.monotonic() - started
-    _windows_close_job(job_handle)
-    return (
-        proc.returncode if proc.returncode is not None else -1,
-        stdout or "",
-        stderr or "",
-        duration,
-    )
+            err_tail = ((err_tail or "") + "\n" + warning).strip()
+        job.close()
+        if not job.close_ok:
+            warning = (
+                "[RUNNER WARNING] job cleanup: CloseHandle задания завершился отказом "
+                "(error=%s); диагностика: %s"
+                % (job.close_error, json.dumps(job.describe(), sort_keys=True))
+            )
+            err_tail = ((err_tail or "") + "\n" + warning).strip()
+        return (
+            proc.returncode if proc.returncode is not None else -1,
+            stdout or "",
+            err_tail,
+            duration,
+        )
+    finally:
+        job.close()  # идемпотентно: единственное фактическое закрытие на любом пути
 
 
 def _existing_cache_dirs(root: Path) -> List[str]:
