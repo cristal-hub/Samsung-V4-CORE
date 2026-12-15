@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HE-P16 T-0 (R1) — самотесты hardened regression runner'а.
+"""HE-P16 R1.2 — самотесты hardened regression runner'а.
 
-Тестовая матрица (задание R1, Phase C — 22 категории):
+Наследует матрицу R1 (задание R1, Phase C — 22 категории):
   1 CLI parsing; 2 Registry integrity; 3 Registry drift; 4 Suite discovery;
   5 Dry run; 6 List mode; 7 Normal subprocess execution; 8 Non-zero exit;
   9 Empty suite; 10 Fully skipped suite; 11 Minimum pass count;
@@ -11,6 +11,12 @@
   18 Invalid subprocess output; 19 Multiple sequential suites;
   20 Failure isolation; 21 Deterministic output; 22 Regression compatibility.
 
+Блоки R1.2 (цельные доказательства FIX-01..FIX-04, по одному на исправление):
+  C1 — discovery обоих дефолтных шаблонов python_files (FIX-01);
+  C2 — завершение ВСЕЙ группы процессов на реальных деревьях (FIX-02);
+  C3 — приоритет REPORT ERROR при ошибке записи drift-отчёта (FIX-03);
+  C4 — политика pass floors (точные floors STABLE) (FIX-04).
+
 Принципы:
   * mocked exec_fn — для ветвей оркестрации (быстро, детерминированно);
   * РЕАЛЬНЫЕ subprocess-интеграционные тесты — для default_exec_fn,
@@ -18,8 +24,9 @@
       - POSIX: SIGINT end-to-end тест запускает НАСТОЯЩИЙ runner как дочерний
         процесс, отправляет SIGINT и проверяет статус INTERRUPTED, код 130,
         запись JSON, гибель pytest-внука и отсутствие ложного PASS;
-      - Windows: taskkill-тесты помечены skipif(os.name != "nt") и выполняются
-        на целевой машине владельца; Linux-прогоны честно помечают их SKIPPED.
+      - Windows: taskkill/Job Object-тесты помечены skipif(os.name != "nt")
+        и выполняются на целевой машине владельца; Linux-прогоны честно
+        помечают их SKIPPED — Windows-поведение НЕ заявляется проверенным.
   * самотесты НЕ запускают реальный production regression и не имеют
     доступа к сети/брокеру (требование задания).
 
@@ -32,11 +39,11 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
-import math
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -50,6 +57,13 @@ import run_regression as rr  # noqa: E402
 
 IS_POSIX = os.name == "posix"
 IS_WINDOWS = os.name == "nt"
+
+# --- Калибровка floor-политики (FIX-04) ---------------------------------- #
+# Точное число passed самотестов на Linux в калибровочном прогоне R1.2
+# (HE_P16_R1_1_PASS_FLOOR_POLICY.md §6; Windows-only тесты дают закономерную
+# платформенную дельту — см. отчёт R1.2). Значение фиксируется вместе с
+# floor scripts_selftest в REGISTRY; тихой автокоррекции не существует.
+SELFTEST_ACCEPTED_PASSED_LINUX = 119  # калибровочный прогон R1.2 (Linux): 119 passed + 7 skipped (2 Windows-only R1-эра + 5 Windows-only R1.2)
 
 
 # --------------------------------------------------------------------------- #
@@ -174,8 +188,11 @@ def test_registry_targets_exist_in_real_repo():
         assert target.exists(), "цель набора %s отсутствует: %s" % (s.suite_id, target)
 
 
-def test_registry_floors_match_documented_baseline():
-    """floor каждого набора == ceil(0.75 * baseline) принятого прогона 9e326b4 (R1 B3)."""
+def test_registry_floors_match_r1_2_pass_floor_policy():
+    """FIX-04: floor каждого STABLE-набора == точное число passed принятого
+    прогона (HE_P16_R1_1_PASS_FLOOR_POLICY.md §5; факт подтверждён
+    независимым pre-hardening прогоном R1.2 — бит-в-бит, сумма ровно 3825).
+    Тихая автокоррекция floor отсутствует: расхождение = явный отказ теста."""
     baseline = {
         "h3_strategy_runtime": 150,
         "h2_integrated_verified": 159,
@@ -202,14 +219,23 @@ def test_registry_floors_match_documented_baseline():
     }
     by_id = {s.suite_id: s for s in rr.REGISTRY}
     for sid, base in baseline.items():
-        expected = math.ceil(base * 0.75)
-        assert by_id[sid].min_expected_passed == expected, (
-            "floor %s: ожидалось ceil(0.75*%d)=%d, в реестре %d"
-            % (sid, base, expected, by_id[sid].min_expected_passed)
+        s = by_id[sid]
+        assert s.min_expected_passed == base, (
+            "floor %s: ожидалось точное accepted passed %d, в реестре %d"
+            % (sid, base, s.min_expected_passed)
         )
-    # LEGACY и selftest: минимальная политика (полный skip не может быть PASS)
+        assert s.floor_class == rr.FLOOR_CLASS_STABLE, (
+            "класс %s: ожидался STABLE, в реестре %s" % (sid, s.floor_class)
+        )
+    # PLATFORM_VARIABLE: минимум по платформам, фиксируется калибровкой R1.2
+    assert by_id["scripts_selftest"].floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
+    assert by_id["scripts_selftest"].min_expected_passed == SELFTEST_ACCEPTED_PASSED_LINUX
+    # LEGACY: единственный инвариант — полный skip/пустой набор не может быть PASS
+    assert by_id["candidate_legacy"].floor_class == rr.FLOOR_CLASS_LEGACY
     assert by_id["candidate_legacy"].min_expected_passed == 1
-    assert by_id["scripts_selftest"].min_expected_passed >= 1
+    # классификация полна и арифметика baseline сходится
+    classes = {s.floor_class for s in rr.REGISTRY}
+    assert classes == {rr.FLOOR_CLASS_STABLE, rr.FLOOR_CLASS_PLATFORM_VARIABLE, rr.FLOOR_CLASS_LEGACY}
     assert sum(baseline.values()) == 3825
 
 
@@ -916,11 +942,13 @@ def test_json_report_written_and_valid(tmp_path):
     )
     assert json_out.exists()
     data = json.loads(json_out.read_text(encoding="utf-8"))
-    assert data["schema_version"] == rr.SCHEMA_VERSION == 2
+    assert data["schema_version"] == rr.SCHEMA_VERSION == 3
     assert data["run"]["repo_root"]
     assert data["run"]["python_executable"]
     assert data["run"]["suite_timeout_sec"] == 900.0
     assert len(data["results"]) == 2
+    assert len(data["plan"]) == 2
+    assert data["plan"][0]["floor_class"] == rr.FLOOR_CLASS_STABLE, "план обязан включать floor_class (R1.2 FIX-04)"
     ids = [r["suite_id"] for r in data["results"]]
     assert ids == ["s_ok", "s_missing"]
     by_id = {r["suite_id"]: r for r in data["results"]}
@@ -957,6 +985,9 @@ def test_json_schema_v2_additive_vs_v1(tmp_path):
     # v1: summary.*
     for k in ("selected_total", "pass", "fail", "not_run", "skip", "all_passed", "interrupted", "interrupted_at_suite", "duration_sec", "final_status"):
         assert k in data["summary"]
+    # v3 (R1.2 FIX-04): floor_class в плане — аддитивно к v1/v2
+    for k in ("suite_id", "role", "target", "cwd", "purpose", "in_default_regression", "min_expected_passed", "floor_class", "timeout_sec"):
+        assert k in data["plan"][0]
 
 
 def test_default_json_out_goes_outside_repo(tmp_path):
@@ -1400,4 +1431,711 @@ def test_git_head_detected_in_real_repo():
 
 def test_suite_timeout_default_is_documented():
     assert rr.DEFAULT_SUITE_TIMEOUT_SEC == 900.0
-    assert rr.SCHEMA_VERSION == 2
+    assert rr.SCHEMA_VERSION == 3
+
+
+# =========================================================================== #
+# R1.2 FIX-01 (C1): discovery обоих дефолтных шаблонов python_files pytest
+# =========================================================================== #
+
+
+def test_c1_is_test_filename_matches_both_standard_patterns():
+    """Юнит-матрица is_test_filename: обе маски + негативные случаи."""
+    positive = ("test_example.py", "example_test.py", "_test.py", "test_something.py", "a_b_test.py")
+    negative = ("check_example.py", "test.py", "tests.py", "conftest.py", "example_test.pyc",
+                "test_example.py.bak", "helper_module.py", "")
+    for name in positive:
+        assert rr.is_test_filename(name), name
+    for name in negative:
+        assert not rr.is_test_filename(name), name
+    assert rr.TEST_FILE_PATTERNS == ("test_*.py", "*_test.py")
+
+
+def _mkroot_with_pkg(tmp_path: Path, pkg: str = "pkg_a") -> Path:
+    root = make_fake_root(tmp_path)
+    (root / pkg / "tests").mkdir(parents=True)
+    (root / pkg / "tests" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    return root
+
+
+def test_c1_discovery_catalog_with_test_underscore_pattern(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    roots, excluded = rr.discover_test_roots(root)
+    assert (root / "pkg_a" / "tests").resolve() in roots
+    assert excluded == []
+
+
+def test_c1_discovery_catalog_with_suffix_pattern(tmp_path):
+    """Дефект R1.1: каталог ТОЛЬКО с example_test.py обязан обнаруживаться."""
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_suffix" / "tests").mkdir(parents=True)
+    (root / "pkg_suffix" / "tests" / "example_test.py").write_text("def test_b(): pass\n", encoding="utf-8")
+    roots, _ = rr.discover_test_roots(root)
+    assert (root / "pkg_suffix" / "tests").resolve() in roots, "каталог с *_test.py должен быть тестовым корнем"
+
+
+def test_c1_discovery_catalog_with_both_patterns_single_root(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_a" / "tests" / "extra_test.py").write_text("def test_c(): pass\n", encoding="utf-8")
+    roots, _ = rr.discover_test_roots(root)
+    matched = [r for r in roots if r == (root / "pkg_a" / "tests").resolve()]
+    assert len(matched) == 1, "один каталог не может быть обнаружен дважды (обе маски)"
+
+
+def test_c1_discovery_irrelevant_python_not_a_root(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_irrelevant").mkdir()
+    (root / "pkg_irrelevant" / "check_example.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "pkg_irrelevant" / "helper_module.py").write_text("y = 2\n", encoding="utf-8")
+    roots, _ = rr.discover_test_roots(root)
+    assert (root / "pkg_irrelevant").resolve() not in roots
+
+
+def test_c1_legacy_catalog_still_excluded_with_both_patterns(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "candidate").mkdir(exist_ok=True)
+    (root / "candidate" / "legacy_suffix_test.py").write_text("def test_l(): pass\n", encoding="utf-8")
+    (root / "candidate" / "test_legacy_root.py").write_text("def test_l2(): pass\n", encoding="utf-8")
+    roots, excluded = rr.discover_test_roots(root)
+    assert (root / "candidate").resolve() not in roots, "поимённое исключение сохраняется для обеих масок"
+    assert any(i.path == "candidate" for i in excluded)
+
+
+def test_c1_drift_new_root_with_suffix_pattern_detected(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_new" / "tests").mkdir(parents=True)
+    (root / "pkg_new" / "tests" / "new_feature_test.py").write_text("def test_n(): pass\n", encoding="utf-8")
+    orig = rr.REGISTRY
+    rr.REGISTRY = _drift_registry()
+    try:
+        drift = rr.check_registry_drift(root)
+    finally:
+        rr.REGISTRY = orig
+    assert drift.has_drift
+    assert any(i.path == "pkg_new/tests" for i in drift.new_roots), "новый корень только с *_test.py обязан давать drift"
+
+
+def test_c1_cli_fail_closed_on_suffix_only_new_root(monkeypatch, capsys, tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_new" / "tests").mkdir(parents=True)
+    (root / "pkg_new" / "tests" / "new_feature_test.py").write_text("def test_n(): pass\n", encoding="utf-8")
+    monkeypatch.setattr(rr, "detect_repo_root", lambda: root)
+    monkeypatch.setattr(rr, "REGISTRY", _drift_registry())
+    calls = []
+
+    def spy_exec(planned, child_env, timeout_sec):
+        calls.append(planned.suite.suite_id)
+        return 0, "1 passed in 0.01s", "", 0.01
+
+    monkeypatch.setattr(rr, "default_exec_fn", spy_exec)
+    rc = rr.main([])
+    out = capsys.readouterr().out
+    assert rc == rr.EXIT_REGISTRY_DRIFT
+    assert calls == [], "fail-closed: suffix-only новый корень блокирует запуск"
+    assert "pkg_new/tests" in out
+
+
+def test_c1_drift_consistent_registry_no_drift_with_both_patterns(tmp_path):
+    root = _mkroot_with_pkg(tmp_path)
+    (root / "pkg_a" / "tests" / "extra_test.py").write_text("def test_e(): pass\n", encoding="utf-8")
+    (root / "legacy_pkg" / "tests").mkdir(parents=True)
+    (root / "legacy_pkg" / "tests" / "legacy_test.py").write_text("def test_t(): pass\n", encoding="utf-8")
+    orig = rr.REGISTRY
+    rr.REGISTRY = _drift_registry()
+    try:
+        drift = rr.check_registry_drift(root)
+    finally:
+        rr.REGISTRY = orig
+    assert not drift.has_drift, "обе маски внутри покрытых корней не создают ложного drift"
+    assert drift.new_roots == []
+
+
+def test_c1_drift_renamed_or_missing_root_detected(tmp_path):
+    root2 = make_fake_root(tmp_path)
+    (root2 / "pkg_a2" / "tests").mkdir(parents=True)
+    (root2 / "pkg_a2" / "tests" / "renamed_feature_test.py").write_text("def test_r(): pass\n", encoding="utf-8")
+    orig = rr.REGISTRY
+    rr.REGISTRY = _drift_registry()
+    try:
+        drift = rr.check_registry_drift(root2)
+    finally:
+        rr.REGISTRY = orig
+    assert drift.has_drift
+    assert any(i.path == "pkg_a/tests" for i in drift.missing_roots), "исчезнувший корень виден как missing"
+    assert any(i.path == "pkg_a2/tests" for i in drift.new_roots), "переименованный корень виден как новый"
+
+
+def test_c1_real_pytest_collects_suffix_pattern(tmp_path):
+    """Интеграция с РЕАЛЬНЫМ pytest: дефолтный python_files собирает *_test.py."""
+    (tmp_path / "example_test.py").write_text("def test_b():\n    assert True\n", encoding="utf-8")
+    (tmp_path / "check_example.py").write_text("def not_a_test():\n    pass\n", encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "."],
+        cwd=str(tmp_path), capture_output=True, text=True, timeout=120,
+    )
+    out = r.stdout + r.stderr
+    assert "example_test.py::test_b" in out, "pytest обязан собирать *_test.py без конфига"
+    assert "check_example.py" not in out, "нерелевантный файл не собирается"
+
+
+# =========================================================================== #
+# R1.2 FIX-02 (C2): завершение ВСЕЙ группы процессов — реальные деревья
+# =========================================================================== #
+
+GRANDCHILD_BODY = (
+    "import os, sys, time\n"
+    "from pathlib import Path\n"
+    "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8')\n"
+    "print('CHILD READY', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+GRANDCHILD_SIGIGN_BODY = (
+    "import os, signal, sys, time\n"
+    "from pathlib import Path\n"
+    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='utf-8')\n"
+    "print('CHILD READY', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+PARENT_SPAWN_SLEEP_BODY = (
+    "import os, subprocess, sys, time\n"
+    "from pathlib import Path\n"
+    "d = Path(sys.argv[1]); child_body = sys.argv[2]\n"
+    "child = subprocess.Popen([sys.executable, '-c', child_body, str(d / 'child.pid')])\n"
+    "(d / 'parent.pid').write_text(str(os.getpid()), encoding='utf-8')\n"
+    "print('READY', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+PARENT_SPAWN_EXIT_BODY = (
+    "import os, subprocess, sys, time\n"
+    "from pathlib import Path\n"
+    "d = Path(sys.argv[1]); child_body = sys.argv[2]\n"
+    "child = subprocess.Popen([sys.executable, '-c', child_body, str(d / 'child.pid')])\n"
+    "(d / 'parent.pid').write_text(str(os.getpid()), encoding='utf-8')\n"
+    "print('READY', flush=True)\n"
+    "sys.exit(0)\n"
+)
+
+
+def _assert_no_stray_processes(label: str, timeout: float = 10.0) -> None:
+    """POSIX: обход /proc — ни одного живого процесса с уникальной меткой tmp-каталога."""
+    if not IS_POSIX:
+        pytest.skip("проверка сирот через /proc — POSIX-only")
+    deadline = time.monotonic() + timeout
+    strays = [label]
+    while time.monotonic() < deadline:
+        strays = []
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                with open("/proc/%s/cmdline" % entry, "rb") as fh:
+                    cmd = fh.read().decode("utf-8", "replace")
+            except OSError:
+                continue
+            if label in cmd:
+                strays.append(entry)
+        if not strays:
+            return
+        time.sleep(0.1)
+    raise AssertionError("живые потомки после cleanup: pids=%s (label=%s)" % (strays, label))
+
+
+def _spawn_tree(tmp_path: Path, child_body: str, parent_body: str) -> tuple:
+    proc = subprocess.Popen(
+        [sys.executable, "-c", parent_body, str(tmp_path), child_body],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=True,
+    )
+    line = proc.stdout.readline().strip()
+    assert line == "READY", line
+    parent_pid = int((tmp_path / "parent.pid").read_text(encoding="utf-8").strip())
+    child_pid = _wait_for_pid(tmp_path / "child.pid")
+    return proc, parent_pid, child_pid
+
+
+def _kill_leftovers(*pids: int) -> None:
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, OSError):
+            pass
+
+
+def test_c2_posix_parent_and_child_terminate_after_sigterm(tmp_path):
+    """Сценарий 1: SIGTERM группе — родитель и потомок завершаются; эскалация не нужна."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    proc, parent_pid, child_pid = _spawn_tree(tmp_path, GRANDCHILD_BODY, PARENT_SPAWN_SLEEP_BODY)
+    try:
+        diag = rr._posix_kill_tree(proc, grace_sec=2.0, final_sec=3.0)
+        assert diag["group_terminated"] is True
+        assert diag["sigterm_group"] is True
+        assert diag["sigkill_group"] is False, "эскалация не требовалась"
+        assert diag["parent_reaped"] is True
+        _assert_pid_dead(parent_pid)
+        _assert_pid_dead(child_pid)
+        _assert_no_stray_processes(str(tmp_path))
+    finally:
+        _kill_leftovers(parent_pid, child_pid)
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_c2_posix_child_ignoring_sigterm_escalates_to_sigkill(tmp_path):
+    """Сценарий 2: потомок игнорирует SIGTERM — ограниченная эскалация SIGKILL группе."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    proc, parent_pid, child_pid = _spawn_tree(tmp_path, GRANDCHILD_SIGIGN_BODY, PARENT_SPAWN_SLEEP_BODY)
+    try:
+        started = time.monotonic()
+        diag = rr._posix_kill_tree(proc, grace_sec=1.5, final_sec=3.0)
+        elapsed = time.monotonic() - started
+        assert diag["sigterm_group"] is True
+        assert diag["sigkill_group"] is True, "зависший потомок обязан получить SIGKILL"
+        assert diag["group_terminated"] is True
+        assert elapsed < 15, "обе фазы ограничены (1.5s + 3s + overhead)"
+        _assert_pid_dead(parent_pid)
+        _assert_pid_dead(child_pid)
+        _assert_no_stray_processes(str(tmp_path))
+    finally:
+        _kill_leftovers(parent_pid, child_pid)
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_c2_posix_parent_exits_before_child_group_still_killed(tmp_path):
+    """Сценарий 3 (регрессия дефекта v2): родитель умер раньше потомка — группа всё равно завершается."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    proc, parent_pid, child_pid = _spawn_tree(tmp_path, GRANDCHILD_BODY, PARENT_SPAWN_EXIT_BODY)
+    try:
+        rc = proc.wait(timeout=10)  # родитель завершается сам, собираем его
+        assert rc == 0
+        assert child_pid in _alive_pids(child_pid), "потомок ещё жив после смерти родителя (воспроизведение условия дефекта v2)"
+        diag = rr._posix_kill_tree(proc, grace_sec=2.0, final_sec=3.0)
+        assert diag["group_terminated"] is True, "группа с сиротой обязана быть завершена"
+        _assert_pid_dead(child_pid), "потомок-сирота мёртв после cleanup"
+        _assert_no_stray_processes(str(tmp_path))
+    finally:
+        _kill_leftovers(parent_pid, child_pid)
+        if proc.poll() is None:
+            proc.kill()
+
+
+def _alive_pids(*pids: int) -> list:
+    alive = []
+    for pid in pids:
+        try:
+            os.kill(pid, 0)
+            alive.append(pid)
+        except (ProcessLookupError, OSError):
+            pass
+    return alive
+
+
+def test_c2_posix_whole_group_force_killed_via_default_exec_timeout(tmp_path):
+    """Сценарий 4: timeout default_exec_fn — вся группа (вкл. SIG_IGN-потомка) завершена.
+    Реальный subprocess: родитель висит, потомок игнорирует SIGTERM => эскалация."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    label_dir = tmp_path / "exec_case"
+    label_dir.mkdir()
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(label_dir), GRANDCHILD_SIGIGN_BODY)
+    planned = _planned_for_argv(label_dir, argv)
+    started = time.monotonic()
+    rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    elapsed = time.monotonic() - started
+    assert rc is None, "контракт ExecFn: timeout => returncode None"
+    assert elapsed < 30, "grace+final ограничены (10+5+2+overhead < 30)"
+    assert "[RUNNER WARNING]" not in (err or ""), "группа подтверждена мёртвой — предупреждения быть не должно"
+    _assert_no_stray_processes(str(label_dir))
+
+
+def test_c2_posix_group_already_absent_is_safe_noop(tmp_path):
+    """Сценарий 5: группа уже отсутствует — no-op без исключений и без сигналов."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+    )
+    proc.wait(timeout=10)  # процесс завершён И собран (reaped)
+    diag = rr._posix_kill_tree(proc)
+    assert diag["pgid"] is None
+    assert diag["sigterm_group"] is False, "сигналы не подаются отсутствующей группе"
+    assert diag["sigkill_group"] is False
+    assert diag["group_terminated"] is True
+
+
+def test_c2_posix_repeated_cleanup_is_idempotent(tmp_path):
+    """Сценарий 6: повторный вызов cleanup — idempotent no-op."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    proc, parent_pid, child_pid = _spawn_tree(tmp_path, GRANDCHILD_BODY, PARENT_SPAWN_SLEEP_BODY)
+    try:
+        diag1 = rr._posix_kill_tree(proc, grace_sec=2.0, final_sec=3.0)
+        assert diag1["group_terminated"] is True
+        diag2 = rr._posix_kill_tree(proc)
+        diag3 = rr._posix_kill_tree(proc)
+        for d in (diag2, diag3):
+            assert d["sigterm_group"] is False, "повторный вызов не сигнализирует (группы уже нет)"
+            assert d["group_terminated"] is True
+            assert d["sigkill_group"] is False
+        _assert_pid_dead(parent_pid)
+        _assert_pid_dead(child_pid)
+        _assert_no_stray_processes(str(tmp_path))
+    finally:
+        _kill_leftovers(parent_pid, child_pid)
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_c2_posix_group_probe_permission_error_is_conservative(tmp_path):
+    """Консервативность _posix_group_alive: недоступная группа считается живой
+    (реальный killpg(pgid, 0); сценарий доступен только не-root)."""
+    if not IS_POSIX:
+        pytest.skip("POSIX-механика групп")
+    if os.geteuid() == 0:
+        pytest.skip("под root PermissionError на killpg недостижим — сценарий неприменим")
+    assert rr._posix_group_alive(1) is True, "группа init недоступна не-root => консервативно 'жива'"
+    assert rr._posix_group_alive(10**9) is False, "несуществующая группа => False"
+
+
+def test_c2_windows_job_object_timeout_kills_tree_with_grandchild():
+    """Windows-only (владелец): TerminateJobObject при timeout завершает всё дерево."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: выполняется владельцем на целевой среде")
+    import tempfile as _tf
+
+    tmp = Path(_tf.gettempdir()) / ("r1_2_job_timeout_%d" % os.getpid())
+    tmp.mkdir()
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    planned = _planned_for_argv(tmp, argv)
+    rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    parent_pid = int((tmp / "parent.pid").read_text(encoding="utf-8").strip())
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    assert rc is None
+    assert not _windows_pid_alive(parent_pid)
+    assert not _windows_pid_alive(child_pid)
+
+
+def test_c2_windows_job_object_normal_completion_untouched():
+    """Windows-only (владелец): штатное завершение — CloseHandle, результат не повреждён."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: выполняется владельцем на целевой среде")
+    argv = (sys.executable, "-c", "print('7 passed in 0.01s')")
+    planned = _planned_for_argv(Path.cwd(), argv)
+    rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 60.0)
+    assert rc == 0
+    assert "7 passed" in out
+    assert "[RUNNER WARNING]" not in (err or "")
+
+
+def test_c2_windows_taskkill_fallback_when_job_unavailable(monkeypatch):
+    """Windows-only (владелец): недоступный Job Object -> taskkill /F /T fallback."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: выполняется владельцем на целевой среде")
+    import tempfile as _tf
+
+    monkeypatch.setattr(rr, "_windows_setup_job_object", lambda proc: None)
+    tmp = Path(_tf.gettempdir()) / ("r1_2_taskkill_%d" % os.getpid())
+    tmp.mkdir()
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    planned = _planned_for_argv(tmp, argv)
+    rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    pid = _wait_for_pid(tmp / "parent.pid")
+    assert rc is None
+    assert not _windows_pid_alive(pid), "taskkill-fallback обязан завершить прямой процесс"
+
+
+def _windows_pid_alive(pid: int) -> bool:
+    """Windows-only: реальная проверка живости pid через OpenProcess/GetExitCodeProcess."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only проверка")
+    import ctypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+# =========================================================================== #
+# R1.2 FIX-03 (C3): приоритет REPORT ERROR при ошибке записи drift-отчёта
+# =========================================================================== #
+
+
+def _setup_drift_cli(monkeypatch, tmp_path: Path, fallback_dirname: str) -> Path:
+    """Реальный drift через CLI: суффикс-корень pkg_new/tests не покрыт реестром."""
+    root = make_fake_root(tmp_path)
+    (root / "pkg_a" / "tests").mkdir(parents=True)
+    (root / "pkg_a" / "tests" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+    (root / "pkg_new" / "tests").mkdir(parents=True)
+    (root / "pkg_new" / "tests" / "new_feature_test.py").write_text("def test_n(): pass\n", encoding="utf-8")
+    monkeypatch.setattr(rr, "detect_repo_root", lambda: root)
+    monkeypatch.setattr(rr, "REGISTRY", _drift_registry())
+    monkeypatch.setattr(rr, "DEFAULT_JSON_DIRNAME", fallback_dirname)
+    return root
+
+
+def _read_console(capsys) -> str:
+    captured = capsys.readouterr()
+    return captured.out + captured.err
+
+
+def test_c3_drift_with_successful_report_write_exit_3(monkeypatch, capsys, tmp_path):
+    """Сценарий 1: drift + успешная запись JSON => exit 3, без report_error."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_ok_%d" % os.getpid())
+    json_out = tmp_path / "drift_ok.json"
+    rc = rr.main(["--json-out", str(json_out)])
+    out = _read_console(capsys)
+    assert rc == rr.EXIT_REGISTRY_DRIFT
+    assert json_out.exists()
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+    assert data["kind"] == "registry_drift"
+    assert data["final_status"] == "REGISTRY DRIFT"
+    assert "report_error" not in data
+    assert "JSON-отчёт (registry drift):" in out
+    assert rc != rr.EXIT_REPORT_ERROR
+
+
+def test_c3_drift_unwritable_path_exit_4(monkeypatch, capsys, tmp_path):
+    """Сценарий 2: drift + невозможность записи (parent — файл) => REPORT ERROR (exit 4)."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_unwr_%d" % os.getpid())
+    blocker = tmp_path / "i_am_a_file"
+    blocker.write_text("blocker", encoding="utf-8")
+    json_out = blocker / "nested" / "report.json"
+    rc = rr.main(["--json-out", str(json_out)])
+    out = _read_console(capsys)
+    assert rc == rr.EXIT_REPORT_ERROR, "ошибка записи обязательного отчёта не может выглядеть как успешный drift"
+    assert rc != rr.EXIT_REGISTRY_DRIFT
+    assert "ОШИБКА ЗАПИСИ JSON" in out
+    assert "итоговый статус REPORT ERROR" in out
+    assert not json_out.exists()
+    fallback = Path(tempfile.gettempdir()) / ("rr_c3_unwr_%d" % os.getpid())
+    files = list(fallback.glob("registry_drift_*.json"))
+    assert files, "fallback-evidence обязана быть записана"
+    data = json.loads(files[0].read_text(encoding="utf-8"))
+    assert data["report_error"] is True
+    assert data["requested_path"] == str(json_out)
+    assert data["registry_drift"]["new_roots"], "факт drift сохранён в fallback"
+
+
+def test_c3_drift_write_error_on_existing_path_exit_4(monkeypatch, capsys, tmp_path):
+    """Сценарий 3: ошибка атомарной замены на существующий путь (каталог) => exit 4."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_dir_%d" % os.getpid())
+    target_dir = tmp_path / "existing_report_dir"
+    target_dir.mkdir()
+    rc = rr.main(["--json-out", str(target_dir), "--overwrite-report"])
+    out = _read_console(capsys)
+    assert rc == rr.EXIT_REPORT_ERROR
+    assert "ОШИБКА ЗАПИСИ JSON" in out
+    assert target_dir.is_dir(), "существующий путь не повреждён"
+
+
+def test_c3_drift_parent_dir_creation_error_exit_4(monkeypatch, capsys, tmp_path):
+    """Сценарий 4: запрет записи (read-only родительский каталог) => exit 4."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_ro_%d" % os.getpid())
+    if os.geteuid() == 0:
+        pytest.skip("под root PermissionError на запись недостижим — сценарий неприменим")
+    ro_dir = tmp_path / "read_only_dir"
+    ro_dir.mkdir()
+    ro_dir.chmod(0o500)
+    try:
+        rc = rr.main(["--json-out", str(ro_dir / "report.json")])
+        out = _read_console(capsys)
+        assert rc == rr.EXIT_REPORT_ERROR
+        assert "ОШИБКА ЗАПИСИ JSON" in out
+        assert not (ro_dir / "report.json").exists()
+    finally:
+        ro_dir.chmod(0o700)
+
+
+def test_c3_cli_exit_code_reflects_final_error(monkeypatch, capsys, tmp_path):
+    """Сценарий 5: код возврата однозначно отражает итог; приоритет REPORT ERROR выше DRIFT."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_code_%d" % os.getpid())
+    blocker = tmp_path / "blocker_file"
+    blocker.write_text("x", encoding="utf-8")
+    rc = rr.main(["--json-out", str(blocker / "report.json")])
+    assert rc == 4, "exit=4 (REPORT ERROR), а не 3"
+    assert rc != rr.EXIT_REGISTRY_DRIFT
+    out = _read_console(capsys)
+    assert "REGISTRY DRIFT" in out, "исходный факт drift не скрыт"
+    assert "REPORT ERROR" in out
+
+
+def test_c3_drift_info_preserved_in_diagnostics(monkeypatch, capsys, tmp_path):
+    """Сценарий 6: факт drift сохранён и в консоли, и в fallback-evidence."""
+    dirname = "rr_c3_info_%d" % os.getpid()
+    _setup_drift_cli(monkeypatch, tmp_path, dirname)
+    blocker = tmp_path / "blocker_file"
+    blocker.write_text("x", encoding="utf-8")
+    rc = rr.main(["--json-out", str(blocker / "report.json")])
+    out = _read_console(capsys)
+    assert rc == 4
+    assert "[NEW]" in out and "pkg_new/tests" in out, "полный список путей drift в консоли"
+    fallback = Path(tempfile.gettempdir()) / dirname
+    files = list(fallback.glob("registry_drift_*.json"))
+    assert files
+    data = json.loads(files[0].read_text(encoding="utf-8"))
+    assert data["kind"] == "registry_drift"
+    assert data["final_status"] == "REGISTRY DRIFT"
+    assert any(item["path"] == "pkg_new/tests" for item in data["registry_drift"]["new_roots"])
+    assert all(item["detail"] for item in data["registry_drift"]["new_roots"]), "путь + detail сохранены"
+
+
+def test_c3_successful_drift_write_does_not_start_regression(monkeypatch, capsys, tmp_path):
+    """Штатная drift-ветка fail-closed: ни один набор не запускается (exit 3)."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_nostart_%d" % os.getpid())
+    calls = []
+
+    def spy_exec(planned, child_env, timeout_sec):
+        calls.append(planned.suite.suite_id)
+        return 0, "1 passed in 0.01s", "", 0.01
+
+    monkeypatch.setattr(rr, "default_exec_fn", spy_exec)
+    json_out = tmp_path / "drift_nostart.json"
+    rc = rr.main(["--json-out", str(json_out)])
+    out = _read_console(capsys)
+    assert rc == rr.EXIT_REGISTRY_DRIFT
+    assert calls == []
+    assert json_out.exists()
+    assert "не запускался" in out
+
+
+def test_c3_no_false_success_claim_on_write_error(monkeypatch, capsys, tmp_path):
+    """Сценарий 7: при ошибке записи не заявляется успешное сохранение."""
+    _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_nofalse_%d" % os.getpid())
+    blocker = tmp_path / "blocker_file"
+    blocker.write_text("x", encoding="utf-8")
+    rc = rr.main(["--json-out", str(blocker / "report.json")])
+    out = _read_console(capsys)
+    assert rc == rr.EXIT_REPORT_ERROR
+    assert "JSON-отчёт (registry drift):" not in out, "сообщение об успехе печатается только после фактической записи"
+
+
+# =========================================================================== #
+# R1.2 FIX-04 (C4): политика pass floors — точные floors STABLE
+# =========================================================================== #
+
+
+def test_c4_exact_floor_boundary_passes(tmp_path):
+    """Граница включена: passed == floor => PASS (floor — нижняя граница)."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_boundary", floor=50)],
+        exec_fn=fake_exec_factory({"s_boundary": (0, "50 passed in 0.01s", "")}),
+    )
+    r = report.results[0]
+    assert r.status == rr.STATUS_PASS
+    assert r.min_pass_violation is False
+
+
+def test_c4_below_floor_fails_with_violation(tmp_path):
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_below", floor=50)],
+        exec_fn=fake_exec_factory({"s_below": (0, "49 passed in 0.01s", "")}),
+    )
+    r = report.results[0]
+    assert r.status == rr.STATUS_FAIL
+    assert r.min_pass_violation is True
+    assert "min_expected_passed" in r.reason
+    assert report.summary["all_passed"] is False
+
+
+def test_c4_fully_skipped_suite_fails_with_exact_floor(tmp_path):
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_allskip", floor=50)],
+        exec_fn=fake_exec_factory({"s_allskip": (0, "0 passed, 5 skipped in 0.01s", "")}),
+    )
+    r = report.results[0]
+    assert r.status == rr.STATUS_FAIL
+    assert r.min_pass_violation is True
+
+
+def test_c4_zero_collected_is_collection_error(tmp_path):
+    """Пустой набор (exit 5) — COLLECTION ERROR, а не PASS."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_zero", floor=50)],
+        exec_fn=fake_exec_factory({"s_zero": (5, "no tests ran", "")}),
+    )
+    assert report.results[0].status == rr.STATUS_COLLECTION_ERROR
+    assert report.summary["collection_error"] == 1
+    assert report.summary["all_passed"] is False
+
+
+def test_c4_single_failure_fails_whole_suite(tmp_path):
+    """Один failed => exit 1 => FAIL; floor-гейт не участвует (violation=False)."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_onefail", floor=50)],
+        exec_fn=fake_exec_factory({"s_onefail": (1, "1 failed, 49 passed in 0.01s", "")}),
+    )
+    r = report.results[0]
+    assert r.status == rr.STATUS_FAIL
+    assert r.exit_code == 1
+    assert r.min_pass_violation is False
+
+
+def test_c4_increase_of_tests_passes(tmp_path):
+    """Рост набора не ограничен floor: passed >> floor => PASS."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_grow", floor=50)],
+        exec_fn=fake_exec_factory({"s_grow": (0, "80 passed in 0.01s", "")}),
+    )
+    assert report.results[0].status == rr.STATUS_PASS
+    assert report.summary["all_passed"] is True
+
+
+@pytest.mark.parametrize(
+    "floor_class_label,stdout,expected_status,violation",
+    [
+        ("PLATFORM_VARIABLE", "114 passed, 2 skipped in 0.01s", rr.STATUS_PASS, False),
+        ("STABLE", "113 passed in 0.01s", rr.STATUS_FAIL, True),
+    ],
+)
+def test_c4_decrease_within_documented_tolerance_passes(tmp_path, floor_class_label, stdout, expected_status, violation):
+    """PLATFORM_VARIABLE: passed == floor (дельта −2 от платформенного максимума) => PASS;
+    STABLE: потеря даже одного теста => FAIL."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_delta", floor=114)],
+        exec_fn=fake_exec_factory({"s_delta": (0, stdout, "")}),
+    )
+    r = report.results[0]
+    assert r.status == expected_status, (floor_class_label, r.status, r.reason)
+    assert r.min_pass_violation is violation
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    ["", "всё сломано, ничего не понятно", "collecting... ok", "no tests ran", "=== ERRORS ==="],
+)
+def test_c4_missing_or_damaged_summary_fails_closed(tmp_path, stdout):
+    """exit 0 без корректной summary — FAIL (fail-closed), PASS невозможен."""
+    report, _ = run_simple(
+        tmp_path,
+        [suite("a", suite_id="s_damaged", floor=50)],
+        exec_fn=fake_exec_factory({"s_damaged": (0, stdout, "")}),
+    )
+    r = report.results[0]
+    assert r.status == rr.STATUS_FAIL, repr(stdout)
+    assert r.min_pass_violation is False
+    assert report.summary["all_passed"] is False
