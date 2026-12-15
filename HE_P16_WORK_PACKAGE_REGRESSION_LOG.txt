@@ -1,0 +1,50 @@
+# HE-P16 WORK PACKAGE — REGRESSION LOG
+# Runner: scripts/run_regression.py (T-0) — каждый набор отдельным pytest-процессом
+# HEAD: 644e58c9753b98855bd98285e73cdd8d92a25267
+# Python: 3.12.16 (/home/z/.venv/bin/python3)  [3.11 в среде отсутствует; факт фиксируется честно]
+# Запуск: 2026-12-15T05:17:39Z -> 2026-12-15T05:19:20Z UTC; политика кеша: PYTHONDONTWRITEBYTECODE=1 + pytest -p no:cacheprovider
+# Базовые аргументы каждого набора: <py> -m pytest -q -p no:cacheprovider <target> (cwd по набору)
+#
+# ОФИЦИАЛЬНЫЙ production regression (exit code 0):
+
+PASS  h3_strategy_runtime        150 passed                         (2.31s)  [.]
+PASS  h2_integrated_verified     159 passed, 1 skipped              (1.80s)  [.]
+PASS  exit_contracts             445 passed                         (2.34s)  [.]
+PASS  exit_glue                  85 passed                          (1.62s)  [.]
+PASS  runtime_orchestration      85 passed                          (1.86s)  [.]
+PASS  virtual_execution          312 passed                         (5.46s)  [.]
+PASS  virtual_position           207 passed                         (3.18s)  [.]
+PASS  decision_engine            180 passed                         (8.52s)  [.]
+PASS  decision_stream            62 passed                          (1.58s)  [.]
+PASS  signal_interpretation      53 passed                          (1.35s)  [.]
+PASS  risk_gate                  93 passed                          (1.75s)  [.]
+PASS  audit_ledger               145 passed                         (1.71s)  [.]
+PASS  execution_audit_glue       54 passed, 3 warnings              (2.76s)  [.]
+PASS  historical_engine          766 passed                         (13.18s)  [.]
+PASS  h7_5_gate2_pre             89 passed                          (5.83s)  [.]
+PASS  h7_6_r2                    108 passed, 9 skipped              (1.42s)  [.]
+PASS  h7_6_r3                    259 passed, 11 skipped             (1.56s)  [.]
+PASS  h7_6_r4                    218 passed, 5 skipped              (3.68s)  [.]
+PASS  h7_6_r5                    128 passed, 7 skipped              (2.73s)  [.]
+PASS  h7_6_r6                    106 passed, 2 skipped              (3.96s)  [.]
+PASS  h7_6_r7                    82 passed, 1 skipped               (4.98s)  [.]
+PASS  h7_6_r8                    39 passed                          (27.96s)  [.]
+
+SKIP  candidate_legacy                LEGACY-стек (брокерский SDK/telegram/pandas); не входит в
+#                                     production regression по явной причине реестра runner'а
+
+# ИТОГО production: selected=22  PASS=22  FAIL=0  NOT RUN=0  SKIP=1(legacy)  ->  PASS
+# Суммарно тестов: 3825 passed + 36 skipped + 0 failed (по всем 22 наборам)
+# Сравнение с принятыми логами: F1-базлайн 3699+36; рост = интеграция Corrections 02/03/03R1
+#  в historical_engine (640 -> 766); остальные наборы без изменений счётчиков.
+
+# DETЕРМИНИЗМ: два независимых прогона runner'а дали идентичные счётчики по всем 22 наборам.
+
+# candidate_legacy (отдельный запуск --include-legacy; НЕ production regression):
+FAIL  candidate_legacy                9 failed, 549 passed, 35 skipped (8.85s)  [cwd=candidate]
+#      Известные environmental отказы (pandas_ta_classic-заглушка; пре-существующее
+#      состояние F0 §4.6 / F1-лог, не изменилось). Exit code runner'а: 1 (честно).
+
+# Самотест runner'а: scripts/tests/test_run_regression.py — 21 passed in 0.22s
+# ПРИМЕЧАНИЕ: полный regression НЕ объявляется PASS-ом по наборам, которые не запускались;
+# candidate не считается зелёным и маскировке не подлежал (все отказы показаны).

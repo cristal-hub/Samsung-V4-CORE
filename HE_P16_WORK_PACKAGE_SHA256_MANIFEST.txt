@@ -1,0 +1,33 @@
+# HE-P16 WORK PACKAGE — SHA256 MANIFEST
+# HEAD: 644e58c9753b98855bd98285e73cdd8d92a25267 (исходный == конечный; Git-операций не было)
+# Все новые файлы поставки (repo-root extractable). Пути от корня репозитория.
+#
+SHA256   scripts/run_regression.py  e2d7e54dfa1f95f4f63a71c2a1bd8ffd204d832f2786eee12259754a50c4aac5
+SHA256   scripts/tests/test_run_regression.py  08ca7c97f3873df2125f56927a4e77949d434263e6fece4b7729a0e45fa201b0
+SHA256   HE_P16_T0_REGRESSION_RUNNER_REPORT.md  828220063764a894f20ca47eae1da5a54536c63659c424a4b76a96d5d126e906
+SHA256   HE_P16_STAGE_F2_PREFLIGHT_AND_DECISION_DOSSIER.md  b347aac674d8bd986dc8591716499b4f2bd43f76ec6ab19d8b07e94108a717e7
+SHA256   HE_P16_STAGE_F3_PARITY_ARCHITECTURE_DRAFT.md  cd0a11a9b9b95170a329ad99206484862b48a7146578ec4c6f83ab026e1e9a63
+SHA256   HE_P16_NEXT_STAGE_ROADMAP_UPDATE.md  0360ed6e105c7fe2c869a3944a59bf9c9772625265a8510a5cd2d7906c6efaa7
+SELF     HE_P16_WORK_PACKAGE_SHA256_MANIFEST.txt  (самореференциальная запись — хеш файла в самом файле не включается)
+SHA256   HE_P16_WORK_PACKAGE_REGRESSION_LOG.txt  dabaf15cd0be6d30f66d0e06afb343f170e768c54a2b8f889e8f9003b690b523
+SHA256   HE_P16_WORK_PACKAGE_SELF_AUDIT.md  cbd27ac6ea52e90b0d2b286a5f91a63e4879a1cc0653d206d4c011eefa9c7e14
+#
+# === PROTECTED FILES AUDIT (Часть 8 задания) ===
+# Baseline: HE_P16_STAGE_F1_PROTECTED_FILES_AUDIT.txt (26 файлов, эталонные SHA приняты)
+# Метод: эталонные хеши парсились из файла аудита (без ручной транскрипции); сравнение до/после.
+# До изменений:  28 файлов hashed; mismatch vs accepted audit: NONE; missing: []
+# После изменений: 26/26 PASS; F1-owned (event_certification.py, carrier_integration.py) unchanged: True
+#
+# === GIT STATUS (изменений tracked-файлов: 0) ===
+# ?? HE_P16_NEXT_STAGE_ROADMAP_UPDATE.md
+# ?? HE_P16_STAGE_F2_PREFLIGHT_AND_DECISION_DOSSIER.md
+# ?? HE_P16_STAGE_F3_PARITY_ARCHITECTURE_DRAFT.md
+# ?? HE_P16_T0_REGRESSION_RUNNER_REPORT.md
+# ?? HE_P16_WORK_PACKAGE_REGRESSION_LOG.txt
+# ?? HE_P16_WORK_PACKAGE_SELF_AUDIT.md
+# ?? HE_P16_WORK_PACKAGE_SHA256_MANIFEST.txt
+# ?? scripts/run_regression.py
+# ?? scripts/tests/test_run_regression.py
+#
+# Гарантии поставки: без обёрточных каталогов, дубликатов, старых версий, __pycache__,
+# .pytest_cache, виртуальных окружений и временных архивов; существующие файлы не удалялись.
