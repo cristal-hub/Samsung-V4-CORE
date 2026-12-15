@@ -1,0 +1,77 @@
+HE_P17_R1_REGRESSION_REPORT.txt
+==============================================================================
+HE-P17 R1 — REGRESSION REPORT (полная регрессия до и после изменений)
+Дата: 2026-12-15
+
+0. УСЛОВИЯ
+------------------------------------------------------------------------------
+Repository:      cristal-hub/Samsung-V4-CORE (working copy of origin/main)
+Base commit:     3d8b3e6f0db377e0f0c7a8ab97cf65651eb56c5c  (== заданию; VERIFIED)
+Previous base:   ea4aff79d3bb746003a3edbf5e75088f488cb196  (родитель 3d8b3e6f)
+Working tree:    чистое до изменений; после — 1 тестовый файл + новые документы
+Runner:          scripts/run_regression.py (protected; НЕ изменялся)
+Interpreter:     Python 3.12.16 (факт). Python 3.11 (цель задания): NOT RUN —
+                 интерпретатор 3.11 в среде отсутствует (проверено:
+                 /usr/bin/python3.13, venv 3.12.16; 3.11 нет). Честно NOT RUN,
+                 не выдаётся за 3.11. Windows acceptance HE-P16: NOT RUN,
+                 НЕ объявляется пройденным.
+
+1. ИСХОДНАЯ РЕГРЕССИЯ (ДО изменений, база 3d8b3e6f)
+------------------------------------------------------------------------------
+selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  ->  PASS (exit 0)
+SKIP: candidate_legacy (LEGACY-стек, прецедент принятых прогонов)
+Эталон счётчиков наборов сохранён в сравнении ниже.
+
+2. ПОЛНАЯ РЕГРЕССИЯ №1 ПОСЛЕ изменений (усиленные тесты S01–S25)
+------------------------------------------------------------------------------
+selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  ->  PASS (exit 0)
+Ключевые наборы:
+  historical_engine   791 passed
+  exit_contracts      445 passed
+  exit_glue            85 passed
+  virtual_execution   312 passed
+  h7_5_gate2_pre       89 passed
+  scripts_selftest    157 passed, 36 skipped
+Registry drift: clean (0 uncovered, 0 missing).
+
+3. ПОВТОРНАЯ ПОЛНАЯ РЕГРЕССИЯ №2
+------------------------------------------------------------------------------
+selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  ->  PASS (exit 0)
+
+4. СРАВНЕНИЕ ПРОГОНОВ (контроль качества сравнения)
+------------------------------------------------------------------------------
+Baseline vs Run1:  счётчики и статусы РОВНО по всем 24 результирующим строкам:
+                   0 различий (различаются только duration_sec — диагностика,
+                   не результат).
+Run1 vs Run2:      статусы и счётчики идентичны (0 различий по статусам);
+                   различия только в duration (wall-clock).
+
+Счётчики ключевых наборов (Baseline == Run1 == Run2):
+  historical_engine   791 passed
+  exit_contracts      445 passed
+  exit_glue            85 passed
+  virtual_execution   312 passed
+  virtual_position    207 passed
+  decision_engine     180 passed
+  h7_6_r8              39 passed
+
+5. ЦЕЛЕВЫЕ ТЕСТЫ HE-P17 (S01–S25)
+------------------------------------------------------------------------------
+До изменений (база):        25/25 PASS (с дефектными assertions S06/S07/S08/
+                            S11/S18 — тест проходил с тавтологией)
+После изменений (Run1/R2):  25/25 PASS (все 6 дефектов исправлены; усиления
+                            зелёные). Suite historical_engine: 791 passed.
+
+6. ИТОГ
+------------------------------------------------------------------------------
+Полная регрессия ДО:  PASS
+Полная регрессия №1:  PASS
+Полная регрессия №2:  PASS
+Protected SHA:        до == после (28/28 OK; см. HE_P17_R1_PROTECTED_SHA_REPORT.txt)
+Python 3.11:          NOT RUN (недоступен; факт зафиксирован)
+Windows acceptance:   NOT RUN (не объявляется пройденным)
+VERDICT:              ПОДТВЕРЖДЁННАЯ РЕГРЕССИЯ; деградаций нет.
+
+JSON-отчёты (вне репозитория, среда поставки):
+  baseline_regression.json / regression_run1.json / regression_run2.json
+  (+ *_console.txt полные логи)

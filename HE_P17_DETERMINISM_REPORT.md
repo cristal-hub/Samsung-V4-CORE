@@ -1,6 +1,6 @@
 # HE-P17 — DETERMINISM REPORT (воспроизводимость, §10)
 
-**База:** ea4aff79. Интерпретатор: 3.12.16 (цель задания 3.11 — NOT RUN, недоступен в среде; факт фиксирует и runner).
+**ОБНОВЛЕНО R1:** база поставки в main — `3d8b3e6f0db377e0f0c7a8ab97cf65651eb56c5c`. Результаты воспроизводимости сохранены; добавлено §6 — качество сравнения (категориальная разметка §13 задания R1). Результаты прежней серии получены на базе ea4aff79; после R1-исправлений тестов детерминизм переподтверждён исполнением D1–D5 (полный regression PASS ×2).
 
 ## 1. Полный набор входов, влияющих на результат
 
@@ -48,3 +48,24 @@
 ## 5. Тестовое закрепление
 
 TEST-VERIFIED: historical_engine/tests/test_hep17_determinism.py (D1..D5, 5 тестов — в regression suite). Граница: Windows-специфичных недетерминизмов в историческом движке нет (чистый Python + stdlib; OS-независимые операции); проверка на Windows — NOT RUN (платформа недоступна, по аналогии с R1.4 acceptance границей).
+
+## 6. Качество сравнения (добавлено R1, §13 задания): категориальная разметка
+
+Что именно сравнивается в тестах детерминизма (каждая категория — отдельная строка; НИ ОДНО бизнес-поле не исключено из сравнения):
+
+| Категория (§13) | Что сравнивается | Тест | Как |
+|---|---|---|---|
+| Business output | DeliveryReport (все 16 полей, включая счётчики/статусы) и полный канонический result payload | D1 (dataclasses.asdict(report)), D2 (result_payload + json.dumps sort_keys) | полное равенство структур |
+| Event ordering | DeliveryReport.events — порядок записей (event_time, sequence, FIGI tie-break) входит в равенство asdict(report) | D1/D3 | полное равенство (порядок — часть структуры) |
+| Provenance | dataset_sha256, RunIdentity-поля (definition_sha256/profile_hash/config_hash/passport_sha256/…) внутри result payload | D2/D5 + S20 | равенство хешей/полей |
+| Audit chain | chain count, checkpoint audit_sha256, дайджесты всех 5 layer-журналов | D1 (checkpoint_audit_sha256, journal_digests) | бит-в-бит хеши |
+| Execution state | execution_statistics внутри result payload (orders_created=0/fills=0 — audit-only), journal digest EXECUTION-слоя | D1/D2 | равенство; отдельные fills-объекты в контуре не создаются (G02) — детерминизм VirtualFill/VirtualPosition в историческом прогоне НЕ заявляется (NOT APPLICABLE) |
+| Diagnostic timestamps | в business-результате отсутствуют (D5 — закрытый набор 16 полей + запрет имён wall_clock/system_time/created_at_utc/timestamp_utc/processing_wall в result payload) | D5 | отсутствие проверяется, а не исключение из сравнения |
+| Runtime metrics | duration/память — ТОЛЬКО в JSON-отчёте regression runner (вне business-результата, вне движка) | — (не сравниваются с движком) | отделены документированно; из хешей ничего не исключалось |
+
+Правила §13 соблюдены:
+- бизнес-поля НЕ исключались из хеша ради совпадения (result_sha256 = canonical_sha256(payload БЕЗ самого поля result_sha256) — это контракт ATD-9, поле хеша по определению не входит в само себя; проверено D4 независимым пересчётом);
+- реальные различия НЕ нормализуются: сравнения — полное структурное равенство (==), без нормализаций/фильтраций полей;
+- исключённых полей нет ни в одном тесте D1–D5 (кроме самого поля result_sha256 при пересчёте формулы — контракт, документировано);
+- детерминизм ДОКАЗАН для audit-only pipeline исторического контура: объекты VirtualFill/VirtualPosition apply в историческом прогоне не создаются (G02), поэтому детерминизм fills НЕ заявляется;
+- результат прежней серии (snapshot 9e2301a47e1a1309…, VERIFIED) относится к audit-only pipeline — именно так и интерпретируется.

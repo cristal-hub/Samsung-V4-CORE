@@ -1,9 +1,9 @@
 # HE-P17 — ARCHITECTURE MAP (инвентаризация и архитектурная карта)
 
 **Этап:** HE-P17 — HISTORICAL ENGINE END-TO-END INTEGRATION & DETERMINISM.
-**База:** origin/main @ `ea4aff79d3bb746003a3edbf5e75088f488cb196` (совпадает с ожидаемым HEAD задания; detached-копия, git-история не изменялась).
+**ОБНОВЛЕНО R1 (EVIDENCE CORRECTION):** база поставки в main — `3d8b3e6f0db377e0f0c7a8ab97cf65651eb56c5c` (исходная база этапа: `ea4aff79d3bb746003a3edbf5e75088f488cb196`); тесты S05–S08/S11/S18 усилены (см. HE_P17_R1_TEST_QUALITY_AUDIT.md), границы G01/G02 подтверждены непосредственно по коду (HE_P17_R1_G01_BOUNDARY.md / HE_P17_R1_G02_BOUNDARY.md); утверждения настоящего документа размечены по уровням LEVEL A–D (§ LEVEL-структура в конце).
 **Дата:** 2026-12-15. **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION.
-**Верификация базовой точки:** `git rev-parse HEAD` == ea4aff79… == ожиданию задания; protected SHA baseline 28/28 OK до изменений; исходная регрессия 23/23 PASS (см. HE_P17_REGRESSION_REPORT.txt).
+**Верификация базовой точки:** `git rev-parse HEAD` == 3d8b3e6f… == базе задания R1 (включает принятую поставку HE-P17); protected SHA baseline 28/28 OK до изменений; исходная регрессия 23/23 PASS (см. HE_P17_R1_REGRESSION_REPORT.txt).
 
 Статусные метки: VERIFIED (подтверждено исполнением) / CODE-VERIFIED (чтением production-кода) / TEST-VERIFIED (исполненными тестами) / MOCK-ONLY / NOT RUN / NOT PROVEN.
 
@@ -31,8 +31,8 @@
 | H7.4 AuditLedger/Coordinator/journal | chain records, record_sha256-верификация, reconcile, watermark | layer-записи | AuditRecord chain | ДА (observe_many + coordinator.deliver на каждом событии) | TEST-VERIFIED (145) |
 | HE-4 Results (results.py) | read-only детерминированный сборщик результата; result_sha256 | публичные источники HE-1/2/3 | HistoricalRunResult | ДА (HistoricalRunSources.from_virtual_integration) | TEST-VERIFIED (test_he4 + HE-P17 D4) |
 | Stage F1 carrier contour (carrier_integration.py + event_certification.py) | сертификация принятых BAR_CLOSED + parity-контур носителя | DeliveryReport/sink | certification/parity ленты | НЕТ — тестово-достижим; к composition НЕ подключён (Q-3 owner) | TEST-VERIFIED (F1 suite) |
-| TC-2 HistoricalContext (exit_contracts/historical_context.py) | конверт окна закрытых баров; строгое `<`; provenance sha256 | ClosedBarRecords+BoundEvent | HistoricalContext | НЕТ — production-потребитель отсутствует (см. §3) | TEST-VERIFIED (exit_contracts 445) |
-| Stage D HistoricalContextWiring (exit_glue) | provisioning окна из dataset+DeliveryReport; доказательство подлинности bound event | dataset+report | ProvisioningOutcome | НЕТ — только тесты (см. §3) | TEST-VERIFIED (exit_glue 85) |
+| TC-2 HistoricalContext (exit_contracts/historical_context.py) | конверт окна закрытых баров; строгое `<`; provenance sha256 | ClosedBarRecords+BoundEvent | HistoricalContext | НЕТ — production-потребитель отсутствует (см. §3; ПОДТВЕРЖДЕНО R1 по коду — G01) | TEST-VERIFIED (exit_contracts 445) |
+| Stage D HistoricalContextWiring (exit_glue) | provisioning окна из dataset+DeliveryReport; доказательство подлинности bound event | dataset+report | ProvisioningOutcome | НЕТ — только тесты (см. §3; ПОДТВЕРЖДЕНО R1 — G01) | TEST-VERIFIED (exit_glue 85 + усиленные S05–S08/S11/S18) |
 | TC-1/TC-3/TC-4 (position_context/state_document/exit_result) | контракты exit-семейства | — | — | НЕТ — test-only | TEST-VERIFIED |
 | H7.6 durable_persistence | снапшоты/восстановление | — | — | исследовательские раунды (verification/h7_6_r2..r8) | TEST-VERIFIED (изолированные) |
 
@@ -89,3 +89,14 @@ VirtualHistoryRunner.run()                                         [HE-2]
 - Копий runtime/драйвера/альтернативных движков: **0**.
 - Обходов fail-closed (присвоение статусов без подтверждения): **0** найдено; все статусы DeliveryReport задаются только в run() после/при факте отказа.
 - Фиктивных интеграционных тестов: HE3/HE4/HE-P17 тесты используют реальные компоненты; mock-допустим только у изолирования внешних отказов (документировано в докстрингах S12/S17).
+
+## 7. LEVEL-структура доказательств (добавлено R1, §12 задания)
+
+| Уровень | Что доказано | Статус | Тесты |
+|---|---|---|---|
+| LEVEL A — Historical Data & Event Delivery | загрузка/события/identity/ordering живого контура | TEST-VERIFIED (REAL_INTEGRATION) | S01–S03, S09, S12, S19, S20; D1–D5 |
+| LEVEL B — Historical Context | TC-2 + Stage D wiring контрактно полны и корректны на реальных dataset+DeliveryReport; **в production pipeline НЕ подключены (G01)** | TEST-VERIFIED на принятом provisioning-механизме; production-интеграция — NOT PROVEN | S04–S08, S10, S11, S18 |
+| LEVEL C — Virtual Execution | H7.5 контракты/fills — реальный стек, ОТДЕЛЬНЫЙ контур (G02); историческое исполнение — audit-only | TEST-VERIFIED (контур H7.5) + TEST-VERIFIED (audit-only); соединение — NOT PROVEN | S13–S15; S01/S16 |
+| LEVEL D — Audit & Determinism | воспроизводимость и Audit Ledger | TEST-VERIFIED | S16, S17, S09, D1–D5 |
+
+Запрещено объединять уровни в одно утверждение о «полном сквозном production execution» — реальной интеграции LEVEL B/C в живой pipeline нет (G01/G02).

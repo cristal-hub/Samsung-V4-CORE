@@ -22,6 +22,16 @@
 #     в докстрингах); pipeline моками НЕ подменяется;
 #   * каждый тест в докстринге указывает, КАКУЮ именно интеграционную
 #     связь он доказывает (ТЗ §9, последний абзац);
+#   * HE-P17 R1 (EVIDENCE CORRECTION): S05/S06/S07/S08/S11/S18 усилены
+#     по результатам аудита качества доказательств — широкие
+#     pytest.raises(Exception) заменены на типизированные отказы
+#     контрактов (HistoricalContextProvisioningError + закрытый словарь
+#     reason'ов wiring), добавлен счётчик вызовов провайдера (доказа-
+#     тельство "отказ ДО провайдера"), S05 проверяет РЕАЛЬНЫЙ конверт
+#     HistoricalContext с provenance по значениям, мёртвый код
+#     ("if False else ...") удалён, S18 ожидает статус ИЗ КОНТРАКТА
+#     (None-порог => COMPLETE даже для пустой серии; заявленный порог
+#     => INSUFFICIENT_HISTORY);
 #   * ExecutionConfig.execution_enabled в историческом контуре —
 #     False ЖЁСТКО (стадия HE-3): EXECUTION_NOT_PERMITTED — ожидаемый
 #     исход; fills-сценарии S13-S16 выполняются на реальном стеке H7.5
@@ -29,6 +39,7 @@
 #   * детерминизм: фиксированные метки/константы; никаких wall-clock/
 #     случайности/сети/окружения; fixture-данные — синтетические CSV
 #     conftest HE-1 (tmp_path).
+import dataclasses
 import os
 import sys
 
@@ -61,14 +72,27 @@ from conftest import (
     TICKER_B,
     make_spec,
     synthetic_rows,
+    synthetic_timestamp,
     write_csv,
 )
 
 # --- защищённые пакеты (публичные API) ----------------------------------------
-import audit_ledger as al
-import execution_audit_glue as eag
+# (audit_ledger/execution_audit_glue используются через собранную
+# интеграцию HE-3: integration.ledger/integration.coordinator; прямые
+# импорты не нужны — мёртвые импорты удалены в HE-P17 R1)
 import exit_contracts as ec
-from exit_glue.historical_context_wiring import HistoricalContextWiring
+from exit_contracts.providers.historical_context_provider import (
+    HistoricalProviderStatus,
+)
+import exit_glue.historical_context_wiring as hc_wiring
+from exit_glue.historical_context_wiring import (
+    HistoricalContextProvisioningError,
+    HistoricalContextWiring,
+    WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH,
+    WIRING_BOUND_EVENT_NOT_FOUND,
+    WIRING_BOUND_EVENT_SEQUENCE_MISMATCH,
+    WIRING_STREAM_EPOCH_MISMATCH,
+)
 from runtime_orchestration.bar_source import InMemoryBarSource
 from strategy_runtime import events as runtime_events
 from strategy_runtime.events import RuntimeEventType
@@ -326,6 +350,42 @@ def run_full(runner) -> DeliveryReport:
     return report
 
 
+def install_provider_call_counter(monkeypatch) -> dict:
+    """Инструмент доказательства "отказ ДО вызова провайдера" (HE-P17
+    R1; НЕ подмена pipeline): класс-наследник РЕАЛЬНОГО
+    HistoricalContextProvider, поведение полностью делегируется; счётчик
+    фиксирует каждый факт конструирования провайдера wiring'ом.
+    Патч ставится ТОЛЬКО на имя в пространстве имён модуля wiring
+    (monkeypatch.setattr) и снимается автоматически по завершении
+    теста; production-файлы не изменяются."""
+    counter = {"constructed": 0}
+    real_cls = hc_wiring.HistoricalContextProvider
+
+    class CountingProvider(real_cls):
+        def __init__(self, *args, **kwargs):
+            counter["constructed"] += 1
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(hc_wiring, "HistoricalContextProvider",
+                        CountingProvider)
+    return counter
+
+
+def _rows_with_base(count: int, *, base_price: float) -> "list[str]":
+    """Детерминированные CSV-строки с уровнем цен, РАЗЛИЧАЮЩИМ
+    инструменты (S05 provenance): геометрия идентична synthetic_rows
+    (high=open+2, low=open-1, close=open+1; volume=1000+10*i), метки
+    сетки общие (synthetic_timestamp), но цены смещены base_price —
+    принадлежность бара инструменту доказуема ПО ЗНАЧЕНИЯМ."""
+    rows = []
+    for index in range(count):
+        open_price = base_price + index * 0.5
+        rows.append(f"{synthetic_timestamp(index)},{open_price},"
+                    f"{open_price + 2.0},{open_price - 1.0},"
+                    f"{open_price + 1.0},{1000.0 + 10 * index}")
+    return rows
+
+
 # === S01: один корректный исторический event проходит весь pipeline ====
 
 def test_hep17_s01_single_event_full_pipeline(source, data_dir):
@@ -442,18 +502,49 @@ def test_hep17_s04_no_lookahead_strict_less():
 
 # === S05: событие другого инструмента отклоняется ========================
 
-def test_hep17_s05_other_instrument_rejected(dataset, config, source,
-                                             data_dir):
+def test_hep17_s05_other_instrument_rejected(source, data_dir):
     """Доказываемая связь: Stage D wiring — окно поставляется ТОЛЬКО по
-    instrument_id запрошенной привязки; чужие инструменты не попадают
-    в контекст (источник окна привязан к инструменту отчёта)."""
-    integration = VirtualIntegrationBuilder().build(config)
+    instrument_id запрошенной привязки; проверяется РЕАЛЬНЫЙ объект
+    HistoricalContext (не только report.events):
+      * identity конверта (instrument_id/execution_run_id/stream_epoch)
+        совпадает с запросом; bound event идентичен реально принятой
+        записи DeliveryReport;
+      * sequence каждого бара окна == sequence принятых записей
+        инструмента A, строго предшествующих bound event (окно =
+        префикс потока запрошенного инструмента);
+      * каждый бар совпадает ПО ЗНАЧЕНИЯМ (OHLCV+event_time) с баром
+        набора FIGI_A и НЕ совпадает ни с одним баром FIGI_B — данные
+        инструментов различаются ценовым уровнем при общих метках
+        сетки, поэтому подмена баров другого инструмента обнаружима;
+      * ни одна принятая запись другого инструмента (INST_B) не
+        отражена в окне.
+    АРХИТЕКТУРНОЕ ОГРАНИЧЕНИЕ (фиксируется, НЕ исправляется —
+    защищённый контракт менять запрещено): ClosedBarRecord/TC-2 несёт
+    РОВНО 7 полей payload BAR_CLOSED и НЕ содержит FIGI/instrument
+    provenance; принадлежность инструмента доказывается независимым
+    сопоставлением значений с барами набора и записями отчёта."""
+    dir_a = data_dir / "inst_a"
+    dir_b = data_dir / "inst_b"
+    dir_a.mkdir(parents=True, exist_ok=True)
+    dir_b.mkdir(parents=True, exist_ok=True)
+    write_csv(dir_a / "a.csv", rows=_rows_with_base(8, base_price=100.0))
+    write_csv(dir_b / "b.csv", rows=_rows_with_base(8, base_price=200.0))
+    specs = [
+        make_spec(dir_a, figi=FIGI_A, ticker=TICKER_A, filename="a.csv"),
+        make_spec(dir_b, figi=FIGI_B, ticker=TICKER_B, filename="b.csv"),
+    ]
+    dataset = source.load(specs)
+    integration = VirtualIntegrationBuilder().build(
+        build_config(dataset, run_id="run_hep17_s05"))
     runner = VirtualHistoryRunner(integration)
     report = run_full(runner)
     wiring = HistoricalContextWiring(dataset, report)
-    accepted = [record for record in report.events
-                if record.instrument_id == INST_A]
-    bound = accepted[2]
+    accepted_a = [record for record in report.events
+                  if record.instrument_id == INST_A]
+    accepted_b = [record for record in report.events
+                  if record.instrument_id == INST_B]
+    assert accepted_a and accepted_b  # оба инструмента приняты
+    bound = accepted_a[2]
     outcome = wiring.provision(
         runtime_instance_id="rti_s05",
         execution_run_id=report.execution_run_id,
@@ -461,25 +552,66 @@ def test_hep17_s05_other_instrument_rejected(dataset, config, source,
         bound_event_id=bound.event_id,
         bound_event_sequence=bound.sequence_number,
         min_bars_required=None)
-    assert outcome.context is not None
-    assert outcome.context.instrument_id == INST_A
-    figis = {record.figi for record in report.events}
-    assert figis == {FIGI_A, FIGI_B}
-    # окно содержит только бары инструмента A (проверка провенанса)
-    assert all(record.figi == FIGI_A for record in report.events
-               if record.instrument_id == INST_A)
+    # (1) РЕАЛЬНЫЙ конверт TC-2, provider_status и identity == запросу
+    assert outcome.provider_status == \
+        HistoricalProviderStatus.PROVISIONED
+    context = outcome.context
+    assert isinstance(context, ec.HistoricalContext)
+    assert context.instrument_id == INST_A
+    assert context.execution_run_id == report.execution_run_id
+    assert context.stream_epoch == report.stream_epoch
+    # (2) идентичность bound event: РОВНО принятое событие
+    assert context.bound_event.event_id == bound.event_id
+    assert context.bound_event.sequence_number == bound.sequence_number
+    # (3) sequence окна == принятым sequence инструмента A строго до
+    # bound (никаких чужих sequence и никакого lookahead)
+    expected_sequences = [record.sequence_number
+                          for record in accepted_a
+                          if record.sequence_number <
+                          bound.sequence_number]
+    window_sequences = [bar.sequence_number for bar in context.bars]
+    assert window_sequences == expected_sequences
+    assert window_sequences == sorted(window_sequences)
+    # (4) provenance по значениям: бар == бару FIGI_A набора;
+    # данные инструментов различимы, FIGI_B-бар с той же меткой иной
+    bars_a = {bar.event_time: bar for bar in dataset.bars(FIGI_A)}
+    bars_b = {bar.event_time: bar for bar in dataset.bars(FIGI_B)}
+    assert bars_a[bound.event_time].close != \
+        bars_b[bound.event_time].close  # различимость данных
+    for bar in context.bars:
+        own = bars_a[bar.event_time]
+        other = bars_b[bar.event_time]
+        assert (bar.open, bar.high, bar.low, bar.close, bar.volume) == \
+            (own.open, own.high, own.low, own.close, own.volume)
+        assert (bar.open, bar.high, bar.low, bar.close, bar.volume) != \
+            (other.open, other.high, other.low, other.close,
+             other.volume)
+    # (5) ни одна принятая запись другого инструмента не отражена в окне
+    for record in accepted_b:
+        for bar in context.bars:
+            assert not (bar.event_time == record.event_time and
+                        (bar.open, bar.close, bar.volume) ==
+                        (record.open, record.close, record.volume))
 
 
 # === S06: событие другой эпохи отклоняется ===============================
 
-def test_hep17_s06_other_epoch_rejected(integration, runner):
-    """Доказываемая связь: provisioning под чужой stream_epoch — typed
-    отказ ДО провайдера (WIRING_STREAM_EPOCH_MISMATCH); чужая эпоха не
-    достигает окна."""
+def test_hep17_s06_other_epoch_rejected(integration, runner, monkeypatch):
+    """Доказываемая связь: provisioning под чужой stream_epoch —
+    ТИПИЗИРОВАННЫЙ отказ ДО провайдера: HistoricalContextProvisioningError
+    с закрытым reason == STREAM_EPOCH_MISMATCH (wiring сверяет
+    request.stream_epoch с report.stream_epoch, exit_glue/
+    historical_context_wiring.py: шаг 2 provision). Дополнительно
+    доказывается (HE-P17 R1):
+      * провайдер НЕ конструируется и не вызывается (счётчик == 0);
+      * outcome/конверт не возвращаются вовсе (исключение до построения
+        окна — результат provisioning не существует, поэтому ни один
+        результат не может выглядеть как COMPLETE)."""
     report = run_full(runner)
     wiring = HistoricalContextWiring(integration.config.dataset, report)
     bound = report.events[0]
-    with pytest.raises(Exception) as caught:
+    counter = install_provider_call_counter(monkeypatch)
+    with pytest.raises(HistoricalContextProvisioningError) as caught:
         wiring.provision(
             runtime_instance_id="rti_s06",
             execution_run_id=report.execution_run_id,
@@ -488,52 +620,89 @@ def test_hep17_s06_other_epoch_rejected(integration, runner):
             bound_event_id=bound.event_id,
             bound_event_sequence=bound.sequence_number,
             min_bars_required=None)
-    assert "STREAM_EPOCH_MISMATCH" in str(caught.value)
+    # точный typed reason закрытого словаря wiring (не строковый поиск)
+    assert caught.value.reason == WIRING_STREAM_EPOCH_MISMATCH
+    # отказ однозначен: reason — закрытый код, detail локализует несоответствие
+    assert str(report.stream_epoch) in caught.value.detail
+    assert str(report.stream_epoch + 1) in caught.value.detail
+    # провайдер не вызывался: отказ произошёл ДО построения окна
+    assert counter["constructed"] == 0
 
 
 # === S07: подмена event ID обнаруживается ================================
 
-def test_hep17_s07_event_id_substitution_detected(integration, runner):
-    """Доказываемая связь: bound_event_id обязан быть РОВНО одним
-    реально принятым событием DeliveryReport (CORRECTION-01); подменённый
-    ID отклоняется до провайдера (fail-closed)."""
+def test_hep17_s07_event_id_substitution_detected(integration, runner,
+                                                  monkeypatch):
+    """Доказываемая связь (CORRECTION-01): bound_event_id обязан быть
+    РОВНО одним реально принятым событием DeliveryReport. Используется
+    РЕАЛЬНО принятый отчёт; в запросе изменён ТОЛЬКО event ID
+    (sequence/instrument/epoch — подлинные) — типизированный отказ ДО
+    провайдера: HistoricalContextProvisioningError с закрытым reason ==
+    BOUND_EVENT_NOT_FOUND (не строковый поиск AUTHENTICITY в тексте).
+    Дополнительно (HE-P17 R1): провайдер не вызывается; частично
+    сформированный context невозможен — outcome не возвращается вовсе
+    (исключение до построения окна)."""
     report = run_full(runner)
     wiring = HistoricalContextWiring(integration.config.dataset, report)
     bound = report.events[0]
     accepted_ids = {record.event_id for record in report.events}
-    assert "bar_closed-000099-forged" not in accepted_ids
-    with pytest.raises(Exception) as caught:
+    forged_id = "bar_closed-000099-forged"
+    assert forged_id not in accepted_ids
+    counter = install_provider_call_counter(monkeypatch)
+    with pytest.raises(HistoricalContextProvisioningError) as caught:
         wiring.provision(
             runtime_instance_id="rti_s07",
             execution_run_id=report.execution_run_id,
             instrument_id=bound.instrument_id,
             stream_epoch=report.stream_epoch,
-            bound_event_id="bar_closed-000099-forged",
+            bound_event_id=forged_id,
             bound_event_sequence=bound.sequence_number,
             min_bars_required=None)
-    assert "AUTHENTICITY" in str(caught.value) or \
-        "BOUND_EVENT" in str(caught.value)
+    assert caught.value.reason == WIRING_BOUND_EVENT_NOT_FOUND
+    assert forged_id in caught.value.detail
+    assert counter["constructed"] == 0
 
 
 # === S08: подмена sequence обнаруживается ================================
 
-def test_hep17_s08_sequence_substitution_detected(integration, runner):
+def test_hep17_s08_sequence_substitution_detected(integration, runner,
+                                                  monkeypatch):
     """Доказываемая связь: пара (bound_event_id, bound_event_sequence)
-    обязана соответствовать ОДНОМУ реальному принятому событию; перенос
-    sequence реального события на чужой ID отклоняется."""
+    обязана соответствовать РОВНО одному реально принятому событию;
+    проверяются ОБА направления подмены (HE-P17 R1):
+      (а) реальный event ID + sequence ДРУГОГО принятого события ТОГО
+          ЖЕ инструмента -> typed отказ
+          BOUND_EVENT_SEQUENCE_MISMATCH;
+      (б) обратная подмена: чужой реальный event ID + sequence
+          исходного события -> тот же typed refusal (пара не
+          доказывается ни в одной комбинации).
+    В обоих направлениях провайдер не вызывается (счётчик == 0), окно
+    не строится; механизм identity validation НЕ изменяется."""
     report = run_full(runner)
     wiring = HistoricalContextWiring(integration.config.dataset, report)
-    bound = report.events[0]
-    other = report.events[-1]
-    with pytest.raises(Exception):
-        wiring.provision(
-            runtime_instance_id="rti_s08",
-            execution_run_id=report.execution_run_id,
-            instrument_id=bound.instrument_id,
-            stream_epoch=report.stream_epoch,
-            bound_event_id=bound.event_id,
-            bound_event_sequence=other.sequence_number,  # подмена
-            min_bars_required=None)
+    instrument_id = report.events[0].instrument_id
+    accepted_same_instrument = [record for record in report.events
+                                if record.instrument_id == instrument_id]
+    bound = accepted_same_instrument[0]
+    other = accepted_same_instrument[-1]
+    assert other.sequence_number != bound.sequence_number
+    counter = install_provider_call_counter(monkeypatch)
+    for forged_id, forged_seq, case in (
+            (bound.event_id, other.sequence_number, "seq чужого события"),
+            (other.event_id, bound.sequence_number, "чужой ID + seq исходного")):
+        with pytest.raises(
+                HistoricalContextProvisioningError) as caught:
+            wiring.provision(
+                runtime_instance_id="rti_s08",
+                execution_run_id=report.execution_run_id,
+                instrument_id=instrument_id,
+                stream_epoch=report.stream_epoch,
+                bound_event_id=forged_id,
+                bound_event_sequence=forged_seq,
+                min_bars_required=None)
+        assert caught.value.reason == \
+            WIRING_BOUND_EVENT_SEQUENCE_MISMATCH, case
+    assert counter["constructed"] == 0
 
 
 # === S09: дубликат события не создаёт двойной результат ==================
@@ -619,33 +788,134 @@ def test_hep17_s10_sequence_gap_no_synthesis():
 # === S11: некорректный bound event -> fail-closed =========================
 
 def test_hep17_s11_invalid_bound_event_fail_closed(integration, runner,
-                                                   source, data_dir):
-    """Доказываемая связь: bound event, отсутствующий в принятом отчёте
-    (никогда не доставлялся) или доставленный с ДРУГОЙ последователь-
-    ностью, отказывается ДО построения окна; пустой набор данных не
-    запускается вовсе (fail-closed драйвера)."""
+                                                   source, data_dir,
+                                                   monkeypatch):
+    """Доказываемая связь: ВСЕ ветви некорректного bound event
+    fail-closed (HE-P17 R1: для каждой ветви — точный typed исход,
+    факт вызова провайдера, отсутствие частичного context и side
+    effects):
+      1. несуществующий event ID -> BOUND_EVENT_NOT_FOUND (исключение
+         ДО провайдера; провайдер не вызывается; outcome не существует);
+      2. реальный event ID + неверный sequence ->
+         BOUND_EVENT_SEQUENCE_MISMATCH (как 1);
+      3. реальный event ID записи ЧУЖОЙ epoch (модифицированная копия
+         реально принятого отчёта; request-epoch == epoch отчёта):
+         provenance-конвейер источника fail-closed фиксирует
+         RECORD_EPOCH_MISMATCH -> провайдер возвращает ТИПИЗИРОВАННЫЙ
+         INVALID-результат (SOURCE_PROVENANCE_INVALID, контракт wiring:
+         пост-провайдерные исходы — INVALID, не исключения); outcome.
+         context is None — конверт не построен; провайдер вызван РОВНО
+         один раз;
+      4. реальный event ID ДРУГОГО инструмента ->
+         BOUND_EVENT_INSTRUMENT_MISMATCH (исключение до провайдера);
+      5. пустая история -> реальный отказ production data source
+         (DataSourceRecordError, reason_code='empty_dataset');
+         мёртвая заглушка "empty = ... if False else None" удалена —
+         пустой dataset создаётся предусмотренным способом (write_csv
+         rows=[] -> source.load);
+      6. некорректный bound event при прочих корректных данных —
+         ветви 1-2 (валидный отчёт/инструмент/epoch, подмена только
+         bound event).
+    Механизм identity validation НЕ изменяется; ни одна ветвь не
+    создаёт записей в layer-журналах/ledger сверх завершённого
+    прогона (счётчики до/после)."""
     report = run_full(runner)
-    wiring = HistoricalContextWiring(integration.config.dataset, report)
-    for forged_id, forged_seq in (("bar_closed-000042-phantom", 42),
-                                  (report.events[0].event_id, 999)):
-        with pytest.raises(Exception):
-            wiring.provision(
-                runtime_instance_id="rti_s11",
-                execution_run_id=report.execution_run_id,
-                instrument_id=report.events[0].instrument_id,
-                stream_epoch=report.stream_epoch,
-                bound_event_id=forged_id,
-                bound_event_sequence=forged_seq,
-                min_bars_required=None)
-    # пустой dataset: driver отказывается запускаться (fail-closed)
-    empty = build_dataset(source, data_dir / "empty", rows=0) \
-        if False else None
-    from historical_engine.data_source import HistoricalDataset
+    dataset = integration.config.dataset
+    wiring = HistoricalContextWiring(dataset, report)
+    bound = report.events[0]
+    ledger_before = len(integration.ledger.audit_records())
+    journals_before = {layer: journal.count() for layer, journal
+                       in integration.layer_journals.items()}
+    counter = install_provider_call_counter(monkeypatch)
+
+    # --- ветвь 1: несуществующий event ID ---------------------------
+    with pytest.raises(HistoricalContextProvisioningError) as caught:
+        wiring.provision(
+            runtime_instance_id="rti_s11_b1",
+            execution_run_id=report.execution_run_id,
+            instrument_id=bound.instrument_id,
+            stream_epoch=report.stream_epoch,
+            bound_event_id="bar_closed-000042-phantom",
+            bound_event_sequence=bound.sequence_number,
+            min_bars_required=None)
+    assert caught.value.reason == WIRING_BOUND_EVENT_NOT_FOUND
+
+    # --- ветвь 2: реальный event ID + неверный sequence ---------------
+    with pytest.raises(HistoricalContextProvisioningError) as caught:
+        wiring.provision(
+            runtime_instance_id="rti_s11_b2",
+            execution_run_id=report.execution_run_id,
+            instrument_id=bound.instrument_id,
+            stream_epoch=report.stream_epoch,
+            bound_event_id=bound.event_id,
+            bound_event_sequence=999,
+            min_bars_required=None)
+    assert caught.value.reason == WIRING_BOUND_EVENT_SEQUENCE_MISMATCH
+    # ветви 1-2: провайдер НЕ вызывался ни разу (отказ до провайдера)
+    assert counter["constructed"] == 0
+
+    # --- ветвь 3: реальный event ID из чужой epoch ---------------------
+    # (модифицированная копия РЕАЛЬНО принятого отчёта; request-epoch
+    # совпадает с epoch отчёта, поэтому wiring-проверка эпохи проходит;
+    # provenance-конвейер источника fail-closed ловит несовпадение
+    # epoch записи; провайдер возвращает typed INVALID-результат)
+    forged_records = []
+    for record in report.events:
+        if record.event_id == bound.event_id:
+            forged_records.append(dataclasses.replace(
+                record, stream_epoch=report.stream_epoch + 1))
+        else:
+            forged_records.append(record)
+    forged_report = dataclasses.replace(report,
+                                        events=tuple(forged_records))
+    forged_wiring = HistoricalContextWiring(dataset, forged_report)
+    outcome = forged_wiring.provision(
+        runtime_instance_id="rti_s11_b3",
+        execution_run_id=report.execution_run_id,
+        instrument_id=bound.instrument_id,
+        stream_epoch=report.stream_epoch,
+        bound_event_id=bound.event_id,
+        bound_event_sequence=bound.sequence_number,
+        min_bars_required=None)
+    assert outcome.provider_status == HistoricalProviderStatus.INVALID
+    assert outcome.context is None  # частичный context не сформирован
+    # typed reason провайдера: закрытый код SOURCE_PROVENANCE_INVALID
+    # (формат контракта "reason: detail"); в detail — закрытый код
+    # источника RECORD_EPOCH_MISMATCH с локализацией
+    assert outcome.reason.startswith("SOURCE_PROVENANCE_INVALID")
+    assert "RECORD_EPOCH_MISMATCH" in outcome.reason
+    assert outcome.provenance.historical_context_sha256 is None
+    assert outcome.provenance.reason is not None
+    assert counter["constructed"] == 1  # РОВНО один вызов провайдера
+
+    # --- ветвь 4: реальный event ID другого инструмента -----------------
+    other_instrument = next(
+        binding.split("|")[2] for binding in report.bindings
+        if binding.split("|")[2] != bound.instrument_id)
+    with pytest.raises(HistoricalContextProvisioningError) as caught:
+        wiring.provision(
+            runtime_instance_id="rti_s11_b4",
+            execution_run_id=report.execution_run_id,
+            instrument_id=other_instrument,
+            stream_epoch=report.stream_epoch,
+            bound_event_id=bound.event_id,
+            bound_event_sequence=bound.sequence_number,
+            min_bars_required=None)
+    assert caught.value.reason == WIRING_BOUND_EVENT_INSTRUMENT_MISMATCH
+    assert counter["constructed"] == 1  # по-прежнему только ветвь 3
+
+    # --- ветвь 5: пустая история -> реальный отказ источника --------------
     empty_spec = [make_spec(data_dir, figi=FIGI_A, ticker=TICKER_A,
-                            filename="one.csv")]
-    write_csv(data_dir / "one.csv", rows=[])
-    with pytest.raises(DataSourceRecordError):
+                            filename="empty.csv")]
+    write_csv(data_dir / "empty.csv", rows=[])
+    with pytest.raises(DataSourceRecordError) as caught:
         source.load(empty_spec)
+    assert getattr(caught.value, "reason_code", None) == "empty_dataset"
+
+    # --- side effects: ни одна ветвь не тронула журналы/ledger -----------
+    assert len(integration.ledger.audit_records()) == ledger_before
+    assert {layer: journal.count() for layer, journal
+            in integration.layer_journals.items()} == journals_before
 
 
 # === S12: ошибка обработки не оставляет ложный успешный результат ========
@@ -875,11 +1145,24 @@ class MethodTypePatch:
 
 def test_hep17_s18_empty_history_no_fabrication(source, data_dir):
     """Доказываемая связь: (а) файл без строк данных отклоняется
-    источником (empty_dataset); (б) пустое окно TC-2 — явный typed
-    статус (пустой список баров, никакого синтеза); (в) нулевые цены
-    в данных запрещены (underflow/zero-подмена — отдельная защита
-    HE-1-A, здесь: пустая история НЕ становится нулями)."""
-    from historical_engine.data_source import HistoricalDataset
+    источником (typed reason_code='empty_dataset'); (б) пустое окно
+    TC-2 — валидный конверт с РОВНО пустой серией, статус следует ИЗ
+    КОНТРАКТА (HE-P17 R1: всегда-истинная конструкция удалена):
+      * min_bars_required=None — порог НЕ заявлен (OD-4): фабрика
+        документирует "None = порог ещё не заявлен (статус COMPLETE при
+        любой длине серии)", включая пустую — ожидание COMPLETE
+        следует из контракта, а не подобрано под результат;
+      * при ЗАЯВЛЕННОМ пороге та же пустая история — typed
+        INSUFFICIENT_HISTORY (require_complete() ->
+        HistoricalContextInsufficientError — E-47-путь, не сигнал);
+      * полный конверт пустого окна проверен полем за полем (identity,
+        bound event, версия, границы None, self-hash ATD-9); доступ
+        bar(offset) к пустому окну — typed отказ;
+      * некорректный bound event (пустой event_id) — typed refusal
+        фабрики;
+      (в) пустая история НЕ становится нулями/синтетикой (нулевые цены
+      запрещены отдельной защитой HE-1-A; oldest/newest пустого окна —
+      None, не нули)."""
     one_spec = [make_spec(data_dir, figi=FIGI_A, ticker=TICKER_A,
                           filename="header_only.csv")]
     write_csv(data_dir / "header_only.csv", rows=[])
@@ -893,10 +1176,45 @@ def test_hep17_s18_empty_history_no_fabrication(source, data_dir):
         execution_run_id=EXECUTION_RUN_ID, instrument_id=INST_A,
         stream_epoch=1, min_bars_required=None)
     assert context.bars == ()
-    assert context.status == ec.HistoricalContextStatus.COMPLETE \
-        if False else True  # None-порог: порог не заявлен (OD-4)
+    # статус — ИЗ КОНТРАКТА: None-порог => COMPLETE при любой длине
+    # серии (документировано фабрикой TC-2), включая пустую
+    assert context.status == ec.HistoricalContextStatus.COMPLETE
     assert context.oldest_sequence is None
     assert context.newest_sequence is None
+    # полный конверт: identity запроса, bound event, версия, self-hash
+    assert context.runtime_instance_id == "rti_s18"
+    assert context.execution_run_id == EXECUTION_RUN_ID
+    assert context.instrument_id == INST_A
+    assert context.stream_epoch == 1
+    assert context.bound_event.event_id == "bar_closed-000001-x"
+    assert context.bound_event.sequence_number == 1
+    assert context.historical_context_version == \
+        ec.HISTORICAL_CONTEXT_V1
+    assert context.historical_context_sha256 == \
+        ec.recomputed_historical_context_sha256(context)
+    # доступ bar(offset) к пустому окну — typed отказ (нет фиктивных
+    # баров; никакого нулевого заполнения)
+    with pytest.raises(ec.HistoricalContextInvalidError):
+        context.bar(-1)
+    # та же пустая история при ЗАЯВЛЕННОМ пороге — typed
+    # INSUFFICIENT_HISTORY (явное состояние, не тихое усечение)
+    insufficient = ec.HistoricalContextFactory.build(
+        [], bound_event_id="bar_closed-000001-x",
+        bound_event_sequence=1, runtime_instance_id="rti_s18_min",
+        execution_run_id=EXECUTION_RUN_ID, instrument_id=INST_A,
+        stream_epoch=1, min_bars_required=1)
+    assert insufficient.status == \
+        ec.HistoricalContextStatus.INSUFFICIENT_HISTORY
+    assert insufficient.bars == ()
+    with pytest.raises(ec.HistoricalContextInsufficientError):
+        insufficient.require_complete()
+    # некорректный bound event (пустой event_id) — typed refusal фабрики
+    with pytest.raises(ec.HistoricalContextInvalidError):
+        ec.HistoricalContextFactory.build(
+            [], bound_event_id="", bound_event_sequence=1,
+            runtime_instance_id="rti_s18_bad",
+            execution_run_id=EXECUTION_RUN_ID, instrument_id=INST_A,
+            stream_epoch=1, min_bars_required=None)
 
 
 # === S19: два независимых запуска не влияют друг на друга ==================

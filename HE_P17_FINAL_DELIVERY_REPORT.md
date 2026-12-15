@@ -1,5 +1,7 @@
 # HE-P17 — FINAL DELIVERY REPORT
 
+> **CORRECTION R1 (EVIDENCE CORRECTION, приоритет над текстом ниже):** поставка загружена в main как `3d8b3e6f0db377e0f0c7a8ab97cf65651eb56c5c`. Аудит качества доказательств R1 обнаружил и устранил 6 дефектов тестов (тавтология S18, мёртвый код S11, 4 широких `pytest.raises(Exception)` в S06/S07/S08/S11; мёртвые импорты) и усилил S05 (provenance по значениям). Утверждения настоящего отчёта действительны ТОЛЬКО в LEVEL-разметке (см. HE_P17_R1_FINAL_DELIVERY_REPORT.md §3): «сквозной pipeline» ниже означает цепь LEVEL A (Data→Delivery→Processing→audit-only Execution→Ledger→Result); Historical Context (LEVEL B) и Virtual Execution fills (LEVEL C) остаются ОТДЕЛЬНЫМИ контурами (G01/G02 подтверждены по коду). Детали: HE_P17_R1_TEST_QUALITY_AUDIT.md, HE_P17_R1_DEFECT_REGISTER.md.
+
 **Пакет:** HE_P17_END_TO_END_INTEGRATION.
 **Дата:** 2026-12-15. **База:** origin/main @ `ea4aff79d3bb746003a3edbf5e75088f488cb196` (совпадает с ожидаемым HEAD задания; работа на detached-копии; git-история не изменялась).
 **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION — соблюдено. Стратегии, сигналы, пороги, фильтры, параметры, правила входа/выхода НЕ затронуты. Git: commit/push/merge/PR/rebase/reset/force-push не выполнялись; пользовательские отчёты предыдущих этапов сохранены (0 удалений).
@@ -25,7 +27,7 @@
 
 **Ответ: ДА — в фактических архитектурных границах текущего кода, с точностью до двух задокументированных незадействованных стадий.**
 
-- Цепь **Historical Data → Event Delivery → Event Ordering → Processing → Virtual Execution (audit-only) → Results → Audit Ledger** реально соединена и доказана исполнением: 24 события прошли весь путь в 5+ независимых прогонах с бит-в-бит идентичными результатами, ledger chain VERIFIED, reconcile всех 5 слоёв RECONCILED (VERIFIED).
+- Цепь **Historical Data → Event Delivery → Event Ordering → Processing → Virtual Execution (audit-only) → Results → Audit Ledger** реально соединена и доказана исполнением — ЭТО УТВЕРЖДЕНИЕ ОТНОСИТСЯ К LEVEL A/D (без LEVEL B/C): 24 события прошли весь путь в 5+ независимых прогонах с бит-в-бит идентичными результатами, ledger chain VERIFIED, reconcile всех 5 слоёв RECONCILED (VERIFIED).
 - Временная последовательность: единый владелец времени (SimulationClock) и порядка (план (event_time, FIGI)); все 6 категорий нарушений отклоняются fail-closed на соответствующих барьерах (VERIFIED/TEST-VERIFIED).
 - Идентичность событий: event_id/sequence связаны детерминированно с stream-identity; подмена id/seq/instrument/epoch/bound event обнаруживается (TEST-VERIFIED S04-S11).
 - Provenance: непрерывная цепь dataset_sha256 → event identity → journal record_sha256 → AuditRecord → result_sha256; разрыв на любом участке обнаруживается (TEST-VERIFIED S20/S17).
