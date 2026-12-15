@@ -5,6 +5,7 @@
 **Correction commits:**  
 - `ab28e524d7f548221d13e1af7c785f62533bdf24` — W25/W29 rewritten.
 - `8f15de239205d79e46d6db7a06eb320a0a6d66b5` — W29 cleanup hardened.
+- `00143c58c9f7028a53a3324d46c993b8061bbd55` — W25 made robust to Windows HANDLE value reuse.
 
 ## Scope
 
@@ -14,7 +15,7 @@ Only `scripts/tests/test_run_regression.py` and this test-matrix documentation w
 
 The previous W25 launched an ordinary running process, waited for its PID marker, and only then created/assigned a Job Object. That did not exercise the R1.4 production lifecycle.
 
-The corrected W25 performs five sequential runs through `rr.default_exec_fn`. Each run uses the production path: create/configure Job Object before spawn, `CREATE_SUSPENDED`, assign before `ResumeThread`, timeout termination, accounting confirmation, and Job HANDLE close. A tracking adapter verifies five distinct Job HANDLEs were created and each was successfully closed; each run's PID is checked dead.
+The corrected W25 performs five sequential runs through `rr.default_exec_fn`. Each run uses the production path: create/configure Job Object before spawn, `CREATE_SUSPENDED`, assign before `ResumeThread`, timeout termination, accounting confirmation, and Job HANDLE close. A tracking adapter verifies five Job Objects were created, each successfully closed, and no active Job HANDLE remains. It does not assume Windows will allocate a numerically unique HANDLE value after a prior handle is closed; each run's PID is checked dead.
 
 ## W29 correction
 
