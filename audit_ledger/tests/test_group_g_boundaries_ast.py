@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import os
+import stat
 
 import pytest
 
@@ -209,60 +210,110 @@ def test_G5_no_trading_markers():
                 f"{module}: запрещённый паттерн {pattern!r}"
 
 
-# --- WRC-R1 WS-C: классификация состава пакета ------------------------------
+# --- WRC-R2 WS-A: строгая классификация состава пакета ----------------------
 #
-# Runner намеренно НЕ очищает существующие кеш-каталоги: дочерним
-# pytest-процессам задаётся PYTHONDONTWRITEBYTECODE=1, но уже существующий
-# __pycache__ (созданный любым предыдущим запуском Python) остаётся. Точная
-# проверка состава через set(os.listdir()) при этом объявляла ложный FAIL
-# из-за автогенерируемого артефакта, а не нарушения состава (первый
-# Windows-прогон: audit_ledger 1 failed — test_G6_package_composition).
+# WRC-R1 (WS-C) ввёл исключение __pycache__ по ИМЕНИ: set(os.listdir())
+# минус frozenset({"__pycache__"}). Любой объект файловой системы с этим
+# именем — файл, symlink, каталог — исключался. Независимый аудит WRC-R1
+# зафиксировал замечание ISSUE 1: исключение шире требуемого.
 #
-# Трёхстороннее разделение записей каталога:
-#   * SOURCE — точное множество _EXPECTED_PACKAGE_ENTRIES (строгость
-#     проверки сохранена без изменений);
-#   * CACHE — строго определённые автогенерируемые артефакты Python:
-#     ТОЛЬКО каталог __pycache__ (PEP 3147). Никакие другие имена не
-#     исключаются: .pyc/.pyo на верхнем уровне, .pytest_cache,
-#     IDE-артефакты, пользовательские файлы — нарушения;
-#   * UNKNOWN — любые прочие записи: лишние и отсутствующие перечисляются
-#     явно, FAIL сохраняется.
+# WRC-R2 (WS-A) сужает исключение СТРОГО до настоящего каталога Python
+# cache (PEP 3147). Запись игнорируется ТОЛЬКО при ОДНОВРЕМЕННОМ выполнении:
+#   1) имя == "__pycache__";
+#   2) запись — настоящий каталог (S_ISDIR по os.stat(follow_symlinks=False));
+#   3) запись НЕ является symbolic link (os.stat НЕ следует по ссылке,
+#      поэтому symlink __pycache__ → каталог кэша НЕ признаётся настоящим
+#      cache-каталогом и исключение НЕ применяется).
+# Файл/symlink/любой иной объект с именем __pycache__ — нарушение состава.
+# Неизвестные файлы и каталоги, неожидаемые source-файлы, верхнеуровневые
+# .pyc и отсутствие обязательных source-записей — по-прежнему нарушения.
+#
+# Проверка выполняется по РЕАЛЬНОЙ файловой системе (каталогу пакета), а не
+# только по именам: _composition_violations(pkg_dir) вызывает os.listdir и
+# для каждой записи __pycache__ проверяет тип объекта. Runner НЕ очищает
+# существующие кеш-каталоги (PYTHONDONTWRITEBYTECODE=1 только подавляет
+# создание новых); настоящий __pycache__ корректно игнорируется, ложный FAIL
+# устранён без ослабления проверки состава.
 
 _EXPECTED_PACKAGE_ENTRIES = frozenset({
     "__init__.py", "dictionaries.py", "errors.py", "journal.py",
     "ledger.py", "model.py", "reconcile.py", "tests",
 })
 
-PYTHON_CACHE_PACKAGE_ENTRIES = frozenset({"__pycache__"})
+_PYTHON_CACHE_DIR_NAME = "__pycache__"  # PEP 3147
 
 
-def _composition_violations(entries):
+def _is_real_cache_directory(pkg_dir, name):
+    """True, если запись name в pkg_dir — настоящий каталог Python cache
+    (PEP 3147): называется __pycache__, является каталогом (S_ISDIR) и
+    НЕ является symbolic link.
+
+    os.stat(follow_symlinks=False) НЕ следует по ссылке: для symlink st_mode
+    содержит S_IFLNK (не S_IFDIR), поэтому symlink __pycache__ → каталог кэша
+    НЕ признаётся настоящим cache-каталогом и исключение состава НЕ
+    применяется. Для обычного файла st_mode содержит S_IFREG — тоже не
+    каталог. Совместимо с Python 3.3+ (follow_symlinks) и с Windows/POSIX.
+    """
+    if name != _PYTHON_CACHE_DIR_NAME:
+        return False
+    full = os.path.join(str(pkg_dir), name)
+    try:
+        st = os.stat(full, follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode)
+
+
+def _composition_violations(pkg_dir):
     """Список нарушений состава пакета (пустой список = состав корректен).
 
-    entries — фактические имена записей каталога пакета (без разделения
-    файл/каталог: состав контролируется по именам, как и в исходной
-    проверке set(os.listdir()))."""
+    pkg_dir — каталог пакета (str/Path): проверка выполняется по РЕАЛЬНОЙ
+    файловой системе (os.listdir + проверка типа каждой записи). Исключение
+    применяется ТОЛЬКО к настоящему каталогу __pycache__
+    (_is_real_cache_directory: имя + настоящий каталог + не symlink); любой
+    иной объект с именем __pycache__ (файл/symlink) — нарушение. Точность
+    исходного состава сохранена: неожидаемые source-файлы, неизвестные
+    файлы/каталоги, верхнеуровневые .pyc и отсутствие обязательных
+    source-записей — нарушения.
+    """
+    try:
+        entries = os.listdir(str(pkg_dir))
+    except OSError as exc:
+        return ["не удалось прочитать состав каталога пакета %s: %s"
+                % (pkg_dir, exc)]
     entries_set = set(entries)
     unexpected = sorted(
-        entries_set - _EXPECTED_PACKAGE_ENTRIES - PYTHON_CACHE_PACKAGE_ENTRIES)
+        name for name in (entries_set - _EXPECTED_PACKAGE_ENTRIES)
+        if not _is_real_cache_directory(pkg_dir, name))
     missing = sorted(_EXPECTED_PACKAGE_ENTRIES - entries_set)
     violations = []
     if unexpected:
         violations.append(
-            "лишние записи пакета (не source-записи и не строго определённые "
-            "cache-артефакты): %s" % unexpected)
+            "лишние записи пакета (не source-записи и не настоящий "
+            "cache-каталог __pycache__): %s" % unexpected)
     if missing:
         violations.append("отсутствуют source-записи: %s" % missing)
     return violations
 
 
+def _build_expected_package(pkg_dir):
+    """Создаёт в pkg_dir точный ожидаемый состав пакета audit_ledger
+    (7 source-модулей + каталог tests/). База для изолированных сценариев
+    G6-01..G6-09 на pytest tmp_path (детерминирована, не затрагивает реальный
+    пакет audit_ledger)."""
+    for module in ("__init__", "dictionaries", "errors", "journal",
+                   "ledger", "model", "reconcile"):
+        (pkg_dir / f"{module}.py").write_text("# stub\n", encoding="utf-8")
+    (pkg_dir / "tests").mkdir()
+
+
 def test_G6_package_composition():
-    """Состав пакета audit_ledger контролируется СТРОГО по исходным
-    записям (WRC-R1 WS-C): __pycache__ не является частью исходного
-    состава (автогенерируемый Python-кеш) и не вызывает ложный FAIL;
-    любые неизвестные файлы/каталоги по-прежнему являются нарушением."""
-    files = os.listdir(_PACKAGE_DIR)
-    violations = _composition_violations(files)
+    """Состав пакета audit_ledger контролируется СТРОГО по исходным записям
+    (WRC-R2 WS-A): настоящий каталог __pycache__ (PEP 3147) игнорируется;
+    файл/symlink с именем __pycache__ и любые неизвестные записи — нарушения.
+    Ложный FAIL Windows-прогона (автогенерируемый __pycache__) устранён без
+    ослабления проверки состава."""
+    violations = _composition_violations(_PACKAGE_DIR)
     assert violations == []
     tests_dir = os.path.join(_PACKAGE_DIR, "tests")
     test_files = set(os.listdir(tests_dir))
@@ -270,55 +321,110 @@ def test_G6_package_composition():
     assert "al_test_helpers.py" in test_files
 
 
-def test_G6_no_cache_entries_composition_exact():
-    """Без cache-артефактов состав совпадает с точным исходным множеством
-    (поведение исходной проверки G6 сохранено)."""
-    assert _composition_violations(sorted(_EXPECTED_PACKAGE_ENTRIES)) == []
+# --- WRC-R2 WS-A: девять обязательных сценариев состава пакета --------------
+# Каждый сценарий строит изолированный пакет на pytest tmp_path и проверяет
+# _composition_violations. Сценарии детерминированы и не изменяют реальный
+# пакет audit_ledger.
+
+def test_G6_01_expected_package_no_cache_passes(tmp_path):
+    """G6-01: ожидаемый состав пакета без cache-каталога → PASS."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    assert _composition_violations(pkg) == []
 
 
-def test_G6_pycache_entry_does_not_fail_composition():
-    """__pycache__ (PEP 3147) не считается частью исходного состава:
-    его наличие не является нарушением (ложный FAIL Windows-прогона
-    устранён), при этом все source-записи остаются обязательными."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"__pycache__"})
-    assert _composition_violations(entries) == []
+def test_G6_02_real_pycache_directory_passes(tmp_path):
+    """G6-02: настоящий каталог __pycache__ (PEP 3147) → PASS — исключение
+    применяется к настоящему cache-каталогу."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    cache = pkg / "__pycache__"
+    cache.mkdir()
+    (cache / "model.cpython-311.pyc").write_text("b", encoding="utf-8")
+    assert _composition_violations(pkg) == []
 
 
-def test_G6_unknown_foreign_file_fails_composition():
-    """Неизвестный посторонний файл по-прежнему вызывает нарушение
-    (никакого общего игнорирования неизвестных записей)."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"stray_notes.txt"})
-    violations = _composition_violations(entries)
+def test_G6_03_file_named_pycache_fails(tmp_path):
+    """G6-03: обычный файл с именем __pycache__ → FAIL (исключение
+    применяется только к настоящему каталогу, не к файлу)."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "__pycache__").write_text("not a directory", encoding="utf-8")
+    violations = _composition_violations(pkg)
+    assert any("__pycache__" in v for v in violations), violations
+
+
+def test_G6_04_symlink_named_pycache_fails(tmp_path):
+    """G6-04: symbolic link с именем __pycache__ → FAIL. Symlink НЕ
+    признаётся настоящим cache-каталогом (os.stat follow_symlinks=False),
+    даже если указывает на реальный каталог кэша."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    target = tmp_path / "real_cache_target"
+    target.mkdir()
+    (target / "model.cpython-311.pyc").write_text("b", encoding="utf-8")
+    link_path = pkg / "__pycache__"
+    try:
+        os.symlink(str(target), str(link_path), target_is_directory=True)
+    except (OSError, NotImplementedError, ValueError):
+        pytest.skip("создание symlink недоступно на платформе/правах")
+    # проверка: symlink создан (после skip-точки — обязателен)
+    assert os.path.islink(str(link_path))
+    violations = _composition_violations(pkg)
+    assert any("__pycache__" in v for v in violations), violations
+
+
+def test_G6_05_unknown_foreign_file_fails(tmp_path):
+    """G6-05: неизвестный посторонний файл → FAIL."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "stray_notes.txt").write_text("x", encoding="utf-8")
+    violations = _composition_violations(pkg)
     assert any("stray_notes.txt" in v for v in violations)
 
 
-def test_G6_unexpected_directory_fails_composition():
-    """Неожиданный каталог (не tests, не __pycache__) — нарушение."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"extra_dir"})
-    violations = _composition_violations(entries)
+def test_G6_06_unknown_directory_fails(tmp_path):
+    """G6-06: неизвестный каталог (не tests, не настоящий __pycache__) → FAIL."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "extra_dir").mkdir()
+    violations = _composition_violations(pkg)
     assert any("extra_dir" in v for v in violations)
 
 
-def test_G6_unexpected_source_file_fails_composition():
-    """Недопустимый исходный файл (лишний .py в пакете) — нарушение:
-    точность исходного состава не ослаблена."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"extra_module.py"})
-    violations = _composition_violations(entries)
+def test_G6_07_unexpected_source_file_fails(tmp_path):
+    """G6-07: неожидаемый Python source-файл (лишний .py в пакете) → FAIL."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "extra_module.py").write_text("# extra\n", encoding="utf-8")
+    violations = _composition_violations(pkg)
     assert any("extra_module.py" in v for v in violations)
 
 
-def test_G6_top_level_bytecode_file_is_not_exempt():
-    """Строгое определение cache-артефактов: .pyc на верхнем уровне пакета
-    (вне __pycache__, PEP 3147) НЕ exempt — нарушение состава."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"model.pyc"})
-    violations = _composition_violations(entries)
+def test_G6_08_top_level_pyc_fails(tmp_path):
+    """G6-08: верхнеуровневый .pyc (вне __pycache__, PEP 3147) → FAIL — не exempt."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "model.pyc").write_text("b", encoding="utf-8")
+    violations = _composition_violations(pkg)
     assert any("model.pyc" in v for v in violations)
 
 
-def test_G6_missing_source_entry_fails_composition():
-    """Отсутствие source-записи — нарушение (потеря файла обнаруживается)."""
-    entries = sorted(_EXPECTED_PACKAGE_ENTRIES - {"reconcile.py"})
-    violations = _composition_violations(entries)
+def test_G6_09_missing_required_source_fails(tmp_path):
+    """G6-09: отсутствие обязательного source-файла → FAIL."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    _build_expected_package(pkg)
+    (pkg / "reconcile.py").unlink()
+    violations = _composition_violations(pkg)
     assert any("reconcile.py" in v for v in violations)
 
 

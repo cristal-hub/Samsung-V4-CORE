@@ -4,6 +4,8 @@
 
 **Дата:** 2026-12-15. Режим: анализ фактических данных всех принятых прогонов + правки разрешённого scope (REGISTRY в runner + self-тесты). Production-тесты не изменялись.
 
+> **Источник истины (WRC-R2):** кодовые значения `REGISTRY` в `scripts/run_regression.py` являются источником истины для фактического поведения Runner. Настоящий документ описывает эти значения и не является механизмом их автоматического изменения. При расхождении документа и кода код приоритетен; расхождение устраняется правкой документа (WRC-R2 WS-B), а не изменением кода ради подгонки под устаревший текст. Перекалибровка floors — только явная процедура §7 по подтверждённым прогонам обеих платформ.
+
 ---
 
 ## 1. Данные: фактические baseline'ы suite
@@ -20,9 +22,9 @@
 | R1.1 confirmation ×2 | 23 (1 transient FAIL — см. §8) | `work/r1_1_confirmation*.json` |
 
 **Ключевые факты:**
-1. Во ВСЕХ принятых прогонах число passed каждого из 22 production-наборов **бит-в-бит идентично** (150/159/445/85/85/312/207/180/62/53/93/145/54/766/89/108/259/218/128/106/82/39; сумма ровно 3825 — подтверждено арифметикой).
-2. Профиль skipped стабилен и принадлежит принятому baseline: h2=1, h7_6_r2=9, r3=11, r4=5, r5=7, r6=2, r7=1; прочие 0.
-3. Единственный набор, у которого число passed закономерно различается по платформам — `scripts_selftest`: 2 Windows-only теста на Linux skipped (accepted: 80 passed Linux в R1). В R1.1 состав самотестов расширен: **114 passed + 5 skipped на Linux (все 5 — Windows-only)**; на Windows ожидается 119 passed. Платформенная дельта: +5.
+1. Во ВСЕХ принятых прогонах (эпоха R1.1) число passed каждого из 22 production-наборов **бит-в-бит идентично** (150/159/445/85/85/312/207/180/62/53/93/145/54/766/89/108/259/218/128/106/82/39; сумма ровно 3825 — подтверждено арифметикой). Историческая классификация R1.1 учитывала `h7_6_r3` (259) как STABLE; после WRC-R1 WS-A `h7_6_r3` переклассифицирован в PLATFORM_VARIABLE (см. §10), поэтому актуальная STABLE-сумма REGISTRY = 3566 (21 набор; см. §5). Исторические POSIX-счётчики accepted-прогонов не пересматривались.
+2. Профиль skipped стабилен и принадлежит принятому baseline: h2=1, h7_6_r2=9, r3=11 (POSIX)/13 (Windows), r4=5, r5=7, r6=2, r7=1; прочие 0. Пропуски h7_6_r3 платформенно-осведомлены (см. §10.1).
+3. Наборы с закономерной платформенной дельтой passed (класс PLATFORM_VARIABLE, актуальный REGISTRY): `scripts_selftest` и `h7_6_r3`. `scripts_selftest`: калибровочный прогон R1.2 на Linux (POSIX) — **119 passed + 7 skipped (все 7 — Windows-only)**; floor=119 (минимум по платформам без явной карты; Windows-калибровка не подтверждена — см. §6/§8). `h7_6_r3` (WRC-R1 WS-A): POSIX 259 passed + 11 skipped, Windows 257 passed + 13 skipped; явная карта платформенных floors `{nt: 257, posix: 259}` (см. §10). Ранее (R1.1) платформенно-переменным считался только `scripts_selftest` — первый реальный Windows-прогон WRC-R1 выявил вторую дельту (`h7_6_r3`).
 4. `candidate_legacy` (LEGACY, вне дефолтного regression): состав нестабилен по своей природе — 549 passed + 35 skipped + 9 environmental failed на всех прогонах.
 
 ## 2. Анализ риска модели 75%
@@ -37,8 +39,8 @@
 
 | Класс | Правило floor | Обоснование |
 |---|---|---|
-| **STABLE** (22 production-набора) | `floor = точное число passed принятого прогона` | Состав набора полностью контролируется репозиторием; passed детерминирован во всех принятых прогонах; skips фиксированы и являются частью accepted baseline. Любая потеря теста обнаруживается (гарантия максимальная из достижимых без требования равенства общего числа); добавление тестов свободно; контролируемое удаление тестов владельцем требует явной перекалибровки (§7) — тихо потерять тесты невозможно |
-| **PLATFORM_VARIABLE** (`scripts_selftest`) | `floor = минимум passed по платформам` = 114 (Linux) | Число passed закономерно меняется от платформы (5 Windows-only тестов): Linux 114, Windows 119; floor=114 корректен на обеих платформах; дельта задокументирована и фиксирована тестом |
+| **STABLE** (21 production-набор) | `floor = точное число passed принятого прогона` | Состав набора полностью контролируется репозиторием; passed детерминирован в принятых прогонах; skips фиксированы и являются частью accepted baseline. Любая потеря теста обнаруживается (гарантия максимальная из достижимых без требования равенства общего числа); добавление тестов свободно; контролируемое удаление тестов владельцем требует явной перекалибровки (§7) — тихо потерять тесты невозможно. После WRC-R1 WS-A `h7_6_r3` выведен из STABLE в PLATFORM_VARIABLE; актуальная сумма STABLE floors = 3566 (21 набор) |
+| **PLATFORM_VARIABLE** (`scripts_selftest`, `h7_6_r3`) | `floor = минимум passed по платформам`; для `h7_6_r3` — явная карта `{os.name → floor}` | `scripts_selftest`: floor=119 (Linux/POSIX, калибровка R1.2; 7 Windows-only тестов дают закономерную дельту; **Windows-калибровка не подтверждена** — см. §6/§8); единый минимум без карты (поведение R1.2 сохранено). `h7_6_r3`: карта `{nt: 257, posix: 259}` (WRC-R1 WS-A; на каждой платформе floor = точное число passed её принятого прогона; неизвестная платформа — строгий максимум 259, fail-closed). Дельты задокументированы и зафиксированы тестами `test_registry_floors_match_r1_2_pass_floor_policy` и блоком WRC-R1 WS-A (`test_wsa_*`) |
 | **LEGACY** (`candidate_legacy`) | `floor = 1` | Состав легаси нестабилен по своей природе; сохраняется единственный инвариант «полный skip/пустой набор — не PASS»; набор вне дефолтного regression |
 
 Дополнительные fail-closed инварианты сохранены из R1 (не изменялись): exit 0 при passed=0 — ВСЕГДА FAIL; exit 0 без распознаваемой summary — FAIL; exit 5 — COLLECTION ERROR.
@@ -56,40 +58,52 @@
 | 7 | Уменьшение числа тестов в допустимых пределах | `test_c4_decrease_within_documented_tolerance_passes` (PLATFORM_VARIABLE: passed == floor при дельте −2 от платформенного максимума → PASS; STABLE: потеря даже 1 теста → FAIL) | PASS / FAIL — по классу |
 | 8 | Отсутствие или повреждение pytest summary | `test_c4_missing_or_damaged_summary_fails_closed` (5 вариантов повреждённых summary при exit 0) | FAIL fail-closed |
 
-Политика закреплена воспроизводимым тестом `test_registry_floors_match_r1_1_pass_floor_policy`: каждый floor REGISTRY == точное accepted passed, классификация полная, сумма STABLE floors == 3825, scripts_selftest == SELFTEST_ACCEPTED_PASSED_LINUX (константа в тестах), legacy == 1.
+Политика закреплена воспроизводимым тестом `test_registry_floors_match_r1_2_pass_floor_policy`: каждый floor REGISTRY == точное accepted passed, классификация полная, сумма STABLE floors == **3566** (21 набор; после вывода `h7_6_r3` в PLATFORM_VARIABLE), scripts_selftest == `SELFTEST_ACCEPTED_PASSED_LINUX` (=119, константа в тестах), legacy == 1; блок WRC-R1 WS-A (`test_wsa_*`) дополнительно фиксирует платформенную карту `h7_6_r3` и независимость STABLE floors от платформы.
 
-## 5. Значения floors R1.1 (REGISTRY)
+## 5. Значения floors (актуальный REGISTRY; синхронизировано WRC-R2 WS-B)
 
-| Suite | floor | класс | skips baseline |
-|---|---|---|---|
-| h3_strategy_runtime | 150 | STABLE | — |
-| h2_integrated_verified | 159 | STABLE | 1 |
-| exit_contracts | 445 | STABLE | — |
-| exit_glue | 85 | STABLE | — |
-| runtime_orchestration | 85 | STABLE | — |
-| virtual_execution | 312 | STABLE | — |
-| virtual_position | 207 | STABLE | — |
-| decision_engine | 180 | STABLE | — |
-| decision_stream | 62 | STABLE | — |
-| signal_interpretation | 53 | STABLE | — |
-| risk_gate | 93 | STABLE | — |
-| audit_ledger | 145 | STABLE | — |
-| execution_audit_glue | 54 | STABLE | — |
-| historical_engine | 766 | STABLE | — |
-| h7_5_gate2_pre | 89 | STABLE | — |
-| h7_6_r2 | 108 | STABLE | 9 |
-| h7_6_r3 | 259 | STABLE | 11 |
-| h7_6_r4 | 218 | STABLE | 5 |
-| h7_6_r5 | 128 | STABLE | 7 |
-| h7_6_r6 | 106 | STABLE | 2 |
-| h7_6_r7 | 82 | STABLE | 1 |
-| h7_6_r8 | 39 | STABLE | — |
-| scripts_selftest | 114 | PLATFORM_VARIABLE | 5 (Windows-only) |
-| candidate_legacy | 1 | LEGACY | 35 |
+**Источник значений:** `REGISTRY` в `scripts/run_regression.py` (извлечено непосредственно из кода; см. также `scripts/tests/test_run_regression.py::test_registry_floors_match_r1_2_pass_floor_policy`). Документ описывает кодовые значения; код — источник истины.
 
-## 6. Калибровка scripts_selftest в R1.1 (протокол)
+| Suite | floor | класс | platform floors | skips baseline (источник) |
+|---|---|---|---|---|
+| h3_strategy_runtime | 150 | STABLE | — | — |
+| h2_integrated_verified | 159 | STABLE | — | 1 (POSIX) |
+| exit_contracts | 445 | STABLE | — | — |
+| exit_glue | 85 | STABLE | — | — |
+| runtime_orchestration | 85 | STABLE | — | — |
+| virtual_execution | 312 | STABLE | — | — |
+| virtual_position | 207 | STABLE | — | — |
+| decision_engine | 180 | STABLE | — | — |
+| decision_stream | 62 | STABLE | — | — |
+| signal_interpretation | 53 | STABLE | — | — |
+| risk_gate | 93 | STABLE | — | — |
+| audit_ledger | 145 | STABLE | — | — |
+| execution_audit_glue | 54 | STABLE | — | — |
+| historical_engine | 766 | STABLE | — | — |
+| h7_5_gate2_pre | 89 | STABLE | — | — |
+| h7_6_r2 | 108 | STABLE | — | 9 (POSIX) |
+| h7_6_r3 | 257 (min карты) | PLATFORM_VARIABLE | `{nt: 257, posix: 259}` | 11 (POSIX) / 13 (Windows) |
+| h7_6_r4 | 218 | STABLE | — | 5 |
+| h7_6_r5 | 128 | STABLE | — | 7 |
+| h7_6_r6 | 106 | STABLE | — | 2 |
+| h7_6_r7 | 82 | STABLE | — | 1 |
+| h7_6_r8 | 39 | STABLE | — | — |
+| scripts_selftest | 119 | PLATFORM_VARIABLE | — (единый минимум, без карты) | 7 (POSIX/Linux, Windows-only; Windows не калиброван) |
+| candidate_legacy | 1 | LEGACY | — | 35 |
 
-Состав самотестов изменён в R1.1 (новые тесты Corrections 1-3) ⇒ прежний floor 60 не соответствовал новой композиции. Протокол: (1) реализация исправлений; (2) калибровочный прогон self-тестов → 114 passed + 5 skipped (Linux); (3) фиксация floor=114 в REGISTRY и константы `SELFTEST_ACCEPTED_PASSED_LINUX=114` в тестах; (4) официальный regression-прогон подтвердил 114 passed (два независимых прогона дали идентичный счётчик).
+**Сводка (по фактическому REGISTRY):** 21 STABLE-набор, сумма STABLE floors = **3566**; 2 PLATFORM_VARIABLE-набора (`h7_6_r3`, `scripts_selftest`); 1 LEGACY-набор (`candidate_legacy`); всего 24 набора в REGISTRY.
+
+**Переменные floors PLATFORM_VARIABLE:** `h7_6_r3` резолвится по `os.name` (`resolve_suite_floor`): nt→257, posix→259, неизвестная платформа→259 (строгий максимум карты, fail-closed). `scripts_selftest` — единый минимум 119 без карты (поведение R1.2 сохранено); на неизвестной/некалиброванной платформе floor остаётся 119 (минимум), Windows-acceptance при этом НЕ заявляется (см. §6/§8).
+
+**Skips baseline:** приведены только подтверждённые источником значения; skips `h7_6_r3` платформенно-осведомлены (POSIX 11 / Windows 13 — см. §10.1); skips `scripts_selftest` 7 — POSIX/Linux (Windows-only тесты; Windows-счётчик skips не подтверждён). Skips остальных наборов — POSIX baseline.
+
+## 6. Калибровка scripts_selftest (протокол; актуальное состояние — R1.2)
+
+История: состав самотестов изменён в R1.1 (новые тесты Corrections 1-3) ⇒ прежний floor 60 не соответствовал новой композиции; калибровочный прогон R1.1 дал 114 passed + 5 skipped (Linux). В R1.2 (FIX-04) состав самотестов расширен повторно (полная матрица FIX-01..FIX-04) ⇒ калибровочный прогон R1.2 на Linux (POSIX) — **119 passed + 7 skipped (все 7 — Windows-only)**. Floor зафиксирован как **119** в `REGISTRY` (`min_expected_passed=119`, `floor_class=PLATFORM_VARIABLE`, без платформенной карты — единый минимум) и в константе `SELFTEST_ACCEPTED_PASSED_LINUX=119` тестов (`scripts/tests/test_run_regression.py`).
+
+R1.3: фактический счётчик Linux самотестов вырос до 143 passed + 24 skipped (блоки C5/C6/C7 + 19 Windows-only W-тестов); floor=119 сохранён **БЕЗ изменения** (floor — минимум, рост набора не ограничивает; задание R1.3 §8). 
+
+**Windows-калибровка scripts_selftest не подтверждена:** Windows-only тесты (`skipif(os.name != "nt")`, блок W-матрицы) выполняются владельцем на целевой машине; Linux baseline (119/143) как Windows acceptance НЕ заявляется. Перекалибровка floor — только явная процедура §7 по подтверждённому Windows-прогону; тихой автокоррекции не существует.
 
 ## 7. Процедура перекалибровки (для владельца, документированная)
 
@@ -134,3 +148,11 @@
 Реализация: поле `Suite.platform_min_expected_passed` ({os.name → floor}) + `resolve_suite_floor()` (scripts/run_regression.py, schema v4, аддитивно); тесты классификатора — блок WRC-R1 WS-A в scripts/tests/test_run_regression.py (`test_wsa_*`, 13 тестов, включая тесты Windows floor, POSIX floor, неизвестной платформы, неожиданного числа skip'ов, потери тестов и неизменности STABLE floors).
 
 Сумма STABLE floors после вывода r3 из STABLE: 3825 − 259 = 3566 (21 набор). Остальные floors НЕ изменены (закреплено тестом `test_registry_floors_match_r1_2_pass_floor_policy` + `test_wsa_stable_suites_floor_independent_of_platform`).
+
+### 10.3 WRC-R2: синхронизация документа с REGISTRY (WS-B)
+
+**Дата:** 2026-12-15. Триггер — замечание ISSUE 2 независимого аудита WRC-R1: сводная таблица §5 и связанные утверждения §1/§3/§4/§6 остались в состоянии R1.1 и расходились с фактическим `REGISTRY` после перекалибровок R1.2 (`scripts_selftest` 114 → 119) и WRC-R1 WS-A (`h7_6_r3` STABLE 259 → PLATFORM_VARIABLE `{nt: 257, posix: 259}`).
+
+Действие (WRC-R2 WS-B): таблица §5 и пояснения §1/§3/§4/§6 приведены в соответствие фактическому `REGISTRY`. Значения извлечены **непосредственно из `scripts/run_regression.py`** (см. отчёт WRC-R2 — таблица соответствия): 21 STABLE (сумма 3566); 2 PLATFORM_VARIABLE — `h7_6_r3` `{nt:257, posix:259}` и `scripts_selftest` (floor=119, без карты); 1 LEGACY (`candidate_legacy`, floor=1); всего 24 набора.
+
+Ограничения (соблюдены): кодовые floors **НЕ изменялись** (источник истины — код; изменён только документ); никакого снижения floors; никакой автокалибровки; никаких предположений о неподтверждённых Windows-результатах — Linux baseline как Windows acceptance НЕ заявляется (см. §8); PLATFORM_VARIABLE обозначен явно; для `h7_6_r3` указаны nt=257 и posix=259; для `scripts_selftest` отражён фактический floor 119 и отсутствие подтверждённой Windows-калибровки. Skips приведены только по подтверждённым источником данным с указанием платформы-источника.

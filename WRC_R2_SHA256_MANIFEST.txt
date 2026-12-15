@@ -1,0 +1,19 @@
+# WRC-R2 — WINDOWS REGRESSION CORRECTION PACKAGE R2 — SHA-256 MANIFEST
+# Дата сборки: 2026-12-15T21:08:34Z
+# База поставки: HEAD 7dab275c393d90007970b14e09ab1ba94cf03dcb (main).
+# Формат: SHA256  <размер байт>  <путь от корня репозитория>.
+# Проверка после распаковки в корень репозитория: каждый файл должен совпадать
+# побайтно (SHA-256 и размер).
+# Манифест перечисляет ВСЕ файлы поставки, кроме самого манифеста
+# (самоссылочный хеш невозможен — прецедент WRC-R1).
+# SHA-256 вычислены по фактическим байтам staged-файлов (идентичных содержимому ZIP).
+# Protected files (28, r1_2_protected_audit.py) в поставку НЕ входят и остаются
+# неизменными в репозитории (protected SHA audit PASS — см. отчёт §10).
+# =====================================================================
+
+ada30ddc97721511850e707db230283dfabdded09cfe261301cff64b9baa34f1  24946  HE_P16_R1_1_PASS_FLOOR_POLICY.md
+ebcdc7a52baae23a3ca3962c20cdf59fee3acf6e286c243f57689c8b2d5b274c  26661  WRC_R2_CORRECTION_REPORT.md
+efc362908701d0264967c4713dc07ba5cbdf7e0c8b679d72177c2aaa1fd8cfeb  6522  WRC_R2_README_INSTALL.md
+d57ff945d84b31f47219bcabfba436eaeddd33500d657255a766857d1a4fd5e4  28551  audit_ledger/tests/test_group_g_boundaries_ast.py
+
+ИТОГО: 4 файлов (без манифеста).
