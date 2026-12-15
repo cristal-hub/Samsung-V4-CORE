@@ -103,3 +103,34 @@
 ## 9. Критерий
 
 **Выполнен:** ни один suite не может получить PASS при существенном незаметном выпадении тестов (для STABLE — при ЛЮБОЙ потере passed-теста); порог объясним (§3), воспроизводим (тест §4 + данные §1) и документирован (§5-§7).
+
+## 10. WRC-R1: перекалибровка h7_6_r3 — платформенная карта floors (§7-процедура)
+
+**Дата:** 2026-12-15. Поставка: Windows Regression Correction Package R1 (WS-A). Триггер — пункт §8 «Windows-приёмка за владельцем»: первый реальный Windows-прогон показал платформенную дельту STABLE-набора.
+
+### 10.1 Факты (источники значений)
+
+| Прогон | Платформа | Результат | Свидетельство |
+|---|---|---|---|
+| Regression runner, полный набор | Windows, Python 3.11 | h7_6_r3: 257 passed, 13 skipped, 0 failed → Runner объявил FAIL из-за floor=259 | `C:\Temp\samsung_v4_regression_reports\regression_report_20261215T191638Z_pid11284.json` |
+| Целевой прогон владельца | Windows, Python 3.11 | `py -3.11 -m pytest -q -rs verification/h7_6_r3` → 257 passed, 13 skipped in 2.62s; pytest не нашёл ни одного провалившегося теста | вывод -rs (причины skip'ов) |
+| Воспроизведение исполнителя | POSIX (Linux), Python 3.12 | `python -m pytest -q -rs verification/h7_6_r3` → 259 passed, 11 skipped | воспроизводим |
+
+Матрица skip-маркеров (сумма собранных тестов — 270 на ОБЕИХ платформах):
+
+| Маркер | Файл/класс | POSIX | Windows |
+|---|---|---|---|
+| WINDOWS_ONLY | test_harness_isolation.py (2 теста) | skip | run |
+| REAL_WINDOWS_ONLY | test_initialization.py (1) + TestRealWindowsReparseBoundary (8) | skip | run |
+| POSIX_ONLY | test_harness_isolation.py (2 теста) | run | skip |
+| POSIX_REAL_SYMLINK_ONLY | @_POSIX_GATE: TestRealSymlinkRejectionPosix (9) + TestRaceSubstitutionDeterministic (2) | run | skip |
+
+Итого skipped: POSIX 11 (2+9), Windows 13 (2+11); passed: POSIX 259, Windows 257.
+
+### 10.2 Решение
+
+`h7_6_r3` переклассифицирован STABLE → PLATFORM_VARIABLE с ЯВНОЙ картой платформенных floors: **nt: 257, posix: 259**; `min_expected_passed` = 257 (минимум карты). На каждой платформе floor остаётся ТОЧНЫМ числом passed принятого прогона этой платформы — чувствительность к потере тестов максимальна на каждой платформе; общего ослабления нет (прошлый единый floor 259 на Windows был ложным отказом без единого провалившегося теста; снижение 259→257 для POSIX НЕ производилось — POSIX floor остался 259). Неизвестная платформа получает строгий (максимальный) floor карты 259 — fail-closed.
+
+Реализация: поле `Suite.platform_min_expected_passed` ({os.name → floor}) + `resolve_suite_floor()` (scripts/run_regression.py, schema v4, аддитивно); тесты классификатора — блок WRC-R1 WS-A в scripts/tests/test_run_regression.py (`test_wsa_*`, 13 тестов, включая тесты Windows floor, POSIX floor, неизвестной платформы, неожиданного числа skip'ов, потери тестов и неизменности STABLE floors).
+
+Сумма STABLE floors после вывода r3 из STABLE: 3825 − 259 = 3566 (21 набор). Остальные floors НЕ изменены (закреплено тестом `test_registry_floors_match_r1_2_pass_floor_policy` + `test_wsa_stable_suites_floor_independent_of_platform`).

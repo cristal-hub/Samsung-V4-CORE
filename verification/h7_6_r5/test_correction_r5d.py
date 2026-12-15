@@ -32,7 +32,10 @@ from durable_persistence.recovery.errors import (
 )
 from durable_persistence.recovery import RECOVER_EXISTING
 from verification.h7_6_r5.conftest import run_recovery
-from verification.h7_6_r5.test_correction_r5b import _two_cycle
+from verification.h7_6_r5.test_correction_r5b import (
+    _isolated_entry_path,
+    _two_cycle,
+)
 
 POSIX_ABS = (os.name == "posix")
 
@@ -68,9 +71,11 @@ def test_RD1_posix_components_checked_before_r3_helper(tmp_path,
     _posix_parents_no_redirection, ТОЛЬКО ПОСЛЕ успеха — штатный R3
     helper; оба по одному разу, с тем же путём; guard возвращает
     None. Проверяется ПОРЯДОК ВЫЗОВОВ."""
-    root = tmp_path / "C:\\r5-rd1"
+    # WRC-R1 WS-B: запись создаётся ВНУТРИ tmp_path (дефект абсолютного
+    # пути Windows устранён; POSIX-поведение не изменено: путь тот же)
+    root = _isolated_entry_path(tmp_path, "C:\\r5-rd1")
     root.mkdir()
-    absolute = str(tmp_path / "C:\\r5-rd1")
+    absolute = str(_isolated_entry_path(tmp_path, "C:\\r5-rd1"))
     calls, r3_calls = _instrument(monkeypatch)
 
     assert ensure_no_redirection_for_recovery(absolute) is None
@@ -106,7 +111,10 @@ def test_RD2_symlink_parent_blocks_before_r3_helper(tmp_path,
 def test_RD3_relative_path_r3_helper_only(tmp_path, monkeypatch):
     """ТЗ §3: относительные пути — БЕЗ ИЗМЕНЕНИЙ: только штатный R3
     helper; компонентный guard для них не активируется."""
-    root = tmp_path / "C:\\r5-rd3"
+    # WRC-R1 WS-B: каталог создаётся ВНУТРИ tmp_path под тем же
+    # Windows-стиль относительным именем (POSIX-поведение не изменено);
+    # проверяемая строка "C:\\r5-rd3" (лексический контракт) сохранена
+    root = _isolated_entry_path(tmp_path, "C:\\r5-rd3")
     root.mkdir()
     monkeypatch.chdir(tmp_path)  # относительный путь от cwd
     calls, r3_calls = _instrument(monkeypatch)

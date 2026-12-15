@@ -48,6 +48,30 @@
       - ошибка записи drift-отчёта -> итоговый статус REPORT ERROR (exit 4)
         с fallback-evidence в system temp (R1.2 FIX-03).
 
+  * schema_version = 4 — поставка WRC-R1 (Windows Regression Correction
+    Package R1, workstream A). Аддитивные изменения поверх v3 (v3-поля
+    сохранены без изменений; поставки R1.3 и R1.4 v3 не изменяли):
+      - платформенно-осведомлённые pass floors: у Suite появляется
+        platform_min_expected_passed — явная карта {os.name -> floor} для
+        класса PLATFORM_VARIABLE; фактический floor набора резолвится по
+        платформе запуска (resolve_suite_floor): известная платформа —
+        значение карты, неизвестная платформа — СТРОГИЙ (максимальный)
+        floor карты (fail-closed: PASS невозможен без положительного
+        доказательства);
+      - h7_6_r3 переклассифицирован STABLE -> PLATFORM_VARIABLE с картой
+        {nt: 257, posix: 259}: первый реальный Windows-прогон показал
+        257 passed + 13 skipped при POSIX 259 passed + 11 skipped (итого
+        270 тестов на обеих платформах; расхождение — закономерные
+        платформенные skip-маркеры 2×POSIX_ONLY + 11×POSIX_REAL_SYMLINK_ONLY
+        на Windows против 2×WINDOWS_ONLY + 9×REAL_WINDOWS_ONLY на POSIX;
+        матрица воспроизведена в self-тестах и отчёте поставки). Это
+        перекалибровка по процедуре §7 политики pass floors (источник
+        значений — фактические прогоны обеих платформ), а не ослабление:
+        на каждой платформе floor остаётся ТОЧНЫМ числом passed принятого
+        прогона этой платформы;
+      - results[] дополняются полем floor_platform (платформа, по которой
+        резолвился floor); план дополняется полем platform_min_expected_passed.
+
 Поставка R1.3 (Windows process-tree termination hardening): schema v3
   НЕ изменяется, contract exit-кодов НЕ изменяется. Windows-механика
   завершения дерева переписана: единый WinAPI-адаптер kernel32 (полные
@@ -132,16 +156,24 @@
     последующие наборы выполняются штатно; в JSON сохраняются
     timeout, duration, tails и причина.
 
-Минимальный проход (R1 B3 + политика pass floors R1.1 §3, реализована R1.2 FIX-04):
+Минимальный проход (R1 B3 + политика pass floors R1.1 §3, реализована R1.2 FIX-04;
+платформенно-осведомлённые floors — WRC-R1 WS-A):
   * у каждого набора поле min_expected_passed — floor реального числа
     passed: PASS невозможен, если фактически прошло меньше тестов;
-  * floor_class: STABLE (22 production-набора: floor = точное число passed
-    принятого прогона, сумма 3825; тихая потеря даже одного теста
-    обнаруживается), PLATFORM_VARIABLE (scripts_selftest: floor = минимум
-    passed по платформам; Windows-only тесты дают закономерную дельту),
-    LEGACY (candidate_legacy: floor=1; полный skip не может быть PASS);
+  * floor_class: STABLE (21 production-набор: floor = точное число passed
+    принятого прогона, сумма 3566; тихая потеря даже одного теста
+    обнаруживается), PLATFORM_VARIABLE (наборы с закономерной платформенной
+    дельтой passed; WRC-R1: таких набора два — scripts_selftest, floor =
+    минимум passed по платформам, и h7_6_r3 с ЯВНОЙ картой платформенных
+    floors {nt: 257, posix: 259}: на каждой платформе floor остаётся точным
+    числом passed принятого прогона этой платформы; фактический floor
+    резолвится по os.name (resolve_suite_floor); неизвестная платформа —
+    строгий (максимальный) floor карты, fail-closed), LEGACY
+    (candidate_legacy: floor=1; полный skip не может быть PASS);
   * рост suite floor не ограничивает; контролируемое удаление тестов —
     только явная перекалибровка (HE_P16_R1_1_PASS_FLOOR_POLICY.md §7);
+    платформенная карта — та же процедура: каждое значение карты должно
+    быть подтверждено фактическим прогоном соответствующей платформы;
   * дополнительно: exit 0 при passed == 0 (полный skip или пустой набор)
     ВСЕГДА является отказом; exit 0 без распознаваемой summary-строки
     pytest — отказ (fail-closed);
@@ -181,7 +213,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 EXIT_OK = 0
 EXIT_FAILURES = 1          # любой провал на уровне набора (вкл. TIMEOUT/NOT RUN)
@@ -218,6 +250,14 @@ ROLE_LEGACY = "LEGACY"
 FLOOR_CLASS_STABLE = "STABLE"                      # floor = точное число passed принятого прогона
 FLOOR_CLASS_PLATFORM_VARIABLE = "PLATFORM_VARIABLE"  # floor = минимум passed по платформам
 FLOOR_CLASS_LEGACY = "LEGACY"                      # floor = 1; полный skip не может быть PASS
+
+# Платформенно-осведомлённые floors (WRC-R1 WS-A). Ключ карты — значение
+# os.name запуска ("nt" — Windows, "posix" — POSIX-системы). Карта допустима
+# ТОЛЬКО у floor_class == PLATFORM_VARIABLE и фиксируется по фактическим
+# прогонам каждой платформы (процедура §7 политики pass floors). Резолв:
+# известный ключ -> значение карты; НЕИЗВЕСТНАЯ платформа -> СТРОГИЙ
+# (максимальный) floor карты — PASS на некалиброванной платформе невозможен
+# без положительного доказательства (fail-closed).
 
 DEFAULT_JSON_DIRNAME = "samsung_v4_regression_reports"
 DEFAULT_SUITE_TIMEOUT_SEC = 900.0
@@ -264,14 +304,20 @@ class Suite:
     min_expected_passed — floor реального числа passed (R1 B3): PASS
     невозможен, если фактически прошло меньше тестов. С R1.2 (FIX-04)
     политику задаёт floor_class (HE_P16_R1_1_PASS_FLOOR_POLICY.md §3/§5):
-      * STABLE (22 production-набора): floor = ТОЧНОЕ число passed принятого
-        прогона (baseline поставки 9e326b4, бит-в-бит подтверждён независимыми
-        прогонами T-0/R1/R1.1 и R1.2 pre-hardening; сумма ровно 3825).
+      * STABLE (21 production-набор): floor = ТОЧНОЕ число passed принятого
+        прогона (baseline поставки 9e326b4; платформенных дельт не выявлено,
+        кроме учтённого отдельно h7_6_r3 — с WRC-R1 в PLATFORM_VARIABLE).
         Любая потеря passed-теста обнаруживается; рост набора не ограничен;
         контролируемое удаление — только явная перекалибровка (§7):
         тихо потерять тесты невозможно.
-      * PLATFORM_VARIABLE (scripts_selftest): floor = минимум passed по
-        платформам (Windows-only тесты дают закономерную дельту).
+      * PLATFORM_VARIABLE: floor = минимум passed по платформам
+        (закономерная платформенная дельта). Два режима:
+        - scripts_selftest: единый floor (минимум по платформам) без карты;
+        - h7_6_r3 (WRC-R1 WS-A): явная карта platform_min_expected_passed
+          {os.name -> floor}; фактический floor резолвится по платформе
+          запуска (resolve_suite_floor), на каждой платформе floor остаётся
+          ТОЧНЫМ числом passed принятого прогона этой платформы; неизвестная
+          платформа получает СТРОГИЙ (максимальный) floor карты.
       * LEGACY (candidate_legacy): floor=1; состав легаси нестабилен,
         сохраняется единственный инвариант «полный skip/пустой набор — не PASS».
     timeout_sec — опциональный per-suite override общего --suite-timeout.
@@ -287,6 +333,10 @@ class Suite:
     min_expected_passed: int = 1
     timeout_sec: Optional[float] = None
     floor_class: str = FLOOR_CLASS_STABLE
+    # Карта платформенных floors {os.name -> floor} (WRC-R1 WS-A); допустима
+    # только с floor_class == PLATFORM_VARIABLE (иначе — конфигурационная
+    # ошибка, resolve_suite_floor завершается RegressionConfigError).
+    platform_min_expected_passed: Optional[Dict[str, int]] = None
 
 
 REGISTRY: Tuple[Suite, ...] = (
@@ -461,7 +511,27 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 3",
         True,
         "",
-        min_expected_passed=259,
+        min_expected_passed=257,
+        floor_class=FLOOR_CLASS_PLATFORM_VARIABLE,
+        # WRC-R1 WS-A: перекалибровка по §7 политики pass floors — первый
+        # реальный Windows-прогон (py -3.11 scripts/run_regression.py,
+        # отчёт regression_report_20261215T191638Z_pid11284.json) и
+        # пользовательский целевой прогон py -3.11 -m pytest -q -rs
+        # verification/h7_6_r3 показали ЗАКОНОМЕРНУЮ платформенную дельту:
+        #   POSIX (Linux, подтверждено прогоном): 259 passed + 11 skipped
+        #     (2× WINDOWS_ONLY test_harness_isolation + 9× REAL_WINDOWS_ONLY
+        #     test_initialization/test_reparse_boundary);
+        #   Windows (подтверждено прогоном владельца): 257 passed + 13 skipped
+        #     (2× POSIX_ONLY test_harness_isolation + 11× POSIX_REAL_SYMLINK_ONLY
+        #     TestRealSymlinkRejectionPosix/TestRaceSubstitutionDeterministic);
+        # итого 270 собранных тестов на ОБЕИХ платформах; ни один тест не
+        # удалялся и не ослаблялся. Карта фиксирует floor каждой платформы
+        # как точное число passed её принятого прогона (максимальная
+        # чувствительность к потере тестов на каждой платформе); неизвестная
+        # платформа получает строгий floor 259 (fail-closed). floor STABLE=259
+        # от эпохи Linux-калибровки R1.1/R1.2 на Windows объявлял FAIL без
+        # единого провалившегося теста — ложный отказ runner'а.
+        platform_min_expected_passed={"nt": 257, "posix": 259},
     ),
     Suite(
         "h7_6_r4",
@@ -549,6 +619,45 @@ REGISTRY: Tuple[Suite, ...] = (
         floor_class=FLOOR_CLASS_LEGACY,
     ),
 )
+
+def resolve_suite_floor(suite: "Suite", platform_name: Optional[str] = None) -> Tuple[int, str]:
+    """Резолв фактического pass-floor набора для платформы (WRC-R1 WS-A).
+
+    Возвращает (floor, floor_platform), где floor_platform — ключ платформы
+    (значение os.name запуска), по которому резолвился floor. Правила:
+      * STABLE / LEGACY: floor = min_expected_passed на ЛЮБОЙ платформе;
+        карта platform_min_expected_passed у таких классов запрещена
+        (RegressionConfigError — конфигурационная ошибка реестра);
+      * PLATFORM_VARIABLE без карты: floor = min_expected_passed
+        (единый минимум по платформам — режим scripts_selftest, поведение
+        R1.2 сохранено без изменений);
+      * PLATFORM_VARIABLE с картой {os.name -> floor}: известный ключ —
+        значение карты (floor платформы = точное число passed её принятого
+        прогона); НЕИЗВЕСТНАЯ платформа — СТРОГИЙ (максимальный) floor карты
+        (fail-closed: некалиброванная платформа не может получить PASS при
+        passed ниже максимума; поддержка новой платформы — явная
+        калибровка §7 политики, а не тихое ослабление).
+
+    platform_name — явный ключ платформы для тестов/диагностики; None
+    означает фактическую платформу запуска (os.name).
+    """
+    key = os.name if platform_name is None else platform_name
+    if suite.floor_class != FLOOR_CLASS_PLATFORM_VARIABLE:
+        if suite.platform_min_expected_passed is not None:
+            raise RegressionConfigError(
+                "набор %s: platform_min_expected_passed допустим только с "
+                "floor_class=PLATFORM_VARIABLE (фактический класс: %s)"
+                % (suite.suite_id, suite.floor_class)
+            )
+        return suite.min_expected_passed, key
+    if not suite.platform_min_expected_passed:
+        return suite.min_expected_passed, key
+    floor = suite.platform_min_expected_passed.get(key)
+    if floor is None:
+        # Неизвестная платформа: строгий (максимальный) floor карты.
+        return max(suite.platform_min_expected_passed.values()), key
+    return floor, key
+
 
 ROOT_MARKERS: Tuple[str, ...] = (
     "HE_P16_STAGE_F0_DECISION_REGISTER.md",
@@ -640,6 +749,7 @@ class SuiteResult:
     min_expected_passed: int = 1
     timeout_sec: Optional[float] = None
     min_pass_violation: bool = False
+    floor_platform: str = ""       # ключ платформы (os.name), по которому резолвился floor (WRC-R1 WS-A)
 
 
 @dataclass
@@ -696,6 +806,7 @@ class RunReport:
                     "min_expected_passed": r.min_expected_passed,
                     "timeout_sec": r.timeout_sec,
                     "min_pass_violation": r.min_pass_violation,
+                    "floor_platform": r.floor_platform,
                 }
                 for r in self.results
             ],
@@ -2603,13 +2714,18 @@ def execute_plan(
     for index, planned in enumerate(plan):
         suite = planned.suite
         effective_timeout = suite.timeout_sec if suite.timeout_sec else suite_timeout_sec
+        # WRC-R1 WS-A: фактический floor набора резолвится по платформе
+        # запуска (STABLE/LEGACY и PLATFORM_VARIABLE без карты — без изменений;
+        # PLATFORM_VARIABLE с картой — значение для текущего os.name).
+        suite_floor, floor_platform = resolve_suite_floor(suite)
         base_kwargs: Dict[str, Any] = {
             "suite_id": suite.suite_id,
             "command_argv": planned.argv,
             "command_display": planned.command_display,
             "cwd": suite.cwd,
-            "min_expected_passed": suite.min_expected_passed,
+            "min_expected_passed": suite_floor,
             "timeout_sec": effective_timeout,
+            "floor_platform": floor_platform,
         }
         if not planned.target_exists:
             results.append(
@@ -2666,7 +2782,7 @@ def execute_plan(
 
         counts, summary_line = parse_pytest_summary(stdout)
         status, reason, min_pass_violation = classify_suite_exit(
-            returncode, counts, suite.min_expected_passed, stdout
+            returncode, counts, suite_floor, stdout
         )
         results.append(
             SuiteResult(
@@ -2773,6 +2889,11 @@ def execute_plan(
                 "in_default_regression": p.suite.in_default_regression,
                 "min_expected_passed": p.suite.min_expected_passed,
                 "floor_class": p.suite.floor_class,
+                "platform_min_expected_passed": (
+                    dict(p.suite.platform_min_expected_passed)
+                    if p.suite.platform_min_expected_passed is not None
+                    else None
+                ),
                 "timeout_sec": p.suite.timeout_sec if p.suite.timeout_sec else suite_timeout_sec,
                 "target_exists": p.target_exists,
                 "command_argv": list(p.argv),
@@ -3061,13 +3182,23 @@ def _print_plan(plan: Sequence[PlannedSuite], skipped: Sequence[Suite], *, verbo
     for p in plan:
         marker = "" if p.target_exists else "  [ОТСУТСТВУЕТ: %s]" % p.target_abs
         eff_timeout = p.suite.timeout_sec if p.suite.timeout_sec else DEFAULT_SUITE_TIMEOUT_SEC
+        # WRC-R1 WS-A: для наборов с картой платформенных floors показывается
+        # резолвленный floor текущей платформы и вся карта (прозрачность).
+        platform_note = ""
+        floor_value = p.suite.min_expected_passed
+        if p.suite.platform_min_expected_passed:
+            floor_value, _ = resolve_suite_floor(p.suite)
+            platform_note = " платформы:%s" % ",".join(
+                "%s=%d" % (k, v) for k, v in sorted(p.suite.platform_min_expected_passed.items())
+            )
         print(
-            "[%s] %-28s cwd=%s floor=%d[%s] timeout=%.0fs%s" % (
+            "[%s] %-28s cwd=%s floor=%d[%s]%s timeout=%.0fs%s" % (
                 p.suite.role,
                 p.suite.suite_id,
                 p.suite.cwd,
-                p.suite.min_expected_passed,
+                floor_value,
                 p.suite.floor_class,
+                platform_note,
                 eff_timeout,
                 marker,
             ),

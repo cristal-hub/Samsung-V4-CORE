@@ -36,6 +36,7 @@ from verification.h7_6_r5.conftest import (
 )
 from verification.h7_6_r5.test_correction_r5b import (
     _dir_digest,
+    _isolated_entry_path,
     _two_cycle,
 )
 from durable_persistence.recovery import (
@@ -247,7 +248,9 @@ def test_RC6_initialize_new_root_symlink_not_enumerated(
     переадресации в существующем формате диагностики); файловая
     система не изменяется."""
     cycle = _two_cycle(make_cycle("r5-rc6"))
-    link = tmp_path / ("C:\\r5-rc6-link")
+    # WRC-R1 WS-B: запись создаётся ВНУТРИ tmp_path (дефект абсолютного
+    # пути Windows устранён; POSIX-поведение не изменено)
+    link = _isolated_entry_path(tmp_path, "C:\\r5-rc6-link")
     os.symlink(cycle.root_path, link)
     storage_digest = _dir_digest(cycle.root_path)
 
@@ -342,7 +345,9 @@ def test_RC9_relative_empty_and_nonempty_paths_normative(tmp_path,
     контракта R3: пустое хранилище → существующая
     StorageInitRefusedError-семантика (документ 4 §6),
     инициализированное — штатный протокол."""
-    root = tmp_path / ("C:\\r5-rc9-empty")
+    # WRC-R1 WS-B: пустой каталог создаётся ВНУТРИ tmp_path (дефект
+    # абсолютного пути Windows устранён; POSIX-поведение не изменено)
+    root = _isolated_entry_path(tmp_path, "C:\\r5-rc9-empty")
     root.mkdir()
     report = run_recovery(str(root), RECOVER_EXISTING, api=fake_api)
     assert report.outcome == RecoveryOutcome.RECOVERY_BLOCKED

@@ -1,0 +1,24 @@
+# WRC-R1 — WINDOWS REGRESSION CORRECTION PACKAGE R1 — SHA-256 MANIFEST
+# Дата сборки: 2026-12-15T20:08:07Z
+# База поставки: HEAD e647920111cb4cf8067b36982851965eda937958 (main).
+# Формат: SHA256  <размер байт>  <путь от корня репозитория>.
+# Проверка после распаковки в корень репозитория:
+#   каждый файл должен совпадать побайтно (SHA-256 и размер).
+# Манифест перечисляет ВСЕ файлы поставки, кроме самого манифеста
+# (самоссылочный хеш невозможен).
+# Protected files (28, r1_2_protected_audit.py) в поставку НЕ входят
+# и остаются неизменными в репозитории.
+# =====================================================================
+
+b300d048bf1a5fd0c37bd00b777af05fc8e45b3e269f3ee417e76d6515bf30c1     16927  HE_P16_R1_1_PASS_FLOOR_POLICY.md
+403af021493c605665d4939b3064f826b4073defac211a07e82d8a541846a4c5     43750  WRC_R1_CORRECTION_REPORT.md
+a3b9072c05c8944403fb31f319dcba6fb17ef57042158cd714b211624840ee1d      6274  WRC_R1_README_INSTALL.md
+f6c625ac0e1d2d98444e70e64797fe1a5f0f9508193a073efa65279f3efd42c2     23479  audit_ledger/tests/test_group_g_boundaries_ast.py
+b6b0c56543499d61ec21dc8bc5be1b0611b885b151d55a86415f474770fa59f9    173344  scripts/run_regression.py
+fddfd0704bf70bfb49cd169c7d4bb56e576759d99c5087440de46500a319d100    232896  scripts/tests/test_run_regression.py
+c4822782d54b9ba58769aae099d159e27cddf4049f6e181819880df238e10a12     28439  verification/h7_6_r5/test_correction_r5b.py
+16365655db14198f4297db194604801d953e4f9a114f4bc9aa8641cb0e4e6c93     19257  verification/h7_6_r5/test_correction_r5c.py
+718e9e068dc9eb6ee9d567142377a4bcbf251d1ae3629f56d924b32b3ced099b      9207  verification/h7_6_r5/test_correction_r5d.py
+be4d619252a045debdc2970bd19196ce4139e5ba6d1857d7e2b577b111a28c7b     48360  wrc_r1_official_linux.json
+
+ИТОГО: 10 файлов (без манифеста).

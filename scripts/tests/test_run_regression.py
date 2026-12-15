@@ -112,6 +112,8 @@ def suite(
     timeout_sec: float | None = None,
     in_default: bool = True,
     exclude_reason: str = "",
+    floor_class: str | None = None,
+    platform_floors: dict[str, int] | None = None,
 ) -> rr.Suite:
     sid = suite_id or ("suite_" + target.replace("/", "_").replace(" ", "_").replace(".", "_"))
     return rr.Suite(
@@ -124,6 +126,8 @@ def suite(
         exclude_reason=exclude_reason,
         min_expected_passed=floor,
         timeout_sec=timeout_sec,
+        floor_class=floor_class if floor_class is not None else rr.FLOOR_CLASS_STABLE,
+        platform_min_expected_passed=platform_floors,
     )
 
 
@@ -211,8 +215,14 @@ def test_registry_targets_exist_in_real_repo():
 def test_registry_floors_match_r1_2_pass_floor_policy():
     """FIX-04: floor каждого STABLE-набора == точное число passed принятого
     прогона (HE_P16_R1_1_PASS_FLOOR_POLICY.md §5; факт подтверждён
-    независимым pre-hardening прогоном R1.2 — бит-в-бит, сумма ровно 3825).
-    Тихая автокоррекция floor отсутствует: расхождение = явный отказ теста."""
+    независимым pre-hardening прогоном R1.2 — бит-в-бит).
+    Тихая автокоррекция floor отсутствует: расхождение = явный отказ теста.
+
+    WRC-R1 WS-A: h7_6_r3 выведен из STABLE в PLATFORM_VARIABLE с явной
+    платформенной картой (первый реальный Windows-прогон: 257 passed +
+    13 skipped против POSIX 259 passed + 11 skipped; 270 тестов на обеих
+    платформах; перекалибровка §7 — см. WRC_R1_CORRECTION_REPORT.md §C).
+    Сумма STABLE floors: 3825 - 259 = 3566 (21 набор)."""
     baseline = {
         "h3_strategy_runtime": 150,
         "h2_integrated_verified": 159,
@@ -230,7 +240,6 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
         "historical_engine": 766,
         "h7_5_gate2_pre": 89,
         "h7_6_r2": 108,
-        "h7_6_r3": 259,
         "h7_6_r4": 218,
         "h7_6_r5": 128,
         "h7_6_r6": 106,
@@ -247,16 +256,214 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
         assert s.floor_class == rr.FLOOR_CLASS_STABLE, (
             "класс %s: ожидался STABLE, в реестре %s" % (sid, s.floor_class)
         )
+        assert s.platform_min_expected_passed is None, (
+            "STABLE-набор %s не должен иметь платформенной карты floors" % sid
+        )
     # PLATFORM_VARIABLE: минимум по платформам, фиксируется калибровкой R1.2
     assert by_id["scripts_selftest"].floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
     assert by_id["scripts_selftest"].min_expected_passed == SELFTEST_ACCEPTED_PASSED_LINUX
+    assert by_id["scripts_selftest"].platform_min_expected_passed is None
+    # WRC-R1 WS-A: h7_6_r3 — платформенная карта, подтверждённая прогонами
+    # ОБОИХ платформ (POSIX 259 passed / Windows 257 passed, 270 тестов).
+    r3 = by_id["h7_6_r3"]
+    assert r3.floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
+    assert r3.platform_min_expected_passed == {"nt": 257, "posix": 259}
+    assert r3.min_expected_passed == min(r3.platform_min_expected_passed.values()) == 257
     # LEGACY: единственный инвариант — полный skip/пустой набор не может быть PASS
     assert by_id["candidate_legacy"].floor_class == rr.FLOOR_CLASS_LEGACY
     assert by_id["candidate_legacy"].min_expected_passed == 1
+    assert by_id["candidate_legacy"].platform_min_expected_passed is None
     # классификация полна и арифметика baseline сходится
     classes = {s.floor_class for s in rr.REGISTRY}
     assert classes == {rr.FLOOR_CLASS_STABLE, rr.FLOOR_CLASS_PLATFORM_VARIABLE, rr.FLOOR_CLASS_LEGACY}
-    assert sum(baseline.values()) == 3825
+    assert sum(baseline.values()) == 3566
+
+
+# --------------------------------------------------------------------------- #
+# WRC-R1 WS-A: платформенно-осведомлённые pass floors (h7_6_r3)
+# Матрица маркеров verification/h7_6_r3 (подтверждена прогонами ОБОИХ
+# платформ; итого 270 собранных тестов на каждой):
+#   POSIX:  259 passed + 11 skipped (2× WINDOWS_ONLY + 9× REAL_WINDOWS_ONLY);
+#   Windows: 257 passed + 13 skipped (2× POSIX_ONLY + 11× POSIX_REAL_SYMLINK_ONLY).
+# --------------------------------------------------------------------------- #
+
+
+def test_wsa_r3_windows_floor():
+    """Windows floor h7_6_r3 == 257: точное число passed Windows-прогона
+    (257 passed + 13 skipped; regression_report_20261215T191638Z_pid11284.json
+    и пользовательский целевой прогон pytest -q -rs verification/h7_6_r3)."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    floor, platform = rr.resolve_suite_floor(r3, "nt")
+    assert floor == 257
+    assert platform == "nt"
+
+
+def test_wsa_r3_posix_floor():
+    """POSIX floor h7_6_r3 == 259: точное число passed POSIX-прогона
+    (259 passed + 11 skipped; воспроизведено прогоном на Linux)."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    floor, platform = rr.resolve_suite_floor(r3, "posix")
+    assert floor == 259
+    assert platform == "posix"
+
+
+def test_wsa_r3_unknown_platform_gets_strictest_floor():
+    """Неизвестная платформа (не nt/posix) получает СТРОГИЙ (максимальный)
+    floor карты — fail-closed: некалиброванная платформа не может получить
+    PASS при passed ниже максимума без положительного доказательства."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    for unknown in ("java", "unknown_os", "cygwin_nt-6.1"):
+        floor, platform = rr.resolve_suite_floor(r3, unknown)
+        assert floor == 259, "неизвестная платформа %s обязана получать строгий floor 259" % unknown
+        assert platform == unknown
+
+
+def test_wsa_r3_current_platform_consistent_with_marker_matrix():
+    """Резолв по фактической платформе запуска согласован с картой:
+    nt -> 257, posix -> 259; на текущей платформе runner использует
+    именно её значение (осознанная платформенная семантика, не константа)."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    floor, platform = rr.resolve_suite_floor(r3)
+    assert platform == os.name
+    assert floor == r3.platform_min_expected_passed[os.name]
+    assert floor == {"nt": 257, "posix": 259}[os.name]
+
+
+def test_wsa_r3_windows_floor_gate_exact_boundary():
+    """Гейт floor'а платформы точен: passed == floor — PASS; passed < floor —
+    FAIL c min_pass_violation (воспроизведение Windows-исходов R3):
+    257 passed + 13 skipped на Windows проходит, 256 — нет."""
+    r3_floor_windows = 257
+    ok, _ = rr.parse_pytest_summary("257 passed, 13 skipped in 2.62s")
+    status, reason, violation = rr.classify_suite_exit(0, ok, r3_floor_windows, "")
+    assert status == rr.STATUS_PASS and violation is False
+    lost = rr.parse_pytest_summary("256 passed, 14 skipped in 2.62s")[0]
+    status, reason, violation = rr.classify_suite_exit(0, lost, r3_floor_windows, "")
+    assert status == rr.STATUS_FAIL and violation is True
+    assert "ниже min_expected_passed" in reason
+
+
+def test_wsa_mapped_suite_end_to_end_current_platform(tmp_path):
+    """Сквозной прогон набора с картой: на текущей платформе применяется
+    резолвленный floor платформы; граница floor соблюдается; JSON
+    фиксирует floor_platform и резолвленный min_expected_passed."""
+    map_suite = suite(
+        "pkg/tests",
+        suite_id="wsa_mapped",
+        floor=3,
+        floor_class=rr.FLOOR_CLASS_PLATFORM_VARIABLE,
+        platform_floors={"nt": 3, "posix": 5},
+    )
+    expected_floor = {"nt": 3, "posix": 5}[os.name]
+    # точно на floor текущей платформы -> PASS
+    exec_ok = fake_exec_factory({"wsa_mapped": (0, "%d passed, 2 skipped in 0.01s" % expected_floor, "")})
+    report, _ = run_simple(tmp_path, [map_suite], exec_fn=exec_ok)
+    res = report.results[0]
+    assert res.status == rr.STATUS_PASS
+    assert res.min_expected_passed == expected_floor
+    assert res.floor_platform == os.name
+    # на единицу ниже floor текущей платформы -> FAIL
+    exec_below = fake_exec_factory({"wsa_mapped": (0, "%d passed, 3 skipped in 0.01s" % (expected_floor - 1), "")})
+    report2, _ = run_simple(tmp_path, [map_suite], exec_fn=exec_below)
+    res2 = report2.results[0]
+    assert res2.status == rr.STATUS_FAIL
+    assert res2.min_pass_violation is True
+    assert res2.min_expected_passed == expected_floor
+
+
+def test_wsa_mapped_suite_json_v4_additive_fields(tmp_path):
+    """JSON v4 аддитивен: results[] содержат floor_platform; план содержит
+    platform_min_expected_passed (карта) — v1/v2/v3 поля сохранены."""
+    map_suite = suite(
+        "pkg/tests",
+        suite_id="wsa_json",
+        floor=3,
+        floor_class=rr.FLOOR_CLASS_PLATFORM_VARIABLE,
+        platform_floors={"nt": 3, "posix": 5},
+    )
+    json_out = tmp_path / "report.json"
+    run_simple(tmp_path, [map_suite], json_out=json_out)
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 4
+    assert data["plan"][0]["platform_min_expected_passed"] == {"nt": 3, "posix": 5}
+    assert data["plan"][0]["floor_class"] == rr.FLOOR_CLASS_PLATFORM_VARIABLE
+    assert data["plan"][0]["min_expected_passed"] == 3
+    assert data["results"][0]["floor_platform"] == os.name
+    assert data["results"][0]["min_expected_passed"] == {"nt": 3, "posix": 5}[os.name]
+
+
+def test_wsa_unexpected_skip_count_detected_through_floor(tmp_path):
+    """Неожиданный рост числа skip'ов платформы обнаруживается через floor:
+    при неизменном составе набора каждый лишний skip уменьшает passed и
+    опускает его ниже платформенного floor -> FAIL (skip'ы не «прощаются»)."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    posix_floor = rr.resolve_suite_floor(r3, "posix")[0]
+    # штатный профиль POSIX: 259 passed + 11 skipped == floor -> PASS
+    ok = rr.parse_pytest_summary("%d passed, 11 skipped in 0.89s" % posix_floor)[0]
+    assert rr.classify_suite_exit(0, ok, posix_floor, "")[0] == rr.STATUS_PASS
+    # два лишних skip'а (потеря тестов): 257 passed + 13 skipped < 259 -> FAIL
+    degraded = rr.parse_pytest_summary("257 passed, 13 skipped in 0.89s")[0]
+    status, reason, violation = rr.classify_suite_exit(0, degraded, posix_floor, "")
+    assert status == rr.STATUS_FAIL and violation is True
+
+
+def test_wsa_real_test_loss_detected_per_platform():
+    """Реальная потеря тестов на калиброванной платформе обнаруживается:
+    POSIX-профиль с одним лишним skip (258 passed) ниже floor 259 -> FAIL.
+    Симметрично для Windows: 256 passed ниже floor 257 -> FAIL."""
+    r3 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r3")
+    for platform, expected_passed in (("posix", 259), ("nt", 257)):
+        floor = rr.resolve_suite_floor(r3, platform)[0]
+        assert floor == expected_passed
+        lost = rr.parse_pytest_summary("%d passed, %d skipped in 1.00s" % (expected_passed - 1, 12))[0]
+        status, _, violation = rr.classify_suite_exit(0, lost, floor, "")
+        assert status == rr.STATUS_FAIL and violation is True
+
+
+def test_wsa_stable_suites_floor_independent_of_platform():
+    """STABLE-наборы НЕ получили незапрошенного изменения: floor одинаков
+    на любой платформе (nt/posix/неизвестной) и карта у них отсутствует."""
+    for s in rr.REGISTRY:
+        if s.floor_class != rr.FLOOR_CLASS_STABLE:
+            continue
+        for key in ("nt", "posix", "unknown_os"):
+            floor, platform = rr.resolve_suite_floor(s, key)
+            assert floor == s.min_expected_passed
+            assert platform == key
+
+
+def test_wsa_stable_suite_with_platform_map_is_config_error():
+    """Карта платформенных floors у не-PLATFORM_VARIABLE набора —
+    конфигурационная ошибка (fail-closed, RegressionConfigError)."""
+    wrong = suite("pkg/tests", suite_id="wsa_wrong_map", floor=4, platform_floors={"nt": 3, "posix": 4})
+    assert wrong.floor_class == rr.FLOOR_CLASS_STABLE
+    with pytest.raises(rr.RegressionConfigError):
+        rr.resolve_suite_floor(wrong, "nt")
+
+
+def test_wsa_legacy_floor_independent_of_platform():
+    """LEGACY (candidate_legacy): floor=1 на любой платформе; инвариант
+    «полный skip — не PASS» не зависит от платформенной карты."""
+    legacy = next(s for s in rr.REGISTRY if s.suite_id == "candidate_legacy")
+    for key in ("nt", "posix", "unknown_os"):
+        floor, _ = rr.resolve_suite_floor(legacy, key)
+        assert floor == 1
+
+
+def test_wsa_registry_platform_maps_consistent():
+    """Инварианты реестра: карта допустима только у PLATFORM_VARIABLE;
+    min_expected_passed набора с картой == минимум карты; ключи карты
+    непусты, значения >= 1; scripts_selftest сохраняет режим без карты."""
+    for s in rr.REGISTRY:
+        if s.platform_min_expected_passed is not None:
+            assert s.floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE, s.suite_id
+            assert s.min_expected_passed == min(s.platform_min_expected_passed.values()), s.suite_id
+            for key, value in s.platform_min_expected_passed.items():
+                assert isinstance(key, str) and key
+                assert isinstance(value, int) and value >= 1
+    selftest = next(s for s in rr.REGISTRY if s.suite_id == "scripts_selftest")
+    assert selftest.platform_min_expected_passed is None
+    assert selftest.min_expected_passed == SELFTEST_ACCEPTED_PASSED_LINUX
 
 
 def test_pytest_base_args_have_no_hidden_skips():
@@ -962,7 +1169,7 @@ def test_json_report_written_and_valid(tmp_path):
     )
     assert json_out.exists()
     data = json.loads(json_out.read_text(encoding="utf-8"))
-    assert data["schema_version"] == rr.SCHEMA_VERSION == 3
+    assert data["schema_version"] == rr.SCHEMA_VERSION == 4
     assert data["run"]["repo_root"]
     assert data["run"]["python_executable"]
     assert data["run"]["suite_timeout_sec"] == 900.0
@@ -1451,7 +1658,7 @@ def test_git_head_detected_in_real_repo():
 
 def test_suite_timeout_default_is_documented():
     assert rr.DEFAULT_SUITE_TIMEOUT_SEC == 900.0
-    assert rr.SCHEMA_VERSION == 3
+    assert rr.SCHEMA_VERSION == 4
 
 
 # =========================================================================== #
@@ -2221,8 +2428,13 @@ class _FakeKernel32:
     Реальный rr._Kernel32Adapter применяется к этому двойнику: проверяются
     И объявления (argtypes/restype применяются к методам двойника), И
     оркестрация (запись вызовов, сценарии отказов, баланс HANDLE).
-    R1.4: добавлены двойники Thread-API (Thread32FirstW/NextW, OpenThread,
+    R1.4: добавлены двойники Thread-API (Thread32First/Next, OpenThread,
     ResumeThread) для suspended-spawn оркестрации.
+    WRC-R1 WS-D: имена Toolhelp-двойников приведены к РЕАЛЬНЫМ экспортам
+    kernel32 — Thread32First/Thread32Next (W-вариантов этих функций НЕ
+    существует; коммиты e08819e/678bc7d исправили имена в runner'е, двойники
+    остались со stale-именами Thread32FirstW/NextW — 32 ERROR самотестов
+    на любой платформе).
     """
 
     SNAP_HANDLE = 0x92000001
@@ -2284,7 +2496,7 @@ class _FakeKernel32:
         "TerminateJobObject", "QueryInformationJobObject", "CloseHandle",
         "OpenProcess", "GetExitCodeProcess", "CreateToolhelp32Snapshot",
         "Process32FirstW", "Process32NextW",
-        "OpenThread", "ResumeThread", "Thread32FirstW", "Thread32NextW",
+        "OpenThread", "ResumeThread", "Thread32First", "Thread32Next",
     )
 
     # --- служебное ---------------------------------------------------------
@@ -2402,14 +2614,14 @@ class _FakeKernel32:
         byref_entry._obj.th32OwnerProcessID = owner
         return True
 
-    def _impl_Thread32FirstW(self, snapshot, byref_entry):
-        self.calls.append(("Thread32FirstW", snapshot))
+    def _impl_Thread32First(self, snapshot, byref_entry):
+        self.calls.append(("Thread32First", snapshot))
         if self.fail_snapshot:
             return False
         return self._fill_thread_entry(byref_entry)
 
-    def _impl_Thread32NextW(self, snapshot, byref_entry):
-        self.calls.append(("Thread32NextW", snapshot))
+    def _impl_Thread32Next(self, snapshot, byref_entry):
+        self.calls.append(("Thread32Next", snapshot))
         return self._fill_thread_entry(byref_entry)
 
     def _impl_OpenThread(self, access, inherit, tid):
@@ -2437,13 +2649,15 @@ class _FakeKernel32:
 @pytest.fixture()
 def fake_win_env(monkeypatch):
     """Стенд Windows-оркестрации (R1.3/R1.4): _IS_WINDOWS=True; ЕДИНЫЙ адаптер
-    rr._Kernel32Adapter применяется к двойнику; Popen получает .handle
-    (Windows-эквивалент) для AssignProcessToJobObject; creationflags
+    rr._Kernel32Adapter применяется к двойнику; Popen получает ._handle и
+    .handle (Windows-эквивалент) для AssignProcessToJobObject; creationflags
     (CREATE_SUSPENDED на nt) изымается — двойной Popen двойника исполняется
     на POSIX; каждый spawned-pid регистрируется в thread_table двойника
     (один первичный поток, как у suspended-процесса до ResumeThread); факт
     Popen записывается в calls двойника — порядок «Job ДО spawn» проверяется
-    тестами C8."""
+    тестами C8. WRC-R1 WS-D: runner читает proc._handle (реальный Windows
+    HANDLE Popen; коммит 278952c9), поэтому двойник обязан предоставлять
+    ИМЕННО _handle; .handle сохранён для существующих assert-сверок."""
     fake_lib = _FakeKernel32()
     adapter = rr._Kernel32Adapter(lib=fake_lib)
     monkeypatch.setattr(rr, "_IS_WINDOWS", True)
@@ -2454,7 +2668,8 @@ def fake_win_env(monkeypatch):
     def popen_with_handle(*args, **kwargs):
         kwargs.pop("creationflags", None)  # POSIX-Popen отвергает ненулевые creationflags
         proc = real_popen(*args, **kwargs)
-        proc.handle = proc.pid  # Windows-эквивалент для оркестрационного стенда
+        proc._handle = proc.pid  # Windows-эквивалент: runner читает proc._handle (WRC-R1 WS-D)
+        proc.handle = proc.pid  # сохранён для assert-сверок существующих тестов
         # R1.4: suspended-процесс до ResumeThread имеет ровно один (первичный) поток
         fake_lib.thread_table[proc.pid * 7 + 1] = proc.pid
         fake_lib.calls.append(("Popen", proc.pid))  # порядок относительно Job-API
@@ -2499,10 +2714,12 @@ def test_c5_prototype_table_complete_and_pointer_sized():
         "Process32FirstW": 2,
         "Process32NextW": 2,
         # R1.4: первичный поток suspended-процесса
+        # WRC-R1 WS-D: реальные экспорты kernel32 — Thread32First/Thread32Next
+        # (Toolhelp32 не имеет W-вариантов; см. коммиты e08819e/678bc7d)
         "OpenThread": 3,
         "ResumeThread": 1,
-        "Thread32FirstW": 2,
-        "Thread32NextW": 2,
+        "Thread32First": 2,
+        "Thread32Next": 2,
     }
     assert set(rr._KERNEL32_PROTOTYPES) == set(expected_nargs)
     for name, nargs in expected_nargs.items():
@@ -3252,6 +3469,7 @@ def test_c8_communicate_failure_fake_windows_isolated(fake_win_env, tmp_path):
             [sys.executable, "-c", "import time; time.sleep(60)"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
+        proc._handle = proc.pid  # Windows-эквивалент: runner читает proc._handle (WRC-R1 WS-D)
         proc.handle = proc.pid
         fake_win_env.thread_table[proc.pid * 7 + 1] = proc.pid
         fake_win_env.calls.append(("Popen", proc.pid))

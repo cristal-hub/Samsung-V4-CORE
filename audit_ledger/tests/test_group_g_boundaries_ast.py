@@ -209,15 +209,117 @@ def test_G5_no_trading_markers():
                 f"{module}: запрещённый паттерн {pattern!r}"
 
 
+# --- WRC-R1 WS-C: классификация состава пакета ------------------------------
+#
+# Runner намеренно НЕ очищает существующие кеш-каталоги: дочерним
+# pytest-процессам задаётся PYTHONDONTWRITEBYTECODE=1, но уже существующий
+# __pycache__ (созданный любым предыдущим запуском Python) остаётся. Точная
+# проверка состава через set(os.listdir()) при этом объявляла ложный FAIL
+# из-за автогенерируемого артефакта, а не нарушения состава (первый
+# Windows-прогон: audit_ledger 1 failed — test_G6_package_composition).
+#
+# Трёхстороннее разделение записей каталога:
+#   * SOURCE — точное множество _EXPECTED_PACKAGE_ENTRIES (строгость
+#     проверки сохранена без изменений);
+#   * CACHE — строго определённые автогенерируемые артефакты Python:
+#     ТОЛЬКО каталог __pycache__ (PEP 3147). Никакие другие имена не
+#     исключаются: .pyc/.pyo на верхнем уровне, .pytest_cache,
+#     IDE-артефакты, пользовательские файлы — нарушения;
+#   * UNKNOWN — любые прочие записи: лишние и отсутствующие перечисляются
+#     явно, FAIL сохраняется.
+
+_EXPECTED_PACKAGE_ENTRIES = frozenset({
+    "__init__.py", "dictionaries.py", "errors.py", "journal.py",
+    "ledger.py", "model.py", "reconcile.py", "tests",
+})
+
+PYTHON_CACHE_PACKAGE_ENTRIES = frozenset({"__pycache__"})
+
+
+def _composition_violations(entries):
+    """Список нарушений состава пакета (пустой список = состав корректен).
+
+    entries — фактические имена записей каталога пакета (без разделения
+    файл/каталог: состав контролируется по именам, как и в исходной
+    проверке set(os.listdir()))."""
+    entries_set = set(entries)
+    unexpected = sorted(
+        entries_set - _EXPECTED_PACKAGE_ENTRIES - PYTHON_CACHE_PACKAGE_ENTRIES)
+    missing = sorted(_EXPECTED_PACKAGE_ENTRIES - entries_set)
+    violations = []
+    if unexpected:
+        violations.append(
+            "лишние записи пакета (не source-записи и не строго определённые "
+            "cache-артефакты): %s" % unexpected)
+    if missing:
+        violations.append("отсутствуют source-записи: %s" % missing)
+    return violations
+
+
 def test_G6_package_composition():
-    files = sorted(os.listdir(_PACKAGE_DIR))
-    assert set(files) == {"__init__.py", "dictionaries.py", "errors.py",
-                          "journal.py", "ledger.py", "model.py",
-                          "reconcile.py", "tests"}
+    """Состав пакета audit_ledger контролируется СТРОГО по исходным
+    записям (WRC-R1 WS-C): __pycache__ не является частью исходного
+    состава (автогенерируемый Python-кеш) и не вызывает ложный FAIL;
+    любые неизвестные файлы/каталоги по-прежнему являются нарушением."""
+    files = os.listdir(_PACKAGE_DIR)
+    violations = _composition_violations(files)
+    assert violations == []
     tests_dir = os.path.join(_PACKAGE_DIR, "tests")
     test_files = set(os.listdir(tests_dir))
     assert "conftest.py" in test_files
     assert "al_test_helpers.py" in test_files
+
+
+def test_G6_no_cache_entries_composition_exact():
+    """Без cache-артефактов состав совпадает с точным исходным множеством
+    (поведение исходной проверки G6 сохранено)."""
+    assert _composition_violations(sorted(_EXPECTED_PACKAGE_ENTRIES)) == []
+
+
+def test_G6_pycache_entry_does_not_fail_composition():
+    """__pycache__ (PEP 3147) не считается частью исходного состава:
+    его наличие не является нарушением (ложный FAIL Windows-прогона
+    устранён), при этом все source-записи остаются обязательными."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"__pycache__"})
+    assert _composition_violations(entries) == []
+
+
+def test_G6_unknown_foreign_file_fails_composition():
+    """Неизвестный посторонний файл по-прежнему вызывает нарушение
+    (никакого общего игнорирования неизвестных записей)."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"stray_notes.txt"})
+    violations = _composition_violations(entries)
+    assert any("stray_notes.txt" in v for v in violations)
+
+
+def test_G6_unexpected_directory_fails_composition():
+    """Неожиданный каталог (не tests, не __pycache__) — нарушение."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"extra_dir"})
+    violations = _composition_violations(entries)
+    assert any("extra_dir" in v for v in violations)
+
+
+def test_G6_unexpected_source_file_fails_composition():
+    """Недопустимый исходный файл (лишний .py в пакете) — нарушение:
+    точность исходного состава не ослаблена."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"extra_module.py"})
+    violations = _composition_violations(entries)
+    assert any("extra_module.py" in v for v in violations)
+
+
+def test_G6_top_level_bytecode_file_is_not_exempt():
+    """Строгое определение cache-артефактов: .pyc на верхнем уровне пакета
+    (вне __pycache__, PEP 3147) НЕ exempt — нарушение состава."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES | {"model.pyc"})
+    violations = _composition_violations(entries)
+    assert any("model.pyc" in v for v in violations)
+
+
+def test_G6_missing_source_entry_fails_composition():
+    """Отсутствие source-записи — нарушение (потеря файла обнаруживается)."""
+    entries = sorted(_EXPECTED_PACKAGE_ENTRIES - {"reconcile.py"})
+    violations = _composition_violations(entries)
+    assert any("reconcile.py" in v for v in violations)
 
 
 # --- контрактные границы API -------------------------------------------------

@@ -29,6 +29,7 @@ import os
 import shutil
 import stat as stat_module
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -81,6 +82,25 @@ def _two_cycle(cycle):
     flush_cycles(cycle, [{"pj": 2, "ej": 2, "aj": 2},
                          {"pj": 1, "ej": 1, "aj": 1}])
     return cycle
+
+
+def _isolated_entry_path(tmp_path, windows_style_name):
+    """Путь создания записи ВНУТРИ физически изолированного tmp_path
+    (WRC-R1 WS-B; прецедент test_harness_isolation.py — basename ДО join).
+
+    Дефект (исправлен): конструкции вида tmp_path / ("C:\\r5-...") на
+    Windows являются АБСОЛЮТНЫМ путём (drive-qualified строка отбрасывает
+    tmp_path) и создавали объекты в КОРНЕ диска (C:\\r5-rb5-link и
+    аналогичные подтверждены фактическим состоянием Windows ФС).
+
+    Стратегия (идентична conftest-стратегии R3/R4/R5):
+      * POSIX — Windows-стиль строка является ОТНОСИТЕЛЬНЫМ именем
+        (posixpath.basename возвращает её целиком), путь создания
+        не изменяется: tmp_path/C:\\<name>;
+      * Windows — basename отсекает диск/каталоги, запись создаётся
+        под обычным именем ВНУТРИ tmp_path (никаких записей в корень
+        диска)."""
+    return Path(os.path.join(str(tmp_path), os.path.basename(windows_style_name)))
 
 
 def _external_vault(tmp_path):
@@ -316,7 +336,9 @@ def test_RB5_storage_root_symlink_never_listed(tmp_path, make_cycle,
     читается; R3-классификация сохранена."""
     _skip_if_no_symlinks(tmp_path)
     cycle = _two_cycle(make_cycle("r5-rb5-real"))
-    link = tmp_path / ("C:\\r5-rb5-link")
+    # WRC-R1 WS-B: запись создаётся ВНУТРИ tmp_path (дефект абсолютного
+    # пути Windows устранён; POSIX-поведение не изменено)
+    link = _isolated_entry_path(tmp_path, "C:\\r5-rb5-link")
     os.symlink(cycle.root_path, link)
     # spy активируется ПОСЛЕ сборки хранилища (фазы build не считаются)
     listed, opened, _deactivate = _activate_spy(monkeypatch)
@@ -459,7 +481,9 @@ class TestWindowsJunctionReparse:
         """§8.2: reparse point в позиции storage root, если среда
         позволяет создать; иначе ЯВНЫЙ skip с причиной."""
         cycle = self._two_cycle(make_cycle)
-        link = tmp_path / ("C:\\r5-wj5-link")
+        # WRC-R1 WS-B: запись создаётся ВНУТРИ tmp_path (дефект абсолютного
+        # пути Windows устранён; POSIX-поведение не изменено)
+        link = _isolated_entry_path(tmp_path, "C:\\r5-wj5-link")
         try:
             self._junction(cycle.root_path, link)
         except OSError as exc:
