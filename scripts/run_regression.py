@@ -1112,10 +1112,10 @@ _KERNEL32_PROTOTYPES: Dict[str, Tuple[Tuple[Any, ...], Any]] = {
     "ResumeThread": (
         (_wt.HANDLE,), _wt.DWORD,
     ),
-    "Thread32FirstW": (
+    "Thread32First": (
         (_wt.HANDLE, ctypes.POINTER(_THREADENTRY32W)), _wt.BOOL,
     ),
-    "Thread32NextW": (
+    "Thread32Next": (
         (_wt.HANDLE, ctypes.POINTER(_THREADENTRY32W)), _wt.BOOL,
     ),
 }
