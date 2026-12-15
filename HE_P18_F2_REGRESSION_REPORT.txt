@@ -1,0 +1,73 @@
+HE-P18 F2 — REGRESSION REPORT
+==============================================================================
+Дата (UTC): 2026-12-15T17:27:21Z
+Runner: scripts/run_regression.py (schema v3+); cwd: корень копии F2;
+Python: фактический 3.12.16. Python 3.11: ОТСУТСТВУЕТ в среде исполнения —
+прогон 3.11 честно NOT RUN (подмена версии запрещена заданием; Windows acceptance HE-P16 остаётся NOT RUN).
+
+ДО ИЗМЕНЕНИЙ (baseline): полная регрессия PASS (23/23; historical_engine 791 passed)
+JSON: /home/z/my-project/work/f2/f2_baseline_regression.json (артефакт вне репозитория)
+
+ПОСЛЕ ИЗМЕНЕНИЙ — ПРОГОН 1: итог PASS (selected=23, PASS=23, FAIL=0, TIMEOUT=0, NOT RUN=0, SKIP=1, COLL.ERR=0, INFRA=0, min_pass_violations=0, duration=236.592s)
+ПОСЛЕ ИЗМЕНЕНИЙ — ПРОГОН 2: итог PASS (selected=23, PASS=23, FAIL=0, TIMEOUT=0, NOT RUN=0, SKIP=1, COLL.ERR=0, INFRA=0, min_pass_violations=0, duration=235.67s)
+
+Состав наборов (прогоны 1 и 2 бит-в-бит идентичны по статусам и счётчикам):
+  PASS   h3_strategy_runtime        150 passed
+  PASS   h2_integrated_verified     159 passed, 1 skipped
+  PASS   exit_contracts             445 passed
+  PASS   exit_glue                  85 passed
+  PASS   runtime_orchestration      85 passed
+  PASS   virtual_execution          312 passed
+  PASS   virtual_position           207 passed
+  PASS   decision_engine            180 passed
+  PASS   decision_stream            62 passed
+  PASS   signal_interpretation      53 passed
+  PASS   risk_gate                  93 passed
+  PASS   audit_ledger               145 passed
+  PASS   execution_audit_glue       54 passed
+  PASS   historical_engine          817 passed
+  PASS   h7_5_gate2_pre             89 passed
+  PASS   h7_6_r2                    108 passed, 9 skipped
+  PASS   h7_6_r3                    259 passed, 11 skipped
+  PASS   h7_6_r4                    218 passed, 5 skipped
+  PASS   h7_6_r5                    128 passed, 7 skipped
+  PASS   h7_6_r6                    106 passed, 2 skipped
+  PASS   h7_6_r7                    82 passed, 1 skipped
+  PASS   h7_6_r8                    39 passed
+  PASS   scripts_selftest           157 passed, 36 skipped
+  SKIP   candidate_legacy           0 passed
+
+Registry drift: НЕ обнаружен runner'ом (новый F2-тестовый файл входит в существующее
+зарегистрированное дерево historical_engine/tests; новых тестовых корней нет).
+
+Сравнение прогонов 1 и 2: статусы и счётчики всех наборов ИДЕНТИЧНЫ (детерминизм).
+
+Прирост набора historical_engine: 791 → 817 (+26 тестов F2-S01…F2-S26);
+floor 766 не нарушен (политика STABLE: рост набора не ограничивает).
+
+Полные консольные логи/JSON (вне репозитория):
+  f2_baseline_regression{.json,_console.txt}; f2_regression_run{1,2}{.json,_console.txt}
+SHA-256 JSON-отчётов:
+  f2_baseline_regression.json  b620e2c25ae06e711e851bf654c0ed25e66426bfd2aacf46b9ba779989537eb2
+  f2_regression_run1.json  b36ef6d3f010893d8ac356e0f89463d167215cbda30b715ef4e4666cda6afa01
+  f2_regression_run2.json  a760984cc357c60f8b2fd009dc02819f628c6b7311029542a232e5be637274ab
+
+ВЫВОД: полная регрессия ДВАЖДЫ PASS; protected SHA 28/28 OK; assertion audit чист;
+запрещённые execution/broker импорты отсутствуют (см. f2_forbidden_import_scan.txt-выдержка ниже).
+
+--- выдержка из скана запрещённых импортов/активаций исполнения ---
+=== F2 forbidden import / execution scan (2026-12-15T17:23:47Z) ===
+
+--- 1. new F2 module + tests: banned network/broker/random/wall-clock tops ---
+historical_engine/context_integration.py: banned_leaks=NONE
+historical_engine/tests/test_hep18_f2_context_integration.py: banned_leaks=NONE
+
+--- 2. execution activation patterns in new files ---
+NONE
+
+--- 3. broker/live endpoints in new files ---
+58:#   grpc/tinkoff/...), candidate, случайность, wall-clock, окружение,
+63:#   NO LIVE ORDERS / NO REAL MONEY / NO BROKER EXECUTION. EXECUTION_DISABLED
+
+--- 4. repo-wide: EXECUTION_DISABLED definition unchanged (single definition, True) ---
+historical_engine/virtual_integration.py:160:EXECUTION_DISABLED = True

@@ -1,0 +1,131 @@
+HE-P18 F2 — PROTECTED SHA REPORT
+==============================================================================
+Дата (UTC): 2026-12-15T17:26:49Z
+
+0. БАЗА / RECONSTRUCTION
+   Задание фиксирует базу: d466c88b7cc63012d99c71b1f50e4541414f1eda (main после загрузки HE-P17 R1).
+   Локальная копия F2: git HEAD 3d8b3e6f0db377e0f0c7a8ab97cf65651eb56c5c + worktree R1;
+   worktree побитово == HE_P17_R1_EVIDENCE_CORRECTION.zip (проверено diff по всем 16 файлам) —
+   content-identical загруженному владельцем main (d466c88). Git write-операции не выполнялись.
+
+1. ЗАЩИЩЁННЫЕ ФАЙЛЫ (28-эталон HE-P16 R1; до/после изменений F2)
+   Аудит r1_2_protected_audit.py: ДО изменений — 28 файлов OK=26+2 F1-owned, MISMATCH=0
+                                   ПОСЛЕ изменений F2 — 28 файлов OK=26+2 F1-owned, MISMATCH=0
+
+   Постатейно (expected = манифест HE_P16_R1_SHA256_MANIFEST.txt §2):
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py
+         expected=d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800
+         current =d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py
+         expected=d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19
+         current =d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py
+         expected=1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b
+         current =1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py
+         expected=f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb
+         current =f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py
+         expected=17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed
+         current =17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed
+OK       Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py
+         expected=312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6
+         current =312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6
+OK       decision_engine/decision_engine.py
+         expected=a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d
+         current =a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d
+OK       decision_engine/decision_input.py
+         expected=d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2
+         current =d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2
+OK       exit_contracts/__init__.py
+         expected=49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0
+         current =49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0
+OK       exit_contracts/carriers/__init__.py
+         expected=38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506
+         current =38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506
+OK       exit_contracts/carriers/bar_progression.py
+         expected=b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e
+         current =b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e
+OK       exit_contracts/errors.py
+         expected=1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b
+         current =1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b
+OK       exit_contracts/exit_result.py
+         expected=ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8
+         current =ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8
+OK       exit_contracts/exit_result_adapter.py
+         expected=7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45
+         current =7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45
+OK       exit_contracts/historical_context.py
+         expected=d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f
+         current =d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f
+OK       exit_contracts/position_context.py
+         expected=2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9
+         current =2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9
+OK       exit_contracts/providers/__init__.py
+         expected=ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e
+         current =ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e
+OK       exit_contracts/providers/historical_context_provider.py
+         expected=7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f
+         current =7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f
+OK       exit_contracts/providers/position_context_provider.py
+         expected=4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e
+         current =4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e
+OK       exit_contracts/state_document.py
+         expected=59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b
+         current =59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b
+OK       exit_contracts/versioning.py
+         expected=29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200
+         current =29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200
+OK       exit_glue/historical_context_wiring.py
+         expected=c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c
+         current =c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c
+OK       exit_glue/position_context_wiring.py
+         expected=ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e
+         current =ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e
+OK       historical_engine/carrier_integration.py
+         expected=bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038
+         current =bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038
+OK       historical_engine/event_certification.py
+         expected=333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989
+         current =333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989
+OK       historical_engine/event_driver.py
+         expected=002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8
+         current =002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8
+OK       historical_engine/virtual_integration.py
+         expected=f652d5015db6b0f236b7bf6133e489c90cc464f44b2d8243b5630ae80eb4c3d5
+         current =f652d5015db6b0f236b7bf6133e489c90cc464f44b2d8243b5630ae80eb4c3d5
+OK       virtual_execution/composition.py
+         expected=d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38
+         current =d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38
+
+   ИТОГО: 28 файлов; MISMATCH=0 — ЗАЩИЩЁННЫЕ ФАЙЛЫ НЕ ИЗМЕНЕНЫ
+
+2. КЛЮЧЕВЫЕ КОНТРАКТЫ ЗАДАНИЯ F2 (дополнительно к 28-эталону)
+   OK  decision_engine/decision_engine.py  a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d
+   OK  decision_engine/decision_input.py  d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2
+   DC-8/DC-9 surface (decision_engine) — не изменён (входит в 28-эталон выше).
+
+3. НОВЫЕ ФАЙЛЫ F2 (SHA-256 на момент поставки; полный список поставки без
+   самого SHA-отчёта и манифеста)
+   NEW historical_engine/context_integration.py  91d70b0a87cb5c8a88a8c924f4ea9f52b4b2f3dee9e8490f66b5966d43e53074
+   NEW historical_engine/tests/test_hep18_f2_context_integration.py  ceabff714c6598ea1206aa40f4e115077d6f4c54ab116c7eb26c601931a8b0df
+   NEW HE_P18_F2_ARCHITECTURE_AUDIT.md  d42a402e74c15ca1bd1366fa47f58ab6f716be54541654ae97eab7c06de03745
+   NEW HE_P18_F2_TARGET_ARCHITECTURE.md  227365b634bddfcf5de2a314ab336ef1604a8d05dff362c7047d9c6f7f740541
+   NEW HE_P18_F2_DATAFLOW.md  399c689c6ef0d0c59fd01d38265ad1d976c5add3cfc8903181f838ea8a6a86f4
+   NEW HE_P18_F2_TEMPORAL_SAFETY_MATRIX.md  b59dd1e59d5e704f408e60705b8355e1d23371a608f40f0caf88cd4c25998837
+   NEW HE_P18_F2_IDENTITY_PROVENANCE.md  43fc639c197ceb9aa359cffc9ba5383eeb1f2bcbb032708e3cf36f572d57c0a3
+   NEW HE_P18_F2_TEST_MATRIX.md  b4e391d10a96c6bf97b679847c36d427bdb7e06e128717c38604ac1d54963d74
+   NEW HE_P18_F2_FAILURE_INJECTION.md  d905dd42919314ecdd43a62c9cd875f894d544634b6d30c9c24d0d97da93ad8b
+   NEW HE_P18_F2_EXECUTION_BOUNDARY.md  7b80e8a54aaa4a94df9bfd049cc5e8481e3dbe2225119cf1694505aa8ff4856c
+   NEW HE_P18_F2_ASSERTION_AUDIT.md  f06db9ffb3779b38d5349719cdfeef2741046db05b0205e6b46c9d2846cf639c
+   NEW HE_P18_F2_REGRESSION_REPORT.txt  d3654b7f764fe00dd658f0238a75625b7902299bcf86ad05640ad294e6f33105
+   NEW HE_P18_F2_DEFECT_REGISTER.md  a60388d09eb7ef372fd342ebc7f2d3e98c308d4a6f1a603d5141d186cc82d3d8
+   NEW HE_P18_F2_FINAL_DELIVERY_REPORT.md  c17b313aad3afa7008716cf402adfc71c575452e1593c553ad5738f89679f107
+
+4. ИЗМЕНЁННЫЕ СУЩЕСТВУЮЩИЕ ФАЙЛЫ
+   НЕТ. F2 не изменяет ни одного существующего файла (git status: только новые файлы F2;
+   modifications HE_P17_* в worktree — загруженное владельцем содержимое R1, часть базы).
+
+5. ВЫВОД: protected SHA audit ПРОЙДЕН; контракты TC-2/Stage D/DC-8/DC-9/H7.3/H7.4/H7.5,
+   strategy_runtime (H.3), virtual_integration/event_driver/carrier_integration/event_certification,
+   composition H7.5 — побитово неизменны.
