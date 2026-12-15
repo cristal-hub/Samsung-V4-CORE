@@ -1,0 +1,34 @@
+HE_P16_R1_3 — SHA256 MANIFEST (фактические байты после последней правки)
+База: main @ 6e3c53956b3db3b2cad1c2a98c59a1c9966f2d73 (принятая поставка R1.2)
+Метод: пересчёт SHA-256 из фактического содержимого ПОСЛЕ финальной правки;
+подгонка содержимого под заранее ожидаемый SHA не производилась (SHA вычислен последним).
+Формат строк: <SHA256> <путь> — каждая строка механически проверяема (sha256sum -c аналог).
+
+§1. ИСХОДНИКИ (цель R1.3; 2807 и 3439 строк соответственно)
+844ec1be1d229c88499e5f78dd8d631333142b299e0de667ea8d686488dfbdeb  scripts/run_regression.py
+ea6028b8b0891d22546d81c5b4aa06f0c0ab9a2878466201fee5d8df334bec44  scripts/tests/test_run_regression.py
+
+§2. ДОКУМЕНТЫ ПОСТАВКИ R1.3 (корень репозитория)
+32e5025687453131834df5f92a5660a54806a51f66a9b63ba12672c12b44dd23  HE_P16_R1_3_BASELINE_AUDIT.md
+1ca1325e436b94f9544eb27a2a5ebde18be44786dcd319602684c5606fb9a961  HE_P16_R1_3_WINDOWS_API_AUDIT.md
+3d6252d6122edea34579fe5196e5c7f9110d1108ff40cf3fa3e32dff4f62c308  HE_P16_R1_3_CORRECTION_REPORT.md
+e807edd26a40e0fde8cfd31a449f8ff751768a9884831a16776efce650884ece  HE_P16_R1_3_PROCESS_TREE_TEST_MATRIX.md
+685675bc03c68dbcdea2776380e341023ae251ee3581986b89cbf6d429e8bd71  HE_P16_R1_3_HANDLE_LIFECYCLE_REPORT.md
+629366774cb8201d88c87fe01ef64c180a4498f7acfa36269f89ab3b56ab0f04  HE_P16_R1_3_WINDOWS_ACCEPTANCE_REPORT.md
+b5e90cc94c74f50baa5110fb6fc000bbc39388eb224fbbf572974bceaf9bc939  HE_P16_R1_3_POSIX_REGRESSION_REPORT.md
+e1130a01b30feab86fd2bc7df05347b59a6cf18f8e3bc6d7ee0a4ce5cc199b20  HE_P16_R1_3_REGRESSION_LOG.txt
+8300a41d976bd635b40d2792ac792c1a1f9dd9e64530ee30a942ae9be38d2822  HE_P16_R1_3_PROTECTED_SHA_REPORT.md
+0302a3584dc727534371fc6ede6088e009cc4acc4832734a14dd367ea223de8f  HE_P16_R1_3_SELF_AUDIT.md
+b316a9dd55d145de4625b969dce5bee53e5657d7a86dc8d1ef67d487cde45b2f  HE_P16_R1_3_FINAL_DELIVERY_REPORT.md
+8efd25aadd42927a49029079a93206af27e9c2d18ba395f6b744f62ef780f992  HE_P16_R1_3_OPEN_ISSUES.md
+
+§3. БАЗОВЫЕ SHA (было, baseline 6e3c539: 2058/2141 строк — для сверки §13 задания)
+63975a10c03d7e456dd3994f2f14ef3708019e144ffe4dfbb29bd39f5c031143  [BASELINE-ДО-ИЗМЕНЕНИЙ] scripts/run_regression.py
+afd17aee199dbcb87a7cdd36a313f7d09081033bbe1a2139084d4daae6a5dac1  [BASELINE-ДО-ИЗМЕНЕНИЙ] scripts/tests/test_run_regression.py
+
+§4. EVIDENCE ВНЕ РЕПОЗИТОРИЯ (копия поставки; полный путь песочницы)
+4f36ec85ca3587cb9a12e0de3eec810eeb1aae01642b521689276ba03490cdcf  /home/z/my-project/work/r1_3/r1_3_git_diff.patch
+bccc37edd8c24e21bcee13777967e83791ec7e831184fa8fc8072755155ec9fb  /home/z/my-project/work/r1_3/r1_3_official.json
+3dbfcf1532373a149199da50243652665d748d08566616fa93cc5bfbf5cb4e50  /home/z/my-project/work/r1_3/r1_3_confirmation.json
+
+Примечание: манифест не содержит собственного SHA (самоссылка невозможна).
