@@ -30,9 +30,9 @@
 
 Файлы лежат в КОРНЕ архива / по точным путям репозитория (без wrapper-каталогов):
 
-**Исходники (2):** `scripts/run_regression.py` (3348 строк; SHA `a0cb3c88…`), `scripts/tests/test_run_regression.py` (4490 строк; SHA `a725506a…`).
+**Исходники (2):** `scripts/run_regression.py` (3348 строк; SHA `a0cb3c88…`), `scripts/tests/test_run_regression.py` (4569 строк после owner correction; SHA-256 `40982031ad202f1f050df890166550ea9d8018c57de027ab6e15f9a89a24ff01`).
 
-**Документы (14):** `HE_P16_R1_4_BASELINE_AUDIT.md`, `HE_P16_R1_4_ARCHITECTURE_DECISION.md`, `HE_P16_R1_4_WINDOWS_API_AUDIT.md`, `HE_P16_R1_4_CORRECTION_REPORT.md`, `HE_P16_R1_4_PROCESS_LIFECYCLE_MATRIX.md`, `HE_P16_R1_4_HANDLE_LIFECYCLE_REPORT.md`, `HE_P16_R1_4_WINDOWS_ACCEPTANCE_REPORT.md`, `HE_P16_R1_4_POSIX_REGRESSION_REPORT.md`, `HE_P16_R1_4_REGRESSION_LOG.txt`, `HE_P16_R1_4_PROTECTED_SHA_REPORT.md`, `HE_P16_R1_4_SELF_AUDIT.md`, `HE_P16_R1_4_FINAL_DELIVERY_REPORT.md` (настоящий), `HE_P16_R1_4_SHA256_MANIFEST.txt`, `HE_P16_R1_4_OPEN_ISSUES.md`.
+**Документы исходной поставки (14):** `HE_P16_R1_4_BASELINE_AUDIT.md`, `HE_P16_R1_4_ARCHITECTURE_DECISION.md`, `HE_P16_R1_4_WINDOWS_API_AUDIT.md`, `HE_P16_R1_4_CORRECTION_REPORT.md`, `HE_P16_R1_4_PROCESS_LIFECYCLE_MATRIX.md`, `HE_P16_R1_4_HANDLE_LIFECYCLE_REPORT.md`, `HE_P16_R1_4_WINDOWS_ACCEPTANCE_REPORT.md`, `HE_P16_R1_4_POSIX_REGRESSION_REPORT.md`, `HE_P16_R1_4_REGRESSION_LOG.txt`, `HE_P16_R1_4_PROTECTED_SHA_REPORT.md`, `HE_P16_R1_4_SELF_AUDIT.md`, `HE_P16_R1_4_FINAL_DELIVERY_REPORT.md` (настоящий), `HE_P16_R1_4_SHA256_MANIFEST.txt`, `HE_P16_R1_4_OPEN_ISSUES.md`.
 
 **Вне ZIP (evidence в среде поставки):** `r1_4_git_diff.patch` (3243 строки; +2049/−457 — фактический diff обоих исходников относительно R1.3), JSON обеих регрессий (политика runner — вне репозитория; сводка — в REGRESSION_LOG).
 
@@ -63,3 +63,24 @@
 ## 6. Границы R1.4
 
 F2/F3 не перепроектировались; Historical Engine не менялся; торговая семантика не затронута; защищённые этапы не тронуты (28/28); новых зависимостей нет (только stdlib); архитектурные изменения ограничены Windows process lifecycle `scripts/run_regression.py` и его тестами + задокументированная изоляция неожиданных исключений exec_fn (ARCHITECTURE_DECISION §7).
+
+
+---
+
+## 7. OWNER CORRECTION — W25 / W29 (2026-12-15)
+
+После загрузки распакованной поставки владелец запросил прямое исправление двух некорректных Windows integration tests. В main выполнены отдельные correction commits:
+
+- `ab28e524d7f548221d13e1af7c785f62533bdf24` — W25/W29 rewritten.
+- `8f15de239205d79e46d6db7a06eb320a0a6d66b5` — W29 cleanup hardened.
+- `8ee19364358981724e563a193d428b1ee44f5e62` — lifecycle matrix updated.
+- `774aa7853e8360a9fba707df234a69adfa509d65` — owner correction note added.
+- `00143c58c9f7028a53a3324d46c993b8061bbd55` — W25 made robust to Windows HANDLE value reuse.
+- `e8bcc8bd5a6403b73ededce5bc1203d5e75a9c1c` — matrix wording clarified.
+- `ed707164faab3746a2de3051d3cdb270ccccd16f` — correction note amended.
+
+W25 now performs five sequential production `default_exec_fn` runs and tracks creation/closure of Job HANDLEs without assuming Windows allocates numerically unique handle values. W29 now follows Job creation → suspended process creation → Assign → Resume and verifies injected Job HANDLE close failure, accounting confirmation, process death, and real handle closure in cleanup.
+
+Only `scripts/tests/test_run_regression.py` and R1.4 documentation were changed by these correction commits. `scripts/run_regression.py` and protected project files were not changed. Current test source SHA-256: `40982031ad202f1f050df890166550ea9d8018c57de027ab6e15f9a89a24ff01`.
+
+**Verification boundary:** these edits have been statically reviewed, but neither Windows API acceptance nor full regression has been run after correction. The status remains **PARTIAL — WINDOWS ACCEPTANCE NOT RUN**. See `HE_P16_R1_4_OWNER_CORRECTION_NOTE.md`.
