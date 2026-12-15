@@ -16,7 +16,7 @@
 История версий схемы отчёта:
   * schema_version = 1 — поставка HE-P16 (коммит 9e326b4): базовые статусы
     PASS/FAIL/NOT RUN/SKIP, классификация по exit code, JSON scripts/artifacts/.
-  * schema_version = 2 — поставка HE-P16 R1 (настоящая). Аддитивные изменения:
+  * schema_version = 2 — поставка HE-P16 R1 (коммит 654796da). Аддитивные изменения:
       - новые статусы наборов: TIMEOUT, COLLECTION ERROR,
         INFRASTRUCTURE ERROR, INTERRUPTED (дочерний pytest прерван);
       - новые итоговые коды возврата: 3 (REGISTRY DRIFT), 4 (REPORT ERROR);
@@ -34,6 +34,19 @@
       - в реестр добавлен набор scripts_selftest (самотесты runner'а) —
         закрыт разрыв D-T0-4 (самотест не был частью regression);
       - все новые поля JSON аддитивны; порядок ключей стабилен (sort_keys).
+  * schema_version = 3 — поставка HE-P16 R1.2 (настоящая). Аддитивные
+    изменения поверх v2 (v2-поля сохранены без изменений):
+      - floor_class у каждого набора (STABLE | PLATFORM_VARIABLE | LEGACY)
+        и точные pass floors (политика pass floors R1.1 §3/§5, фактическая
+        реализация и подтверждение — R1.2); floor STABLE = точное число
+        passed принятого прогона: тихая потеря даже одного теста невозможна;
+      - discovery тестовых корней по ОБОИМ дефолтным шаблонам python_files
+        pytest (test_*.py и *_test.py; R1.2 FIX-01);
+      - завершение ВСЕЙ группы процессов на POSIX с ограниченным ожиданием
+        и диагностикой; Windows — Job Object (TerminateJobObject) как
+        первичный механизм, taskkill /F /T — fallback (R1.2 FIX-02);
+      - ошибка записи drift-отчёта -> итоговый статус REPORT ERROR (exit 4)
+        с fallback-evidence в system temp (R1.2 FIX-03).
 
 Назначение и границы (задание T-0 + R1):
   * каждый regression-набор запускается ОТДЕЛЬНЫМ pytest-процессом
@@ -77,20 +90,23 @@
     последующие наборы выполняются штатно; в JSON сохраняются
     timeout, duration, tails и причина.
 
-Минимальный проход (R1 B3):
-  * у каждого набора поле min_expected_passed — floor, выведенный из
-    принятого baseline (регрессия поставки 9e326b4: 3825 passed) как
-    ceil(0.75 * baseline); мотивация: обнаружение массового skip/пустых
-    наборов/внутри-наборной потери тестов при терпимости к штатному
-    удалению до 25% тестов; расширение наборов не ограничено;
+Минимальный проход (R1 B3 + политика pass floors R1.1 §3, реализована R1.2 FIX-04):
+  * у каждого набора поле min_expected_passed — floor реального числа
+    passed: PASS невозможен, если фактически прошло меньше тестов;
+  * floor_class: STABLE (22 production-набора: floor = точное число passed
+    принятого прогона, сумма 3825; тихая потеря даже одного теста
+    обнаруживается), PLATFORM_VARIABLE (scripts_selftest: floor = минимум
+    passed по платформам; Windows-only тесты дают закономерную дельту),
+    LEGACY (candidate_legacy: floor=1; полный skip не может быть PASS);
+  * рост suite floor не ограничивает; контролируемое удаление тестов —
+    только явная перекалибровка (HE_P16_R1_1_PASS_FLOOR_POLICY.md §7);
   * дополнительно: exit 0 при passed == 0 (полный skip или пустой набор)
     ВСЕГДА является отказом; exit 0 без распознаваемой summary-строки
     pytest — отказ (fail-closed);
-  * LEGACY candidate_legacy: floor=1 (состав легаси нестабилен; полный
-    skip не может быть PASS), набор в дефолтный regression не входит.
 
-Registry drift (R1 B4):
-  * discovery всех каталогов, непосредственно содержащих test_*.py,
+Registry drift (R1 B4 + R1.2 FIX-01):
+  * discovery всех каталогов, непосредственно содержащих тестовые файлы
+    по дефолтным шаблонам python_files pytest (test_*.py И *_test.py),
     с явными исключениями (inbox-копии, легаси-candidate, кеш, .git);
   * сопоставление с покрытием реестра; НОВЫЕ/УДАЛЁННЫЕ корни = REGISTRY
     DRIFT: без --allow-registry-drift регрессия НЕ запускается (exit 3);
@@ -110,6 +126,7 @@ HE_P16_STAGE_F1_CORRECTION_03R1_REGRESSION_LOG.txt); устаревшие спи
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -122,7 +139,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 EXIT_OK = 0
 EXIT_FAILURES = 1          # любой провал на уровне набора (вкл. TIMEOUT/NOT RUN)
@@ -155,9 +172,16 @@ ROLE_CORE = "CORE"
 ROLE_VERIFICATION = "VERIFICATION"
 ROLE_LEGACY = "LEGACY"
 
+# Классы floor-политики (R1.2 FIX-04; модель — HE_P16_R1_1_PASS_FLOOR_POLICY.md §3)
+FLOOR_CLASS_STABLE = "STABLE"                      # floor = точное число passed принятого прогона
+FLOOR_CLASS_PLATFORM_VARIABLE = "PLATFORM_VARIABLE"  # floor = минимум passed по платформам
+FLOOR_CLASS_LEGACY = "LEGACY"                      # floor = 1; полный skip не может быть PASS
+
 DEFAULT_JSON_DIRNAME = "samsung_v4_regression_reports"
 DEFAULT_SUITE_TIMEOUT_SEC = 900.0
-TREE_KILL_GRACE_SEC = 10.0        # SIGTERM -> ожидание -> SIGKILL
+TREE_KILL_GRACE_SEC = 10.0        # SIGTERM -> ограниченное ожидание ИСЧЕЗНОВЕНИЯ ВСЕЙ ГРУППЫ
+TREE_KILL_FINAL_SEC = 5.0         # SIGKILL -> ограниченное ожидание группы (R1.2 FIX-02)
+TREE_KILL_POLL_SEC = 0.05         # шаг опроса группы и сбора родителя
 TREE_KILL_REAP_SEC = 30.0         # сбор остаточного вывода после kill
 
 STDOUT_TAIL_LINES = 60
@@ -196,12 +220,18 @@ class Suite:
     """Один regression-набор: точная команда и условия запуска.
 
     min_expected_passed — floor реального числа passed (R1 B3): PASS
-    невозможен, если фактически прошло меньше тестов. Выведен как
-    ceil(0.75 * baseline) от принятого baseline поставки 9e326b4
-    (HE_P16_T0_REGRESSION_RUNNER_REPORT.md §4.2; независимое
-    воспроизведение GLM-3 бит-в-бит). Политика: допускать штатное
-    удаление до ~25% тестов, но ловить массовый skip / пустые наборы /
-    потерю коллекции. Расширение наборов floor не ограничивает.
+    невозможен, если фактически прошло меньше тестов. С R1.2 (FIX-04)
+    политику задаёт floor_class (HE_P16_R1_1_PASS_FLOOR_POLICY.md §3/§5):
+      * STABLE (22 production-набора): floor = ТОЧНОЕ число passed принятого
+        прогона (baseline поставки 9e326b4, бит-в-бит подтверждён независимыми
+        прогонами T-0/R1/R1.1 и R1.2 pre-hardening; сумма ровно 3825).
+        Любая потеря passed-теста обнаруживается; рост набора не ограничен;
+        контролируемое удаление — только явная перекалибровка (§7):
+        тихо потерять тесты невозможно.
+      * PLATFORM_VARIABLE (scripts_selftest): floor = минимум passed по
+        платформам (Windows-only тесты дают закономерную дельту).
+      * LEGACY (candidate_legacy): floor=1; состав легаси нестабилен,
+        сохраняется единственный инвариант «полный skip/пустой набор — не PASS».
     timeout_sec — опциональный per-suite override общего --suite-timeout.
     """
 
@@ -214,6 +244,7 @@ class Suite:
     exclude_reason: str  # "" если входит в основной regression
     min_expected_passed: int = 1
     timeout_sec: Optional[float] = None
+    floor_class: str = FLOOR_CLASS_STABLE
 
 
 REGISTRY: Tuple[Suite, ...] = (
@@ -226,7 +257,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H.3 strategy_runtime: RuntimeInstance/RuntimeState/events/identity/blocks/persistence (strict restore, OD-10)",
         True,
         "",
-        min_expected_passed=113,
+        min_expected_passed=150,
     ),
     Suite(
         "h2_integrated_verified",
@@ -236,7 +267,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H.2 contract layer: definitions/profiles/passports/selection/validators",
         True,
         "",
-        min_expected_passed=120,
+        min_expected_passed=159,
     ),
     # — Пакеты ядра -----------------------------------------------------------
     Suite(
@@ -247,7 +278,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "HE-P16 Stage B/C/D/E контракты: TC-1..TC-4, TC-3 state document, FR-1 носитель (bar_progression), AST-границы",
         True,
         "",
-        min_expected_passed=334,
+        min_expected_passed=445,
     ),
     Suite(
         "exit_glue",
@@ -257,7 +288,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "HE-P16 Stage C/D provisioning glue: PositionContextWiring/HistoricalContextWiring, adversarial A-J",
         True,
         "",
-        min_expected_passed=64,
+        min_expected_passed=85,
     ),
     Suite(
         "runtime_orchestration",
@@ -267,7 +298,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H.5: SequentialEventLoop, EventDispatcher, RuntimeAssembler, deterministic_stream_merge, ordering",
         True,
         "",
-        min_expected_passed=64,
+        min_expected_passed=85,
     ),
     Suite(
         "virtual_execution",
@@ -277,7 +308,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.5: ExecutionEngine, ExecutionCompositionRoot, протокол двух журналов, EXECUTION_DISABLED",
         True,
         "",
-        min_expected_passed=234,
+        min_expected_passed=312,
     ),
     Suite(
         "virtual_position",
@@ -287,7 +318,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.3.1 VPM: lifecycle, journal, recovery, reset, watermark (единственный владелец позиции/PnL)",
         True,
         "",
-        min_expected_passed=156,
+        min_expected_passed=207,
     ),
     Suite(
         "decision_engine",
@@ -297,7 +328,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H.6 Decision Engine / DecisionInputAdapter (state_version_after только из DispatchOutcome)",
         True,
         "",
-        min_expected_passed=135,
+        min_expected_passed=180,
     ),
     Suite(
         "decision_stream",
@@ -307,7 +338,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.0 DecisionStreamReader (в т.ч. ResetNotice)",
         True,
         "",
-        min_expected_passed=47,
+        min_expected_passed=62,
     ),
     Suite(
         "signal_interpretation",
@@ -317,7 +348,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.1 SignalInterpreter",
         True,
         "",
-        min_expected_passed=40,
+        min_expected_passed=53,
     ),
     Suite(
         "risk_gate",
@@ -327,7 +358,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.2.5 RiskGate",
         True,
         "",
-        min_expected_passed=70,
+        min_expected_passed=93,
     ),
     Suite(
         "audit_ledger",
@@ -337,7 +368,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.4 AuditLedger/journal/reconcile (включая AST-тест точного состава пакета test_G6)",
         True,
         "",
-        min_expected_passed=109,
+        min_expected_passed=145,
     ),
     Suite(
         "execution_audit_glue",
@@ -347,7 +378,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.4 glue: ExecutionAuditCoordinator, watermark после RECONCILED",
         True,
         "",
-        min_expected_passed=41,
+        min_expected_passed=54,
     ),
     Suite(
         "historical_engine",
@@ -357,7 +388,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "HE-1..HE-4 + Stage F1/F1-Corrections: драйвер, virtual_integration, сертификация, контур носителя, restore, корреляция, payload parity, non-BAR witness",
         True,
         "",
-        min_expected_passed=575,
+        min_expected_passed=766,
     ),
     # — Verification ----------------------------------------------------------
     Suite(
@@ -368,7 +399,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.5 gate2 pre-verification (TOBL-эквивалентность исполнения)",
         True,
         "",
-        min_expected_passed=67,
+        min_expected_passed=89,
     ),
     Suite(
         "h7_6_r2",
@@ -378,7 +409,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 durable_persistence round 2 (fault injection, write-once, NTFS)",
         True,
         "",
-        min_expected_passed=81,
+        min_expected_passed=108,
     ),
     Suite(
         "h7_6_r3",
@@ -388,7 +419,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 3",
         True,
         "",
-        min_expected_passed=195,
+        min_expected_passed=259,
     ),
     Suite(
         "h7_6_r4",
@@ -398,7 +429,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 4 (segment/metadata store, chains, coordinator cycle)",
         True,
         "",
-        min_expected_passed=164,
+        min_expected_passed=218,
     ),
     Suite(
         "h7_6_r5",
@@ -408,7 +439,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 5",
         True,
         "",
-        min_expected_passed=96,
+        min_expected_passed=128,
     ),
     Suite(
         "h7_6_r6",
@@ -418,7 +449,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 6",
         True,
         "",
-        min_expected_passed=80,
+        min_expected_passed=106,
     ),
     Suite(
         "h7_6_r7",
@@ -428,7 +459,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 7",
         True,
         "",
-        min_expected_passed=62,
+        min_expected_passed=82,
     ),
     Suite(
         "h7_6_r8",
@@ -438,7 +469,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 8 (медленный набор: ~20-55с)",
         True,
         "",
-        min_expected_passed=30,
+        min_expected_passed=39,
     ),
     # — Инфраструктура --------------------------------------------------------
     Suite(
@@ -449,7 +480,10 @@ REGISTRY: Tuple[Suite, ...] = (
         "Самотесты regression runner'а (scripts/tests/test_run_regression.py): CLI, статусы, таймаут, drift, JSON, реальные subprocess-интеграционные тесты. Закрывает D-T0-4 (самотест не был частью regression).",
         True,
         "",
-        min_expected_passed=60,  # калибровка R1: 80 passed в первом принятом прогоне R1; floor=ceil(0.75*80)
+        min_expected_passed=119,
+        floor_class=FLOOR_CLASS_PLATFORM_VARIABLE,  # калибровка R1.2 FIX-04 (PLATFORM_VARIABLE): floor = минимум passed
+        # по платформам = Linux-счётчик калибровочного прогона R1.2: 119 passed + 7 skipped
+        # (все skipped Windows-only; см. HE_P16_R1_1_PASS_FLOOR_POLICY.md §6-§7 — процедура перекалибровки)
     ),
     # — Legacy ----------------------------------------------------------------
     Suite(
@@ -467,6 +501,7 @@ REGISTRY: Tuple[Suite, ...] = (
         "требует отдельного cwd; в production regression не входит и зелёным не объявляется "
         "(см. HE_P16_STAGE_F1_REGRESSION_LOG.txt, раздел candidate)",
         min_expected_passed=1,
+        floor_class=FLOOR_CLASS_LEGACY,
     ),
 )
 
@@ -510,7 +545,21 @@ DRIFT_NAMED_EXCLUSIONS: Tuple[Tuple[str, str], ...] = (
     ),
 )
 
-TEST_FILE_GLOB = "test_*.py"
+TEST_FILE_PATTERNS: Tuple[str, ...] = ("test_*.py", "*_test.py")
+# Оба дефолтных шаблона python_files pytest (R1.2 FIX-01): pytest без конфига
+# собирает файлы, соответствующие ЛЮБОЙ из масок. Проект не переопределяет
+# python_files (pytest.ini/pyproject.toml/setup.cfg/tox.ini отсутствуют),
+# поэтому discovery runner'а обязан видеть те же файлы, что и pytest.
+# Семантика fnmatch совпадает с семантикой python_files: "*" допускает
+# пустую часть ("_test.py" соответствует "*_test.py", как и у pytest).
+
+
+def is_test_filename(name: str) -> bool:
+    """True, если имя файла соответствует одному из дефолтных шаблонов
+    python_files pytest (test_*.py или *_test.py; семантика fnmatch).
+    Используется discover_test_roots(); центральная точка изменения
+    правил discovery (R1.2 FIX-01)."""
+    return any(fnmatch.fnmatch(name, pattern) for pattern in TEST_FILE_PATTERNS)
 
 # --------------------------------------------------------------------------- #
 # Планирование
@@ -798,59 +847,285 @@ def classify_suite_exit(
 ExecFn = Callable[[PlannedSuite, Dict[str, str], Optional[float]], Tuple[Optional[int], str, str, float]]
 
 
-def _posix_kill_tree(proc: subprocess.Popen) -> None:
-    """POSIX: завершение ДЕРЕВА процессов (группы сессии) TERM -> grace -> KILL."""
-    def _signal_group(sig: int) -> None:
+def _posix_resolve_pgid(proc: subprocess.Popen) -> Optional[int]:
+    """Разрешение pgid дерева с учётом гонки "родитель умер раньше" (R1.2 FIX-02).
+
+    Порядок: os.getpgid(proc.pid); для уже собранного/завершённого лидера —
+    проба os.killpg(proc.pid, 0): дочерний процесс запускается в СВОЕЙ сессии
+    (start_new_session), поэтому pgid == pid, и группа с сиротами продолжает
+    существовать после смерти лидера. PermissionError трактуется как
+    "группа существует, но недоступна" (консервативно: pgid найден).
+    Возвращает None только если родителя нет И группы pgid==pid тоже нет
+    (случай уже очищенного дерева).
+    """
+    try:
+        return os.getpgid(proc.pid)
+    except (ProcessLookupError, OSError):
+        pass
+    try:
+        os.killpg(proc.pid, 0)
+        return proc.pid
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return proc.pid
+    except OSError:
+        return None
+
+
+def _posix_group_alive(pgid: int) -> bool:
+    """Признак жизни группы: os.killpg(pgid, 0).
+
+    ProcessLookupError => группа пуста; PermissionError => есть недоступный
+    член — консервативно "жива" (нельзя заявлять завершение без доказательства).
+    """
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+
+
+def _posix_kill_tree(
+    proc: subprocess.Popen,
+    *,
+    grace_sec: float = TREE_KILL_GRACE_SEC,
+    final_sec: float = TREE_KILL_FINAL_SEC,
+) -> Dict[str, Any]:
+    """POSIX: завершение ВСЕЙ группы процессов с ограниченным ожиданием (R1.2 FIX-02).
+
+    Контракт:
+      * начальный сигнал — SIGTERM всей группе (os.killpg); если pgid
+        неопределим — группы уже нет, сигналы не подаются;
+      * ожидание — ОГРАНИЧЕННОЕ (grace_sec) исчезновения ВСЕЙ группы
+        (опрос _posix_group_alive с одновременным сбором родителя,
+        чтобы zombie не удерживал группу);
+      * эскалация — SIGKILL всей группе, затем ограниченное ожидание
+        (final_sec); бесконечного ожидания нет ни в одной фазе;
+      * группа самого runner'а (os.getpgrp()) НИКОГДА не сигнализируется;
+      * отсутствие группы — idempotent no-op без исключений и сигналов;
+      * повторный вызов после очистки — no-op.
+
+    Возвращает диагностический dict {pgid, sigterm_group, sigkill_group,
+    group_terminated, parent_reaped}; используется default_exec_fn для
+    проверки и предупреждения в evidence. SIGKILL не перехватывается, но
+    процесс в uninterruptible sleep (state D) может формально существовать
+    до завершения syscall'а — если группа не подтверждена умершей, cleanup
+    НЕ объявляет успех (group_terminated=False).
+    """
+    diag: Dict[str, Any] = {
+        "pgid": None,
+        "sigterm_group": False,
+        "sigkill_group": False,
+        "group_terminated": False,
+        "parent_reaped": False,
+    }
+
+    def _reap_parent() -> None:
         try:
-            os.killpg(os.getpgid(proc.pid), sig)
+            proc.wait(timeout=TREE_KILL_POLL_SEC)
+            diag["parent_reaped"] = True
+        except (subprocess.TimeoutExpired, ValueError):
+            pass
+
+    pgid = _posix_resolve_pgid(proc)
+    diag["pgid"] = pgid
+    if pgid is None:
+        # родитель собран/завершён и группы pgid==pid больше нет: no-op
+        _reap_parent()
+        diag["group_terminated"] = True
+        return diag
+
+    def _signal_group(sig: int) -> bool:
+        if pgid == os.getpgrp():
+            return False  # защита: никогда не сигналить собственную группу
+        try:
+            os.killpg(pgid, sig)
+            return True
         except ProcessLookupError:
-            return  # процесс уже завершён — нормальная гонка
-        except PermissionError:
-            # группа недоступна — завершаем прямой pid (последний рубеж)
+            return False  # группа исчезла — нормальная гонка
+        except OSError:
+            # группа недоступна — последний рубеж: прямой pid
             try:
                 os.kill(proc.pid, sig)
+                return True
             except (ProcessLookupError, OSError):
-                pass
-    _signal_group(signal.SIGTERM)
+                return False
+
+    # Фаза 1: SIGTERM всей группе + ограниченное ожидание исчезновения группы
+    diag["sigterm_group"] = _signal_group(signal.SIGTERM)
+    deadline = time.monotonic() + max(grace_sec, 0.0)
+    while time.monotonic() < deadline:
+        if not _posix_group_alive(pgid):
+            diag["group_terminated"] = True
+            _reap_parent()
+            return diag
+        _reap_parent()
+        time.sleep(TREE_KILL_POLL_SEC)
+
+    # Фаза 2: эскалация SIGKILL всей группе + ограниченное ожидание
+    diag["sigkill_group"] = _signal_group(signal.SIGKILL)
+    deadline = time.monotonic() + max(final_sec, 0.0)
+    while time.monotonic() < deadline:
+        if not _posix_group_alive(pgid):
+            diag["group_terminated"] = True
+            break
+        _reap_parent()
+        time.sleep(TREE_KILL_POLL_SEC)
+    _reap_parent()
+    return diag
+
+
+def _windows_setup_job_object(proc: subprocess.Popen) -> Optional[int]:
+    """Windows: Job Object с JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (R1.2 FIX-02).
+
+    Ядровой механизм: TerminateJobObject атомарно завершает ВСЕХ членов
+    задания (включая потомков-сирот, чей родитель уже умер). Любая ошибка
+    ctypes => None => вызывающий код падает на taskkill /F /T fallback
+    (уровень R1 не ухудшается). На POSIX вызов недоступен и возвращает None.
+    Остаточный race "Popen -> Assign" (потомок, порождённый ДО назначения
+    в задание, не входит в него) документирован в
+    HE_P16_R1_1_PROCESS_TREE_REPORT.md §3.2.
+    """
+    if os.name != "nt":
+        return None
     try:
-        proc.wait(timeout=TREE_KILL_GRACE_SEC)
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+        JobObjectExtendedLimitInformation = 9
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_ulonglong),
+                ("WriteOperationCount", ctypes.c_ulonglong),
+                ("OtherOperationCount", ctypes.c_ulonglong),
+                ("ReadTransferCount", ctypes.c_ulonglong),
+                ("WriteTransferCount", ctypes.c_ulonglong),
+                ("OtherTransferCount", ctypes.c_ulonglong),
+            ]
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", ctypes.c_uint32),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", ctypes.c_uint32),
+                ("UILimit", ctypes.c_uint32),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        hjob = kernel32.CreateJobObjectW(None, None)
+        if not hjob:
+            return None
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            hjob, JobObjectExtendedLimitInformation,
+            ctypes.byref(info), ctypes.sizeof(info),
+        ):
+            kernel32.CloseHandle(hjob)
+            return None
+        if not kernel32.AssignProcessToJobObject(hjob, proc.handle):
+            kernel32.CloseHandle(hjob)
+            return None
+        return hjob
+    except Exception:
+        # деградация на taskkill-fallback — задокументированный контракт;
+        # сообщение об ошибке не маскируется: путь фиксируется как "job unavailable"
+        return None
+
+
+def _windows_terminate_job(job_handle: Optional[int]) -> bool:
+    """Windows: TerminateJobObject — атомарное завершение всех членов задания."""
+    if not job_handle or os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        return bool(kernel32.TerminateJobObject(job_handle, 1))
+    except Exception:
+        return False
+
+
+def _windows_close_job(job_handle: Optional[int]) -> None:
+    """Windows: CloseHandle задания (kill-on-close no-op, если членов нет)."""
+    if not job_handle or os.name != "nt":
         return
-    except subprocess.TimeoutExpired:
-        pass
-    _signal_group(signal.SIGKILL)
     try:
-        proc.wait(timeout=TREE_KILL_REAP_SEC)
-    except subprocess.TimeoutExpired:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle(job_handle)
+    except Exception:
         pass
 
 
-def _windows_kill_tree(proc: subprocess.Popen) -> None:
-    """Windows: завершение ДЕРЕВА процессов через taskkill /F /T (stdlib-путь)."""
-    try:
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except (subprocess.SubprocessError, OSError):
-        pass
+def _windows_kill_tree(proc: subprocess.Popen, job_handle: Optional[int] = None) -> Dict[str, Any]:
+    """Windows: завершение дерева. Первичный механизм — Job Object
+    (TerminateJobObject, ядровая гарантия для всех членов включая сироты);
+    при его недоступности — taskkill /F /T fallback (гарантии для сирот
+    вне цепочки обхода нет — честно group_terminated=False).
+    НЕ является переносом POSIX-решения."""
+    diag: Dict[str, Any] = {
+        "pgid": None,
+        "sigterm_group": False,
+        "sigkill_group": False,
+        "group_terminated": False,
+        "parent_reaped": False,
+    }
+    if job_handle is not None and _windows_terminate_job(job_handle):
+        diag["sigkill_group"] = True
+        diag["group_terminated"] = True
+    else:
+        # taskkill /F /T fallback (stdlib-путь уровня R1)
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except (subprocess.SubprocessError, OSError):
+            pass
     try:
         proc.kill()
     except (ProcessLookupError, OSError):
         pass
     try:
         proc.wait(timeout=TREE_KILL_REAP_SEC)
+        diag["parent_reaped"] = True
     except subprocess.TimeoutExpired:
         pass
+    return diag
 
 
-def _kill_process_tree(proc: subprocess.Popen) -> None:
+def _kill_process_tree(proc: subprocess.Popen, job_handle: Optional[int] = None) -> Dict[str, Any]:
+    """Платформенная диспетчеризация завершения дерева; возвращает диагностику
+    (см. _posix_kill_tree / _windows_kill_tree)."""
     if os.name == "posix":
-        _posix_kill_tree(proc)
-    else:
-        _windows_kill_tree(proc)
+        return _posix_kill_tree(proc)
+    return _windows_kill_tree(proc, job_handle=job_handle)
 
 
 def _reap_output(proc: subprocess.Popen) -> Tuple[str, str]:
@@ -873,6 +1148,12 @@ def default_exec_fn(
     и был завершён runner'ом; дерево процессов убито). Ctrl+C: дерево
     процессов набора завершается (платформенно-корректно), KeyboardInterrupt
     пробрасывается в execute_plan. Дочерний процесс не остаётся без контроля.
+
+    R1.2 FIX-02: Windows — дочерний процесс назначается Job Object сразу
+    после Popen (TerminateJobObject при timeout/прерывании; CloseHandle при
+    штатном завершении); POSIX — завершение ВСЕЙ группы с ограниченным
+    ожиданием и диагностикой. Если очистка группы не подтверждена, в
+    stderr-хвост результата попадает явное предупреждение runner'а.
     """
     started = time.monotonic()
     proc = subprocess.Popen(
@@ -885,25 +1166,36 @@ def default_exec_fn(
         errors="replace",
         # POSIX: собственная сессия -> Ctrl+C терминала не доставляется
         # дочернему процессу напрямую; runner управляет завершением сам.
-        # Windows: параметр игнорируется (нет понятия session), контракт
-        # через taskkill /F /T — см. докстринг модуля.
+        # Windows: параметр игнорируется (нет понятия session); дочерний
+        # процесс назначается Job Object (см. _windows_setup_job_object).
         start_new_session=(os.name == "posix"),
     )
+    job_handle = _windows_setup_job_object(proc) if os.name == "nt" else None
     try:
         if timeout_sec is not None and timeout_sec > 0:
             stdout, stderr = proc.communicate(timeout=timeout_sec)
         else:
             stdout, stderr = proc.communicate()
     except subprocess.TimeoutExpired:
-        _kill_process_tree(proc)
+        diag = _kill_process_tree(proc, job_handle=job_handle)
+        _windows_close_job(job_handle)
         out2, err2 = _reap_output(proc)
         duration = time.monotonic() - started
+        if not diag.get("group_terminated", False):
+            warning = (
+                "[RUNNER WARNING] cleanup: завершение группы процессов не подтверждено "
+                "в пределах лимитов; диагностика: %s"
+                % json.dumps(diag, sort_keys=True)
+            )
+            err2 = ((err2 or "") + "\n" + warning).strip()
         return None, out2, err2, duration
     except KeyboardInterrupt:
-        _kill_process_tree(proc)
+        _kill_process_tree(proc, job_handle=job_handle)
+        _windows_close_job(job_handle)
         _reap_output(proc)
         raise
     duration = time.monotonic() - started
+    _windows_close_job(job_handle)
     return (
         proc.returncode if proc.returncode is not None else -1,
         stdout or "",
@@ -1190,6 +1482,7 @@ def execute_plan(
                 "purpose": p.suite.purpose,
                 "in_default_regression": p.suite.in_default_regression,
                 "min_expected_passed": p.suite.min_expected_passed,
+                "floor_class": p.suite.floor_class,
                 "timeout_sec": p.suite.timeout_sec if p.suite.timeout_sec else suite_timeout_sec,
                 "target_exists": p.target_exists,
                 "command_argv": list(p.argv),
@@ -1361,10 +1654,14 @@ def _relposix(p: Path, root: Path) -> str:
 
 
 def discover_test_roots(root: Path) -> Tuple[Set[Path], List[DriftItem]]:
-    """Discovery тестовых корней: каталоги, НЕПОСРЕДСТВЕННО содержащие test_*.py.
+    """Discovery тестовых корней: каталоги, НЕПОСРЕДСТВЕННО содержащие тестовые
+    файлы по дефолтным шаблонам python_files pytest (test_*.py И *_test.py;
+    R1.2 FIX-01 — правило единственно через is_test_filename).
 
     Возвращает (roots, excluded_hits). Корни под явными исключениями
     возвращаются в excluded_hits с причиной (прозрачность), не в roots.
+    Один файл не может быть учтён дважды: проверка — any() по именам одного
+    каталога, множество roots исключает дубликаты путей.
     """
     roots: Set[Path] = set()
     excluded_hits: List[DriftItem] = []
@@ -1382,10 +1679,10 @@ def discover_test_roots(root: Path) -> Tuple[Set[Path], List[DriftItem]]:
             if rel_posix == name:
                 named_exclusion = why
                 break
-        has_tests = any(f.startswith("test_") and f.endswith(".py") for f in filenames)
+        has_tests = any(is_test_filename(f) for f in filenames)
         if has_tests:
-            # корень репозитория тоже учитывается: test_*.py прямо в корне
-            # должен попадать в ручную классификацию, а не оставаться незаметным
+            # корень репозитория тоже учитывается: test_*.py / *_test.py прямо
+            # в корне должны попадать в ручную классификацию, а не оставаться незаметными
             if named_exclusion:
                 excluded_hits.append(DriftItem("excluded_root", rel_posix, named_exclusion))
             else:
@@ -1475,11 +1772,12 @@ def _print_plan(plan: Sequence[PlannedSuite], skipped: Sequence[Suite], *, verbo
         marker = "" if p.target_exists else "  [ОТСУТСТВУЕТ: %s]" % p.target_abs
         eff_timeout = p.suite.timeout_sec if p.suite.timeout_sec else DEFAULT_SUITE_TIMEOUT_SEC
         print(
-            "[%s] %-28s cwd=%s floor=%d timeout=%.0fs%s" % (
+            "[%s] %-28s cwd=%s floor=%d[%s] timeout=%.0fs%s" % (
                 p.suite.role,
                 p.suite.suite_id,
                 p.suite.cwd,
                 p.suite.min_expected_passed,
+                p.suite.floor_class,
                 eff_timeout,
                 marker,
             ),
@@ -1516,6 +1814,61 @@ def _resolve_json_out(args: argparse.Namespace) -> Tuple[Optional[Path], Optiona
     return _default_json_out(), None
 
 
+def _write_drift_fallback_evidence(
+    drift: DriftReport,
+    *,
+    error_message: str,
+    requested_path: Path,
+    root: Path,
+    runner_argv: Sequence[str],
+    base_dir: Optional[Path] = None,
+) -> Optional[str]:
+    """Fallback-evidence при неудаче основной записи drift-отчёта (R1.2 FIX-03).
+
+    Тот же состав фактов (kind, registry_drift.to_dict(), final_status) плюс
+    аддитивные поля report_error/report_error_message/requested_path —
+    в system temp (%TEMP%/samsung_v4_regression_reports/), чтобы факты drift
+    не терялись вместе с несостоявшейся записью. Возвращает путь или None
+    (недоступность fallback печатается вызывающим кодом и не скрывается).
+    base_dir — точка внедрения каталога для тестов (реальная запись,
+    не mock); по умолчанию — system temp по политике Runner.
+    """
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "registry_drift",
+        "started_utc": _utc_now(),
+        "repo_root": str(root),
+        "runner_argv": list(runner_argv),
+        "registry_drift": drift.to_dict(),
+        "final_status": "REGISTRY DRIFT",
+        "report_error": True,
+        "report_error_message": error_message,
+        "requested_path": str(requested_path),
+    }
+    if base_dir is not None:
+        base = Path(base_dir)
+    else:
+        base = Path(tempfile.gettempdir()) / DEFAULT_JSON_DIRNAME
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    fallback_path = base / ("registry_drift_%s_pid%d.json" % (stamp, os.getpid()))
+    try:
+        fallback_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = fallback_path.with_suffix(fallback_path.suffix + ".tmp")
+        tmp_path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, fallback_path)
+        return fallback_path
+    except OSError:
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass  # мусор от неудачного tmp не маскирует исходную ошибку — она уже доложена
+        return None
+
+
 def _write_drift_only_report(
     drift: DriftReport,
     *,
@@ -1523,8 +1876,16 @@ def _write_drift_only_report(
     runner_argv: Sequence[str],
     json_out: Path,
     stream: Any,
-) -> None:
-    """JSON-фиксация drift при отказе запуска (fail-closed evidence)."""
+    fallback_base_dir: Optional[Path] = None,
+) -> Optional[str]:
+    """JSON-фиксация drift при отказе запуска (fail-closed evidence).
+
+    R1.2 FIX-03: возвращает None при успехе либо точное сообщение об ошибке
+    записи. Сообщение «JSON-отчёт (registry drift): …» печатается ТОЛЬКО
+    после фактической записи (os.replace). При неудаче — исходная ошибка
+    не скрывается, счётчики и факт drift повторяются в консоли, выполняется
+    попытка fallback-сохранения evidence в system temp.
+    """
     payload = {
         "schema_version": SCHEMA_VERSION,
         "kind": "registry_drift",
@@ -1534,17 +1895,45 @@ def _write_drift_only_report(
         "registry_drift": drift.to_dict(),
         "final_status": "REGISTRY DRIFT",
     }
+    tmp_path = json_out.with_suffix(json_out.suffix + ".tmp")
     try:
         json_out.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = json_out.with_suffix(json_out.suffix + ".tmp")
         tmp_path.write_text(
             json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         os.replace(tmp_path, json_out)
-        print("JSON-отчёт (registry drift): %s" % json_out, file=stream)
     except OSError as exc:
-        print("ОШИБКА ЗАПИСИ JSON-ОТЧЁТА (%s): %s" % (json_out, exc), file=stream)
+        message = "%s: %s" % (type(exc).__name__, exc)
+        try:
+            if tmp_path.exists():
+                tmp_path.unlink()
+        except OSError:
+            pass  # не маскирует message: исходная ошибка доложена ниже
+        print("ОШИБКА ЗАПИСИ JSON-ОТЧЁТА (%s): %s" % (json_out, message), file=stream)
+        print(
+            "REGISTRY DRIFT сохраняется как факт: new=%d, missing=%d (полный список выше)."
+            % (len(drift.new_roots), len(drift.missing_roots)),
+            file=stream,
+        )
+        fallback_path = _write_drift_fallback_evidence(
+            drift,
+            error_message=message,
+            requested_path=json_out,
+            root=root,
+            runner_argv=runner_argv,
+            base_dir=fallback_base_dir,
+        )
+        if fallback_path is not None:
+            print("fallback-evidence записана: %s" % fallback_path, file=stream)
+        else:
+            print(
+                "fallback-evidence также не записана — drift-факты доступны только в консоли.",
+                file=stream,
+            )
+        return message
+    print("JSON-отчёт (registry drift): %s" % json_out, file=stream)
+    return None
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -1623,10 +2012,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if resolve_err:
             print("ОШИБКА ИСПОЛЬЗОВАНИЯ: %s" % resolve_err, file=sys.stderr)
             return EXIT_USAGE
+        report_error = None
         if json_out_path is not None:
-            _write_drift_only_report(
+            report_error = _write_drift_only_report(
                 drift, root=root, runner_argv=tuple(sys.argv), json_out=json_out_path, stream=sys.stdout
             )
+        if report_error is not None:
+            # R1.2 FIX-03: ошибка записи обязательного отчёта имеет однозначный
+            # приоритет — итоговый статус REPORT ERROR, а не REGISTRY DRIFT
+            print(
+                "ИТОГ: REGISTRY DRIFT (regression не запускался, fail-closed) "
+                "+ ОШИБКА СОХРАНЕНИЯ ОТЧЁТА -> итоговый статус REPORT ERROR (exit=%d)."
+                % EXIT_REPORT_ERROR,
+                file=sys.stdout,
+            )
+            return EXIT_REPORT_ERROR
         print("ИТОГ: REGISTRY DRIFT — regression не запускался (fail-closed).", file=sys.stdout)
         return EXIT_REGISTRY_DRIFT
 
