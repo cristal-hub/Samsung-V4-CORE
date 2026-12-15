@@ -1,0 +1,452 @@
+HE-P16 R1.1 — FULL REGRESSION LOG (HE_P16_R1_1_REGRESSION_LOG.txt)
+Дата: 2026-12-15. Поставка: HE_P16_R1_1 (Targeted Correction Package, база 654796daab5bdfe850568863944b06957d75f703).
+
+== 1. СРЕДА ==
+ОС: Linux (песочница поставки) — Windows-acceptance остаётся за владельцем (НЕ выдавалась за Windows-проверку).
+Python: 3.12.16 (базовая версия задания 3.11; прецедент принятых прогонов, факт фиксируется runner'ом).
+pytest: 9.0.2 (deps: только stdlib в runner).
+Запуск runner: python3 scripts/run_regression.py (эквивалент py -3.11 scripts/run_regression.py в целевой среде).
+
+== 2. PREFLIGHT / BASELINE (см. HE_P16_R1_1_BASELINE_AUDIT.md) ==
+git rev-parse HEAD      -> 644e58c9753b98855bd98285e73cdd8d92a25267 (ветка main)
+git ls-remote origin main -> 654796daab5bdfe850568863944b06957d75f703 (база задания = поставка R1, загружена владельцем)
+git fetch origin main   -> только remote-tracking refs; HEAD/дерево/история не изменены
+Сверка 25 файлов дельты 644e58c..654796da с локальными -> 25/25 MATCH (побайтно)
+Protected SHA baseline: 26/26 (принятый аудит F1) + 28/28 (sandbox-baseline) + 28/28 (дерево 654796da) — все VERIFIED UNCHANGED на старте
+Разрешённый scope зафиксирован; неотслеживаемых 24 (поставка R1); mode-bits дрейф 1188 файлов (0 insertions/deletions)
+
+== 3. --list (после исправлений) ==
+=== ПЛАН запуска ===
+[CORE] h3_strategy_runtime          cwd=. floor=150 [STABLE] timeout=900s
+      purpose: H.3 strategy_runtime: RuntimeInstance/RuntimeState/events/identity/blocks/persistence (strict restore, OD-10)
+[CORE] h2_integrated_verified       cwd=. floor=159 [STABLE] timeout=900s
+      purpose: H.2 contract layer: definitions/profiles/passports/selection/validators
+[CORE] exit_contracts               cwd=. floor=445 [STABLE] timeout=900s
+      purpose: HE-P16 Stage B/C/D/E контракты: TC-1..TC-4, TC-3 state document, FR-1 носитель (bar_progression), AST-границы
+[CORE] exit_glue                    cwd=. floor=85 [STABLE] timeout=900s
+      purpose: HE-P16 Stage C/D provisioning glue: PositionContextWiring/HistoricalContextWiring, adversarial A-J
+[CORE] runtime_orchestration        cwd=. floor=85 [STABLE] timeout=900s
+      purpose: H.5: SequentialEventLoop, EventDispatcher, RuntimeAssembler, deterministic_stream_merge, ordering
+[CORE] virtual_execution            cwd=. floor=312 [STABLE] timeout=900s
+      purpose: H7.5: ExecutionEngine, ExecutionCompositionRoot, протокол двух журналов, EXECUTION_DISABLED
+[CORE] virtual_position             cwd=. floor=207 [STABLE] timeout=900s
+      purpose: H7.3.1 VPM: lifecycle, journal, recovery, reset, watermark (единственный владелец позиции/PnL)
+[CORE] decision_engine              cwd=. floor=180 [STABLE] timeout=900s
+      purpose: H.6 Decision Engine / DecisionInputAdapter (state_version_after только из DispatchOutcome)
+[CORE] decision_stream              cwd=. floor=62 [STABLE] timeout=900s
+      purpose: H7.0 DecisionStreamReader (в т.ч. ResetNotice)
+[CORE] signal_interpretation        cwd=. floor=53 [STABLE] timeout=900s
+      purpose: H7.1 SignalInterpreter
+[CORE] risk_gate                    cwd=. floor=93 [STABLE] timeout=900s
+      purpose: H7.2.5 RiskGate
+[CORE] audit_ledger                 cwd=. floor=145 [STABLE] timeout=900s
+      purpose: H7.4 AuditLedger/journal/reconcile (включая AST-тест точного состава пакета test_G6)
+[CORE] execution_audit_glue         cwd=. floor=54 [STABLE] timeout=900s
+      purpose: H7.4 glue: ExecutionAuditCoordinator, watermark после RECONCILED
+[CORE] historical_engine            cwd=. floor=766 [STABLE] timeout=900s
+      purpose: HE-1..HE-4 + Stage F1/F1-Corrections: драйвер, virtual_integration, сертификация, контур носителя, restore, корреляция, payload parity, non-BAR witness
+[VERIFICATION] h7_5_gate2_pre               cwd=. floor=89 [STABLE] timeout=900s
+      purpose: H7.5 gate2 pre-verification (TOBL-эквивалентность исполнения)
+[VERIFICATION] h7_6_r2                      cwd=. floor=108 [STABLE] timeout=900s
+      purpose: H7.6 durable_persistence round 2 (fault injection, write-once, NTFS)
+[VERIFICATION] h7_6_r3                      cwd=. floor=259 [STABLE] timeout=900s
+      purpose: H7.6 round 3
+[VERIFICATION] h7_6_r4                      cwd=. floor=218 [STABLE] timeout=900s
+      purpose: H7.6 round 4 (segment/metadata store, chains, coordinator cycle)
+[VERIFICATION] h7_6_r5                      cwd=. floor=128 [STABLE] timeout=900s
+      purpose: H7.6 round 5
+[VERIFICATION] h7_6_r6                      cwd=. floor=106 [STABLE] timeout=900s
+      purpose: H7.6 round 6
+[VERIFICATION] h7_6_r7                      cwd=. floor=82 [STABLE] timeout=900s
+      purpose: H7.6 round 7
+[VERIFICATION] h7_6_r8                      cwd=. floor=39 [STABLE] timeout=900s
+      purpose: H7.6 round 8 (медленный набор: ~20-55с)
+[VERIFICATION] scripts_selftest             cwd=. floor=114 [PLATFORM_VARIABLE] timeout=900s
+      purpose: Самотесты regression runner'а (scripts/tests/test_run_regression.py): CLI, статусы, таймаут, drift, JSON, реальные subprocess-интеграционные тесты. Закрывает D-T0-4 (самотест не был частью regression).
+[SKIP] candidate_legacy             reason: LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного cwd; в production regression не входит и зелёным не объявляется (см. HE_P16_STAGE_F1_REGRESSION_LOG.txt, раздел candidate)
+Всего наборов в реестре: 24; выбрано: 23; SKIP: 1
+exit_code(--list)=0
+
+== 4. --dry-run (после исправлений) ==
+=== DRY-RUN (точные команды, без запуска) ===
+[CORE] h3_strategy_runtime          cwd=. floor=150 [STABLE] timeout=900s
+      purpose: H.3 strategy_runtime: RuntimeInstance/RuntimeState/events/identity/blocks/persistence (strict restore, OD-10)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/tests
+[CORE] h2_integrated_verified       cwd=. floor=159 [STABLE] timeout=900s
+      purpose: H.2 contract layer: definitions/profiles/passports/selection/validators
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests
+[CORE] exit_contracts               cwd=. floor=445 [STABLE] timeout=900s
+      purpose: HE-P16 Stage B/C/D/E контракты: TC-1..TC-4, TC-3 state document, FR-1 носитель (bar_progression), AST-границы
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'exit_contracts/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider exit_contracts/tests
+[CORE] exit_glue                    cwd=. floor=85 [STABLE] timeout=900s
+      purpose: HE-P16 Stage C/D provisioning glue: PositionContextWiring/HistoricalContextWiring, adversarial A-J
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'exit_glue/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider exit_glue/tests
+[CORE] runtime_orchestration        cwd=. floor=85 [STABLE] timeout=900s
+      purpose: H.5: SequentialEventLoop, EventDispatcher, RuntimeAssembler, deterministic_stream_merge, ordering
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'runtime_orchestration/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider runtime_orchestration/tests
+[CORE] virtual_execution            cwd=. floor=312 [STABLE] timeout=900s
+      purpose: H7.5: ExecutionEngine, ExecutionCompositionRoot, протокол двух журналов, EXECUTION_DISABLED
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'virtual_execution/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider virtual_execution/tests
+[CORE] virtual_position             cwd=. floor=207 [STABLE] timeout=900s
+      purpose: H7.3.1 VPM: lifecycle, journal, recovery, reset, watermark (единственный владелец позиции/PnL)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'virtual_position/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider virtual_position/tests
+[CORE] decision_engine              cwd=. floor=180 [STABLE] timeout=900s
+      purpose: H.6 Decision Engine / DecisionInputAdapter (state_version_after только из DispatchOutcome)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'decision_engine/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider decision_engine/tests
+[CORE] decision_stream              cwd=. floor=62 [STABLE] timeout=900s
+      purpose: H7.0 DecisionStreamReader (в т.ч. ResetNotice)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'decision_stream/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider decision_stream/tests
+[CORE] signal_interpretation        cwd=. floor=53 [STABLE] timeout=900s
+      purpose: H7.1 SignalInterpreter
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'signal_interpretation/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider signal_interpretation/tests
+[CORE] risk_gate                    cwd=. floor=93 [STABLE] timeout=900s
+      purpose: H7.2.5 RiskGate
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'risk_gate/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider risk_gate/tests
+[CORE] audit_ledger                 cwd=. floor=145 [STABLE] timeout=900s
+      purpose: H7.4 AuditLedger/journal/reconcile (включая AST-тест точного состава пакета test_G6)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'audit_ledger/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider audit_ledger/tests
+[CORE] execution_audit_glue         cwd=. floor=54 [STABLE] timeout=900s
+      purpose: H7.4 glue: ExecutionAuditCoordinator, watermark после RECONCILED
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'execution_audit_glue/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider execution_audit_glue/tests
+[CORE] historical_engine            cwd=. floor=766 [STABLE] timeout=900s
+      purpose: HE-1..HE-4 + Stage F1/F1-Corrections: драйвер, virtual_integration, сертификация, контур носителя, restore, корреляция, payload parity, non-BAR witness
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'historical_engine/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider historical_engine/tests
+[VERIFICATION] h7_5_gate2_pre               cwd=. floor=89 [STABLE] timeout=900s
+      purpose: H7.5 gate2 pre-verification (TOBL-эквивалентность исполнения)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_5_gate2_pre/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_5_gate2_pre/tests
+[VERIFICATION] h7_6_r2                      cwd=. floor=108 [STABLE] timeout=900s
+      purpose: H7.6 durable_persistence round 2 (fault injection, write-once, NTFS)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r2']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r2
+[VERIFICATION] h7_6_r3                      cwd=. floor=259 [STABLE] timeout=900s
+      purpose: H7.6 round 3
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r3']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r3
+[VERIFICATION] h7_6_r4                      cwd=. floor=218 [STABLE] timeout=900s
+      purpose: H7.6 round 4 (segment/metadata store, chains, coordinator cycle)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r4']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r4
+[VERIFICATION] h7_6_r5                      cwd=. floor=128 [STABLE] timeout=900s
+      purpose: H7.6 round 5
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r5']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r5
+[VERIFICATION] h7_6_r6                      cwd=. floor=106 [STABLE] timeout=900s
+      purpose: H7.6 round 6
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r6']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r6
+[VERIFICATION] h7_6_r7                      cwd=. floor=82 [STABLE] timeout=900s
+      purpose: H7.6 round 7
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r7']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r7
+[VERIFICATION] h7_6_r8                      cwd=. floor=39 [STABLE] timeout=900s
+      purpose: H7.6 round 8 (медленный набор: ~20-55с)
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'verification/h7_6_r8']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider verification/h7_6_r8
+[VERIFICATION] scripts_selftest             cwd=. floor=114 [PLATFORM_VARIABLE] timeout=900s
+      purpose: Самотесты regression runner'а (scripts/tests/test_run_regression.py): CLI, статусы, таймаут, drift, JSON, реальные subprocess-интеграционные тесты. Закрывает D-T0-4 (самотест не был частью regression).
+      argv:    ['/home/z/.venv/bin/python3', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'scripts/tests']
+      command: /home/z/.venv/bin/python3 -m pytest -q -p no:cacheprovider scripts/tests
+[SKIP] candidate_legacy             reason: LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного cwd; в production regression не входит и зелёным не объявляется (см. HE_P16_STAGE_F1_REGRESSION_LOG.txt, раздел candidate)
+Всего наборов в реестре: 24; выбрано: 23; SKIP: 1
+exit_code(--dry-run)=0
+
+== 5. REGISTRY DRIFT CHECK (фактическое дерево) ==
+drift=False; new_roots=[]; missing_roots=[]; excluded=['candidate']
+
+== 6. ОФИЦИАЛЬНЫЙ ПОЛНЫЙ ПРОГОН (прогон №1; JSON: песочница work/r1_1_official.json) ==
+КОМАНДА: python3 scripts/run_regression.py --json-out /home/z/my-project/work/r1_1_official.json
+
+[ 1/23] RUN  h3_strategy_runtime      cwd=. timeout=900s
+[PASS] h3_strategy_runtime      150 passed in 1.59s (3.66s)
+[ 2/23] RUN  h2_integrated_verified   cwd=. timeout=900s
+[PASS] h2_integrated_verified   159 passed, 1 skipped in 0.86s (2.84s)
+[ 3/23] RUN  exit_contracts           cwd=. timeout=900s
+[PASS] exit_contracts           445 passed in 1.68s (3.66s)
+[ 4/23] RUN  exit_glue                cwd=. timeout=900s
+[PASS] exit_glue                85 passed in 0.87s (2.88s)
+[ 5/23] RUN  runtime_orchestration    cwd=. timeout=900s
+[PASS] runtime_orchestration    85 passed in 0.95s (3.00s)
+[ 6/23] RUN  virtual_execution        cwd=. timeout=900s
+[PASS] virtual_execution        312 passed in 4.76s (6.85s)
+[ 7/23] RUN  virtual_position         cwd=. timeout=900s
+[PASS] virtual_position         207 passed in 2.43s (4.69s)
+[ 8/23] RUN  decision_engine          cwd=. timeout=900s
+[PASS] decision_engine          180 passed in 12.42s (14.64s)
+[ 9/23] RUN  decision_stream          cwd=. timeout=900s
+[PASS] decision_stream          62 passed in 0.96s (3.14s)
+[10/23] RUN  signal_interpretation    cwd=. timeout=900s
+[PASS] signal_interpretation    53 passed in 0.68s (2.85s)
+[11/23] RUN  risk_gate                cwd=. timeout=900s
+[PASS] risk_gate                93 passed in 1.08s (3.13s)
+[12/23] RUN  audit_ledger             cwd=. timeout=900s
+[PASS] audit_ledger             145 passed in 1.26s (3.48s)
+[13/23] RUN  execution_audit_glue     cwd=. timeout=900s
+[PASS] execution_audit_glue     54 passed, 3 warnings in 1.92s (4.13s)
+[14/23] RUN  historical_engine        cwd=. timeout=900s
+[PASS] historical_engine        766 passed in 12.95s (15.07s)
+[15/23] RUN  h7_5_gate2_pre           cwd=. timeout=900s
+[PASS] h7_5_gate2_pre           89 passed in 5.25s (7.33s)
+[16/23] RUN  h7_6_r2                  cwd=. timeout=900s
+[PASS] h7_6_r2                  108 passed, 9 skipped in 0.68s (2.69s)
+[17/23] RUN  h7_6_r3                  cwd=. timeout=900s
+[PASS] h7_6_r3                  259 passed, 11 skipped in 0.82s (2.86s)
+[18/23] RUN  h7_6_r4                  cwd=. timeout=900s
+[PASS] h7_6_r4                  218 passed, 5 skipped in 2.13s (4.19s)
+[19/23] RUN  h7_6_r5                  cwd=. timeout=900s
+[PASS] h7_6_r5                  128 passed, 7 skipped in 1.53s (3.63s)
+[20/23] RUN  h7_6_r6                  cwd=. timeout=900s
+[PASS] h7_6_r6                  106 passed, 2 skipped in 2.83s (5.19s)
+[21/23] RUN  h7_6_r7                  cwd=. timeout=900s
+[PASS] h7_6_r7                  82 passed, 1 skipped in 3.98s (6.40s)
+[22/23] RUN  h7_6_r8                  cwd=. timeout=900s
+[PASS] h7_6_r8                  39 passed in 54.57s (57.00s)
+[23/23] RUN  scripts_selftest         cwd=. timeout=900s
+[PASS] scripts_selftest         114 passed, 5 skipped in 25.33s (27.40s)
+JSON-отчёт: /home/z/my-project/work/r1_1_official.json
+
+=== СВОДКА REGRESSION ===
+  PASS                   h3_strategy_runtime          150 passed in 1.59s
+  PASS                   h2_integrated_verified       159 passed, 1 skipped in 0.86s
+  PASS                   exit_contracts               445 passed in 1.68s
+  PASS                   exit_glue                    85 passed in 0.87s
+  PASS                   runtime_orchestration        85 passed in 0.95s
+  PASS                   virtual_execution            312 passed in 4.76s
+  PASS                   virtual_position             207 passed in 2.43s
+  PASS                   decision_engine              180 passed in 12.42s
+  PASS                   decision_stream              62 passed in 0.96s
+  PASS                   signal_interpretation        53 passed in 0.68s
+  PASS                   risk_gate                    93 passed in 1.08s
+  PASS                   audit_ledger                 145 passed in 1.26s
+  PASS                   execution_audit_glue         54 passed, 3 warnings in 1.92s
+  PASS                   historical_engine            766 passed in 12.95s
+  PASS                   h7_5_gate2_pre               89 passed in 5.25s
+  PASS                   h7_6_r2                      108 passed, 9 skipped in 0.68s
+  PASS                   h7_6_r3                      259 passed, 11 skipped in 0.82s
+  PASS                   h7_6_r4                      218 passed, 5 skipped in 2.13s
+  PASS                   h7_6_r5                      128 passed, 7 skipped in 1.53s
+  PASS                   h7_6_r6                      106 passed, 2 skipped in 2.83s
+  PASS                   h7_6_r7                      82 passed, 1 skipped in 3.98s
+  PASS                   h7_6_r8                      39 passed in 54.57s
+  PASS                   scripts_selftest             114 passed, 5 skipped in 25.33s
+  SKIP                   candidate_legacy             LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного c
+ИТОГО: selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  COLL.ERR=0  INFRA=0  INTERRUPTED(child)=0  ->  PASS
+ПРИМЕЧАНИЕ: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+EXIT_CODE=0
+
+== 7. ПОДТВЕРЖДЁННЫЙ ПРОГОН №2 (JSON: work/r1_1_confirmation.json) — честная фиксация transient FAIL ==
+[ 1/23] RUN  h3_strategy_runtime      cwd=. timeout=900s
+[PASS] h3_strategy_runtime      150 passed in 1.62s (3.80s)
+[ 2/23] RUN  h2_integrated_verified   cwd=. timeout=900s
+[PASS] h2_integrated_verified   159 passed, 1 skipped in 0.96s (3.22s)
+[ 3/23] RUN  exit_contracts           cwd=. timeout=900s
+[PASS] exit_contracts           445 passed in 1.77s (3.89s)
+[ 4/23] RUN  exit_glue                cwd=. timeout=900s
+[PASS] exit_glue                85 passed in 0.94s (3.07s)
+[ 5/23] RUN  runtime_orchestration    cwd=. timeout=900s
+[PASS] runtime_orchestration    85 passed in 1.02s (3.25s)
+[ 6/23] RUN  virtual_execution        cwd=. timeout=900s
+[PASS] virtual_execution        312 passed in 4.71s (6.95s)
+[ 7/23] RUN  virtual_position         cwd=. timeout=900s
+[PASS] virtual_position         207 passed in 2.41s (4.58s)
+[ 8/23] RUN  decision_engine          cwd=. timeout=900s
+[FAIL] decision_engine          1 failed, 179 passed in 11.85s | pytest exit code 1 (13.91s)
+[ 9/23] RUN  decision_stream          cwd=. timeout=900s
+[PASS] decision_stream          62 passed in 0.96s (3.03s)
+[10/23] RUN  signal_interpretation    cwd=. timeout=900s
+[PASS] signal_interpretation    53 passed in 0.68s (2.81s)
+[11/23] RUN  risk_gate                cwd=. timeout=900s
+[PASS] risk_gate                93 passed in 1.07s (3.19s)
+[12/23] RUN  audit_ledger             cwd=. timeout=900s
+[PASS] audit_ledger             145 passed in 1.31s (3.56s)
+[13/23] RUN  execution_audit_glue     cwd=. timeout=900s
+[PASS] execution_audit_glue     54 passed, 3 warnings in 2.05s (4.30s)
+[14/23] RUN  historical_engine        cwd=. timeout=900s
+[PASS] historical_engine        766 passed in 12.94s (15.12s)
+[15/23] RUN  h7_5_gate2_pre           cwd=. timeout=900s
+[PASS] h7_5_gate2_pre           89 passed in 5.38s (7.41s)
+[16/23] RUN  h7_6_r2                  cwd=. timeout=900s
+[PASS] h7_6_r2                  108 passed, 9 skipped in 0.71s (2.73s)
+[17/23] RUN  h7_6_r3                  cwd=. timeout=900s
+[PASS] h7_6_r3                  259 passed, 11 skipped in 0.85s (2.92s)
+[18/23] RUN  h7_6_r4                  cwd=. timeout=900s
+[PASS] h7_6_r4                  218 passed, 5 skipped in 2.47s (4.59s)
+[19/23] RUN  h7_6_r5                  cwd=. timeout=900s
+[PASS] h7_6_r5                  128 passed, 7 skipped in 1.90s (4.11s)
+[20/23] RUN  h7_6_r6                  cwd=. timeout=900s
+[PASS] h7_6_r6                  106 passed, 2 skipped in 3.06s (5.55s)
+[21/23] RUN  h7_6_r7                  cwd=. timeout=900s
+[PASS] h7_6_r7                  82 passed, 1 skipped in 4.11s (6.60s)
+[22/23] RUN  h7_6_r8                  cwd=. timeout=900s
+[PASS] h7_6_r8                  39 passed in 55.39s (57.78s)
+[23/23] RUN  scripts_selftest         cwd=. timeout=900s
+[PASS] scripts_selftest         114 passed, 5 skipped in 25.52s (27.55s)
+JSON-отчёт: /home/z/my-project/work/r1_1_confirmation.json
+
+=== СВОДКА REGRESSION ===
+  PASS                   h3_strategy_runtime          150 passed in 1.62s
+  PASS                   h2_integrated_verified       159 passed, 1 skipped in 0.96s
+  PASS                   exit_contracts               445 passed in 1.77s
+  PASS                   exit_glue                    85 passed in 0.94s
+  PASS                   runtime_orchestration        85 passed in 1.02s
+  PASS                   virtual_execution            312 passed in 4.71s
+  PASS                   virtual_position             207 passed in 2.41s
+  FAIL                   decision_engine              1 failed, 179 passed in 11.85s
+  PASS                   decision_stream              62 passed in 0.96s
+  PASS                   signal_interpretation        53 passed in 0.68s
+  PASS                   risk_gate                    93 passed in 1.07s
+  PASS                   audit_ledger                 145 passed in 1.31s
+  PASS                   execution_audit_glue         54 passed, 3 warnings in 2.05s
+  PASS                   historical_engine            766 passed in 12.94s
+  PASS                   h7_5_gate2_pre               89 passed in 5.38s
+  PASS                   h7_6_r2                      108 passed, 9 skipped in 0.71s
+  PASS                   h7_6_r3                      259 passed, 11 skipped in 0.85s
+  PASS                   h7_6_r4                      218 passed, 5 skipped in 2.47s
+  PASS                   h7_6_r5                      128 passed, 7 skipped in 1.90s
+  PASS                   h7_6_r6                      106 passed, 2 skipped in 3.06s
+  PASS                   h7_6_r7                      82 passed, 1 skipped in 4.11s
+  PASS                   h7_6_r8                      39 passed in 55.39s
+  PASS                   scripts_selftest             114 passed, 5 skipped in 25.52s
+  SKIP                   candidate_legacy             LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного c
+ИТОГО: selected=23  PASS=22  FAIL=1  TIMEOUT=0  NOT RUN=0  SKIP=1  COLL.ERR=0  INFRA=0  INTERRUPTED(child)=0  ->  FAIL
+ПРИМЕЧАНИЕ: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+EXIT_CODE=1
+
+Причина FAIL: decision_engine::test_L06_regression_reference_counts — вложенный эталонный перезапуск H.5 внутри теста единожды вернул '1 failed, 84 passed' вместо '85 passed'. Пре-существующая нестабильность production-эталона стадии H.6; не связана с изменениями runner'а (scope R1.1 = scripts/); decision_engine/tests не изменялись. Standalone перегоны после инцидента: decision_engine 180 passed x3; runtime_orchestration 85 passed x5. Подробно: HE_P16_R1_1_PASS_FLOOR_POLICY.md §8.
+
+== 8. ПОДТВЕРЖДЁННЫЙ ПРОГОН №3 (JSON: work/r1_1_confirmation2.json) ==
+[ 1/23] RUN  h3_strategy_runtime      cwd=. timeout=900s
+[PASS] h3_strategy_runtime      150 passed in 1.63s (3.73s)
+[ 2/23] RUN  h2_integrated_verified   cwd=. timeout=900s
+[PASS] h2_integrated_verified   159 passed, 1 skipped in 0.91s (2.99s)
+[ 3/23] RUN  exit_contracts           cwd=. timeout=900s
+[PASS] exit_contracts           445 passed in 1.76s (3.86s)
+[ 4/23] RUN  exit_glue                cwd=. timeout=900s
+[PASS] exit_glue                85 passed in 0.92s (3.00s)
+[ 5/23] RUN  runtime_orchestration    cwd=. timeout=900s
+[PASS] runtime_orchestration    85 passed in 0.98s (3.10s)
+[ 6/23] RUN  virtual_execution        cwd=. timeout=900s
+[PASS] virtual_execution        312 passed in 4.79s (6.86s)
+[ 7/23] RUN  virtual_position         cwd=. timeout=900s
+[PASS] virtual_position         207 passed in 2.41s (4.53s)
+[ 8/23] RUN  decision_engine          cwd=. timeout=900s
+[PASS] decision_engine          180 passed in 12.17s (14.22s)
+[ 9/23] RUN  decision_stream          cwd=. timeout=900s
+[PASS] decision_stream          62 passed in 0.92s (3.01s)
+[10/23] RUN  signal_interpretation    cwd=. timeout=900s
+[PASS] signal_interpretation    53 passed in 0.69s (2.74s)
+[11/23] RUN  risk_gate                cwd=. timeout=900s
+[PASS] risk_gate                93 passed in 1.10s (3.19s)
+[12/23] RUN  audit_ledger             cwd=. timeout=900s
+[PASS] audit_ledger             145 passed in 1.30s (3.58s)
+[13/23] RUN  execution_audit_glue     cwd=. timeout=900s
+[PASS] execution_audit_glue     54 passed, 3 warnings in 2.03s (4.30s)
+[14/23] RUN  historical_engine        cwd=. timeout=900s
+[PASS] historical_engine        766 passed in 12.98s (15.13s)
+[15/23] RUN  h7_5_gate2_pre           cwd=. timeout=900s
+[PASS] h7_5_gate2_pre           89 passed in 5.24s (7.27s)
+[16/23] RUN  h7_6_r2                  cwd=. timeout=900s
+[PASS] h7_6_r2                  108 passed, 9 skipped in 0.69s (2.72s)
+[17/23] RUN  h7_6_r3                  cwd=. timeout=900s
+[PASS] h7_6_r3                  259 passed, 11 skipped in 0.87s (2.88s)
+[18/23] RUN  h7_6_r4                  cwd=. timeout=900s
+[PASS] h7_6_r4                  218 passed, 5 skipped in 2.13s (4.21s)
+[19/23] RUN  h7_6_r5                  cwd=. timeout=900s
+[PASS] h7_6_r5                  128 passed, 7 skipped in 1.62s (3.74s)
+[20/23] RUN  h7_6_r6                  cwd=. timeout=900s
+[PASS] h7_6_r6                  106 passed, 2 skipped in 2.74s (5.09s)
+[21/23] RUN  h7_6_r7                  cwd=. timeout=900s
+[PASS] h7_6_r7                  82 passed, 1 skipped in 3.97s (6.36s)
+[22/23] RUN  h7_6_r8                  cwd=. timeout=900s
+[PASS] h7_6_r8                  39 passed in 54.79s (57.21s)
+[23/23] RUN  scripts_selftest         cwd=. timeout=900s
+[PASS] scripts_selftest         114 passed, 5 skipped in 25.29s (27.37s)
+JSON-отчёт: /home/z/my-project/work/r1_1_confirmation2.json
+
+=== СВОДКА REGRESSION ===
+  PASS                   h3_strategy_runtime          150 passed in 1.63s
+  PASS                   h2_integrated_verified       159 passed, 1 skipped in 0.91s
+  PASS                   exit_contracts               445 passed in 1.76s
+  PASS                   exit_glue                    85 passed in 0.92s
+  PASS                   runtime_orchestration        85 passed in 0.98s
+  PASS                   virtual_execution            312 passed in 4.79s
+  PASS                   virtual_position             207 passed in 2.41s
+  PASS                   decision_engine              180 passed in 12.17s
+  PASS                   decision_stream              62 passed in 0.92s
+  PASS                   signal_interpretation        53 passed in 0.69s
+  PASS                   risk_gate                    93 passed in 1.10s
+  PASS                   audit_ledger                 145 passed in 1.30s
+  PASS                   execution_audit_glue         54 passed, 3 warnings in 2.03s
+  PASS                   historical_engine            766 passed in 12.98s
+  PASS                   h7_5_gate2_pre               89 passed in 5.24s
+  PASS                   h7_6_r2                      108 passed, 9 skipped in 0.69s
+  PASS                   h7_6_r3                      259 passed, 11 skipped in 0.87s
+  PASS                   h7_6_r4                      218 passed, 5 skipped in 2.13s
+  PASS                   h7_6_r5                      128 passed, 7 skipped in 1.62s
+  PASS                   h7_6_r6                      106 passed, 2 skipped in 2.74s
+  PASS                   h7_6_r7                      82 passed, 1 skipped in 3.97s
+  PASS                   h7_6_r8                      39 passed in 54.79s
+  PASS                   scripts_selftest             114 passed, 5 skipped in 25.29s
+  SKIP                   candidate_legacy             LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного c
+ИТОГО: selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  COLL.ERR=0  INFRA=0  INTERRUPTED(child)=0  ->  PASS
+ПРИМЕЧАНИЕ: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+EXIT_CODE=0
+
+== 9. LEGACY candidate (standalone, вне production regression; ожидаемые environmental отказы) ==
+КОМАНДА: cd candidate && python3 -m pytest -q -p no:cacheprovider tests
+returns_none - asse...
+FAILED tests/test_screener.py::test_screener_error_does_not_return_stale_cache
+FAILED tests/test_strategy.py::test_adx_same_candle_does_not_increase_streak
+FAILED tests/test_strategy.py::test_adx_flips_after_two_new_candles - Attribu...
+FAILED tests/test_strategy.py::test_adx_candidate_reversal_resets_streak - At...
+9 failed, 549 passed, 35 skipped in 7.51s
+CANDIDATE_EXIT=1
+
+== 10. ИТОГОВЫЕ СЧЁТЧИКИ ОФИЦИАЛЬНОГО ПРОГОНА ==
+selected=23 PASS=23 FAIL=0 TIMEOUT=0 NOT RUN=0 SKIP=1 COLL.ERR=0 INFRA=0 INTERRUPTED=0 min_pass_violations=0; passed=3939; skipped=41; final_status=PASS; exit_code=0
+
+== 11. ПОВТОРНЫЙ SHA-AUDIT ЗАЩИЩЁННЫХ ФАЙЛОВ (после всех изменений R1.1) ==
+PASS d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py
+PASS d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py
+PASS 1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py
+PASS f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py
+PASS 17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py
+PASS 312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py
+PASS a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d  decision_engine/decision_engine.py
+PASS d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2  decision_engine/decision_input.py
+PASS 49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0  exit_contracts/__init__.py
+PASS 38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506  exit_contracts/carriers/__init__.py
+PASS b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e  exit_contracts/carriers/bar_progression.py
+PASS 1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b  exit_contracts/errors.py
+PASS ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8  exit_contracts/exit_result.py
+PASS 7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45  exit_contracts/exit_result_adapter.py
+PASS d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f  exit_contracts/historical_context.py
+PASS 2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9  exit_contracts/position_context.py
+PASS ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e  exit_contracts/providers/__init__.py
+PASS 7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f  exit_contracts/providers/historical_context_provider.py
+PASS 4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e  exit_contracts/providers/position_context_provider.py
+PASS 59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b  exit_contracts/state_document.py
+PASS 29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200  exit_contracts/versioning.py
+PASS c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c  exit_glue/historical_context_wiring.py
+PASS ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e  exit_glue/position_context_wiring.py
+PASS bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038  historical_engine/carrier_integration.py
+PASS 333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989  historical_engine/event_certification.py
+PASS 002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8  historical_engine/event_driver.py
+PASS f652d5015db6b0f236b7bf6133e489c90cc464f44b2d8243b5630ae80eb4c3d5  historical_engine/virtual_integration.py
+PASS d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38  virtual_execution/composition.py
+
+ИТОГО SHA-AUDIT: 28/28 PASS, 0 mismatch, 0 missing
