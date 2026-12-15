@@ -1,0 +1,105 @@
+HE-P16 R1 — REGRESSION LOG (официальные прогоны поставки)
+Дата: 2026-12-15T08:23:28Z
+Окружение: Linux, Python 3.12.16 (3.11 недоступен в среде; Windows не исполнялась — см. HE_P16_R1_WINDOWS_COMPATIBILITY_REPORT.md)
+Runner: scripts/run_regression.py v2 (schema_version=2)
+
+== Прогон 1: ОФИЦИАЛЬНЫЙ полный regression (после hardening) ==
+Команда: python3 scripts/run_regression.py --json-out <work>/r1_official.json
+Exit code: 0
+Полная консоль (tail и полная сводка):
+[ 1/23] RUN  h3_strategy_runtime      cwd=. timeout=900s
+[PASS] h3_strategy_runtime      150 passed in 1.60s (3.77s)
+[ 2/23] RUN  h2_integrated_verified   cwd=. timeout=900s
+[PASS] h2_integrated_verified   159 passed, 1 skipped in 0.89s (2.93s)
+[ 3/23] RUN  exit_contracts           cwd=. timeout=900s
+[PASS] exit_contracts           445 passed in 1.78s (3.87s)
+[ 4/23] RUN  exit_glue                cwd=. timeout=900s
+[PASS] exit_glue                85 passed in 0.90s (2.99s)
+[ 5/23] RUN  runtime_orchestration    cwd=. timeout=900s
+[PASS] runtime_orchestration    85 passed in 0.98s (3.08s)
+[ 6/23] RUN  virtual_execution        cwd=. timeout=900s
+[PASS] virtual_execution        312 passed in 4.77s (6.84s)
+[ 7/23] RUN  virtual_position         cwd=. timeout=900s
+[PASS] virtual_position         207 passed in 2.38s (4.45s)
+[ 8/23] RUN  decision_engine          cwd=. timeout=900s
+[PASS] decision_engine          180 passed in 12.10s (14.18s)
+[ 9/23] RUN  decision_stream          cwd=. timeout=900s
+[PASS] decision_stream          62 passed in 0.90s (2.96s)
+[10/23] RUN  signal_interpretation    cwd=. timeout=900s
+[PASS] signal_interpretation    53 passed in 0.67s (2.70s)
+[11/23] RUN  risk_gate                cwd=. timeout=900s
+[PASS] risk_gate                93 passed in 1.05s (3.14s)
+[12/23] RUN  audit_ledger             cwd=. timeout=900s
+[PASS] audit_ledger             145 passed in 1.26s (3.47s)
+[13/23] RUN  execution_audit_glue     cwd=. timeout=900s
+[PASS] execution_audit_glue     54 passed, 3 warnings in 1.93s (4.18s)
+[14/23] RUN  historical_engine        cwd=. timeout=900s
+[PASS] historical_engine        766 passed in 12.85s (14.99s)
+[15/23] RUN  h7_5_gate2_pre           cwd=. timeout=900s
+[PASS] h7_5_gate2_pre           89 passed in 5.42s (7.43s)
+[16/23] RUN  h7_6_r2                  cwd=. timeout=900s
+[PASS] h7_6_r2                  108 passed, 9 skipped in 0.68s (2.71s)
+[17/23] RUN  h7_6_r3                  cwd=. timeout=900s
+[PASS] h7_6_r3                  259 passed, 11 skipped in 0.90s (2.94s)
+[18/23] RUN  h7_6_r4                  cwd=. timeout=900s
+[PASS] h7_6_r4                  218 passed, 5 skipped in 2.27s (4.39s)
+[19/23] RUN  h7_6_r5                  cwd=. timeout=900s
+[PASS] h7_6_r5                  128 passed, 7 skipped in 1.96s (4.09s)
+[20/23] RUN  h7_6_r6                  cwd=. timeout=900s
+[PASS] h7_6_r6                  106 passed, 2 skipped in 3.19s (5.56s)
+[21/23] RUN  h7_6_r7                  cwd=. timeout=900s
+[PASS] h7_6_r7                  82 passed, 1 skipped in 4.06s (6.46s)
+[22/23] RUN  h7_6_r8                  cwd=. timeout=900s
+[PASS] h7_6_r8                  39 passed in 54.54s (56.91s)
+[23/23] RUN  scripts_selftest         cwd=. timeout=900s
+[PASS] scripts_selftest         80 passed, 2 skipped in 6.78s (8.81s)
+JSON-отчёт: /home/z/my-project/work/r1_official.json
+
+=== СВОДКА REGRESSION ===
+  PASS                   h3_strategy_runtime          150 passed in 1.60s
+  PASS                   h2_integrated_verified       159 passed, 1 skipped in 0.89s
+  PASS                   exit_contracts               445 passed in 1.78s
+  PASS                   exit_glue                    85 passed in 0.90s
+  PASS                   runtime_orchestration        85 passed in 0.98s
+  PASS                   virtual_execution            312 passed in 4.77s
+  PASS                   virtual_position             207 passed in 2.38s
+  PASS                   decision_engine              180 passed in 12.10s
+  PASS                   decision_stream              62 passed in 0.90s
+  PASS                   signal_interpretation        53 passed in 0.67s
+  PASS                   risk_gate                    93 passed in 1.05s
+  PASS                   audit_ledger                 145 passed in 1.26s
+  PASS                   execution_audit_glue         54 passed, 3 warnings in 1.93s
+  PASS                   historical_engine            766 passed in 12.85s
+  PASS                   h7_5_gate2_pre               89 passed in 5.42s
+  PASS                   h7_6_r2                      108 passed, 9 skipped in 0.68s
+  PASS                   h7_6_r3                      259 passed, 11 skipped in 0.90s
+  PASS                   h7_6_r4                      218 passed, 5 skipped in 2.27s
+  PASS                   h7_6_r5                      128 passed, 7 skipped in 1.96s
+  PASS                   h7_6_r6                      106 passed, 2 skipped in 3.19s
+  PASS                   h7_6_r7                      82 passed, 1 skipped in 4.06s
+  PASS                   h7_6_r8                      39 passed in 54.54s
+  PASS                   scripts_selftest             80 passed, 2 skipped in 6.78s
+  SKIP                   candidate_legacy             LEGACY: отдельный легаси-стек (брокерский SDK), известные environmental отказы, требует отдельного c
+ИТОГО: selected=23  PASS=23  FAIL=0  TIMEOUT=0  NOT RUN=0  SKIP=1  COLL.ERR=0  INFRA=0  INTERRUPTED(child)=0  ->  PASS
+ПРИМЕЧАНИЕ: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+
+== Прогон 2: candidate legacy (standalone, вне runner'а) ==
+Команда: cd candidate && python3 -m pytest -q -p no:cacheprovider tests
+Результат: FAILED tests/test_strategy.py::test_adx_flips_after_two_new_candles - Attribu...
+FAILED tests/test_strategy.py::test_adx_candidate_reversal_resets_streak - At...
+9 failed, 549 passed, 35 skipped in 7.37s
+CAND_STANDALONE_EXIT=1
+
+== Прогон 3: candidate через runner (--include-legacy) ==
+Сводка: selected=24 pass=23 fail=1 skip=0 final=FAIL; candidate_legacy: 9 failed / 549 passed / 35 skipped (FAIL не маскируется)
+
+== Прогон 4: self-тесты Runner v2 ==
+Команда: python3 -m pytest scripts/tests/test_run_regression.py -q
+Результат: 80 passed, 2 skipped in 6.75s (skipped = 2 Windows-only теста, выполняются владельцем)
+
+== Прогон 5: pre-hardening контрольный (v1, до изменений) ==
+Сводка v1: selected=22 pass=22 fail=0 not_run=0 skip=1 final=PASS
+
+Дрейф счётчиков: 0 (все 22 базовых набора бит-в-бит идентичны baseline 9e326b4; scripts_selftest добавлен: +80 passed +2 skipped).
+Кеш-политика: 0 новых .pytest_cache/__pycache__; scripts/artifacts не создан (JSON вне репозитория).
+Registry drift: 0 (24 covered roots; 1 excluded: candidate).
