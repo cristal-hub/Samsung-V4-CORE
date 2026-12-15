@@ -4321,34 +4321,67 @@ def test_w24_taskkill_rc0_with_alive_process_is_not_proof():
 # --------------------------------------------------------------------------- #
 
 
-def test_w25_repeated_spawn_terminate_cycles():
-    """W25: повторные циклы запуска и завершения (5x) — без деградации, без
-    утечек процессов; каждый цикл завершён с доказательством."""
+def test_w25_repeated_spawn_terminate_cycles(monkeypatch):
+    """W25: пять последовательных циклов через production default_exec_fn.
+    Каждый цикл обязан использовать create-job -> CREATE_SUSPENDED -> Assign
+    -> Resume -> timeout termination -> accounting confirmation -> close."""
     if not IS_WINDOWS:
         pytest.skip("Windows-only: реальная Windows-приёмка")
     tmp = _win_tmp("w25")
-    pids = []
-    for i in range(5):
-        pidfile = tmp / ("cycle_%d.pid" % i)
-        proc = subprocess.Popen(
-            [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        )
-        _w_track(proc.pid)
-        _wait_for_pid(pidfile)
-        job = rr._windows_create_job_pre_spawn()
-        ok, msg = rr._windows_assign_suspended(job, proc)
-        assert ok, msg
-        res_ok, info = rr._windows_resume_primary_process(rr._kernel32(), proc.pid)
-        assert res_ok, info
-        diag = rr._kill_process_tree(proc, job=job, grace_sec=5.0)
-        assert diag["group_terminated"] is True, "цикл %d: завершение подтверждено" % i
-        assert diag["termination_status"] == rr._LC_TERMINATION_CONFIRMED
-        assert not _windows_pid_alive(proc.pid)
-        pids.append(proc.pid)
-    assert len(set(pids)) == 5
-    _w_cleanup(*pids)
+    real_adapter = rr._kernel32()
 
+    class _CycleTrackingAdapter(_FaultInjectAdapter):
+        def __init__(self, real):
+            super().__init__(real)
+            self.created_job_handles = []
+            self.closed_job_handles = []
+
+        def create_job(self):
+            handle, err = self._real.create_job()
+            if handle:
+                self.created_job_handles.append(handle)
+            return handle, err
+
+        def close_handle(self, handle):
+            ok, err = self._real.close_handle(handle)
+            if ok and handle in self.created_job_handles:
+                self.closed_job_handles.append(handle)
+            return ok, err
+
+    adapter = _CycleTrackingAdapter(real_adapter)
+    monkeypatch.setattr(rr, "_kernel32", lambda: adapter)
+    pids = []
+    try:
+        for i in range(5):
+            pidfile = tmp / ("cycle_%d.pid" % i)
+            argv = (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
+            planned = _planned_for_argv(tmp, argv)
+            rc, _out, err, _duration = rr.default_exec_fn(
+                planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 1.5
+            )
+            assert rc is None, "цикл %d обязан завершиться по timeout" % i
+            assert _wait_marker(pidfile), "цикл %d: дочерний процесс стартовал" % i
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            pids.append(pid)
+            _w_track(pid)
+            assert not _windows_pid_alive(pid), "цикл %d: процесс завершён" % i
+            assert "[RUNNER WARNING]" not in (err or ""), (
+                "цикл %d: cleanup должен иметь подтверждение без предупреждений" % i
+            )
+
+        assert len(adapter.created_job_handles) == 5, (
+            "каждый цикл прошёл через отдельный Job Object"
+        )
+        assert len(set(adapter.created_job_handles)) == 5, (
+            "каждый цикл получил уникальный Job HANDLE"
+        )
+        assert set(adapter.closed_job_handles) == set(adapter.created_job_handles), (
+            "каждый созданный Job HANDLE фактически закрыт ровно один раз"
+        )
+        assert len(adapter.closed_job_handles) == 5
+        assert len(set(pids)) == 5
+    finally:
+        _w_cleanup(*pids)
 
 def test_w26_two_independent_parallel_runs():
     """W26: два независимых ПАРАЛЛЕЛЬНЫХ запуска runner-последовательности —
@@ -4434,46 +4467,75 @@ def test_w28_late_descendants_all_dead():
 
 
 def test_w29_partial_cleanup_failure_recorded_and_completed(monkeypatch):
-    """W29: частичный отказ cleanup (CloseHandle задания) — отказ зафиксирован,
-    завершение дерева доказано, ни один шаг не потерян; HANDLE закрыт вручную
-    после теста (без утечки)."""
+    """W29: защищённый suspended-spawn + реальное завершение Job Object;
+    точечно инъецируется отказ CloseHandle именно Job HANDLE. Проверяются
+    подтверждение завершения, диагностика отказа и ручное фактическое закрытие."""
     if not IS_WINDOWS:
         pytest.skip("Windows-only: реальная Windows-приёмка")
     tmp = _win_tmp("w29")
     pidfile = tmp / "sleeper.pid"
-    proc = subprocess.Popen(
-        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    _w_track()
-    _wait_for_pid(pidfile)
-    _w_track(proc.pid)
     real_adapter = rr._kernel32()
-    job = rr._windows_create_job_pre_spawn()
-    ok, msg = rr._windows_assign_suspended(job, proc)
-    assert ok, msg
-    res_ok, info = rr._windows_resume_primary_process(rr._kernel32(), proc.pid)
-    assert res_ok, info
-    wrapper = _FaultInjectAdapter(real_adapter)
-    wrapper.close_fail_handles = {job.hjob}
+
+    class _FailJobCloseAdapter(_FaultInjectAdapter):
+        def __init__(self, real):
+            super().__init__(real)
+            self.job_handles = set()
+            self.injected_close_failure = False
+
+        def create_job(self):
+            handle, err = self._real.create_job()
+            if handle:
+                self.job_handles.add(handle)
+            return handle, err
+
+        def close_handle(self, handle):
+            if handle in self.job_handles and not self.injected_close_failure:
+                self.injected_close_failure = True
+                return False, 6
+            return self._real.close_handle(handle)
+
+    adapter = _FailJobCloseAdapter(real_adapter)
+    monkeypatch.setattr(rr, "_kernel32", lambda: adapter)
+    proc = None
+    job = None
     try:
-        monkeypatch.setattr(rr, "_kernel32", lambda: wrapper)
+        argv = (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
+        proc, job, _resume_info = _w_spawn_in_job(tmp, argv)
+        _w_track(proc.pid)
+        assert _wait_marker(pidfile), "пользовательский код исполняется только после Assign/Resume"
+        child_pid = int(pidfile.read_text(encoding="utf-8").strip())
+        _w_track(child_pid)
         diag = rr._kill_process_tree(proc, job=job, grace_sec=5.0)
-        assert diag["group_terminated"] is True, "завершение дерева доказано независимо от отказа close"
+
+        assert diag["mechanism"] == "job_object"
+        assert diag["group_terminated"] is True, (
+            "завершение подтверждено accounting независимо от ошибки CloseHandle"
+        )
         assert diag["termination_status"] == rr._LC_TERMINATION_CONFIRMED
-        assert diag["job"]["close_ok"] is False, "частичный отказ cleanup зафиксирован"
-        assert diag["job"]["close_error"] == 6
+        assert diag["job"]["assigned"] is True
         assert diag["job"]["closed"] is True
-        assert not _windows_pid_alive(proc.pid)
+        assert diag["job"]["close_ok"] is False, "отказ CloseHandle зафиксирован"
+        assert diag["job"]["close_error"] == 6
+        assert adapter.injected_close_failure is True
+        assert not _windows_pid_alive(proc.pid), "родитель завершён"
+        assert not _windows_pid_alive(child_pid), "каждый зарегистрированный процесс завершён"
     finally:
         monkeypatch.undo()
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        real_ok, real_err = real_adapter.close_handle(job.hjob)
-        assert real_ok, "утечки HANDLE нет: фактическое закрытие выполнено (%s)" % real_err
-        _w_cleanup(proc.pid)
-
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+            try:
+                proc.communicate(timeout=10)
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
+        # Job.close() уже пометил handle закрытым, но инъекция намеренно
+        # отказала в реальном CloseHandle. Закрываем исходный HANDLE через
+        # настоящий адаптер и проверяем отсутствие утечки ресурса.
+        if job is not None and job.hjob and adapter.injected_close_failure:
+            real_ok, real_err = real_adapter.close_handle(job.hjob)
+            assert real_ok, "фактическое закрытие Job HANDLE выполнено (%s)" % real_err
+        if proc is not None:
+            _w_cleanup(proc.pid)
 
 def test_w30_no_leftover_processes_after_matrix():
     """W30: отсутствие оставшихся процессов после всей серии — каждый
