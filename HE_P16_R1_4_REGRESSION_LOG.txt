@@ -1,0 +1,136 @@
+HE-P16 R1.4 — REGRESSION LOG (полный протокол проверок поставки)
+Дата генерации: 2026-12-15T13:48:56Z (UTC)
+Среда: Linux (песочница поставки), Python 3.12.16; Windows приёмка — NOT RUN (см. WINDOWS_ACCEPTANCE_REPORT)
+
+===============================================================================
+§1. PROVENANCE / PROTECTED SHA AUDIT — ДО ИЗМЕНЕНИЙ (фактический вывод r1_2_protected_audit.py)
+===============================================================================
+branch: r1_3_baseline; HEAD: 6e3c53956b3db3b2cad1c2a98c59a1c9966f2d73; parent: a42bf41...
+Заявленный в задании R1.4 HEAD 8b946fea... — НЕ найден в object database (зафиксировано в BASELINE_AUDIT §1)
+historical_engine/event_certification.py | - | 333a2b9474c9 | 333a2b9474c9 | 333a2b9474c9 | OK (F1-owned)
+historical_engine/event_driver.py | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | OK
+historical_engine/virtual_integration.py | f652d5015db6 | f652d5015db6 | f652d5015db6 | f652d5015db6 | OK
+virtual_execution/composition.py | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | OK
+ИТОГО: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+A(26-эталон) распознано записей: 26
+ИТОГО ДО: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2; exit=0
+
+===============================================================================
+§2. PROTECTED SHA AUDIT — ПОСЛЕ ИЗМЕНЕНИЙ
+===============================================================================
+historical_engine/event_certification.py | - | 333a2b9474c9 | 333a2b9474c9 | 333a2b9474c9 | OK (F1-owned)
+historical_engine/event_driver.py | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | OK
+historical_engine/virtual_integration.py | f652d5015db6 | f652d5015db6 | f652d5015db6 | f652d5015db6 | OK
+virtual_execution/composition.py | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | OK
+ИТОГО: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+A(26-эталон) распознано записей: 26
+ИТОГО ПОСЛЕ: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2; exit=0
+
+===============================================================================
+§3. РАЗРЕШЁННЫЕ ИСХОДНИКИ — SHA-256 (до / после) и строки
+===============================================================================
+scripts/run_regression.py:
+  ДО  (R1.3): 844ec1be1d229c88499e5f78dd8d631333142b299e0de667ea8d686488dfbdeb  (2807 строк)
+  ПОСЛЕ:      a0cb3c8854fde10aa5e8c5f30bca221d2b2bd949e0115c480addfbb0bf664cc6  (3348 строк)
+scripts/tests/test_run_regression.py:
+  ДО  (R1.3): ea6028b8b0891d22546d81c5b4aa06f0c0ab9a2878466201fee5d8df334bec44  (3439 строк)
+  ПОСЛЕ:      a725506a6a05bb83e41d8a143e64f6a7d5c4d444c468312bf2bb8fa47f210d10  (4490 строк)
+diff-доказательство: r1_4_git_diff.patch (3243 строки; +2049/−457) — приложен к поставке (вне репозитория)
+
+===============================================================================
+§4. ПОЛНАЯ REGRESSION №1 (python3 scripts/run_regression.py)
+===============================================================================
+final_status: PASS; all_passed: True
+итог: selected=23 PASS=23 FAIL=0 TIMEOUT=0 NOT_RUN=0 SKIP=1 COLL.ERR=0 INFRA=0 INTERRUPTED(child)=0
+registry_drift: clean (0 uncovered, 0 missing)
+python: /home/z/.venv/bin/python3 (3.12.16)
+git_head: 6e3c53956b3db3b2cad1c2a98c59a1c9966f2d73
+примечание: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+per-suite:
+  [PASS] h3_strategy_runtime        exit=0    passed=150 (3.692s)
+  [PASS] h2_integrated_verified     exit=0    passed=159, skipped=1 (3.043s)
+  [PASS] exit_contracts             exit=0    passed=445 (3.9s)
+  [PASS] exit_glue                  exit=0    passed=85 (2.786s)
+  [PASS] runtime_orchestration      exit=0    passed=85 (2.973s)
+  [PASS] virtual_execution          exit=0    passed=312 (6.563s)
+  [PASS] virtual_position           exit=0    passed=207 (4.372s)
+  [PASS] decision_engine            exit=0    passed=180 (13.777s)
+  [PASS] decision_stream            exit=0    passed=62 (2.996s)
+  [PASS] signal_interpretation      exit=0    passed=53 (2.7s)
+  [PASS] risk_gate                  exit=0    passed=93 (3.13s)
+  [PASS] audit_ledger               exit=0    passed=145 (3.489s)
+  [PASS] execution_audit_glue       exit=0    passed=54, warnings=3 (4.583s)
+  [PASS] historical_engine          exit=0    passed=766 (15.02s)
+  [PASS] h7_5_gate2_pre             exit=0    passed=89 (7.45s)
+  [PASS] h7_6_r2                    exit=0    passed=108, skipped=9 (2.678s)
+  [PASS] h7_6_r3                    exit=0    passed=259, skipped=11 (2.867s)
+  [PASS] h7_6_r4                    exit=0    passed=218, skipped=5 (4.386s)
+  [PASS] h7_6_r5                    exit=0    passed=128, skipped=7 (3.723s)
+  [PASS] h7_6_r6                    exit=0    passed=106, skipped=2 (5.217s)
+  [PASS] h7_6_r7                    exit=0    passed=82, skipped=1 (6.477s)
+  [PASS] h7_6_r8                    exit=0    passed=39 (58.389s)
+  [PASS] scripts_selftest           exit=0    passed=157, skipped=36 (60.558s)
+  [SKIP] candidate_legacy           exit=None  (Nones)
+
+===============================================================================
+§5. ПОЛНАЯ REGRESSION №2 (python3 scripts/run_regression.py)
+===============================================================================
+final_status: PASS; all_passed: True
+итог: selected=23 PASS=23 FAIL=0 TIMEOUT=0 NOT_RUN=0 SKIP=1 COLL.ERR=0 INFRA=0 INTERRUPTED(child)=0
+registry_drift: clean (0 uncovered, 0 missing)
+python: /home/z/.venv/bin/python3 (3.12.16)
+git_head: 6e3c53956b3db3b2cad1c2a98c59a1c9966f2d73
+примечание: Базовый Python задания — 3.11; фактический интерпретатор прогона: 3.12.16. Запуск не блокируется (прецедент принятых прогонов), факт фиксируется в отчёте.
+per-suite:
+  [PASS] h3_strategy_runtime        exit=0    passed=150 (4.002s)
+  [PASS] h2_integrated_verified     exit=0    passed=159, skipped=1 (3.044s)
+  [PASS] exit_contracts             exit=0    passed=445 (3.859s)
+  [PASS] exit_glue                  exit=0    passed=85 (2.954s)
+  [PASS] runtime_orchestration      exit=0    passed=85 (3.052s)
+  [PASS] virtual_execution          exit=0    passed=312 (6.746s)
+  [PASS] virtual_position           exit=0    passed=207 (4.344s)
+  [PASS] decision_engine            exit=0    passed=180 (15.074s)
+  [PASS] decision_stream            exit=0    passed=62 (2.974s)
+  [PASS] signal_interpretation      exit=0    passed=53 (2.634s)
+  [PASS] risk_gate                  exit=0    passed=93 (3.007s)
+  [PASS] audit_ledger               exit=0    passed=145 (3.345s)
+  [PASS] execution_audit_glue       exit=0    passed=54, warnings=3 (4.208s)
+  [PASS] historical_engine          exit=0    passed=766 (14.671s)
+  [PASS] h7_5_gate2_pre             exit=0    passed=89 (7.436s)
+  [PASS] h7_6_r2                    exit=0    passed=108, skipped=9 (2.569s)
+  [PASS] h7_6_r3                    exit=0    passed=259, skipped=11 (2.744s)
+  [PASS] h7_6_r4                    exit=0    passed=218, skipped=5 (4.63s)
+  [PASS] h7_6_r5                    exit=0    passed=128, skipped=7 (3.827s)
+  [PASS] h7_6_r6                    exit=0    passed=106, skipped=2 (5.248s)
+  [PASS] h7_6_r7                    exit=0    passed=82, skipped=1 (6.233s)
+  [PASS] h7_6_r8                    exit=0    passed=39 (57.457s)
+  [PASS] scripts_selftest           exit=0    passed=157, skipped=36 (60.383s)
+  [SKIP] candidate_legacy           exit=None  (Nones)
+
+===============================================================================
+§7. СРАВНЕНИЕ ПРОГОНОВ №1/№2 (бит-в-бит)
+===============================================================================
+per-suite идентичность (suite_id/status/parsed_counts/exit_code): TRUE
+production passed: 3825 = 3825; бейслайн R1.2 = 3825: СОВПАДАЕТ
+scripts_selftest: 157 passed, 36 skipped (оба прогона)
+registry_drift: clean (оба прогона)
+
+===============================================================================
+§8. ЗАЩИТА ПОЛЬЗОВАТЕЛЬСКИХ ОТЧЁТОВ / КЕШЕЙ / SCOPE
+===============================================================================
+JSON-отчёты регрессий записаны ВНЕ репозитория (/home/z/my-project/work/r14)
+кеш-каталоги runner'ом не удалялись и не изменялись; существующий scripts/tests/__pycache__ сохранён
+git scope: изменены ТОЛЬКО scripts/run_regression.py и scripts/tests/test_run_regression.py;
+untracked: 13 документов R1.3 (существовали до R1.4), документы R1.4; истории git не касались (commit/push/merge/rebase/reset запрещены и не выполнялись)
+
+===============================================================================
+§9. ОТСУТСТВИЕ ОСТАВШИХСЯ ПРОЦЕССОВ ПОСЛЕ ВСЕХ ПРОГОНОВ
+===============================================================================
+ps-проверка шаблонов r1_3_wmatrix/r1_4_wmatrix/r14_: NONE (0 процессов)
+
+===============================================================================
+§10. WINDOWS ACCEPTANCE
+===============================================================================
+NOT RUN — Windows в среде поставки недоступна; чек-лист владельца: WINDOWS_ACCEPTANCE_REPORT §3 (14 шагов)
+
+Конец протокола R1.4.

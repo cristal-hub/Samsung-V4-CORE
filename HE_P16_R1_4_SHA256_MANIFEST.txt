@@ -1,0 +1,28 @@
+HE-P16 R1.4 — SHA256 MANIFEST (SHA-256 фактических байтов файлов поставки)
+Сгенерирован: 2026-12-15T13:51:09Z (UTC). Алгоритм: SHA-256. Назначение: сверка владельцем содержимого HE_P16_R1_4_WINDOWS_PROCESS_LIFECYCLE.zip (SHA самого ZIP — в ответе поставки и вне манифеста).
+
+ФАЙЛ                                                              SHA-256
+--------------------------------------------------------------------------------------------------------------
+scripts/run_regression.py                                         a0cb3c8854fde10aa5e8c5f30bca221d2b2bd949e0115c480addfbb0bf664cc6
+scripts/tests/test_run_regression.py                              a725506a6a05bb83e41d8a143e64f6a7d5c4d444c468312bf2bb8fa47f210d10
+HE_P16_R1_4_BASELINE_AUDIT.md                                     f597f6b10c7fbee711b59fbfb05aed3d6e9a893adad41e6f711809f5f3d4a862
+HE_P16_R1_4_ARCHITECTURE_DECISION.md                              c14efe10dc88910d3a4ac42d58d9d02b0a8e1d07535bc0ba5a9120adb2b140a7
+HE_P16_R1_4_WINDOWS_API_AUDIT.md                                  86878c752d6470fc555e930b2a2d0b5ef86b70cbb0e14f8cb4136bb7e29e68e2
+HE_P16_R1_4_CORRECTION_REPORT.md                                  cc6777b541f80de82cdcb40fb7a6ba6cdaf8636f8d459c779b467bd7900a5c63
+HE_P16_R1_4_PROCESS_LIFECYCLE_MATRIX.md                           02a9b005a45485d22e4c402ec672f62693e0d9bc9b54a404ed52fed513af78b1
+HE_P16_R1_4_HANDLE_LIFECYCLE_REPORT.md                            05e7f6781f07f8f62dce5f9da0922772525685644ebdc46bf6a8be8d7ac532e1
+HE_P16_R1_4_WINDOWS_ACCEPTANCE_REPORT.md                          1652e6538b67c2c78186e9530ca24d19f9398ed1dc7de4a66c6ce04479af9cc8
+HE_P16_R1_4_POSIX_REGRESSION_REPORT.md                            6804a6a7c4e14f0700d904789f077cc6d6bd9d081536e444f3a1d4d308b48656
+HE_P16_R1_4_REGRESSION_LOG.txt                                    6188c5e9cb72780e4df4f76ebbb40c901050334f28e4eb515fe87416d0fe6bc7
+HE_P16_R1_4_PROTECTED_SHA_REPORT.md                               2ddcd1eba76b7ffaba3fb32668ee5448eca2da0ec1706666d97f0674387e64e2
+HE_P16_R1_4_SELF_AUDIT.md                                         54debe8dcc7c2077775b3a0ae1f6a8c974442407efbfdc64553a55c833f29cbd
+HE_P16_R1_4_FINAL_DELIVERY_REPORT.md                              95712a2177aa93cad99ea0040ccf24328259d8c58c3aac402e851df6a4e31f4d
+HE_P16_R1_4_OPEN_ISSUES.md                                        625a1d1e26c620f3c78121ebba693239a9f11454c701af6d857c54dc60f5d689
+--------------------------------------------------------------------------------------------------------------
+Файлов: 15; отсутствующих: 0
+
+Ключевые сверки:
+  scripts/run_regression.py        ожидается a0cb3c8854fde10aa5e8c5f30bca221d2b2bd949e0115c480addfbb0bf664cc6
+  scripts/tests/test_run_regression.py ожидается a725506a6a05bb83e41d8a143e64f6a7d5c4d444c468312bf2bb8fa47f210d10
+
+Примечание: SHA-256 до (R1.3-состояние): run_regression 844ec1be1d229c88499e5f78dd8d631333142b299e0de667ea8d686488dfbdeb; test_run_regression ea6028b8b0891d22546d81c5b4aa06f0c0ab9a2878466201fee5d8df334bec44. Изменения подтверждены r1_4_git_diff.patch (3243 строки).
