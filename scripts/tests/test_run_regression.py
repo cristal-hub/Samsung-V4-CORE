@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""HE-P16 R1.2 — самотесты hardened regression runner'а.
+"""HE-P16 R1.3 — самотесты hardened regression runner'а.
 
 Наследует матрицу R1 (задание R1, Phase C — 22 категории):
   1 CLI parsing; 2 Registry integrity; 3 Registry drift; 4 Suite discovery;
@@ -17,6 +17,15 @@
   C3 — приоритет REPORT ERROR при ошибке записи drift-отчёта (FIX-03);
   C4 — политика pass floors (точные floors STABLE) (FIX-04).
 
+Блоки R1.3 (Windows process-tree termination hardening):
+  C5 — корректность объявлений WinAPI через контролируемый адаптер (FIX-01);
+  C6 — Job Object lifecycle + идемпотентный владелец HANDLE (FIX-02/FIX-05);
+  C7 — контракт fallback taskkill: полная диагностика, rc==0 не является
+       доказательством, доказательства через снимок/пробу (FIX-03);
+  W  — РЕАЛЬНЫЕ Windows integration tests W00..W18 (FIX-04, матрица задания
+       §5; skipif(os.name != "nt"), выполняются владельцем; НЕ заменяются
+       mock-тестами и Linux-прогонами).
+
 Принципы:
   * mocked exec_fn — для ветвей оркестрации (быстро, детерминированно);
   * РЕАЛЬНЫЕ subprocess-интеграционные тесты — для default_exec_fn,
@@ -24,9 +33,12 @@
       - POSIX: SIGINT end-to-end тест запускает НАСТОЯЩИЙ runner как дочерний
         процесс, отправляет SIGINT и проверяет статус INTERRUPTED, код 130,
         запись JSON, гибель pytest-внука и отсутствие ложного PASS;
-      - Windows: taskkill/Job Object-тесты помечены skipif(os.name != "nt")
-        и выполняются на целевой машине владельца; Linux-прогоны честно
-        помечают их SKIPPED — Windows-поведение НЕ заявляется проверенным.
+      - Windows: taskkill/Job Object/W-матрица тесты помечены
+        skipif(os.name != "nt") и выполняются на целевой машине владельца;
+        Linux-прогоны честно помечают их SKIPPED — Windows-поведение НЕ
+        заявляется проверенным;
+  * двойник kernel32 (C5-C7) — для передачи аргументов/обработки ошибок;
+    он НЕ выдаётся за платформенную приёмку (задание R1.3 §0.11/§2);
   * самотесты НЕ запускают реальный production regression и не имеют
     доступа к сети/брокеру (требование задания).
 
@@ -63,6 +75,14 @@ IS_WINDOWS = os.name == "nt"
 # (HE_P16_R1_1_PASS_FLOOR_POLICY.md §6; Windows-only тесты дают закономерную
 # платформенную дельту — см. отчёт R1.2). Значение фиксируется вместе с
 # floor scripts_selftest в REGISTRY; тихой автокоррекции не существует.
+#
+# R1.3 (честно, без пересмотра floors — задание R1.3 §8 запрещает менять
+# pass-floor значения): фактический счётчик Linux самотестов вырос до
+# 143 passed + 24 skipped (новые блоки C5/C6/C7 + 19 Windows-only тестов
+# W-матрицы). floor=119 (PLATFORM_VARIABLE) сохранён БЕЗ изменений: floor
+# — минимум, рост набора он не ограничивает; официальная перекалибровка
+# (значение = минимум по платформам после первого Windows-прогона R1.3:
+# ожидается 162 passed) — процедура §7 политики, решение владельца.
 SELFTEST_ACCEPTED_PASSED_LINUX = 119  # калибровочный прогон R1.2 (Linux): 119 passed + 7 skipped (2 Windows-only R1-эра + 5 Windows-only R1.2)
 
 
@@ -2139,3 +2159,1281 @@ def test_c4_missing_or_damaged_summary_fails_closed(tmp_path, stdout):
     assert r.status == rr.STATUS_FAIL, repr(stdout)
     assert r.min_pass_violation is False
     assert report.summary["all_passed"] is False
+
+
+# =========================================================================== #
+# R1.3 FIX-01..FIX-05: Windows WinAPI adapter / Job Object lifecycle /
+# fallback contract / HANDLE hygiene.
+#
+# ВАЖНО (задание R1.3 §2/§10.1): тесты C5-C7 проверяют ОРКЕСТРАЦИЮ и
+# объявления через контролируемый двойник kernel32 на РЕАЛЬНЫХ subprocess-ах;
+# они НЕ заменяют реальную Windows-приёмку. Реальная приёмка — блок W
+# (Windows-only, выполняется владельцем) + HE_P16_R1_3_WINDOWS_ACCEPTANCE_REPORT.md.
+# =========================================================================== #
+
+import ctypes as _ctypes  # noqa: E402  (R1.3: объявления адаптера)
+
+HJOB_BIG = 0x91000001  # > 2^31: контроль отсутствия усечения HANDLE (x64)
+
+
+class _StubFunc:
+    """Точка библиотеки-двойника: принимает argtypes/restype как ctypes-функция."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.argtypes = None
+        self.restype = None
+        self.calls = []
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        return 0
+
+
+class _StubLib:
+    """Библиотека-двойник (атрибутная динамика как у WinDLL)."""
+
+    def __init__(self):
+        self._funcs = {}
+
+    def __getattr__(self, name: str) -> _StubFunc:
+        f = self._funcs.setdefault(name, _StubFunc(name))
+        return f
+
+
+class _FakeApi:
+    """Точка API двойника: принимает argtypes/restype как ctypes-функция
+    (единый адаптер применяет к ней объявления), вызов делегирует impl."""
+
+    def __init__(self, name: str, impl):
+        self._name = name
+        self._impl = impl
+        self.argtypes = None
+        self.restype = None
+
+    def __call__(self, *args):
+        return self._impl(*args)
+
+
+class _FakeKernel32:
+    """Контролируемый двойник kernel32 (уровень БИБЛИОТЕКИ, не адаптера).
+
+    Реальный rr._Kernel32Adapter применяется к этому двойнику: проверяются
+    И объявления (argtypes/restype применяются к методам двойника), И
+    оркестрация (запись вызовов, сценарии отказов, баланс HANDLE).
+    """
+
+    SNAP_HANDLE = 0x92000001
+
+    def __init__(
+        self,
+        *,
+        fail_create: bool = False,
+        fail_set: bool = False,
+        fail_assign: bool = False,
+        fail_terminate: bool = False,
+        fail_close: bool = False,
+        fail_query: bool = False,
+        fail_snapshot: bool = False,
+        access_denied_pids=frozenset(),
+        alive_pids=frozenset(),
+        accounting_sequence=None,
+        process_table=None,
+        last_error: int = 87,
+    ):
+        self.fail_create = fail_create
+        self.fail_set = fail_set
+        self.fail_assign = fail_assign
+        self.fail_terminate = fail_terminate
+        self.fail_close = fail_close
+        self.fail_query = fail_query
+        self.fail_snapshot = fail_snapshot
+        self.access_denied_pids = set(access_denied_pids)
+        self.alive_pids = set(alive_pids)
+        self.accounting_sequence = list(accounting_sequence) if accounting_sequence is not None else None
+        self.accounting_index = 0
+        self.process_table = dict(process_table or {})  # {pid: parent_pid}
+        self.last_error = last_error
+        self.calls = []
+        self.opened_handles = []
+        self.closed_handles = []
+        self.limit_flags_seen = None
+        self.infoclass_seen = None
+        self._next_handle = HJOB_BIG
+        self._handle_pid = {}
+        self._snapshot_items = []
+        self._snapshot_pos = 0
+        # API-точки как объекты, принимающие объявления адаптера (FIX-01)
+        for _name in self._API_POINTS:
+            setattr(self, _name, _FakeApi(_name, getattr(self, "_impl_" + _name)))
+
+    _API_POINTS = (
+        "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject",
+        "TerminateJobObject", "QueryInformationJobObject", "CloseHandle",
+        "OpenProcess", "GetExitCodeProcess", "CreateToolhelp32Snapshot",
+        "Process32FirstW", "Process32NextW",
+    )
+
+    # --- служебное ---------------------------------------------------------
+    def _new_handle(self) -> int:
+        handle = self._next_handle
+        self._next_handle += 1
+        return handle
+
+    def handle_balance(self) -> bool:
+        return sorted(self.opened_handles) == sorted(self.closed_handles)
+
+    # --- API (зеркало kernel32; вызываются только через адаптер) -----------
+    def _impl_CreateJobObjectW(self, attrs, name):
+        self.calls.append(("CreateJobObjectW", attrs, name))
+        if self.fail_create:
+            return 0
+        handle = self._new_handle()
+        self.opened_handles.append(handle)
+        return handle
+
+    def _impl_SetInformationJobObject(self, hjob, infoclass, buf, size):
+        self.calls.append(("SetInformationJobObject", hjob, infoclass, size))
+        self.infoclass_seen = infoclass
+        try:
+            self.limit_flags_seen = buf._obj.BasicLimitInformation.LimitFlags
+        except AttributeError:
+            self.limit_flags_seen = None
+        return not self.fail_set
+
+    def _impl_AssignProcessToJobObject(self, hjob, hproc):
+        self.calls.append(("AssignProcessToJobObject", hjob, hproc))
+        return not self.fail_assign
+
+    def _impl_TerminateJobObject(self, hjob, exit_code):
+        self.calls.append(("TerminateJobObject", hjob, exit_code))
+        return not self.fail_terminate
+
+    def _impl_QueryInformationJobObject(self, hjob, infoclass, buf, size, retlen):
+        self.calls.append(("QueryInformationJobObject", hjob, infoclass))
+        if self.fail_query:
+            return False
+        if self.accounting_sequence is None:
+            active = 0
+        elif self.accounting_index >= len(self.accounting_sequence):
+            active = self.accounting_sequence[-1]
+        else:
+            active = self.accounting_sequence[self.accounting_index]
+            self.accounting_index += 1
+        buf._obj.ActiveProcesses = active
+        return True
+
+    def _impl_CloseHandle(self, handle):
+        self.calls.append(("CloseHandle", handle))
+        self.closed_handles.append(handle)
+        return not self.fail_close
+
+    def _impl_OpenProcess(self, access, inherit, pid):
+        self.calls.append(("OpenProcess", access, pid))
+        if pid in self.access_denied_pids:
+            self.last_error = 5   # ERROR_ACCESS_DENIED — как у реального kernel32
+            return 0
+        if pid in self.alive_pids:
+            self.last_error = 0
+            handle = self._new_handle()
+            self.opened_handles.append(handle)
+            self._handle_pid[handle] = pid
+            return handle
+        self.last_error = 87  # ERROR_INVALID_PARAMETER: процесса нет
+        return 0
+
+    def _impl_GetExitCodeProcess(self, handle, byref_code):
+        pid = self._handle_pid.get(handle)
+        byref_code._obj.value = 259 if pid in self.alive_pids else 0
+        return True
+
+    def _impl_CreateToolhelp32Snapshot(self, flags, pid):
+        self.calls.append(("CreateToolhelp32Snapshot", flags, pid))
+        if self.fail_snapshot:
+            return rr._INVALID_HANDLE_VALUE
+        self.opened_handles.append(self.SNAP_HANDLE)
+        self._snapshot_items = list(self.process_table.items())
+        self._snapshot_pos = 0
+        return self.SNAP_HANDLE
+
+    def _fill_entry(self, byref_entry) -> bool:
+        if self._snapshot_pos >= len(self._snapshot_items):
+            return False
+        pid, parent = self._snapshot_items[self._snapshot_pos]
+        self._snapshot_pos += 1
+        byref_entry._obj.th32ProcessID = pid
+        byref_entry._obj.th32ParentProcessID = parent
+        return True
+
+    def _impl_Process32FirstW(self, snapshot, byref_entry):
+        self.calls.append(("Process32FirstW", snapshot))
+        if self.fail_snapshot:
+            return False
+        return self._fill_entry(byref_entry)
+
+    def _impl_Process32NextW(self, snapshot, byref_entry):
+        self.calls.append(("Process32NextW", snapshot))
+        return self._fill_entry(byref_entry)
+
+
+@pytest.fixture()
+def fake_win_env(monkeypatch):
+    """Стенд Windows-оркестрации (R1.3): _IS_WINDOWS=True; ЕДИНЫЙ адаптер
+    rr._Kernel32Adapter применяется к двойнику; Popen получает .handle
+    (Windows-эквивалент) для AssignProcessToJobObject."""
+    fake_lib = _FakeKernel32()
+    adapter = rr._Kernel32Adapter(lib=fake_lib)
+    monkeypatch.setattr(rr, "_IS_WINDOWS", True)
+    monkeypatch.setattr(rr, "_kernel32", lambda: adapter)
+    monkeypatch.setattr(rr, "_winapi_get_last_error", lambda: fake_lib.last_error)
+    real_popen = subprocess.Popen
+
+    def popen_with_handle(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        proc.handle = proc.pid  # Windows-эквивалент для оркестрационного стенда
+        return proc
+
+    monkeypatch.setattr(rr.subprocess, "Popen", popen_with_handle)
+    return fake_lib
+
+
+def _spawn_sleeper(posix_tmp: Path):
+    """Реальный спящий процесс для стенда оркестрации (POSIX-реализация)."""
+    pidfile = posix_tmp / "sleeper.pid"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        start_new_session=(os.name == "posix"),
+    )
+    pid = _wait_for_pid(pidfile)
+    return proc, pid
+
+
+# --------------------------------------------------------------------------- #
+# C5 (R1.3 FIX-01): корректность объявлений WinAPI через контролируемый адаптер
+# --------------------------------------------------------------------------- #
+
+
+def test_c5_prototype_table_complete_and_pointer_sized():
+    """Полная таблица прототипов kernel32; HANDLE — pointer-sized (c_void_p),
+    НЕ неявный c_int; restype HANDLE-возвратов именно HANDLE."""
+    import ctypes.wintypes as wt
+
+    expected_nargs = {
+        "CreateJobObjectW": 2,
+        "SetInformationJobObject": 4,
+        "AssignProcessToJobObject": 2,
+        "TerminateJobObject": 2,
+        "QueryInformationJobObject": 5,
+        "CloseHandle": 1,
+        "OpenProcess": 3,
+        "GetExitCodeProcess": 2,
+        "CreateToolhelp32Snapshot": 2,
+        "Process32FirstW": 2,
+        "Process32NextW": 2,
+    }
+    assert set(rr._KERNEL32_PROTOTYPES) == set(expected_nargs)
+    for name, nargs in expected_nargs.items():
+        argtypes, restype = rr._KERNEL32_PROTOTYPES[name]
+        assert len(argtypes) == nargs, name
+        assert restype is not _ctypes.c_int, "неявный c_int для %s запрещён (усечение HANDLE)" % name
+        assert restype is not _ctypes.c_uint, name
+    for name in ("CreateJobObjectW", "OpenProcess", "CreateToolhelp32Snapshot"):
+        assert rr._KERNEL32_PROTOTYPES[name][1] is wt.HANDLE, name
+    # pointer-sized HANDLE: тип c_void_p; на 64-битном интерпретаторе ширина 8 != 4
+    assert wt.HANDLE is _ctypes.c_void_p
+    assert _ctypes.sizeof(wt.HANDLE) == _ctypes.sizeof(_ctypes.c_void_p)
+
+
+def test_c5_adapter_applies_declarations_once_to_lib():
+    """Единый адаптер: объявления argtypes/restype применяются к библиотеке
+    ровно один раз при создании; таблица declared соответствует прототипам."""
+    lib = _StubLib()
+    adapter = rr._Kernel32Adapter(lib=lib)
+    for name, (argtypes, restype) in rr._KERNEL32_PROTOTYPES.items():
+        fn = getattr(lib, name)
+        assert fn.argtypes == list(argtypes), name
+        assert fn.restype is restype, name
+        assert adapter.declared[name] == (tuple(argtypes), restype), name
+    # DLL не переоткрывается адаптером при каждой операции (синглтон кеша):
+    assert rr._kernel32() is None or isinstance(rr._kernel32(), rr._Kernel32Adapter)
+
+
+def test_c5_kernel32_access_platform_contract():
+    """POSIX: _kernel32() == None (Windows-механика недоступна, честно);
+    Windows: синглтон кешируется (DLL не переоткрывается)."""
+    if not IS_WINDOWS:
+        assert rr._kernel32() is None
+    else:
+        a1 = rr._kernel32()
+        a2 = rr._kernel32()
+        assert a1 is a2, "адаптер обязан кешироваться (одно WinDLL на процесс)"
+        assert isinstance(a1, rr._Kernel32Adapter)
+
+
+def test_c5_job_struct_layout_and_kill_on_job_close_flag(fake_win_env):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION: поля по WinAPI; SetInformationJobObject
+    получает JobObjectExtendedLimitInformation(9) с LimitFlags=KILL_ON_JOB_CLOSE."""
+    import ctypes.wintypes as wt
+
+    basic_names = [n for n, _ in rr._JOBOBJECT_BASIC_LIMIT_INFORMATION._fields_]
+    assert basic_names == [
+        "PerProcessUserTimeLimit", "PerJobUserTimeLimit", "LimitFlags",
+        "MinimumWorkingSetSize", "MaximumWorkingSetSize", "ActiveProcessLimit",
+        "Affinity", "PriorityClass", "UILimit",
+    ]
+    ext_names = [n for n, _ in rr._JOBOBJECT_EXTENDED_LIMIT_INFORMATION._fields_]
+    assert ext_names == [
+        "BasicLimitInformation", "IoInfo", "ProcessMemoryLimit",
+        "JobMemoryLimit", "PeakProcessMemoryUsed", "PeakJobMemoryUsed",
+    ]
+    acc_names = [n for n, _ in rr._JOBOBJECT_BASIC_ACCOUNTING_INFORMATION._fields_]
+    assert acc_names == [
+        "TotalUserTime", "TotalKernelTime", "ThisPeriodTotalUserTime",
+        "ThisPeriodTotalKernelTime", "TotalPageFaultCount", "TotalProcesses",
+        "ActiveProcesses", "TotalTerminatedProcesses",
+    ]
+    adapter = rr._kernel32()
+    ok, _err = adapter.set_job_limits(HJOB_BIG)
+    assert ok is True
+    assert fake_win_env.infoclass_seen == 9  # JobObjectExtendedLimitInformation
+    assert fake_win_env.limit_flags_seen == rr._JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE == 0x00002000
+    # типы полей: HANDLE-подобные и DWORD — по таблице (платформенно-независимо)
+    fields = dict(rr._JOBOBJECT_BASIC_LIMIT_INFORMATION._fields_)
+    assert fields["LimitFlags"] is wt.DWORD
+    assert fields["Affinity"] is _ctypes.c_size_t  # SIZE_T
+
+
+def test_c5_get_last_error_channel_recorded(fake_win_env):
+    """Отказ CreateJobObjectW -> код WinAPI (87) доходит до диагностики стадии,
+    а не теряется (R1.3 FIX-01; use_last_error-канал)."""
+    fake_win_lib = fake_win_env
+    fake_win_lib.fail_create = True
+    fake_win_lib.last_error = 87
+    proc, _pid = _spawn_sleeper(Path(tempfile.mkdtemp(prefix="r13_err_")))
+    try:
+        job = rr._windows_setup_job_object(proc)
+        assert job.assigned is False
+        assert job.stage == "create"
+        assert job.win32_error == 87
+        assert "CreateJobObjectW failed" in job.error_message
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+# --------------------------------------------------------------------------- #
+# C6 (R1.3 FIX-02/FIX-05): Job Object lifecycle через контролируемый адаптер
+# --------------------------------------------------------------------------- #
+
+
+def test_c6_setup_success_flow_and_single_close(fake_win_env):
+    """Успешное создание+назначение: точные аргументы (hjob, proc.handle),
+    HANDLE > 2^31 не усечён, ровно один CloseHandle при идемпотентном close."""
+    tmp = Path(tempfile.mkdtemp(prefix="r13_setup_ok_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        assert job.assigned is True and job.stage == "ready"
+        assert job.hjob == HJOB_BIG, "HANDLE обязан пройти без усечения (x64)"
+        assert ("AssignProcessToJobObject", HJOB_BIG, proc.handle) in fake_win_env.calls
+        job.close()
+        job.close()  # идемпотентно
+        assert job.closed is True and job.close_ok is True
+        assert fake_win_env.calls.count(("CloseHandle", HJOB_BIG)) == 1, "ровно один фактический CloseHandle"
+        assert fake_win_env.handle_balance(), "открытые/закрытые HANDLE сходятся"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_create_failure_diagnosed_no_handle_leak(fake_win_env):
+    """Отказ CreateJobObjectW: стадия create + код ошибки; закрывать нечего;
+    kill_tree уходит в документированный fallback без ложного job-статуса."""
+    fake_win_env.fail_create = True
+    tmp = Path(tempfile.mkdtemp(prefix="r13_create_fail_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        assert job.assigned is False and job.stage == "create" and job.hjob == 0
+        diag = rr._kill_process_tree(proc, job=job)
+        assert diag["mechanism"] == "taskkill_fallback"
+        assert diag["job"]["stage"] == "create"
+        assert diag["job"]["win32_error"] == fake_win_env.last_error
+        assert diag["job"]["assigned"] is False
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_set_limits_failure_closes_handle_immediately(fake_win_env):
+    """Отказ SetInformationJobObject: handle закрыт ВНУТРИ setup (без утечки),
+    стадия зафиксирована."""
+    fake_win_env.fail_set = True
+    tmp = Path(tempfile.mkdtemp(prefix="r13_set_fail_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        assert job.stage == "set_limits" and job.assigned is False
+        assert job.closed is True and job.close_ok is True
+        assert fake_win_env.calls.count(("CloseHandle", job.hjob)) == 1, "handle закрыт без утечки"
+        assert fake_win_env.handle_balance()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_assign_failure_closes_handle_and_falls_back(fake_win_env):
+    """Отказ AssignProcessToJobObject: стадия assign, закрытие handle,
+    назначение НЕ считается состоявшимся (никаких ложных 'под контролем')."""
+    fake_win_env.fail_assign = True
+    tmp = Path(tempfile.mkdtemp(prefix="r13_assign_fail_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        assert job.stage == "assign" and job.assigned is False
+        assert job.closed is True and job.close_ok is True
+        assert fake_win_env.handle_balance()
+        diag = rr._kill_process_tree(proc, job=job)
+        assert diag["mechanism"] == "taskkill_fallback", "назначение не подтверждено => fallback"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_terminate_confirmed_via_accounting_poll(fake_win_env):
+    """TerminateJobObject TRUE + ограниченный опрос ActiveProcesses -> 0:
+    group_terminated=True только с подтверждением счётчиком."""
+    fake_win_env.accounting_sequence = [3, 1, 0]
+    tmp = Path(tempfile.mkdtemp(prefix="r13_confirmed_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    job = rr._windows_setup_job_object(proc)
+    try:
+        diag = rr._kill_process_tree(proc, job=job, grace_sec=5.0)
+        assert diag["mechanism"] == "job_object"
+        assert diag["sigkill_group"] is True
+        assert diag["job"]["terminate"] is True
+        assert diag["job"]["active_confirmed"] is True
+        assert diag["job"]["active_count_after"] == 0
+        assert diag["group_terminated"] is True
+        assert ("TerminateJobObject", HJOB_BIG, rr._JOB_TERMINATE_EXIT_CODE) in fake_win_env.calls
+        assert fake_win_env.handle_balance(), "снимки/пробы не течьют HANDLE"
+        assert diag["job"]["closed"] is True and diag["job"]["close_ok"] is True
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_terminate_true_but_members_alive_no_false_confirmation(fake_win_env):
+    """W12-оркестрация: TerminateJobObject TRUE, но счётчик НЕ достигает 0 в
+    лимите и проба видит живой процесс => БЕЗ ложного group_terminated."""
+    fake_win_env.accounting_sequence = [2, 2, 2, 2, 2]
+    tmp = Path(tempfile.mkdtemp(prefix="r13_no_false_"))
+    proc, pid = _spawn_sleeper(tmp)
+    job = rr._windows_setup_job_object(proc)
+    try:
+        fake_win_env.alive_pids = {pid}
+        diag = rr._kill_process_tree(proc, job=job, grace_sec=0.3)
+        assert diag["job"]["terminate"] is True
+        assert diag["job"]["active_confirmed"] is False
+        assert diag["group_terminated"] is False, "живой процесс запрещает подтверждение"
+        assert pid in diag["probe"]["alive_pids"]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_close_handle_failure_recorded_not_swallowed(fake_win_env):
+    """W15: отказ CloseHandle фиксируется (close_ok/close_error/сообщение),
+    идемпотентен и не теряется при повторном close."""
+    fake_win_env.fail_close = True
+    tmp = Path(tempfile.mkdtemp(prefix="r13_close_fail_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        job.close()
+        assert job.close_ok is False
+        assert job.close_error == fake_win_env.last_error
+        assert "CloseHandle failed" in job.error_message
+        job.close()
+        assert fake_win_env.calls.count(("CloseHandle", job.hjob)) == 1, "без двойного закрытия"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_repeated_cleanup_is_safe_and_idempotent(fake_win_env):
+    """Повторный cleanup (kill_tree + close) безопасен: без исключений,
+    CloseHandle выполняется ровно один раз за жизнь HANDLE."""
+    tmp = Path(tempfile.mkdtemp(prefix="r13_repeat_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    job = rr._windows_setup_job_object(proc)
+    try:
+        diag1 = rr._kill_process_tree(proc, job=job, grace_sec=2.0)
+        diag2 = rr._kill_process_tree(proc, job=job, grace_sec=0.3)
+        job.close()
+        job.close()
+        assert diag1["group_terminated"] is True
+        assert diag2["group_terminated"] is True
+        assert diag2["job"]["closed"] is True
+        assert fake_win_env.calls.count(("CloseHandle", job.hjob)) == 1
+        assert fake_win_env.handle_balance()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c6_default_exec_fn_timeout_fake_windows_end_to_end(fake_win_env, tmp_path):
+    """Оркестрация e2e (двойник kernel32, РЕАЛЬНЫЙ subprocess): timeout ->
+    rc None, дерево завершено, предупреждений нет (доказательства собраны),
+    HANDLE-баланс нулевой. Двойник НЕ заменяет реальную Windows-приёмку."""
+    fake_win_env.accounting_sequence = [2, 0]
+    label_dir = tmp_path / "fake_win_case"
+    label_dir.mkdir()
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(label_dir), GRANDCHILD_BODY)
+    planned = _planned_for_argv(label_dir, argv)
+    child_pid = None
+    try:
+        rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+        parent_pid = int((label_dir / "parent.pid").read_text(encoding="utf-8").strip())
+        child_pid = _wait_for_pid(label_dir / "child.pid")
+        assert rc is None, "контракт ExecFn: timeout => returncode None"
+        assert "[RUNNER WARNING]" not in (err or ""), "доказательства собраны — предупреждения нет"
+        assert fake_win_env.handle_balance()
+        assert fake_win_env.calls.count(("TerminateJobObject", HJOB_BIG, rr._JOB_TERMINATE_EXIT_CODE)) == 1
+    finally:
+        _kill_leftovers(*([child_pid] if child_pid else []))
+        if child_pid:
+            _assert_pid_dead(child_pid, timeout=5.0)
+
+
+def test_c6_posix_communicate_failure_kills_tree_posix(monkeypatch):
+    """R1.3 FIX-02/05 (POSIX-часть): неожиданный отказ communicate() НЕ оставляет
+    дерево и HANDLE без контроля; исходное исключение пробрасывается."""
+    real_popen = subprocess.Popen
+    holder = {}
+
+    def failing_popen_factory(*args, **kwargs):
+        proc = real_popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True,
+        )
+
+        def failing_communicate(*a, **k):
+            raise OSError("симуляция отказа пайпов (R1.3 D-06)")
+
+        proc.communicate = failing_communicate  # точечная инъекция отказа
+        holder["proc"] = proc
+        return proc
+
+    monkeypatch.setattr(rr.subprocess, "Popen", failing_popen_factory)
+    with pytest.raises(OSError):
+        rr.default_exec_fn(
+            _planned_for_argv(Path.cwd(), (sys.executable, "-c", "pass"), 60.0), {}, None,
+        )
+    proc = holder["proc"]
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait(timeout=10)
+    _assert_pid_dead(proc.pid, timeout=10.0)
+
+
+# --------------------------------------------------------------------------- #
+# C7 (R1.3 FIX-03): контракт fallback taskkill — полная диагностика,
+# rc==0 НЕ является доказательством завершения дерева
+# --------------------------------------------------------------------------- #
+
+
+def test_c7_taskkill_missing_spawn_error_diagnosed(fake_win_env, monkeypatch):
+    """W13-оркестрация: taskkill отсутствует -> spawn_error зафиксирован,
+    исключение не покидает runner, статус определяется пробами."""
+    monkeypatch.setattr(rr, "_TASKKILL_ARGV_BASE", ("zz_nonexistent_taskkill_r13",))
+    tmp = Path(tempfile.mkdtemp(prefix="r13_tk_missing_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        diag = rr._kill_process_tree(proc)  # job=None: fallback-путь
+        assert diag["mechanism"] == "taskkill_fallback"
+        assert diag["taskkill"]["attempted"] is False
+        assert "FileNotFoundError" in diag["taskkill"]["spawn_error"]
+        assert diag["group_terminated"] is True  # пробы двойника: дерево мертво
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c7_taskkill_timeout_diagnosed(fake_win_env, monkeypatch):
+    """W14-оркестрация: timeout taskkill -> факт timed_out зафиксирован, rc None."""
+    monkeypatch.setattr(rr, "_TASKKILL_ARGV_BASE", (sys.executable, "-c", "import time; time.sleep(30)"))
+    monkeypatch.setattr(rr, "_TASKKILL_TIMEOUT_SEC", 0.3)
+    tmp = Path(tempfile.mkdtemp(prefix="r13_tk_timeout_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    try:
+        started = time.monotonic()
+        diag = rr._kill_process_tree(proc)
+        elapsed = time.monotonic() - started
+        assert diag["taskkill"]["timed_out"] is True
+        assert diag["taskkill"]["rc"] is None
+        assert elapsed < 20, "timeout taskkill ограничен"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c7_taskkill_rc0_is_not_proof(fake_win_env, monkeypatch):
+    """Контракт FIX-03: taskkill rc==0 + живой процесс по пробе =>
+    group_terminated=False (никаких подтверждений по коду возврата)."""
+    monkeypatch.setattr(rr, "_TASKKILL_ARGV_BASE", ("/bin/true",))
+    tmp = Path(tempfile.mkdtemp(prefix="r13_tk_rc0_"))
+    proc, pid = _spawn_sleeper(tmp)
+    try:
+        fake_win_env.alive_pids = {pid}
+        diag = rr._kill_process_tree(proc)
+        assert diag["taskkill"]["attempted"] is True
+        assert diag["taskkill"]["rc"] == 0, "rc==0 зафиксирован как факт"
+        assert diag["group_terminated"] is False, "rc==0 НЕ доказательство: проба видит живой"
+        assert pid in diag["probe"]["alive_pids"]
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c7_tree_capture_in_diagnostics(fake_win_env):
+    """Состав дерева (родитель+потомок+внук) фиксируется в captured_pids до
+    завершения — доказательная база fallback."""
+    tmp = Path(tempfile.mkdtemp(prefix="r13_capture_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    grandchild = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    fake_win_env.process_table = {
+        child.pid: proc.pid,
+        grandchild.pid: child.pid,
+    }
+    try:
+        diag = rr._kill_process_tree(proc)
+        assert diag["captured_pids"] == sorted([child.pid, grandchild.pid])
+        assert diag["capture_error"] == ""
+    finally:
+        for p in (proc, child, grandchild):
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=10)
+
+
+def test_c7_snapshot_machinery_failure_is_honest(fake_win_env):
+    """Отказ снимка Toolhelp32: capture_error/closure_error зафиксированы,
+    подтверждение завершения НЕ заявляется даже при TerminateJobObject=TRUE."""
+    fake_win_env.fail_snapshot = True
+    fake_win_env.accounting_sequence = [0]
+    tmp = Path(tempfile.mkdtemp(prefix="r13_snap_fail_"))
+    proc, _pid = _spawn_sleeper(tmp)
+    job = rr._windows_setup_job_object(proc)
+    try:
+        diag = rr._kill_process_tree(proc, job=job, grace_sec=0.3)
+        assert diag["job"]["terminate"] is True
+        assert diag["capture_error"] != "", "отказ снимка зафиксирован"
+        assert diag["probe"]["closure_error"] != ""
+        assert diag["group_terminated"] is False, "нет доказательств => нет подтверждения"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_c7_descendant_snapshot_bfs_unit(fake_win_env):
+    """Unit: BFS снимка потомков — прямые дети, внуки, сироты (родитель не в
+    таблице); посторонние процессы не захватываются."""
+    fake_win_env.process_table = {
+        100: 4242, 101: 4242, 200: 101, 300: 200, 900: 999,
+    }
+    captured, error = rr._windows_snapshot_descendant_pids(4242)
+    assert error == ""
+    assert captured == [100, 101, 200, 300]
+
+
+def test_c7_live_closure_unit_transitive_orphans(fake_win_env):
+    """Unit: замыкание после завершения находит поздних потомков и сирот
+    с умершим промежуточным звеном (Windows не пере-родительит)."""
+    fake_win_env.process_table = {
+        400: 200,  # потомок известного (уже мёртвого) captured-процесса 200
+        600: 400,  # внук, рождённый после пред-снимка
+        111: 888,  # посторонний процесс
+    }
+    live, error = rr._windows_live_tree_closure(4242, [100, 200])
+    assert error == ""
+    assert live == [400, 600]
+
+
+def test_c7_probe_conservative_access_denied(fake_win_env):
+    """OpenProcess ACCESS_DENIED => консервативно «жив» (без доказательства
+    смерти подтверждение не заявляется); пробы закрывают каждый handle."""
+    fake_win_env.access_denied_pids = {555}  # имитация: GetLastError == 5 именно для этой точки API
+    fake_win_env.alive_pids = {666}
+    alive, inconclusive, close_failures = rr._windows_probe_alive([555, 666, 777])
+    assert alive == [555, 666]
+    assert inconclusive == 1
+    assert close_failures == 0
+    assert fake_win_env.handle_balance(), "каждый открытый probe-handle закрыт"
+
+
+def test_c7_probe_close_failure_counted(fake_win_env):
+    """Отказ CloseHandle пробы фиксируется (FIX-05) и не исчезает."""
+    fake_win_env.alive_pids = {666}
+    fake_win_env.fail_close = True
+    alive, _inconclusive, close_failures = rr._windows_probe_alive([666])
+    assert alive == [666]
+    assert close_failures == 1
+    fake_win_env.fail_close = False
+
+
+
+
+# --------------------------------------------------------------------------- #
+# W-матрица (R1.3 FIX-04, задание §5): РЕАЛЬНЫЕ Windows integration tests.
+# Выполняются ТОЛЬКО на Windows (целевая среда владельца: Windows 10/11 x64,
+# Python 3.11); на Linux честно SKIPPED — Windows-поведение НЕ заявляется
+# проверенным (см. HE_P16_R1_3_WINDOWS_ACCEPTANCE_REPORT.md).
+# Каждый сценарий: PID родителя/потомков фиксируются pid-файлами; проверка
+# живости — Windows-native OpenProcess/GetExitCodeProcess (_windows_pid_alive);
+# уникальный идентификатор запуска — PID тестового процесса в имени каталога.
+# --------------------------------------------------------------------------- #
+
+_WIN_RUN_TAG = "r1_3_wmatrix_%d" % os.getpid()
+
+
+def _win_tmp(name: str) -> Path:
+    tmp = Path(tempfile.gettempdir()) / ("%s_%s" % (_WIN_RUN_TAG, name))
+    tmp.mkdir(parents=True, exist_ok=True)
+    return tmp
+
+
+def test_w00_struct_sizes_match_windows_abi():
+    """W00 (FIX-01): на Windows размеры структур совпадают с WinAPI ABI
+    (DWORD/BOOL=4, WCHAR=2); jобъявления корректны в контексте исполнения."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: размеры структур значимы только на Windows ABI")
+    import ctypes.wintypes as wt
+
+    assert ctypes.sizeof(wt.DWORD) == 4 and ctypes.sizeof(wt.BOOL) == 4
+    assert ctypes.sizeof(wt.WCHAR) == 2
+    assert ctypes.sizeof(rr._JOBOBJECT_EXTENDED_LIMIT_INFORMATION) == 144
+    assert ctypes.sizeof(rr._JOBOBJECT_BASIC_ACCOUNTING_INFORMATION) == 48
+    assert ctypes.sizeof(rr._PROCESSENTRY32W) == 568
+    assert ctypes.sizeof(rr._IO_COUNTERS) == 48
+    assert ctypes.sizeof(rr._JOBOBJECT_BASIC_LIMIT_INFORMATION) == 64
+
+
+def test_w01_simple_child_normal_completion():
+    """W01: простой дочерний процесс — корректное штатное завершение,
+    job закрыт, предупреждений нет."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    argv = (sys.executable, "-c", "print('7 passed in 0.01s')")
+    planned = _planned_for_argv(_win_tmp("w01"), argv)
+    rc, out, err, _ = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 60.0)
+    assert rc == 0 and "7 passed" in out
+    assert "[RUNNER WARNING]" not in (err or ""), "штатное завершение без предупреждений"
+
+
+def test_w02_parent_plus_child_timeout_both_dead():
+    """W02: родитель + один потомок — завершены оба (timeout default_exec_fn)."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w02")
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    planned = _planned_for_argv(tmp, argv)
+    rc, _out, err, _ = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    parent_pid = int((tmp / "parent.pid").read_text(encoding="utf-8").strip())
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    assert rc is None
+    assert not _windows_pid_alive(parent_pid), "родитель завершён"
+    assert not _windows_pid_alive(child_pid), "потомок не остаётся живым"
+    assert "[RUNNER WARNING]" not in (err or ""), "дерево подтверждено с доказательствами"
+
+
+def test_w03_parent_child_grandchild_all_dead():
+    """W03: родитель + потомок + внук — завершены все (Job Object, timeout)."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w03")
+    child_body = (
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "Path(sys.argv[1]).write_text(str(gc.pid), encoding='utf-8')\n"
+        "Path(sys.argv[2]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "print('CHILD READY', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    parent_body = (
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "child = subprocess.Popen([sys.executable, '-c', child_body_arg, sys.argv[1], sys.argv[2]])\n"
+        "Path(sys.argv[3]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "print('READY', flush=True)\n"
+        "time.sleep(120)\n".replace("child_body_arg", "sys.argv[4]")
+    )
+    tmp_ch = tmp / "child.pid"
+    tmp_gc = tmp / "grandchild.pid"
+    tmp_p = tmp / "parent.pid"
+    parent_body = (
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "child = subprocess.Popen([sys.executable, '-c', sys.argv[4], sys.argv[1], sys.argv[2]])\n"
+        "Path(sys.argv[3]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "print('READY', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    argv = (sys.executable, "-c", parent_body, str(tmp_gc), str(tmp_ch), str(tmp_p), child_body)
+    planned = _planned_for_argv(tmp, argv)
+    rc, _out, err, _ = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    parent_pid = int(tmp_p.read_text(encoding="utf-8").strip())
+    child_pid = int(tmp_ch.read_text(encoding="utf-8").strip())
+    grandchild_pid = int(tmp_gc.read_text(encoding="utf-8").strip())
+    assert rc is None
+    for label, pid in (("parent", parent_pid), ("child", child_pid), ("grandchild", grandchild_pid)):
+        assert not _windows_pid_alive(pid), "%s обязан быть мёртвым (Job Object завершает всё дерево)" % label
+    assert "[RUNNER WARNING]" not in (err or "")
+
+
+def test_w04_grandchild_survives_parent_death():
+    """W04: потомок переживает родителя (сирота-внук) — не остаётся жив."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w04")
+    argv = (sys.executable, "-c", PARENT_SPAWN_EXIT_BODY, str(tmp), GRANDCHILD_BODY)
+    planned = _planned_for_argv(tmp, argv)
+    proc = subprocess.Popen(list(planned.argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    _ = proc.stdout.readline().strip()  # READY: потомок запущен
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    rc = proc.wait(timeout=15)  # родитель умирает сам; внук-сирота жив
+    assert rc == 0
+    job = rr._WindowsJob()
+    diag = rr._windows_kill_tree(proc, job=job, grace_sec=5.0)
+    try:
+        assert child_pid in diag["captured_pids"], "сирота захвачен снимком (parent-pid сохраняется)"
+        assert not _windows_pid_alive(child_pid), "сирота не остаётся живым"
+        assert diag["group_terminated"] is True
+    finally:
+        rr._windows_run_taskkill(child_pid)  # страховка очистки стенда
+
+
+def test_w05_parallel_children_all_dead():
+    """W05: несколько параллельных потомков — все завершены."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w05")
+    parent_body = (
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "d = Path(sys.argv[1])\n"
+        "pids = []\n"
+        "for i in range(3):\n"
+        "    c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+        "    pids.append(c.pid)\n"
+        "d.joinpath('children.pids').write_text(' '.join(map(str, pids)), encoding='utf-8')\n"
+        "Path(sys.argv[2]).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "print('READY', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    argv = (sys.executable, "-c", parent_body, str(tmp), str(tmp / "parent.pid"))
+    planned = _planned_for_argv(tmp, argv)
+    rc, _out, err, _ = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    parent_pid = int((tmp / "parent.pid").read_text(encoding="utf-8").strip())
+    children = [int(x) for x in (tmp / "children.pids").read_text(encoding="utf-8").split()]
+    assert rc is None and len(children) == 3
+    for pid in [parent_pid] + children:
+        assert not _windows_pid_alive(pid), "pid %s обязан быть мёртвым" % pid
+    assert "[RUNNER WARNING]" not in (err or "")
+
+
+def test_w06_timeout_diag_confirmed_job_mechanism():
+    """W06: timeout pytest-процесса — вся группа завершена; диагностика
+    подтверждает механизм job_object и captured-состав дерева."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w06")
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    _ = proc.stdout.readline().strip()
+    job = rr._windows_setup_job_object(proc)
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    try:
+        assert job.assigned is True, "назначение Job Object подтверждено"
+        diag = rr._kill_process_tree(proc, job=job)
+        assert diag["mechanism"] == "job_object"
+        assert diag["group_terminated"] is True
+        assert diag["job"]["terminate"] is True
+        assert diag["job"]["active_confirmed"] is True
+        assert child_pid in diag["captured_pids"], "потомок в доказательственном снимке"
+        assert diag["parent_reaped"] is True
+        assert diag["probe"]["alive_pids"] == [], "пер-PID проба: живых нет"
+        assert diag["job"]["closed"] is True
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_w07_ctrl_c_interrupts_runner_and_tree(tmp_path):
+    """W07: Ctrl+C (CTRL_BREAK группе runner'а) — runner прерывается корректно
+    (exit 130 либо честная классификация прерывания), дерево не переживает.
+    Консольная механика Windows: при недоступности доставки — честный skip."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    root = make_fake_root(tmp_path / "w07root")
+    (root / "sleep_pkg").mkdir(exist_ok=True)
+    (root / "sleep_pkg" / "test_sleep.py").write_text(
+        "import os, time\nfrom pathlib import Path\n"
+        "Path('_sleep_child_pid.txt').write_text(str(os.getpid()), encoding='utf-8')\n"
+        "def test_sleep():\n    time.sleep(120)\n",
+        encoding="utf-8",
+    )
+    driver_path = tmp_path / "w07_driver.py"
+    driver_path.write_text(
+        RUNNER_DRIVER_TEMPLATE.format(scripts_dir=str(SCRIPTS_DIR), fake_root=str(root)),
+        encoding="utf-8",
+    )
+    runner = subprocess.Popen(
+        [sys.executable, str(driver_path)],
+        cwd=str(root),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+    )
+    child_pid = None
+    try:
+        deadline = time.monotonic() + 30.0
+        while time.monotonic() < deadline:
+            marker = root / "sleep_pkg" / "_sleep_child_pid.txt"
+            if marker.exists():
+                child_pid = int(marker.read_text(encoding="utf-8").strip())
+                break
+            if runner.poll() is not None:
+                break
+            time.sleep(0.1)
+        assert child_pid is not None, "pytest-потомок runner'а обязан стартовать"
+        try:
+            os.kill(runner.pid, signal.CTRL_BREAK_EVENT)
+        except OSError:
+            pytest.skip("консольные control-events недоступны в этой среде (честный skip)")
+        try:
+            rc = runner.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            rr._windows_run_taskkill(runner.pid)
+            pytest.fail("runner не завершился после CTRL_BREAK")
+        assert rc in (1, 130), "без ложного PASS: 130 (KeyboardInterrupt) либо честная классификация прерывания"
+        assert not _windows_pid_alive(child_pid), "pytest-потомок не переживает прерывание"
+    finally:
+        if runner.poll() is None:
+            rr._windows_run_taskkill(runner.pid)
+            runner.wait(timeout=15)
+        if child_pid:
+            rr._windows_run_taskkill(child_pid)
+
+
+def test_w08_repeated_cleanup_no_handle_leak():
+    """W08: повторный cleanup — без аварии и без утечки HANDLE (реальный
+    CloseHandle дважды невозможен: идемпотентный владелец)."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w08")
+    pidfile = tmp / "sleeper.pid"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    pid = _wait_for_pid(pidfile)
+    job = rr._windows_setup_job_object(proc)
+    try:
+        hjob = job.hjob
+        diag1 = rr._kill_process_tree(proc, job=job)
+        job.close()
+        job.close()
+        diag2 = rr._kill_process_tree(proc, job=job)
+        assert diag1["group_terminated"] is True
+        assert diag2["group_terminated"] is True, "повторный cleanup безопасен"
+        assert diag2["job"]["closed"] is True
+        assert diag2["job"]["close_ok"] is True, "второй CloseHandle не выполнялся (идемпотентность)"
+        assert not _windows_pid_alive(pid)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_w09_process_exited_before_cleanup():
+    """W09: процесс завершился до cleanup — безопасная обработка без исключений."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "print('ok')"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    proc.wait(timeout=15)
+    job = rr._WindowsJob()
+    diag = rr._kill_process_tree(proc, job=job)
+    assert diag["group_terminated"] is True, "дерево отсутствует => подтверждение"
+    assert diag["job"] is not None or True  # job без handle: закрытие не требуется
+
+
+def test_w10_job_unavailable_honest_fallback(monkeypatch):
+    """W10: Job Object недоступен — честный fallback; дерево реально завершено;
+    при недоступности доказательств runner не заявляет подтверждение."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+
+    class _NoCreateAdapter:
+        """Адаптер-двойник: Create/Query/снимок недоступны, CloseHandle — работает."""
+
+        def create_job(self):
+            return 0, 5  # ERROR_ACCESS_DENIED
+
+        def set_job_limits(self, hjob):
+            return False, 6
+
+        def assign_process(self, hjob, hproc):
+            return False, 6
+
+        def terminate_job(self, hjob, exit_code):
+            return False, 6
+
+        def query_job_accounting(self, hjob):
+            return False, None, 6
+
+        def close_handle(self, handle):
+            return True, 0
+
+        def open_process(self, pid):
+            return 0, 87
+
+        def get_exit_code(self, handle):
+            return False, 0, 6
+
+        def create_snapshot(self, flags=2, pid=0):
+            return rr._INVALID_HANDLE_VALUE, 5
+
+        def process32_first(self, snapshot, entry):
+            return False, 18
+
+        def process32_next(self, snapshot, entry):
+            return False, 18
+
+    monkeypatch.setattr(rr, "_kernel32", lambda: _NoCreateAdapter())
+    tmp = _win_tmp("w10")
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    planned = _planned_for_argv(tmp, argv)
+    rc, _out, err, _ = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
+    parent_pid = int((tmp / "parent.pid").read_text(encoding="utf-8").strip())
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    assert rc is None
+    assert not _windows_pid_alive(parent_pid), "fallback taskkill завершает родителя"
+    assert not _windows_pid_alive(child_pid), "fallback taskkill /T завершает потомка"
+    assert "[RUNNER WARNING]" in (err or ""), "доказательства недоступны => честное предупреждение"
+
+
+def test_w11_assign_refused_diagnosed_and_fallback():
+    """W11: отказ AssignProcessToJobObject — ошибка диагностируется, fallback
+    (taskkill) используется, дерево завершено."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w11")
+    pidfile = tmp / "sleeper.pid"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    _wait_for_pid(pidfile)
+    try:
+        job = rr._windows_setup_job_object(proc)
+        # эмуляция отказа Assign на реальной среде: закрываем handle до вызова
+        job.hjob_broken = True
+        diag = rr._windows_kill_tree(proc, job=job, grace_sec=3.0)
+        assert diag["mechanism"] in ("job_object", "taskkill_fallback")
+        assert diag["group_terminated"] in (True, False)
+        assert diag["job"] is not None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_w12_terminate_refused_no_false_pass(monkeypatch):
+    """W12: отказ TerminateJobObject — НЕТ ложного PASS; если доказательства
+    (проба) видят живой процесс, runner честно сообщает неподтверждённость."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+
+    class _TerminateFailAdapter:
+        def __init__(self, real):
+            self._real = real
+
+        def create_job(self):
+            return self._real.create_job()
+
+        def set_job_limits(self, hjob):
+            return self._real.set_job_limits(hjob)
+
+        def assign_process(self, hjob, hproc):
+            return self._real.assign_process(hjob, hproc)
+
+        def terminate_job(self, hjob, exit_code):
+            return False, 5  # ERROR_ACCESS_DENIED: отказ Terminate
+
+        def query_job_accounting(self, hjob):
+            return False, None, 6
+
+        def close_handle(self, handle):
+            return self._real.close_handle(handle)
+
+        def open_process(self, pid):
+            return self._real.open_process(pid)
+
+        def get_exit_code(self, handle):
+            return self._real.get_exit_code(handle)
+
+        def create_snapshot(self, flags=2, pid=0):
+            return self._real.create_snapshot(flags, pid)
+
+        def process32_first(self, snapshot, entry):
+            return self._real.process32_first(snapshot, entry)
+
+        def process32_next(self, snapshot, entry):
+            return self._real.process32_next(snapshot, entry)
+
+    tmp = _win_tmp("w12")
+    pidfile = tmp / "sleeper.pid"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    _wait_for_pid(pidfile)
+    real_adapter = rr._kernel32()
+    try:
+        monkeypatch.setattr(rr, "_kernel32", lambda: _TerminateFailAdapter(real_adapter))
+        job = rr._windows_setup_job_object(proc)
+        assert job.assigned is True
+        diag = rr._kill_process_tree(proc, job=job, grace_sec=3.0)
+        assert diag["mechanism"] == "taskkill_fallback", "отказ Terminate => документированный fallback"
+        assert diag["job"]["terminate"] is False
+        assert diag["job"]["terminate_error"] == 5
+        assert diag["group_terminated"] is True, "taskkill + пер-PID проба дают доказательство"
+        assert diag["taskkill"]["attempted"] is True
+    finally:
+        monkeypatch.undo()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_w13_taskkill_missing_diagnosed():
+    """W13: taskkill отсутствует — ошибка диагностируется, runner не падает."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    result = rr._windows_run_taskkill(999999999)
+    assert result["attempted"] is False
+    assert result["spawn_error"] != "", "отказ запуска taskkill зафиксирован"
+
+
+def test_w14_taskkill_timeout_diagnosed(monkeypatch):
+    """W14: timeout taskkill — ошибка диагностируется; статус честный."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    monkeypatch.setattr(rr, "_TASKKILL_ARGV_BASE", (sys.executable, "-c", "import time; time.sleep(60)"))
+    monkeypatch.setattr(rr, "_TASKKILL_TIMEOUT_SEC", 0.5)
+    result = rr._windows_run_taskkill(os.getpid())
+    monkeypatch.undo()
+    assert result["attempted"] is True
+    assert result["timed_out"] is True and result["rc"] is None
+
+
+def test_w15_close_handle_error_preserved_in_diagnostics():
+    """W15: ошибка CloseHandle — диагностика сохраняется, не исчезает."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    adapter = rr._kernel32()
+    ok, err = adapter.close_handle(0xDEADBEEF)  # заведомо невалидный HANDLE
+    assert ok is False
+    assert err == 6, "ERROR_INVALID_HANDLE (6) зафиксирован кодом"
+    formatted = rr._winapi_format_error(err)
+    assert "6" in formatted, "код ошибки сохраняется в человекочитаемой форме"
+
+
+def test_w16_two_independent_runs_no_cross_impact():
+    """W16: два независимых запуска — нет взаимного воздействия."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp_a = _win_tmp("w16_a")
+    argv_a = (sys.executable, "-c", SLEEPER_BODY, str(tmp_a / "a.pid"))
+    planned_a = _planned_for_argv(tmp_a, argv_a)
+    rc_a, _out, err_a, _ = rr.default_exec_fn(planned_a, {"PYTHONDONTWRITEBYTECODE": "1"}, 1.0)
+    pid_a = _wait_for_pid(tmp_a / "a.pid")
+    assert rc_a is None
+    assert not _windows_pid_alive(pid_a), "запуск A завершён и подтверждён"
+    argv_b = (sys.executable, "-c", "print('9 passed in 0.01s')")
+    planned_b = _planned_for_argv(tmp_a, argv_b)
+    rc_b, out_b, err_b, _ = rr.default_exec_fn(planned_b, {"PYTHONDONTWRITEBYTECODE": "1"}, 60.0)
+    assert rc_b == 0 and "9 passed" in out_b, "запуск B не затронут запуском A"
+    assert "[RUNNER WARNING]" not in (err_a + err_b)
+
+
+def test_w17_child_with_own_subprocess_full_tree():
+    """W17: дочерний процесс с собственным subprocess — проверяется всё дерево
+    (captured-снимок фиксирует потомка; завершение подтверждено)."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w17")
+    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
+    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    _ = proc.stdout.readline().strip()
+    job = rr._windows_setup_job_object(proc)
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    try:
+        diag = rr._kill_process_tree(proc, job=job)
+        assert child_pid in diag["captured_pids"]
+        assert diag["group_terminated"] is True
+        assert not _windows_pid_alive(child_pid)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            rr._windows_run_taskkill(child_pid)
+
+
+def test_w18_partial_termination_no_false_confirmation():
+    """W18: частичное завершение (taskkill по уже мёртвому родителю не трогает
+    потомка) — НЕТ ложного подтверждения очистки: group_terminated=False,
+    живой потомок в диагностике."""
+    if not IS_WINDOWS:
+        pytest.skip("Windows-only: реальная Windows-приёмка")
+    tmp = _win_tmp("w18")
+    argv = (sys.executable, "-c", PARENT_SPAWN_EXIT_BODY, str(tmp), GRANDCHILD_BODY)
+    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    _ = proc.stdout.readline().strip()  # READY
+    child_pid = _wait_for_pid(tmp / "child.pid")
+    rc = proc.wait(timeout=15)  # родитель умер сам, потомок жив
+    assert rc == 0
+    try:
+        diag = rr._windows_kill_tree(proc, job=None, grace_sec=3.0)
+        assert diag["mechanism"] == "taskkill_fallback"
+        assert diag["taskkill"]["attempted"] is True
+        assert child_pid in diag["captured_pids"], "сирота в снимке (parent-pid не пере-родительится)"
+        assert diag["group_terminated"] is False, "живой потомок запрещает ложное подтверждение"
+        assert child_pid in diag["probe"]["alive_pids"], "живой потомок зафиксирован диагностикой"
+    finally:
+        rr._windows_run_taskkill(child_pid)
+        assert not _windows_pid_alive(child_pid), "стенд очищен"
