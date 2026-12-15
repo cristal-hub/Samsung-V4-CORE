@@ -1,0 +1,95 @@
+HE-P17 — REGRESSION REPORT (§18)
+Дата: 2026-12-15; репозиторий @ ea4aff79d3bb746003a3edbf5e75088f488cb196
+Runner: scripts/run_regression.py (состав НЕ изменялся; drift: clean)
+Python: цель задания 3.11 — NOT RUN (интерпретатор недоступен в среде);
+  фактический интерпретатор всех прогонов: 3.12.16 (runner фиксирует факт в каждом отчёте).
+
+1) ИСХОДНАЯ РЕГРЕССИЯ ДО ИЗМЕНЕНИЙ (baseline == ea4aff79, без новых файлов)
+final_status: PASS; exit 0
+  PASS    h3_strategy_runtime          passed=150 skipped=None exit=0 3.721
+  PASS    h2_integrated_verified       passed=159 skipped=1 exit=0 2.975
+  PASS    exit_contracts               passed=445 skipped=None exit=0 3.798
+  PASS    exit_glue                    passed=85 skipped=None exit=0 2.933
+  PASS    runtime_orchestration        passed=85 skipped=None exit=0 3.112
+  PASS    virtual_execution            passed=312 skipped=None exit=0 6.624
+  PASS    virtual_position             passed=207 skipped=None exit=0 4.456
+  PASS    decision_engine              passed=180 skipped=None exit=0 13.95
+  PASS    decision_stream              passed=62 skipped=None exit=0 2.928
+  PASS    signal_interpretation        passed=53 skipped=None exit=0 2.796
+  PASS    risk_gate                    passed=93 skipped=None exit=0 3.127
+  PASS    audit_ledger                 passed=145 skipped=None exit=0 3.446
+  PASS    execution_audit_glue         passed=54 skipped=None exit=0 4.157
+  PASS    historical_engine            passed=766 skipped=None exit=0 14.539
+  PASS    h7_5_gate2_pre               passed=89 skipped=None exit=0 7.206
+  PASS    h7_6_r2                      passed=108 skipped=9 exit=0 2.549
+  PASS    h7_6_r3                      passed=259 skipped=11 exit=0 2.816
+  PASS    h7_6_r4                      passed=218 skipped=5 exit=0 4.564
+  PASS    h7_6_r5                      passed=128 skipped=7 exit=0 3.682
+  PASS    h7_6_r6                      passed=106 skipped=2 exit=0 5.261
+  PASS    h7_6_r7                      passed=82 skipped=1 exit=0 6.378
+  PASS    h7_6_r8                      passed=39 skipped=None exit=0 58.587
+  PASS    scripts_selftest             passed=157 skipped=36 exit=0 60.199
+  SKIP    candidate_legacy             passed=None skipped=None exit=None None
+
+2) ПОЛНАЯ РЕГРЕССИЯ №1 ПОСЛЕ ИЗМЕНЕНИЙ (+25 новых тестов HE-P17)
+final_status: PASS; exit 0
+  PASS    h3_strategy_runtime          passed=150 skipped=None exit=0 3.673
+  PASS    h2_integrated_verified       passed=159 skipped=1 exit=0 2.946
+  PASS    exit_contracts               passed=445 skipped=None exit=0 3.824
+  PASS    exit_glue                    passed=85 skipped=None exit=0 2.838
+  PASS    runtime_orchestration        passed=85 skipped=None exit=0 3.041
+  PASS    virtual_execution            passed=312 skipped=None exit=0 6.773
+  PASS    virtual_position             passed=207 skipped=None exit=0 4.443
+  PASS    decision_engine              passed=180 skipped=None exit=0 14.119
+  PASS    decision_stream              passed=62 skipped=None exit=0 3.03
+  PASS    signal_interpretation        passed=53 skipped=None exit=0 2.874
+  PASS    risk_gate                    passed=93 skipped=None exit=0 3.365
+  PASS    audit_ledger                 passed=145 skipped=None exit=0 3.981
+  PASS    execution_audit_glue         passed=54 skipped=None exit=0 4.535
+  PASS    historical_engine            passed=791 skipped=None exit=0 20.024
+  PASS    h7_5_gate2_pre               passed=89 skipped=None exit=0 7.205
+  PASS    h7_6_r2                      passed=108 skipped=9 exit=0 2.684
+  PASS    h7_6_r3                      passed=259 skipped=11 exit=0 2.777
+  PASS    h7_6_r4                      passed=218 skipped=5 exit=0 4.177
+  PASS    h7_6_r5                      passed=128 skipped=7 exit=0 3.722
+  PASS    h7_6_r6                      passed=106 skipped=2 exit=0 5.315
+  PASS    h7_6_r7                      passed=82 skipped=1 exit=0 6.623
+  PASS    h7_6_r8                      passed=39 skipped=None exit=0 58.072
+  PASS    scripts_selftest             passed=157 skipped=36 exit=0 60.314
+  SKIP    candidate_legacy             passed=None skipped=None exit=None None
+
+3) ПОВТОРНАЯ ПОЛНАЯ РЕГРЕССИЯ №2
+final_status: PASS; exit 0
+  PASS    h3_strategy_runtime          passed=150 skipped=None exit=0 3.688
+  PASS    h2_integrated_verified       passed=159 skipped=1 exit=0 3.194
+  PASS    exit_contracts               passed=445 skipped=None exit=0 4.024
+  PASS    exit_glue                    passed=85 skipped=None exit=0 3.145
+  PASS    runtime_orchestration        passed=85 skipped=None exit=0 3.385
+  PASS    virtual_execution            passed=312 skipped=None exit=0 7.085
+  PASS    virtual_position             passed=207 skipped=None exit=0 4.822
+  PASS    decision_engine              passed=180 skipped=None exit=0 14.556
+  PASS    decision_stream              passed=62 skipped=None exit=0 2.896
+  PASS    signal_interpretation        passed=53 skipped=None exit=0 2.721
+  PASS    risk_gate                    passed=93 skipped=None exit=0 3.079
+  PASS    audit_ledger                 passed=145 skipped=None exit=0 3.76
+  PASS    execution_audit_glue         passed=54 skipped=None exit=0 4.503
+  PASS    historical_engine            passed=791 skipped=None exit=0 20.809
+  PASS    h7_5_gate2_pre               passed=89 skipped=None exit=0 7.658
+  PASS    h7_6_r2                      passed=108 skipped=9 exit=0 2.918
+  PASS    h7_6_r3                      passed=259 skipped=11 exit=0 3.314
+  PASS    h7_6_r4                      passed=218 skipped=5 exit=0 5.067
+  PASS    h7_6_r5                      passed=128 skipped=7 exit=0 3.884
+  PASS    h7_6_r6                      passed=106 skipped=2 exit=0 5.381
+  PASS    h7_6_r7                      passed=82 skipped=1 exit=0 6.723
+  PASS    h7_6_r8                      passed=39 skipped=None exit=0 58.618
+  PASS    scripts_selftest             passed=157 skipped=36 exit=0 60.04
+  SKIP    candidate_legacy             passed=None skipped=None exit=None None
+
+4) СРАВНЕНИЕ СЧЁТЧИКОВ №1 vs №2: БИТ-В-БИТ (разногласий нет)
+5) СРАВНЕНИЕ С BASELINE: единственное изменение счётчиков — suite historical_engine:
+   baseline=766 -> run1/run2=791 (+25 тестов HE-P17: S01-S20 + D1-D5);
+   сумма остальных наборов: baseline 3216 -> run1 3216 (совпадает бит-в-бит).
+6) floors: все min_expected_passed соблюдены (historical_engine floor 766 — минимум;
+   фактический 791); floors НЕ корректировались.
+7) drift: clean (0 uncovered, 0 missing) во всех трёх прогонах; состав регрессии не менялся.
+8) Живые процессы после прогонов: 0 (ps-проверка); открытые дескрипторы в perf-пробах: 4 (нет утечки).

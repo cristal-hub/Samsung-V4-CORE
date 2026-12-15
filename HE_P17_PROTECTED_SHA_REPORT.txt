@@ -1,0 +1,78 @@
+HE-P17 — PROTECTED SHA REPORT (§13)
+База: origin/main @ ea4aff79d3bb746003a3edbf5e75088f488cb196 (detached copy; git history untouched)
+Дата: 2026-12-15
+Метод: r1_2_protected_audit.py (28-файловый манифест R1.2 §2; сверка 4 точек:
+  A=26-эталон F1, C=R1-манифест §2, D=дерево коммита 654796da, W=текущее рабочее дерево)
+Результат ДО изменений: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+Результат ПОСЛЕ изменений (полная регрессия x2 выполнена): 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+Git scope: только 2 НОВЫХ тестовых файла (untracked):
+  historical_engine/tests/test_hep17_end_to_end_integration.py
+  historical_engine/tests/test_hep17_determinism.py
+  0 модификаций tracked-файлов (git diff пуст); защищённые файлы НЕ изменялись.
+Запрет: baseline НЕ подменялся; оба прогона сверяются с одним и тем же 28-манифестом.
+
+==================== ДО ИЗМЕНЕНИЙ ====================
+Файл | 26-эталон(A) | R1-манифест(C) | 654796da(D) | текущее(W) | статус
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py | d36b71af6f21 | d36b71af6f21 | d36b71af6f21 | d36b71af6f21 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py | d0d6d1197ea4 | d0d6d1197ea4 | d0d6d1197ea4 | d0d6d1197ea4 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py | 1a00ca776300 | 1a00ca776300 | 1a00ca776300 | 1a00ca776300 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py | f614a0d38be1 | f614a0d38be1 | f614a0d38be1 | f614a0d38be1 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py | 17a19bef5cb2 | 17a19bef5cb2 | 17a19bef5cb2 | 17a19bef5cb2 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py | 312dd9aa8511 | 312dd9aa8511 | 312dd9aa8511 | 312dd9aa8511 | OK
+decision_engine/decision_engine.py | a4e3f529cc7f | a4e3f529cc7f | a4e3f529cc7f | a4e3f529cc7f | OK
+decision_engine/decision_input.py | d09ab8f688a8 | d09ab8f688a8 | d09ab8f688a8 | d09ab8f688a8 | OK
+exit_contracts/__init__.py | 49df5b767907 | 49df5b767907 | 49df5b767907 | 49df5b767907 | OK
+exit_contracts/carriers/__init__.py | 38dd4aed6fbf | 38dd4aed6fbf | 38dd4aed6fbf | 38dd4aed6fbf | OK
+exit_contracts/carriers/bar_progression.py | b955e9af2cc6 | b955e9af2cc6 | b955e9af2cc6 | b955e9af2cc6 | OK
+exit_contracts/errors.py | 1333662a9100 | 1333662a9100 | 1333662a9100 | 1333662a9100 | OK
+exit_contracts/exit_result.py | ff6779ac086a | ff6779ac086a | ff6779ac086a | ff6779ac086a | OK
+exit_contracts/exit_result_adapter.py | 7d7b18e22200 | 7d7b18e22200 | 7d7b18e22200 | 7d7b18e22200 | OK
+exit_contracts/historical_context.py | d934467f7e47 | d934467f7e47 | d934467f7e47 | d934467f7e47 | OK
+exit_contracts/position_context.py | 2ab83d2238a7 | 2ab83d2238a7 | 2ab83d2238a7 | 2ab83d2238a7 | OK
+exit_contracts/providers/__init__.py | ddbda3ce22b8 | ddbda3ce22b8 | ddbda3ce22b8 | ddbda3ce22b8 | OK
+exit_contracts/providers/historical_context_provider.py | 7de69a744973 | 7de69a744973 | 7de69a744973 | 7de69a744973 | OK
+exit_contracts/providers/position_context_provider.py | 4f6a124b37a9 | 4f6a124b37a9 | 4f6a124b37a9 | 4f6a124b37a9 | OK
+exit_contracts/state_document.py | 59a35434972e | 59a35434972e | 59a35434972e | 59a35434972e | OK
+exit_contracts/versioning.py | 29d24eb8852a | 29d24eb8852a | 29d24eb8852a | 29d24eb8852a | OK
+exit_glue/historical_context_wiring.py | c91d46887743 | c91d46887743 | c91d46887743 | c91d46887743 | OK
+exit_glue/position_context_wiring.py | ccf8726f1499 | ccf8726f1499 | ccf8726f1499 | ccf8726f1499 | OK
+historical_engine/carrier_integration.py | - | bd1527c9b85c | bd1527c9b85c | bd1527c9b85c | OK (F1-owned)
+historical_engine/event_certification.py | - | 333a2b9474c9 | 333a2b9474c9 | 333a2b9474c9 | OK (F1-owned)
+historical_engine/event_driver.py | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | OK
+historical_engine/virtual_integration.py | f652d5015db6 | f652d5015db6 | f652d5015db6 | f652d5015db6 | OK
+virtual_execution/composition.py | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | OK
+ИТОГО: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+A(26-эталон) распознано записей: 26
+
+==================== ПОСЛЕ ИЗМЕНЕНИЙ ====================
+Файл | 26-эталон(A) | R1-манифест(C) | 654796da(D) | текущее(W) | статус
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py | d36b71af6f21 | d36b71af6f21 | d36b71af6f21 | d36b71af6f21 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py | d0d6d1197ea4 | d0d6d1197ea4 | d0d6d1197ea4 | d0d6d1197ea4 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py | 1a00ca776300 | 1a00ca776300 | 1a00ca776300 | 1a00ca776300 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py | f614a0d38be1 | f614a0d38be1 | f614a0d38be1 | f614a0d38be1 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py | 17a19bef5cb2 | 17a19bef5cb2 | 17a19bef5cb2 | 17a19bef5cb2 | OK
+Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py | 312dd9aa8511 | 312dd9aa8511 | 312dd9aa8511 | 312dd9aa8511 | OK
+decision_engine/decision_engine.py | a4e3f529cc7f | a4e3f529cc7f | a4e3f529cc7f | a4e3f529cc7f | OK
+decision_engine/decision_input.py | d09ab8f688a8 | d09ab8f688a8 | d09ab8f688a8 | d09ab8f688a8 | OK
+exit_contracts/__init__.py | 49df5b767907 | 49df5b767907 | 49df5b767907 | 49df5b767907 | OK
+exit_contracts/carriers/__init__.py | 38dd4aed6fbf | 38dd4aed6fbf | 38dd4aed6fbf | 38dd4aed6fbf | OK
+exit_contracts/carriers/bar_progression.py | b955e9af2cc6 | b955e9af2cc6 | b955e9af2cc6 | b955e9af2cc6 | OK
+exit_contracts/errors.py | 1333662a9100 | 1333662a9100 | 1333662a9100 | 1333662a9100 | OK
+exit_contracts/exit_result.py | ff6779ac086a | ff6779ac086a | ff6779ac086a | ff6779ac086a | OK
+exit_contracts/exit_result_adapter.py | 7d7b18e22200 | 7d7b18e22200 | 7d7b18e22200 | 7d7b18e22200 | OK
+exit_contracts/historical_context.py | d934467f7e47 | d934467f7e47 | d934467f7e47 | d934467f7e47 | OK
+exit_contracts/position_context.py | 2ab83d2238a7 | 2ab83d2238a7 | 2ab83d2238a7 | 2ab83d2238a7 | OK
+exit_contracts/providers/__init__.py | ddbda3ce22b8 | ddbda3ce22b8 | ddbda3ce22b8 | ddbda3ce22b8 | OK
+exit_contracts/providers/historical_context_provider.py | 7de69a744973 | 7de69a744973 | 7de69a744973 | 7de69a744973 | OK
+exit_contracts/providers/position_context_provider.py | 4f6a124b37a9 | 4f6a124b37a9 | 4f6a124b37a9 | 4f6a124b37a9 | OK
+exit_contracts/state_document.py | 59a35434972e | 59a35434972e | 59a35434972e | 59a35434972e | OK
+exit_contracts/versioning.py | 29d24eb8852a | 29d24eb8852a | 29d24eb8852a | 29d24eb8852a | OK
+exit_glue/historical_context_wiring.py | c91d46887743 | c91d46887743 | c91d46887743 | c91d46887743 | OK
+exit_glue/position_context_wiring.py | ccf8726f1499 | ccf8726f1499 | ccf8726f1499 | ccf8726f1499 | OK
+historical_engine/carrier_integration.py | - | bd1527c9b85c | bd1527c9b85c | bd1527c9b85c | OK (F1-owned)
+historical_engine/event_certification.py | - | 333a2b9474c9 | 333a2b9474c9 | 333a2b9474c9 | OK (F1-owned)
+historical_engine/event_driver.py | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | 002d9afd4cd1 | OK
+historical_engine/virtual_integration.py | f652d5015db6 | f652d5015db6 | f652d5015db6 | f652d5015db6 | OK
+virtual_execution/composition.py | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | d5b0cb364c21 | OK
+ИТОГО: 28 файлов; OK=26; MISMATCH=0; MISSING=0; F1-owned=2
+A(26-эталон) распознано записей: 26
