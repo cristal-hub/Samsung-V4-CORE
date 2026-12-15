@@ -1656,7 +1656,7 @@ def _windows_assign_suspended(job: _WindowsJob, proc: subprocess.Popen) -> Tuple
         job.stage = "adapter_unavailable"
         job.error_message = "kernel32 adapter недоступен"
         return False, job.error_message
-    ok, err = adapter.assign_process(job.hjob, int(proc.handle))
+    ok, err = adapter.assign_process(job.hjob, int(proc._handle))
     if not ok:
         job.stage = "assign"
         job.win32_error = err
@@ -1675,7 +1675,7 @@ def _windows_find_primary_thread_id(adapter: Any, pid: int) -> Tuple[Optional[in
     до ResumeThread существует РОВНО ОДИН поток; любое другое число —
     отказ (несоответствие модели). Snapshot-handle закрывается ровно один
     раз на любом пути (FIX-05); отказ CloseHandle не глотается.
-    Переиспользование PID исключено: runner держит proc.handle.
+    Переиспользование PID исключено: runner держит proc._handle (Windows Popen process HANDLE).
     Возвращает (tid|None, ошибка).
     """
     snapshot, err = adapter.create_snapshot(_TH32CS_SNAPTHREAD, 0)
