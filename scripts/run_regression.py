@@ -1305,18 +1305,18 @@ class _Kernel32Adapter:
         return int(prev), 0
 
     def thread32_first(self, snapshot: int, entry: _THREADENTRY32W) -> Tuple[bool, int]:
-        """Thread32FirstW(snapshot, entry)."""
+        """Thread32First(snapshot, entry)."""
         try:
-            ok = self._lib.Thread32FirstW(snapshot, ctypes.byref(entry))
+            ok = self._lib.Thread32First(snapshot, ctypes.byref(entry))
         except Exception:
             return False, _WINAPI_ERROR_EXCEPTION
         return bool(ok), _winapi_get_last_error()
 
     def thread32_next(self, snapshot: int, entry: _THREADENTRY32W) -> Tuple[bool, int]:
-        """Thread32NextW(snapshot, entry). FALSE + ERROR_NO_MORE_FILES —
+        """Thread32Next(snapshot, entry). FALSE + ERROR_NO_MORE_FILES —
         нормальное окончание перечисления."""
         try:
-            ok = self._lib.Thread32NextW(snapshot, ctypes.byref(entry))
+            ok = self._lib.Thread32Next(snapshot, ctypes.byref(entry))
         except Exception:
             return False, _WINAPI_ERROR_EXCEPTION
         return bool(ok), _winapi_get_last_error()
