@@ -3359,7 +3359,7 @@ def _w_spawn_in_job(tmp: Path, argv: tuple):
         stderr=subprocess.PIPE,
         text=True,
         cwd=str(tmp),
-        creationflags=subprocess.CREATE_SUSPENDED,
+        creationflags=rr._WIN_SPAWN_CREATIONFLAGS,
     )
     _w_track(proc.pid)
     ok, msg = rr._windows_assign_suspended(job, proc)
@@ -3749,7 +3749,7 @@ def test_w07_no_descendant_before_job_assignment():
     assert job.stage == "created_pre_spawn"
     proc = subprocess.Popen(
         list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        cwd=str(tmp), creationflags=subprocess.CREATE_SUSPENDED,
+        cwd=str(tmp), creationflags=rr._WIN_SPAWN_CREATIONFLAGS,
     )
     _w_track(proc.pid)
     try:
@@ -3791,7 +3791,7 @@ def test_w08_suspended_executes_no_user_code():
     job = rr._windows_create_job_pre_spawn()
     proc = subprocess.Popen(
         list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        cwd=str(tmp), creationflags=subprocess.CREATE_SUSPENDED,
+        cwd=str(tmp), creationflags=rr._WIN_SPAWN_CREATIONFLAGS,
     )
     _w_track(proc.pid)
     try:
@@ -3825,7 +3825,7 @@ def test_w09_assignment_confirmed_before_resume():
     assert job.hjob
     proc = subprocess.Popen(
         list(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        cwd=str(tmp), creationflags=subprocess.CREATE_SUSPENDED,
+        cwd=str(tmp), creationflags=rr._WIN_SPAWN_CREATIONFLAGS,
     )
     _w_track(proc.pid)
     ok, msg = rr._windows_assign_suspended(job, proc)
@@ -4509,7 +4509,7 @@ def test_w29_partial_cleanup_failure_recorded_and_completed(monkeypatch):
             stderr=subprocess.PIPE,
             text=True,
             cwd=str(tmp),
-            creationflags=subprocess.CREATE_SUSPENDED,
+            creationflags=rr._WIN_SPAWN_CREATIONFLAGS,
         )
         _w_track(proc.pid)
         ok, msg = rr._windows_assign_suspended(job, proc)
