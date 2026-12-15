@@ -1,6 +1,8 @@
+> **Пост-поставка correction:** F2-S18 изменён с ожидания частичной публикации на нулевую публикацию при сбое до batch handoff. Добавлен F2-S27 для атомарности ledger. Эти тесты и полная регрессия после коррекции ещё не запускались локально.
+
 # HE-P18 F2 — TEST MATRIX
 
-**Задание:** HE-P18 F2 §11. Набор: `historical_engine/tests/test_hep18_f2_context_integration.py` (26 тестов, идентификаторы F2-S01…F2-S26). Фактический результат ВСЕХ тестов: **PASSED** (26/26; прогоны: одиночный набор 3.7s; полный historical_engine suite 817 passed; полная регрессия дважды PASS — см. HE_P18_F2_REGRESSION_REPORT.txt).
+**Задание:** HE-P18 F2 §11. Набор: `historical_engine/tests/test_hep18_f2_context_integration.py` (27 тестов после добавления S27; 26 тестов первоначального прогона, идентификаторы F2-S01…F2-S27). Фактический результат первоначального прогона: **PASSED** (26/26; прогоны: одиночный набор 3.7s; полный historical_engine suite 817 passed; полная регрессия дважды PASS — см. HE_P18_F2_REGRESSION_REPORT.txt).
 
 Типы доказательств: REAL_INTEGRATION — реальные компоненты (HE-1/HE-2/HE-3/Stage D/protected composition) без подмен; CONTRACT — прямой контракт protected-компонента; MOCK-ONLY-INJECTION — тестовый duck-typed объект ТОЛЬКО для инъекции отказа (production-доказательство этим тестом не является; помечено в docstring).
 
@@ -23,10 +25,11 @@
 | F2-S15 | D | G02 не затронут (Phase H) | EXECUTION_DISABLED; HE-4 execution statistics | константа True; enabled False; 0 orders/fills; EXECUTION_NOT_PERMITTED; метрики UNAVAILABLE | как ожидается | REAL_INTEGRATION |
 | F2-S16 | D | guards pipeline | STOPPED-отчёт; чужой dataset; порог 0/True/-2/"3" | PIPELINE_REPORT_NOT_DELIVERED; PIPELINE_DATASET_MISMATCH; MIN_BARS_INVALID | как ожидается | REAL_INTEGRATION (+реальный DeliveryReport со статусом останова) |
 | F2-S17 | D | provider exception / malformed dataset | adversarial dataset bars() raising (MOCK-ONLY) | CONTEXT_NOT_PROVISIONED, вербатим «injected dataset read failure» + DATASET_READ_FAILED; 0 доставок; evidence отказа | как ожидается | MOCK-ONLY-INJECTION (поверх реальных report/Stage D) |
-| F2-S18 | D | частичный provisioning | poison источника на середине (MOCK-ONLY) | отказ на 2-м событии; ровно 1 доставка; evidence события #2 | как ожидается | MOCK-ONLY-INJECTION |
+| F2-S18 | D | частичный provisioning | poison источника на середине (MOCK-ONLY) | отказ на 2-м событии до batch handoff; ledger count=0; evidence события #2 | ожидает повторного прогона после атомарной коррекции | MOCK-ONLY-INJECTION |
 | F2-S19 | D | consumer exception / passthrough | ledger с RuntimeError; ledger с typed отказом | HANDOFF_DELIVERY_FAILED; HANDOFF_DUPLICATE_REFUSED verbatim | как ожидается | MOCK-ONLY-INJECTION |
 | F2-S20 | D | witness отказы (corrupted identity) | rid удалён; rid задублирован; decision-запись снята; rid подменён в payload | INSTANCE_UNRESOLVED ×2; RUNTIME_WITNESS_MISMATCH ×2 | как ожидается | MOCK-ONLY-INJECTION (view поверх реального аудита) |
 | F2-S21 | D | маппинг typed отказов Stage D | ghost event_id; чужой run id | CONTEXT_NOT_PROVISIONED с вербатимом WIRING_BOUND_EVENT_NOT_FOUND / RUN_IDENTITY_MISMATCH; 0 доставок | как ожидается | MOCK-ONLY-INJECTION (view) |
+| F2-S27 | D | атомарность batch ledger | валидный первый envelope + дубликат/повреждённый второй | typed refusal; ledger остаётся пустым | ожидает локального прогона | REAL_COMPONENT_CONTRACT |
 | F2-S22 | D | tamper detection сводного отчёта | подмена provisioned_count / ledger_digest | пересчёт self-hash обнаруживает | как ожидается | REAL_INTEGRATION |
 | F2-S23 | B | empty dataset | пустой CSV | DataSourceRecordError reason_code='empty_dataset' (ранний production гейт HE-1) | как ожидается | REAL_INTEGRATION |
 | F2-S24 | E | replay двух независимых прогонов | 2 полных pipeline | events/хеши/canonical_json/HE-4 бит-в-бит | как ожидается | REAL_INTEGRATION |

@@ -68,7 +68,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Tuple
 
 from validators.canonical import canonical_json, canonical_sha256
@@ -316,43 +316,65 @@ class HistoricalContextDeliveryLedger:
     """
 
     def __init__(self) -> None:
-        self._deliveries: "list[HistoricalContextDelivery]" = []
-        self._by_event: "dict[tuple[str, str, int], int]" = {}
-        self._last_sequence_by_instrument: "dict[str, int]" = {}
+        # Единственная точка публикации состояния — присваивание _state.
+        # Внутренние коллекции после публикации не изменяются на месте.
+        self._state = ((), {}, {})
 
     # --- приёмка -------------------------------------------------------------
 
     def deliver(self, delivery: HistoricalContextDelivery) -> int:
-        """Приёмка ОДНОГО конверта доставки (typed; fail-closed).
-        Возвращает индекс доставки. Любое несоответствие — typed refusal."""
-        self._check_envelope(delivery)
-        key = (delivery.instrument_id, delivery.bound_event_id,
-               delivery.bound_event_sequence)
-        if key in self._by_event:
+        """Совместимый single-item интерфейс поверх атомарного batch."""
+        return self.deliver_many((delivery,))[0]
+
+    def deliver_many(
+            self, deliveries: Tuple[HistoricalContextDelivery, ...]
+    ) -> Tuple[int, ...]:
+        """Атомарная пакетная приёмка: проверка на локальных копиях,
+        затем одна публикация всего нового состояния."""
+        try:
+            batch = tuple(deliveries)
+        except TypeError as error:
             raise HistoricalContextIntegrationError(
-                "HANDOFF_DUPLICATE_REFUSED",
-                f"доставка (instrument_id={delivery.instrument_id!r}, "
-                f"event_id={delivery.bound_event_id!r}, sequence="
-                f"{delivery.bound_event_sequence}) уже принята "
-                f"(индекс {self._by_event[key]}) — повторная доставка "
-                "того же bound event запрещена (fail-closed)")
-        last_sequence = self._last_sequence_by_instrument.get(
-            delivery.instrument_id)
-        if last_sequence is not None and \
-                delivery.bound_event_sequence <= last_sequence:
-            raise HistoricalContextIntegrationError(
-                "HANDOFF_STALE_CONTEXT_REFUSED",
-                f"доставка sequence={delivery.bound_event_sequence} для "
-                f"instrument_id={delivery.instrument_id!r} не строго "
-                f"после последней принятой ({last_sequence}) — "
-                "перенос контекста предыдущего события запрещён "
-                "(fail-closed)")
-        index = len(self._deliveries)
-        self._deliveries.append(delivery)
-        self._by_event[key] = index
-        self._last_sequence_by_instrument[delivery.instrument_id] = \
-            delivery.bound_event_sequence
-        return index
+                "HANDOFF_ENVELOPE_INVALID",
+                f"deliver_many: ожидается конечная последовательность: {error}"
+            ) from error
+
+        current_deliveries, current_by_event, current_last = self._state
+        staged_deliveries = list(current_deliveries)
+        staged_by_event = dict(current_by_event)
+        staged_last = dict(current_last)
+        indices = []
+
+        for delivery in batch:
+            self._check_envelope(delivery)
+            key = (delivery.instrument_id, delivery.bound_event_id,
+                   delivery.bound_event_sequence)
+            if key in staged_by_event:
+                raise HistoricalContextIntegrationError(
+                    "HANDOFF_DUPLICATE_REFUSED",
+                    f"доставка (instrument_id={delivery.instrument_id!r}, "
+                    f"event_id={delivery.bound_event_id!r}, sequence="
+                    f"{delivery.bound_event_sequence}) уже принята "
+                    f"(индекс {staged_by_event[key]}) — повторная доставка "
+                    "того же bound event запрещена (fail-closed)")
+            last_sequence = staged_last.get(delivery.instrument_id)
+            if last_sequence is not None and \
+                    delivery.bound_event_sequence <= last_sequence:
+                raise HistoricalContextIntegrationError(
+                    "HANDOFF_STALE_CONTEXT_REFUSED",
+                    f"доставка sequence={delivery.bound_event_sequence} для "
+                    f"instrument_id={delivery.instrument_id!r} не строго "
+                    f"после последней принятой ({last_sequence}) — "
+                    "перенос контекста предыдущего события запрещён "
+                    "(fail-closed)")
+            index = len(staged_deliveries)
+            staged_deliveries.append(delivery)
+            staged_by_event[key] = index
+            staged_last[delivery.instrument_id] = delivery.bound_event_sequence
+            indices.append(index)
+
+        self._state = (tuple(staged_deliveries), staged_by_event, staged_last)
+        return tuple(indices)
 
     def _check_envelope(self, delivery: HistoricalContextDelivery) -> None:
         """Валидация конверта ДО принятия: форма, согласованность
@@ -423,10 +445,10 @@ class HistoricalContextDeliveryLedger:
     # --- чтение (read-only; детерминированное) --------------------------------
 
     def deliveries(self) -> Tuple[HistoricalContextDelivery, ...]:
-        return tuple(self._deliveries)
+        return self._state[0]
 
     def count(self) -> int:
-        return len(self._deliveries)
+        return len(self._state[0])
 
     def digest(self) -> str:
         """Канонический digest журнала доставки (identity-части; без
@@ -436,7 +458,7 @@ class HistoricalContextDeliveryLedger:
                 "delivery_index": index,
                 "delivery": delivery.as_dict(),
             }
-            for index, delivery in enumerate(self._deliveries)
+            for index, delivery in enumerate(self._state[0])
         ])
 
 
@@ -560,16 +582,39 @@ class HistoricalContextProductionIntegrator:
                 "запрещён (один проход на прогон; replay — новый прогон "
                 "и новый integrator)")
         self._completed = True
-        rows: "list[HistoricalProvisioningEvidenceRow]" = []
+        staged: "list[Tuple[HistoricalProvisioningEvidenceRow, HistoricalContextDelivery]]" = []
         for record in self._report.events:
-            rows.append(self._provision_record(record))
-        return self._build_report(tuple(rows))
+            staged.append(self._provision_record(record))
+
+        # Никакой delivery не публикуется до успешного provisioning ВСЕХ
+        # событий. Ledger принимает весь batch одной атомарной операцией.
+        staged_deliveries = tuple(item[1] for item in staged)
+        try:
+            delivery_indices = self._ledger.deliver_many(staged_deliveries)
+        except HistoricalContextIntegrationError:
+            raise
+        except Exception as error:
+            raise HistoricalContextIntegrationError(
+                "HANDOFF_DELIVERY_FAILED",
+                f"batch handoff отказал ({type(error).__name__}: {error}) — "
+                "ни одна доставка не подтверждается (fail-closed)") from error
+
+        if not isinstance(delivery_indices, tuple) or len(delivery_indices) != len(staged):
+            raise HistoricalContextIntegrationError(
+                "HANDOFF_DELIVERY_FAILED",
+                "batch handoff вернул неверный набор delivery indices — "
+                "результат не может быть принят")
+        rows = tuple(
+            replace(row, delivery_index=index)
+            for (row, _delivery), index in zip(staged, delivery_indices)
+        )
+        return self._build_report(rows)
 
     # --- per-event provisioning ---------------------------------------------------
 
     def _provision_record(
             self, record: DeliveryRecord
-    ) -> HistoricalProvisioningEvidenceRow:
+    ) -> Tuple[HistoricalProvisioningEvidenceRow, HistoricalContextDelivery]:
         # --- (a) witness: резолв runtime_instance_id ---------------------
         rid = self._resolve_instance(record)
         self._verify_runtime_witness(record, rid)
@@ -641,19 +686,10 @@ class HistoricalContextProductionIntegrator:
             context_status=context.status.value,
             historical_context_sha256=context.historical_context_sha256,
         )
-        try:
-            delivery_index = self._ledger.deliver(delivery)
-        except HistoricalContextIntegrationError:
-            raise
-        except Exception as error:
-            # Неожиданный отказ consumer-канала — не маскируется.
-            raise HistoricalContextIntegrationError(
-                "HANDOFF_DELIVERY_FAILED",
-                f"handoff отказал ({type(error).__name__}: {error}) для "
-                f"event_id={record.event_id!r} — доставка не "
-                "подтверждается (fail-closed)") from error
+        # Возвращаем подготовленный конверт локально. Публикация будет
+        # выполнена только после подготовки ВСЕХ событий в provision_all().
         # --- (g) evidence --------------------------------------------------------
-        return HistoricalProvisioningEvidenceRow(
+        row = HistoricalProvisioningEvidenceRow(
             record_index=record.index,
             event_id=record.event_id,
             event_sequence_number=record.sequence_number,
@@ -675,8 +711,9 @@ class HistoricalContextProductionIntegrator:
             delivered_count=self._report.delivered_count,
             wiring_reason=None,
             delivery_status=DELIVERY_HANDOFF_DELIVERED,
-            delivery_index=delivery_index,
+            delivery_index=None,
         )
+        return row, delivery
 
     def _failed_row(self, record: DeliveryRecord, rid: str, *,
                     provider_status: str,

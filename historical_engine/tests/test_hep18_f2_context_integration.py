@@ -933,9 +933,9 @@ def test_f2_s17_provider_exception_fail_closed_no_partial_delivery(
 def test_f2_s18_mid_stream_poison_stops_without_false_success(
         dataset, integration):
     """F2-S18 (LEVEL D; Phase G partial provisioning): источник,
-    отказывающий на середине прогона provisioning (MOCK-ONLY), — typed
-    отказ на втором событии; доставлено РОВНО 1 (append-only до
-    отказа); никакого ложного успеха; evidence отказа приложена."""
+    отказывающий на середине прогона provisioning (MOCK-ONLY), — typed отказ;
+    batch handoff не вызывается, ledger остаётся ПУСТЫМ; evidence отказа
+    приложена. Частичная публикация запрещена."""
     report = HistoricalEventDriver(
         dataset=dataset, clock=SimulationClock(),
         runtime_sink=integration.sink,
@@ -969,10 +969,10 @@ def test_f2_s18_mid_stream_poison_stops_without_false_success(
         integrator.provision_all()
     _expect_integration_error(exc, "CONTEXT_NOT_PROVISIONED",
                               detail_contains="injected mid-stream poison")
-    # ровно первое событие доставлено; второе — нет (fail-closed stop).
-    assert integrator.ledger.count() == 1
-    delivered = integrator.ledger.deliveries()[0]
-    assert delivered.bound_event_id == report.events[0].event_id
+    # Provisioning второго события отказал ДО batch handoff:
+    # опубликованных доставок нет вообще.
+    assert integrator.ledger.count() == 0
+    assert integrator.ledger.deliveries() == ()
     error = exc.value
     assert error.evidence is not None
     assert error.evidence.event_id == report.events[1].event_id
@@ -994,7 +994,7 @@ def test_f2_s19_consumer_exception_and_typed_refusal_passthrough(
     class _ExplodingLedger(HistoricalContextDeliveryLedger):
         """MOCK-ONLY: consumer, падающий на первой же доставке."""
 
-        def deliver(self, delivery):
+        def deliver_many(self, deliveries):
             raise RuntimeError("injected consumer failure (MOCK-ONLY)")
 
     integrator = HistoricalContextProductionIntegrator(
@@ -1004,12 +1004,13 @@ def test_f2_s19_consumer_exception_and_typed_refusal_passthrough(
         integrator.provision_all()
     _expect_integration_error(exc, "HANDOFF_DELIVERY_FAILED",
                               detail_contains="injected consumer failure")
+    assert integrator.ledger.count() == 0
 
     # typed refusal consumer'а — verbatim (без перемаппинга).
     class _RefusingLedger(HistoricalContextDeliveryLedger):
         """MOCK-ONLY: consumer с typed отказом дубликата."""
 
-        def deliver(self, delivery):
+        def deliver_many(self, deliveries):
             raise HistoricalContextIntegrationError(
                 "HANDOFF_DUPLICATE_REFUSED", "injected duplicate refusal")
 
@@ -1019,6 +1020,7 @@ def test_f2_s19_consumer_exception_and_typed_refusal_passthrough(
     with pytest.raises(HistoricalContextIntegrationError) as exc:
         integrator2.provision_all()
     _expect_integration_error(exc, "HANDOFF_DUPLICATE_REFUSED")
+    assert integrator2.ledger.count() == 0
 
 
 def test_f2_s20_witness_failures_typed(dataset, integration):
@@ -1329,3 +1331,41 @@ def test_f2_s26_module_import_allowlist_and_no_wallclock():
     assert len(CONTEXT_INTEGRATION_REASON_CODES) >= 20
     assert len(set(CONTEXT_INTEGRATION_REASON_CODES)) == \
         len(CONTEXT_INTEGRATION_REASON_CODES)
+
+
+
+def test_f2_s27_ledger_batch_validation_is_atomic(source, data_dir):
+    """F2-S27 (LEVEL D; atomic ledger contract): если второй элемент batch
+    является дублем или повреждённым envelope, первый элемент НЕ должен
+    появиться в опубликованном ledger. Проверяется реальный ledger и
+    реальные контексты, полученные штатным provisioning."""
+    import dataclasses
+
+    dataset = build_dataset(source, data_dir, rows=4)
+    integration = VirtualIntegrationBuilder().build(build_config(dataset))
+    report = HistoricalEventDriver(
+        dataset=dataset, clock=SimulationClock(),
+        runtime_sink=integration.sink,
+        instrument_directory=integration.instrument_directory,
+        execution_run_id=EXECUTION_RUN_ID).run()
+    integrator = HistoricalContextProductionIntegrator(
+        dataset=dataset, report=report, integration=integration)
+    integrator.provision_all()
+    deliveries = integrator.ledger.deliveries()
+    assert len(deliveries) >= 2
+
+    duplicate_ledger = HistoricalContextDeliveryLedger()
+    with pytest.raises(HistoricalContextIntegrationError) as duplicate_exc:
+        duplicate_ledger.deliver_many((deliveries[0], deliveries[0]))
+    _expect_integration_error(duplicate_exc, "HANDOFF_DUPLICATE_REFUSED")
+    assert duplicate_ledger.count() == 0
+    assert duplicate_ledger.deliveries() == ()
+
+    invalid_ledger = HistoricalContextDeliveryLedger()
+    invalid_delivery = dataclasses.replace(
+        deliveries[1], bound_event_id="evt_f2_tampered_batch")
+    with pytest.raises(HistoricalContextIntegrationError) as invalid_exc:
+        invalid_ledger.deliver_many((deliveries[0], invalid_delivery))
+    _expect_integration_error(invalid_exc, "IDENTITY_MISMATCH_BOUND_EVENT_ID")
+    assert invalid_ledger.count() == 0
+    assert invalid_ledger.deliveries() == ()
