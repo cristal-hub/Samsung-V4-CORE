@@ -44,7 +44,7 @@
 | W22 | Ошибка communicate | изоляция на уровне набора | rc 6; дерево мертво; первичное исключение в diag | проба |
 | W23 | taskkill отсутствует | spawn_error зафиксирован; без падения | attempted=False; spawn_error≠"" | вызов точки |
 | W24 | taskkill rc==0 при живом процессе | слепое пятно снимка: сирота с разорванной цепочкой → proof_blind_spot=True; БЕЗ group_terminated | rc==0 зафиксирован; живой потомок существует; подтверждения НЕТ | пробы; очистка сироты |
-| W25 | Пять последовательных production-запусков через `default_exec_fn` | каждый цикл: Job до spawn → CREATE_SUSPENDED → Assign → Resume → timeout cleanup; отдельный Job HANDLE закрыт ровно один раз | 5× TIMEOUT с подтверждённым accounting; все PID мертвы; 5 уникальных Job HANDLE созданы и закрыты | runner diagnostics + OpenProcess/GetExitCodeProcess + учёт созданных/закрытых Job HANDLE |
+| W25 | Пять последовательных production-запусков через `default_exec_fn` | каждый цикл: Job до spawn → CREATE_SUSPENDED → Assign → Resume → timeout cleanup; отдельный Job HANDLE закрыт ровно один раз | 5× TIMEOUT с подтверждённым accounting; все PID мертвы; 5 Job HANDLE созданы и закрыты | runner diagnostics + OpenProcess/GetExitCodeProcess + учёт созданных/закрытых Job HANDLE |
 | W26 | Два независимых параллельных запуска | нет взаимного воздействия | оба rc None; оба дерева мертвы | пробы |
 | W27 | Launcher → child → grandchild | членство наследуется через launcher | все 3 звена мертвы | пробы |
 | W28 | Позднее создание потомков | внуки, созданные во время исполнения, — члены задания | все late.pids мертвы; без предупреждений | пробы |
