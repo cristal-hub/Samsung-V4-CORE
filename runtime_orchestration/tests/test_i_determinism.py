@@ -24,6 +24,8 @@ import os
 
 import pytest
 
+from validators.persistence import verify_document_stamp
+
 pytestmark = pytest.mark.infrastructure
 
 from runtime_orchestration import SequentialEventLoop, EventDispatcher
@@ -249,13 +251,21 @@ def test_scenario_67_deterministic_ids_and_run_spec_dumps(
     assert dumps[0]["instance_ids"] == dumps[1]["instance_ids"]
     assert dumps[0]["run_ids"] == dumps[1]["run_ids"]
     assert dumps[0]["sha"] == dumps[1]["sha"]
-    # Дампы совпадают ПОЛНОСТЬЮ, кроме метаданных created_at_utc
-    # (единственная точка системного времени — только метаданные).
+    # Каждый дамп независимо проходит проверку целостности. Штамп
+    # content_sha256 покрывает ВЕСЬ документ, включая created_at_utc,
+    # поэтому между двумя корректными дампами он может различаться.
     for name in dumps[0]["files"]:
         left = dict(dumps[0]["files"][name])
         right = dict(dumps[1]["files"][name])
+        assert verify_document_stamp(left) == left["content_sha256"]
+        assert verify_document_stamp(right) == right["content_sha256"]
+
+        # Сравниваем идентичность RunSpec и остальные данные. Временная
+        # метка и её производный integrity-stamp не являются identity.
         left.pop("created_at_utc")
         right.pop("created_at_utc")
+        left.pop("content_sha256")
+        right.pop("content_sha256")
         assert left == right, name
     assert "created_at_utc" in dumps[0]["files"][
         dumps[0]["run_ids"][0] + ".run_spec.json"]
