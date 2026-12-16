@@ -95,7 +95,7 @@ SELFTEST_ACCEPTED_PASSED_LINUX = 119  # калибровочный прогон 
 def make_fake_root(tmp_path: Path) -> Path:
     """Фиктивный корень с маркерами (файл + каталоги); идемпотентен."""
     root = tmp_path / "repo"
-    root.mkdir(exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     marker = root / rr.ROOT_MARKERS[0]
     if not marker.exists():
         marker.write_text("marker", encoding="utf-8")
@@ -1361,13 +1361,18 @@ def _wait_for_pid(pidfile: Path, timeout: float = 15.0) -> int:
 def _assert_pid_dead(pid: int, timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-            time.sleep(0.05)
-        except ProcessLookupError:
-            return
-        except PermissionError:
-            return  # процесс существует, но недоступен; для теста считаем живым
+        if IS_WINDOWS:
+            alive, _inconclusive, _close_failures = rr._windows_probe_alive([pid])
+            if not alive:
+                return
+        else:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                pass  # процесс существует, но недоступен; считаем живым
+        time.sleep(0.05)
     raise AssertionError("дочерний процесс pid=%s всё ещё жив после завершения" % pid)
 
 
@@ -3742,7 +3747,7 @@ _W_BREAKAWAY_CHILD_BODY = (
     "ok = False\n"
     "err = ''\n"
     "try:\n"
-    "    c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], creationflags=0x00000010)\n"  # CREATE_BREAKAWAY_FROM_JOB
+    "    c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], creationflags=0x01000000)\n"  # CREATE_BREAKAWAY_FROM_JOB
     "    ok = True\n"
     "    err = 'spawned %d' % c.pid\n"
     "except OSError as exc:\n"
@@ -4144,8 +4149,13 @@ def test_w12_assign_refused_suspended_terminated_no_user_code(monkeypatch):
     assert rc == 6
     assert "AssignProcessToJobObject отказал" in (err or "")
     diag = json.loads((err or "").split("диагностика: ", 1)[1])
-    assert diag["lifecycle"]["stage"] == rr._LC_PROCESS_CREATED_SUSPENDED, "код не исполнялся"
-    assert diag["lifecycle"]["failed_stage"] == rr._LC_JOB_ASSIGNED
+    lifecycle = diag["lifecycle"]
+    assert lifecycle["stage"] == rr._LC_JOB_CLOSED, "успешное закрытие задания отражено как последняя стадия"
+    assert lifecycle["failed_stage"] == rr._LC_JOB_ASSIGNED
+    assert any(
+        event["stage"] == rr._LC_PROCESS_CREATED_SUSPENDED and event["ok"]
+        for event in lifecycle["events"]
+    ), "процесс был создан suspended"
     assert diag["job"]["assigned"] is False and diag["job"]["closed"] is True
     assert diag["suspended_terminated"]["reaped"] is True
     time.sleep(0.5)
@@ -4182,20 +4192,14 @@ def test_w14_terminate_refused_fallback_with_accounting_proof(monkeypatch):
         pytest.skip("Windows-only: реальная Windows-приёмка")
     tmp = _win_tmp("w14")
     pidfile = tmp / "sleeper.pid"
-    proc = subprocess.Popen(
-        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    _w_track(proc.pid)
-    _wait_for_pid(pidfile)
     real_adapter = rr._kernel32()
     try:
         monkeypatch.setattr(rr, "_kernel32", lambda: _FaultInjectAdapter(real_adapter, fail_terminate=True))
-        job = rr._windows_create_job_pre_spawn()
-        ok, msg = rr._windows_assign_suspended(job, proc)
-        assert ok, msg
-        res_ok, info = rr._windows_resume_primary_process(rr._kernel32(), proc.pid)
-        assert res_ok, info
+        proc, job, _resume_info = _w_spawn_in_job(
+            tmp, (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
+        )
+        _w_track(proc.pid)
+        assert _wait_for_pid(pidfile)
         diag = rr._kill_process_tree(proc, job=job, grace_sec=5.0)
         assert diag["mechanism"] == "taskkill_fallback"
         assert diag["job"]["terminate"] is False
@@ -4221,20 +4225,14 @@ def test_w15_query_refused_probe_proof_only(monkeypatch):
         pytest.skip("Windows-only: реальная Windows-приёмка")
     tmp = _win_tmp("w15")
     pidfile = tmp / "sleeper.pid"
-    proc = subprocess.Popen(
-        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
-    _wait_for_pid(pidfile)
     real_adapter = rr._kernel32()
     try:
-        _w_track(proc.pid)
         monkeypatch.setattr(rr, "_kernel32", lambda: _FaultInjectAdapter(real_adapter, fail_query=True))
-        job = rr._windows_create_job_pre_spawn()
-        ok, msg = rr._windows_assign_suspended(job, proc)
-        assert ok, msg
-        res_ok, info = rr._windows_resume_primary_process(rr._kernel32(), proc.pid)
-        assert res_ok, info
+        proc, job, _resume_info = _w_spawn_in_job(
+            tmp, (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
+        )
+        _w_track(proc.pid)
+        assert _wait_for_pid(pidfile)
         diag = rr._kill_process_tree(proc, job=job, grace_sec=5.0)
         assert diag["mechanism"] == "job_object"
         assert diag["job"]["terminate"] is True
@@ -4408,24 +4406,18 @@ def test_w21_second_ctrl_c_during_cleanup_no_false_result(monkeypatch):
         pytest.skip("Windows-only: реальная Windows-приёмка")
     tmp = _win_tmp("w21")
     pidfile = tmp / "sleeper.pid"
-    proc = subprocess.Popen(
-        [sys.executable, "-c", SLEEPER_BODY, str(pidfile)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )
     _w_track()
-    _wait_for_pid(pidfile)
     real_adapter = rr._kernel32()
     try:
-        _w_track(proc.pid)
         monkeypatch.setattr(
             rr, "_kernel32",
             lambda: _FaultInjectAdapter(real_adapter, ki_on_terminate=True),
         )
-        job = rr._windows_create_job_pre_spawn()
-        ok, msg = rr._windows_assign_suspended(job, proc)
-        assert ok, msg
-        res_ok, info = rr._windows_resume_primary_process(rr._kernel32(), proc.pid)
-        assert res_ok, info
+        proc, job, _resume_info = _w_spawn_in_job(
+            tmp, (sys.executable, "-c", SLEEPER_BODY, str(pidfile))
+        )
+        _w_track(proc.pid)
+        assert _wait_for_pid(pidfile)
         lifecycle = rr._WindowsLifecycle()
         with pytest.raises(KeyboardInterrupt):
             # точная эмуляция ветки KeyboardInterrupt в default_exec_fn (§7):
@@ -4465,10 +4457,7 @@ def test_w22_communicate_error_isolated_infra(monkeypatch):
     holder = {}
 
     def failing_popen_factory(*args, **kwargs):
-        proc = real_popen(
-            [sys.executable, "-c", "import time; time.sleep(60)"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        )
+        proc = real_popen(*args, **kwargs)
 
         def failing_communicate(*a, **k):
             raise OSError("инъекция отказа пайпов (W22)")
