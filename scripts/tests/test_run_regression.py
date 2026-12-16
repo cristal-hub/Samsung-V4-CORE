@@ -242,7 +242,6 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
         "h7_5_gate2_pre": 89,
         "h7_6_r2": 108,
         "h7_6_r4": 218,
-        "h7_6_r5": 128,
         "h7_6_r6": 106,
         "h7_6_r7": 82,
         "h7_6_r8": 39,
@@ -264,12 +263,15 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
     assert by_id["scripts_selftest"].floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
     assert by_id["scripts_selftest"].min_expected_passed == SELFTEST_ACCEPTED_PASSED_LINUX
     assert by_id["scripts_selftest"].platform_min_expected_passed is None
-    # WRC-R1 WS-A: h7_6_r3 — платформенная карта, подтверждённая прогонами
-    # ОБОИХ платформ (POSIX 259 passed / Windows 257 passed, 270 тестов).
+    # WRC-R1 WS-A: платформенные карты r3 и r5.
     r3 = by_id["h7_6_r3"]
     assert r3.floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
     assert r3.platform_min_expected_passed == {"nt": 257, "posix": 259}
     assert r3.min_expected_passed == min(r3.platform_min_expected_passed.values()) == 257
+    r5 = by_id["h7_6_r5"]
+    assert r5.floor_class == rr.FLOOR_CLASS_PLATFORM_VARIABLE
+    assert r5.platform_min_expected_passed == {"nt": 126, "posix": 128}
+    assert r5.min_expected_passed == min(r5.platform_min_expected_passed.values()) == 126
     # LEGACY: единственный инвариант — полный skip/пустой набор не может быть PASS
     assert by_id["candidate_legacy"].floor_class == rr.FLOOR_CLASS_LEGACY
     assert by_id["candidate_legacy"].min_expected_passed == 1
@@ -277,7 +279,7 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
     # классификация полна и арифметика baseline сходится
     classes = {s.floor_class for s in rr.REGISTRY}
     assert classes == {rr.FLOOR_CLASS_STABLE, rr.FLOOR_CLASS_PLATFORM_VARIABLE, rr.FLOOR_CLASS_LEGACY}
-    assert sum(baseline.values()) == 3566
+    assert sum(baseline.values()) == 3438
 
 
 # --------------------------------------------------------------------------- #
@@ -287,6 +289,31 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
 #   POSIX:  259 passed + 11 skipped (2× WINDOWS_ONLY + 9× REAL_WINDOWS_ONLY);
 #   Windows: 257 passed + 13 skipped (2× POSIX_ONLY + 11× POSIX_REAL_SYMLINK_ONLY).
 # --------------------------------------------------------------------------- #
+
+
+def test_wsa_r5_windows_floor():
+    """Windows floor h7_6_r5 == 126: подтверждённый Windows-прогон
+    126 passed + 9 POSIX-only skipped."""
+    r5 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r5")
+    floor, platform = rr.resolve_suite_floor(r5, "nt")
+    assert floor == 126
+    assert platform == "nt"
+
+
+def test_wsa_r5_posix_floor():
+    """POSIX сохраняет исходный принятый floor h7_6_r5 == 128."""
+    r5 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r5")
+    floor, platform = rr.resolve_suite_floor(r5, "posix")
+    assert floor == 128
+    assert platform == "posix"
+
+
+def test_wsa_r5_unknown_platform_gets_strictest_floor():
+    """Некалиброванная платформа получает строгий максимум карты r5."""
+    r5 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r5")
+    floor, platform = rr.resolve_suite_floor(r5, "unknown_os")
+    assert floor == 128
+    assert platform == "unknown_os"
 
 
 def test_wsa_r3_windows_floor():
