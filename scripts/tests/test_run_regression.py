@@ -3044,10 +3044,10 @@ def test_c6_default_exec_fn_timeout_fake_windows_end_to_end(fake_win_env, tmp_pa
 
 def test_c6_posix_communicate_failure_kills_tree_posix(monkeypatch):
     """R1.4 §7 (POSIX-часть): неожиданный отказ communicate() НЕ оставляет
-    if not IS_POSIX:
-        pytest.skip("POSIX process-group cleanup test")
     дерево без контроля; исключение ИЗОЛИРУЕТСЯ на уровне набора:
     INFRASTRUCTURE ERROR (rc 6), runner продолжает работу, дерево мертво."""
+    if not IS_POSIX:
+        pytest.skip("POSIX process-group cleanup test")
     real_popen = subprocess.Popen
     holder = {}
 
