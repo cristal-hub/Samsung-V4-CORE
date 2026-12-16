@@ -1,0 +1,34 @@
+diff --git a/historical_engine/virtual_integration.py b/historical_engine/virtual_integration.py
+index e15591b..40c7184 100644
+--- a/historical_engine/virtual_integration.py
++++ b/historical_engine/virtual_integration.py
+@@ -623,6 +623,20 @@ class VirtualIntegrationBuilder:
+             vpm.register_slot_identity(runtime_instance_id=rid,
+                                        identity=slot_identity)
+ 
++        # --- TC-1: PositionContext wiring (Stage F SF-1; F0-OD-A) ------
++        # Штатная сборка СУЩЕСТВУЮЩЕГО exit_glue-компонента из
++        # существующих данных прогона: read-only фасад поверх публичных
++        # чтений VPM; никакого дублирующего provider'а или wiring'а;
++        # EXECUTION_DISABLED и порядок HE-1 → HE-3 → HE-2 → HE-4 не
++        # меняются; TC-2 provisioning не затрагивается. Единственный
++        # композиционный корень HE-3 импортирует exit_glue РОВНО здесь.
++        from exit_glue.position_context_wiring import (
++            PositionContextWiring,
++            VpmPositionReadFacade,
++        )
++        position_context_wiring = PositionContextWiring(
++            VpmPositionReadFacade(vpm))
++
+         # --- H.7.5: исполнение ЖЁСТКО выключено (ТЗ §7) ---------------
+         execution_config = ExecutionConfig(
+             execution_policy_version=config.execution_policy_version,
+@@ -655,6 +669,8 @@ class VirtualIntegrationBuilder:
+             instance_reactivator=_build_reactivator(controller,
+                                                      instances),
+             instance_resolver=instances.__getitem__,
++            position_context_wiring=position_context_wiring,
++            dispatch_target_resolver=dispatcher,
+             price_provider=price_provider,
+             engine=engine,
+         )
