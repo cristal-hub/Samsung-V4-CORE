@@ -4397,7 +4397,7 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
             out = stdout_path.read_text(encoding="utf-8", errors="replace")
             err = stderr_path.read_text(encoding="utf-8", errors="replace")
             pytest.fail(
-                "pytest-потомок runner'а обязан стартовать; runner rc=%r\\nstdout:\\n%s\\nstderr:\\n%s"
+                "pytest-потомок runner'а обязан стартовать; runner rc=%r\nstdout:\n%s\nstderr:\n%s"
                 % (runner.returncode, out, err)
             )
         _w_track(child_pid)
