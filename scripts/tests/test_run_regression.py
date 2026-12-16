@@ -3895,8 +3895,15 @@ def test_w04_grandchild_survives_parent_death():
     try:
         assert child_pid in diag["captured_pids"], "сирота захвачен снимком (parent-pid сохраняется)"
         assert not _windows_pid_alive(child_pid), "сирота не остаётся живым"
-        assert diag["group_terminated"] is True
-        assert diag["termination_status"] == rr._LC_TERMINATION_CONFIRMED
+        # Без Job Object посторонние системные процессы-сироты могут создать
+        # слепое пятно. В таком случае fail-closed запрещает полный PASS,
+        # даже если захваченный сирота адресно завершён и его смерть доказана.
+        if diag["proof_blind_spot"]:
+            assert diag["group_terminated"] is False
+            assert diag["termination_status"] == rr._LC_TERMINATION_UNCONFIRMED
+        else:
+            assert diag["group_terminated"] is True
+            assert diag["termination_status"] == rr._LC_TERMINATION_CONFIRMED
     finally:
         rr._windows_run_taskkill(child_pid)  # страховка очистки стенда
 
@@ -4345,6 +4352,13 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
         "def test_sleep():\n    time.sleep(120)\n",
         encoding="utf-8",
     )
+    # RUNNER_DRIVER_TEMPLATE регистрирует также quick_pkg; drift gate
+    # требует физического наличия каждого зарегистрированного корня.
+    (root / "quick_pkg").mkdir()
+    (root / "quick_pkg" / "test_quick.py").write_text(
+        "def test_quick():\\n    assert True\\n",
+        encoding="utf-8",
+    )
     driver_path = tmp_path / "w20_driver.py"
     driver_path.write_text(
         RUNNER_DRIVER_TEMPLATE.format(scripts_dir=str(SCRIPTS_DIR), fake_root=str(root)),
@@ -4368,7 +4382,12 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
             if runner.poll() is not None:
                 break
             time.sleep(0.1)
-        assert child_pid is not None, "pytest-потомок runner'а обязан стартовать"
+        if child_pid is None:
+            out, err = runner.communicate(timeout=5)
+            pytest.fail(
+                "pytest-потомок runner'а обязан стартовать; runner rc=%r\\nstdout:\\n%s\\nstderr:\\n%s"
+                % (runner.returncode, out, err)
+            )
         _w_track(child_pid)
         try:
             os.kill(runner.pid, signal.CTRL_BREAK_EVENT)
