@@ -1,0 +1,33 @@
+{
+  "base_commit": "89a889326a039e1c5e8e75aae0942ab4a1e93222",
+  "head_commit": "c462a185981464858d1834cb0eae39adba176e4f",
+  "diff_files_89a8893_to_HEAD": [
+    "historical_engine/tests/test_stage_f2_position_context_integration.py",
+    "historical_engine/virtual_integration.py",
+    "virtual_execution/composition.py"
+  ],
+  "diff_name_status": [
+    "A\thistorical_engine/tests/test_stage_f2_position_context_integration.py",
+    "M\thistorical_engine/virtual_integration.py",
+    "M\tvirtual_execution/composition.py"
+  ],
+  "diff_exactly_allowlist_plus_one_test": true,
+  "protected_26_unchanged_bitwise": {
+    "count": 26,
+    "expected": 26,
+    "ok": true,
+    "forbidden_changes": []
+  },
+  "allowed_2_new_sha256": {
+    "historical_engine/virtual_integration.py": {
+      "accepted_baseline": "f652d5015db6b0f236b7bf6133e489c90cc464f44b2d8243b5630ae80eb4c3d5",
+      "post_change": "134e8b195850f221d720b5974fd9d0d48537e11f97c5e46d1fcd7a88d0427341"
+    },
+    "virtual_execution/composition.py": {
+      "accepted_baseline": "d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38",
+      "post_change": "19b19a8e1ee9b3326a72c7434a30608017bf7dd33e0f00a28e61614aec4537d9"
+    }
+  },
+  "new_test_file_added": true,
+  "verdict": "OK"
+}

@@ -1,5 +1,5 @@
 diff --git a/virtual_execution/composition.py b/virtual_execution/composition.py
-index 582cf31..228832f 100644
+index 582cf31..00fd8ce 100644
 --- a/virtual_execution/composition.py
 +++ b/virtual_execution/composition.py
 @@ -54,6 +54,7 @@
@@ -151,7 +151,7 @@ index 582cf31..228832f 100644
          # --- шаг 2: FILL-фаза окна ED-27 ДО advance ---------------------------
          if outcome.accepted and outcome.kind == "event":
              self._window_phase(event, outcome, record)
-@@ -527,6 +605,99 @@ class ExecutionCompositionRoot:
+@@ -527,6 +605,161 @@ class ExecutionCompositionRoot:
          report["event_records"].append(record)
          del index
  
@@ -188,11 +188,18 @@ index 582cf31..228832f 100644
 +                                    sb_marker: Any) -> None:
 +        """Шаг 1b (D-F2-1): provisioning TC-1 на принятом событии N
 +        внутри интервала [начало walk, fill); read-only (никаких
-+        мутаций VPM); конверт возвращается wired-исходом отдельным
-+        каналом — НЕ встраивается в BlockExecutionContext v1; результат
-+        — provenance в record (доп. ключ идёт ПОСЛЕ decision_input/
-+        decision; никакого повторного provisioning'а события: блок
-+        исполняется ровно один раз за walk)."""
++        мутаций VPM). Конверт TC-1 возвращается wired-исходом
++        ProvisioningOutcome.context и передаётся РОВНО как требует
++        спецификация (§6.2 SF-1; §4.5): ОТДЕЛЬНЫМ outcome-каналом —
++        полное jsonable-представление конверта попадает в event record
++        ключом "context" (PositionContext.as_jsonable(); НЕ
++        сериализация объекта-ссылки), BlockExecutionContext v1 НЕ
++        затрагивается (§9.1; G-1/G-2; OD-2b §3.1). Для MISSING/INVALID
++        конверта не существует (§6.1.2) — канал несёт context=None
++        (никакой подмены). Результат — provenance + конверт в record
++        (доп. ключ идёт ПОСЛЕ decision_input/decision; никакого
++        повторного provisioning'а события: блок исполняется ровно один
++        раз за walk)."""
 +        rid = outcome.runtime_instance_id
 +        if self._dispatch_target_resolver is not None:  # режим S-B
 +            if sb_marker is None:
@@ -211,11 +218,16 @@ index 582cf31..228832f 100644
 +            if watermark is None:
 +                # OD-RT-3-A (D-F2-3), S-A-вариант: подтверждённого
 +                # состояния позиции нет — bootstrap; штатный исход
-+                # MISSING (тот же, что дал бы провайдер:
-+                # STATE_WATERMARK_UNAVAILABLE), маркер bootstrap_window;
-+                # FLAT не подставляется. Вызов wiring невозможен
-+                # (якорь S-A не существует) — запись зеркальна
-+                # provenance wiring'а.
++                # MISSING с РОВНО той причиной, которую вернул бы
++                # существующий провайдер на том же состоянии (никакого
++                # расхождения запись/провайдер — причина выводится
++                # _bootstrap_missing_reason из ТЕХ ЖЕ публичных чтений
++                # VPM в ТОМ ЖЕ порядке, что у провайдера), маркер
++                # bootstrap_window; FLAT не подставляется. Вызов wiring
++                # невозможен (якорь S-A не существует: аргумент state
++                # обязан нести версию N-1 — досье Q-2) — запись зеркальна
++                # provenance wiring'а; конверта не существует (§6.1.2) —
++                # outcome-канал несёт context=None.
 +                record["position_context"] = {
 +                    "runtime_instance_id": rid,
 +                    "execution_run_id": event.execution_run_id,
@@ -229,8 +241,9 @@ index 582cf31..228832f 100644
 +                    "provider_status": "MISSING",
 +                    "context_id": None,
 +                    "position_state_sha256": None,
-+                    "reason": "STATE_WATERMARK_UNAVAILABLE",
++                    "reason": self._bootstrap_missing_reason(rid),
 +                    "bootstrap_window": True,
++                    "context": None,
 +                }
 +                return
 +            anchor_state = _PositionContextAnchorState(
@@ -246,7 +259,56 @@ index 582cf31..228832f 100644
 +        bootstrap_window = self._vpm.confirmed_watermark(rid) is None
 +        position_context = dict(asdict(provision_outcome.provenance))
 +        position_context["bootstrap_window"] = bootstrap_window
++        # Отдельный outcome-канал конверта TC-1 (§6.2 SF-1; WIR:463-468
++        # "конверт возвращается в outcome, НИКОГДА не встраивается в
++        # BlockExecutionContext v1"): полное jsonable-представление
++        # конверта в event record; для MISSING/INVALID конверта не
++        # существует — context=None (никакой подмены, I-13).
++        if provision_outcome.context is not None:
++            position_context["context"] = dict(
++                provision_outcome.context.as_jsonable())
++        else:
++            position_context["context"] = None
 +        record["position_context"] = position_context
++
++    def _bootstrap_missing_reason(self, rid: str) -> str:
++        """S-A bootstrap (OD-RT-3-A/D-F2-3): причина MISSING — РОВНО код
++        закрытого словаря причин, который вернул бы СУЩЕСТВУЮЩИЙ
++        провайдер на том же состоянии VPM (никакого расхождения
++        запись/провайдер; паритет машинного кода причины закреплён
++        тестами T-F2-BST/T-F2-SB3 против фактического wired-результата
++        S-B). Провайдер в build_for_event читает view ДО watermark
++        (exit_contracts/providers/position_context_provider.py:466-489):
++          * read_position_view недоступен (None — экземпляр VPM ещё не
++            создан до первого advance, или отказ источника) → MISSING
++            "POSITION_VIEW_UNAVAILABLE" (REASON_VIEW_UNAVAILABLE,
++            :129);
++          * view доступен, watermark недоступен (эпоха открыта без
++            подтверждений — bootstrap/пост-reset) → MISSING
++            "STATE_WATERMARK_UNAVAILABLE" (REASON_WATERMARK_UNAVAILABLE,
++            :130).
++        Диагностический prose после кода в составной строке
++        провайдера — не часть закрытого словаря и конструктивно не
++        воспроизводится композиционным уровнем (импорт exit_contracts
++        запрещён — HE_P16_R1_F2_ARCHITECTURE_CLOSURE.md §6); машинный
++        код причины — контракт. Классификация отказа чтения view —
++        СУЩЕСТВУЮЩАЯ нормативная таблица композиции (CORRECTION C
++        §3.1; VpmPositionStateSource.position_view), РОВНО та же, что
++        у read-only фасада wiring'а. Прочие причины источника
++        (POSITION_VIEW_AMBIGUOUS/INVALID) провайдер отображает в
++        INVALID, а не MISSING — вне bootstrap-предпосылки: fail-closed
++        без записи (механически недостижимо в bootstrap-окне: >1
++        открытых слотов требуют подтверждённых fill'ов, т.е. watermark
++        был бы не None)."""
++        try:
++            view = self._position_source.position_view(rid)
++        except PositionStateSourceUnavailable as failure:
++            if failure.reason == "POSITION_VIEW_UNAVAILABLE":
++                return "POSITION_VIEW_UNAVAILABLE"
++            raise
++        if view is None:
++            return "POSITION_VIEW_UNAVAILABLE"
++        return "STATE_WATERMARK_UNAVAILABLE"
 +
      # --- FILL-фаза ----------------------------------------------------------------
  
