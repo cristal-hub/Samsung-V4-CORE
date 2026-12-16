@@ -219,11 +219,12 @@ def test_registry_floors_match_r1_2_pass_floor_policy():
     независимым pre-hardening прогоном R1.2 — бит-в-бит).
     Тихая автокоррекция floor отсутствует: расхождение = явный отказ теста.
 
-    WRC-R1 WS-A: h7_6_r3 выведен из STABLE в PLATFORM_VARIABLE с явной
-    платформенной картой (первый реальный Windows-прогон: 257 passed +
-    13 skipped против POSIX 259 passed + 11 skipped; 270 тестов на обеих
-    платформах; перекалибровка §7 — см. WRC_R1_CORRECTION_REPORT.md §C).
-    Сумма STABLE floors: 3825 - 259 = 3566 (21 набор)."""
+    WRC-R1 WS-A: h7_6_r3 и h7_6_r5 выведены из STABLE в PLATFORM_VARIABLE
+    с явными картами: r3 {nt:257, posix:259}; r5 {nt:126, posix:128}.
+    Для r5 Windows подтверждён прогоном: 126 passed + 9 POSIX-only skipped;
+    POSIX сохраняет исходный принятый floor 128. Неизвестная платформа
+    получает строгий максимум карты. Сумма STABLE floors: 3825 - 259 - 128
+    = 3438 (20 наборов)."""
     baseline = {
         "h3_strategy_runtime": 150,
         "h2_integrated_verified": 159,
