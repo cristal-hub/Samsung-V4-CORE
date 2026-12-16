@@ -481,6 +481,9 @@ class TestWindowsJunctionReparse:
         """§8.2: reparse point в позиции storage root, если среда
         позволяет создать; иначе ЯВНЫЙ skip с причиной."""
         cycle = self._two_cycle(make_cycle)
+        listed, opened, _deactivate = traversal_spy
+        listed.clear()
+        opened.clear()
         # WRC-R1 WS-B: запись создаётся ВНУТРИ tmp_path (дефект абсолютного
         # пути Windows устранён; POSIX-поведение не изменено)
         link = _isolated_entry_path(tmp_path, "C:\\r5-wj5-link")
