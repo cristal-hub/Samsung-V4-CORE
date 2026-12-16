@@ -53,7 +53,7 @@
 
 ### 2.1. Источники и ограничения метода (v1.1)
 
-* Коррекция выполнена **только по дереву `origin/main` @ `a19db52`** (чтение через `git show`/`git ls-tree`/`git grep`; `git fetch origin main` — обновление только remote-tracking-ссылки; рабочее дерево, локальные ветки и история не изменялись; commit/push/merge/rebase/reset/checkout не выполнялись).
+* **Первоначальная коррекция v1.1** выполнена только по дереву `origin/main` @ `a19db52` (чтение через `git show`/`git ls-tree`/`git grep`; `git fetch origin main` обновлял только remote-tracking-ссылку; рабочее дерево, локальные ветки и история не изменялись). Последующая точечная коррекция трёх замечаний выполнена отдельным документационным commit `7b9de10` в `main`; она не меняла код и другие файлы.
 * Все ссылки вида `файл:строка` в настоящей версии соответствуют **`origin/main` @ `a19db52`**. Нумерация строк приведена для навигации и может сместиться после любых правок.
 * pytest не запускался; количественные данные о тестах взяты из реестра регрессии и принятых отчётов (`scripts/run_regression.py:338-619`; `WRC_R2_CORRECTION_REPORT.md` §9; `HE_P18_F2_REGRESSION_REPORT.txt`; `HE_P16_R1_4_POSIX_REGRESSION_REPORT.md:35-36`), а не из нового прогона.
 * Каждый якорь из v1.0 был перепроверен на `a19db52` (96 точек проверки); результаты — в Приложении Б. Ссылки, факт по которым на актуальном baseline отсутствует, помечены как открытые вопросы и НЕ заменены предположениями.
@@ -448,7 +448,7 @@ Parity = доказуемое совпадение поведения истор
 
 * **Только один файл изменён данной задачей** — `Samsung_V4_CORE_Stage_F_Task01_Historical_Engine_Spec_v1.1.md` (этот документ). PDF, DOCX, `stage_f_architecture_map.png`, `stage_f_data_flow.png` и все остальные файлы не изменялись и не пересоздавались.
 * **Никаких изменений production-кода** — подтверждено: диапазон `6e3c539..a19db52` содержит в production-пакетах единственное добавление (`historical_engine/context_integration.py`, принятая поставка HE-P18 F2, внесённая ДО настоящей коррекции); сама коррекция кода не касалась вовсе (изменения только в этом MD).
-* **Никаких Git write-операций** — commit/push/merge/pull/rebase/reset/checkout/force-push не выполнялись; использованы только read-команды (`git show`, `git ls-tree`, `git grep`, `git log`, `git diff`, `git ls-remote`) и `git fetch origin main` (обновление исключительно remote-tracking-ссылки; рабочее дерево и локальные ветки не изменялись; история не переписывалась).
+* **Git write-операции ограничены одним документационным commit** `7b9de10` в `main`, содержащим только этот Markdown-файл. Не выполнялись merge, pull, rebase, reset, checkout или force-push; production-код, тесты, PDF, DOCX, PNG и прочие файлы не изменялись.
 * **Торговая логика, стратегические параметры и пороги** — не изменялись (коррекция документационная).
 * **Контракты H.2–H.7 и существующие контракты TC-1/TC-2** — не изменялись; спецификация опирается на контрактные точки (wiring provisioning, targets_for, DeliveryReport, ledger handoff) как есть.
 * **EXECUTION_DISABLED / sandbox-only / virtual execution only** — сохранено: `EXECUTION_DISABLED = True` — единственное определение (`virtual_integration.py:160`, подтверждено F2-сканом `HE_P18_F2_REGRESSION_REPORT.txt`); три уровня защиты (§4.7); candidate/ остаётся sandbox-only (`candidate/config.py:162-163` — USE_SANDBOX с RuntimeError-запретом отключения; `candidate/main.py:5655-5660` — install_order_guard).
