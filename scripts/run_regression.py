@@ -2193,6 +2193,20 @@ def _windows_kill_tree(
         if diag["taskkill"].get("attempted"):
             diag["termination_requested"] = True
             diag["termination_status"] = _LC_TERMINATION_REQUESTED
+
+        # Если Job Object не назначен, taskkill /T по корню не гарантирует
+        # завершение потомков, чей промежуточный родитель уже умер (сироты).
+        # После попытки по корню повторно проверяем захваченные PID и адресно
+        # завершаем только ещё живые процессы. Результат каждого fallback
+        # сохраняется; доказательство по-прежнему строится отдельной пробой.
+        orphan_taskkill: List[Dict[str, Any]] = []
+        if not job_usable and captured:
+            still_alive, _inconclusive, _close_failures = _windows_probe_alive(captured)
+            for descendant_pid in still_alive:
+                attempt = _windows_run_taskkill(descendant_pid)
+                orphan_taskkill.append({"pid": descendant_pid, **attempt})
+        diag["orphan_taskkill"] = orphan_taskkill
+
         # R1.4: для дерева С НАЗНАЧЕННЫМ заданием доказательство сохраняется
         # после fallback: члены задания умирают от taskkill → accounting → 0
         if job_usable:
