@@ -317,6 +317,17 @@ def test_wsa_r5_unknown_platform_gets_strictest_floor():
     assert platform == "unknown_os"
 
 
+def test_wsa_r5_windows_floor_gate_exact_boundary():
+    """R5 Windows: ровно 126 passed допускает PASS, 125 — FAIL."""
+    r5 = next(s for s in rr.REGISTRY if s.suite_id == "h7_6_r5")
+    floor = rr.resolve_suite_floor(r5, "nt")[0]
+    at_floor = rr.parse_pytest_summary("126 passed, 9 skipped in 1.00s")[0]
+    below_floor = rr.parse_pytest_summary("125 passed, 10 skipped in 1.00s")[0]
+    assert rr.classify_suite_exit(0, at_floor, floor, "")[0] == rr.STATUS_PASS
+    status, _, violation = rr.classify_suite_exit(0, below_floor, floor, "")
+    assert status == rr.STATUS_FAIL and violation is True
+
+
 def test_wsa_r3_windows_floor():
     """Windows floor h7_6_r3 == 257: точное число passed Windows-прогона
     (257 passed + 13 skipped; regression_report_20261215T191638Z_pid11284.json
