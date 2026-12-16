@@ -4356,7 +4356,7 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
     # требует физического наличия каждого зарегистрированного корня.
     (root / "quick_pkg").mkdir()
     (root / "quick_pkg" / "test_quick.py").write_text(
-        "def test_quick():\\n    assert True\\n",
+        "def test_quick():\n    assert True\n",
         encoding="utf-8",
     )
     driver_path = tmp_path / "w20_driver.py"
