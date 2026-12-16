@@ -4410,7 +4410,10 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
         except subprocess.TimeoutExpired:
             rr._windows_run_taskkill(runner.pid)
             pytest.fail("runner не завершился после CTRL_BREAK")
-        assert rc in (1, 130), "без ложного PASS: 130 (KeyboardInterrupt) либо честная классификация"
+        assert rc in (1, 130, 0xC000013A), (
+            "без ложного PASS: 130 (KeyboardInterrupt), 1 (классификация runner) "
+            "либо Windows STATUS_CONTROL_C_EXIT (0xC000013A)"
+        )
         assert not _windows_pid_alive(child_pid), "pytest-потомок не переживает прерывание"
     finally:
         if runner.poll() is None:
