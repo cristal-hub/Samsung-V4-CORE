@@ -4364,12 +4364,17 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
         RUNNER_DRIVER_TEMPLATE.format(scripts_dir=str(SCRIPTS_DIR), fake_root=str(root)),
         encoding="utf-8",
     )
-    runner = subprocess.Popen(
-        [sys.executable, str(driver_path)],
-        cwd=str(root),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-    )
+    # Файлы вместо PIPE: потомок pytest наследует стандартные дескрипторы,
+    # поэтому communicate() может ждать EOF даже после завершения runner'а.
+    stdout_path = tmp_path / "w20_runner.stdout.txt"
+    stderr_path = tmp_path / "w20_runner.stderr.txt"
+    with stdout_path.open("w", encoding="utf-8") as stdout_file, stderr_path.open("w", encoding="utf-8") as stderr_file:
+        runner = subprocess.Popen(
+            [sys.executable, str(driver_path)],
+            cwd=str(root),
+            stdout=stdout_file, stderr=stderr_file, text=True,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
     _w_track(runner.pid)
     child_pid = None
     try:
@@ -4383,9 +4388,16 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
                 break
             time.sleep(0.1)
         if child_pid is None:
-            out, err = runner.communicate(timeout=5)
+            if runner.poll() is None:
+                try:
+                    runner.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    rr._windows_run_taskkill(runner.pid)
+                    runner.wait(timeout=15)
+            out = stdout_path.read_text(encoding="utf-8", errors="replace")
+            err = stderr_path.read_text(encoding="utf-8", errors="replace")
             pytest.fail(
-                "pytest-потомок runner'а обязан стартовать; runner rc=%r\nstdout:\n%s\nstderr:\n%s"
+                "pytest-потомок runner'а обязан стартовать; runner rc=%r\\nstdout:\\n%s\\nstderr:\\n%s"
                 % (runner.returncode, out, err)
             )
         _w_track(child_pid)
