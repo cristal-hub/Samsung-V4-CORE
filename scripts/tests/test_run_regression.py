@@ -2089,24 +2089,11 @@ def test_c2_windows_job_unavailable_fails_closed_before_spawn(monkeypatch, tmp_p
 
 
 def _windows_pid_alive(pid: int) -> bool:
-    """Windows-only: реальная проверка живости pid через OpenProcess/GetExitCodeProcess."""
+    """Windows-only: проверка PID через прототипированный kernel32 adapter."""
     if not IS_WINDOWS:
         pytest.skip("Windows-only проверка")
-    import ctypes
-
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    STILL_ACTIVE = 259
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not handle:
-        return False
-    try:
-        code = ctypes.c_ulong()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return False
-        return code.value == STILL_ACTIVE
-    finally:
-        kernel32.CloseHandle(handle)
+    alive, _inconclusive, _close_failures = rr._windows_probe_alive([pid])
+    return bool(alive)
 
 
 # =========================================================================== #
@@ -4193,6 +4180,7 @@ def test_w14_terminate_refused_fallback_with_accounting_proof(monkeypatch):
     tmp = _win_tmp("w14")
     pidfile = tmp / "sleeper.pid"
     real_adapter = rr._kernel32()
+    proc = None
     try:
         monkeypatch.setattr(rr, "_kernel32", lambda: _FaultInjectAdapter(real_adapter, fail_terminate=True))
         proc, job, _resume_info = _w_spawn_in_job(
@@ -4212,10 +4200,11 @@ def test_w14_terminate_refused_fallback_with_accounting_proof(monkeypatch):
         assert not _windows_pid_alive(proc.pid)
     finally:
         monkeypatch.undo()
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        _w_cleanup(proc.pid)
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+            _w_cleanup(proc.pid)
 
 
 def test_w15_query_refused_probe_proof_only(monkeypatch):
@@ -4226,6 +4215,7 @@ def test_w15_query_refused_probe_proof_only(monkeypatch):
     tmp = _win_tmp("w15")
     pidfile = tmp / "sleeper.pid"
     real_adapter = rr._kernel32()
+    proc = None
     try:
         monkeypatch.setattr(rr, "_kernel32", lambda: _FaultInjectAdapter(real_adapter, fail_query=True))
         proc, job, _resume_info = _w_spawn_in_job(
@@ -4244,10 +4234,11 @@ def test_w15_query_refused_probe_proof_only(monkeypatch):
         assert not _windows_pid_alive(proc.pid)
     finally:
         monkeypatch.undo()
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        _w_cleanup(proc.pid)
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+            _w_cleanup(proc.pid)
 
 
 def test_w16_close_handle_error_recorded():
@@ -4408,6 +4399,7 @@ def test_w21_second_ctrl_c_during_cleanup_no_false_result(monkeypatch):
     pidfile = tmp / "sleeper.pid"
     _w_track()
     real_adapter = rr._kernel32()
+    proc = None
     try:
         monkeypatch.setattr(
             rr, "_kernel32",
@@ -4440,10 +4432,11 @@ def test_w21_second_ctrl_c_during_cleanup_no_false_result(monkeypatch):
         assert not _windows_pid_alive(proc.pid), "дерево умерло (KILL_ON_JOB_CLOSE после отказа terminate)"
     finally:
         monkeypatch.undo()
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        _w_cleanup(proc.pid)
+        if proc is not None:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+            _w_cleanup(proc.pid)
 
 
 def test_w22_communicate_error_isolated_infra(monkeypatch):
