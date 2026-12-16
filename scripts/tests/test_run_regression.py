@@ -4380,7 +4380,7 @@ def test_w20_ctrl_c_interrupts_runner_and_tree(tmp_path):
     try:
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline:
-            marker = root / "sleep_pkg" / "_sleep_child_pid.txt"
+            marker = root / "_sleep_child_pid.txt"
             if marker.exists():
                 child_pid = int(marker.read_text(encoding="utf-8").strip())
                 break
