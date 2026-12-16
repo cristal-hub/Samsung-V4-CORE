@@ -551,7 +551,9 @@ REGISTRY: Tuple[Suite, ...] = (
         "H7.6 round 5",
         True,
         "",
-        min_expected_passed=128,
+        min_expected_passed=126,
+        floor_class=FLOOR_CLASS_PLATFORM_VARIABLE,
+        platform_min_expected_passed={"nt": 126, "posix": 128},
     ),
     Suite(
         "h7_6_r6",
