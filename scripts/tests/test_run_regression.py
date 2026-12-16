@@ -48,6 +48,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import importlib.util
 import io
 import json
@@ -2062,21 +2063,24 @@ def test_c2_windows_job_object_normal_completion_untouched():
     assert "[RUNNER WARNING]" not in (err or "")
 
 
-def test_c2_windows_taskkill_fallback_when_job_unavailable(monkeypatch):
-    """Windows-only (владелец): недоступный Job Object -> taskkill /F /T fallback."""
+def test_c2_windows_job_unavailable_fails_closed_before_spawn(monkeypatch, tmp_path):
+    """R1.4: недоступный Job Object блокирует spawn; старый R1.2 taskkill
+    fallback больше не является допустимым поведением при отсутствии Job."""
     if not IS_WINDOWS:
-        pytest.skip("Windows-only: выполняется владельцем на целевой среде")
-    import tempfile as _tf
-
-    monkeypatch.setattr(rr, "_windows_setup_job_object", lambda proc: None)
-    tmp = Path(_tf.gettempdir()) / ("r1_2_taskkill_%d" % os.getpid())
-    tmp.mkdir()
-    argv = (sys.executable, "-c", PARENT_SPAWN_SLEEP_BODY, str(tmp), GRANDCHILD_BODY)
-    planned = _planned_for_argv(tmp, argv)
-    rc, out, err, duration = rr.default_exec_fn(planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0)
-    pid = _wait_for_pid(tmp / "parent.pid")
-    assert rc is None
-    assert not _windows_pid_alive(pid), "taskkill-fallback обязан завершить прямой процесс"
+        pytest.skip("Windows-only: проверка fail-closed до spawn")
+    marker = tmp_path / "must_not_run.txt"
+    monkeypatch.setattr(rr, "_kernel32", lambda: None)
+    argv = (
+        sys.executable, "-c",
+        "from pathlib import Path; Path(%r).write_text('started', encoding='utf-8')" % str(marker),
+    )
+    planned = _planned_for_argv(tmp_path, argv)
+    rc, _out, err, _duration = rr.default_exec_fn(
+        planned, {"PYTHONDONTWRITEBYTECODE": "1"}, 2.0
+    )
+    assert rc == rr._INFRA_FAIL_EXIT_CODE
+    assert "[RUNNER INFRA]" in (err or "")
+    assert not marker.exists(), "при недоступном Job Object пользовательский код не запускается"
 
 
 def _windows_pid_alive(pid: int) -> bool:
@@ -2175,6 +2179,8 @@ def test_c3_drift_write_error_on_existing_path_exit_4(monkeypatch, capsys, tmp_p
 
 def test_c3_drift_parent_dir_creation_error_exit_4(monkeypatch, capsys, tmp_path):
     """Сценарий 4: запрет записи (read-only родительский каталог) => exit 4."""
+    if IS_WINDOWS:
+        pytest.skip("chmod read-only permission semantics are POSIX-only")
     _setup_drift_cli(monkeypatch, tmp_path, "rr_c3_ro_%d" % os.getpid())
     if os.geteuid() == 0:
         pytest.skip("под root PermissionError на запись недостижим — сценарий неприменим")
@@ -2658,6 +2664,8 @@ def fake_win_env(monkeypatch):
     тестами C8. WRC-R1 WS-D: runner читает proc._handle (реальный Windows
     HANDLE Popen; коммит 278952c9), поэтому двойник обязан предоставлять
     ИМЕННО _handle; .handle сохранён для существующих assert-сверок."""
+    if IS_WINDOWS:
+        pytest.skip("mock kernel32 orchestration uses a POSIX subprocess; native Windows is covered by W00-W24")
     fake_lib = _FakeKernel32()
     adapter = rr._Kernel32Adapter(lib=fake_lib)
     monkeypatch.setattr(rr, "_IS_WINDOWS", True)
@@ -2725,8 +2733,9 @@ def test_c5_prototype_table_complete_and_pointer_sized():
     for name, nargs in expected_nargs.items():
         argtypes, restype = rr._KERNEL32_PROTOTYPES[name]
         assert len(argtypes) == nargs, name
-        assert restype is not _ctypes.c_int, "неявный c_int для %s запрещён (усечение HANDLE)" % name
-        assert restype is not _ctypes.c_uint, name
+        if name in ("CreateJobObjectW", "OpenProcess", "CreateToolhelp32Snapshot", "OpenThread"):
+            assert restype is not _ctypes.c_int, "неявный c_int для HANDLE-функции %s запрещён" % name
+            assert restype is not _ctypes.c_uint, name
     for name in ("CreateJobObjectW", "OpenProcess", "CreateToolhelp32Snapshot", "OpenThread"):
         assert rr._KERNEL32_PROTOTYPES[name][1] is wt.HANDLE, name
     # R1.4: ResumeThread возвращает DWORD (предыдущий счётчик приостановок),
@@ -3035,6 +3044,8 @@ def test_c6_default_exec_fn_timeout_fake_windows_end_to_end(fake_win_env, tmp_pa
 
 def test_c6_posix_communicate_failure_kills_tree_posix(monkeypatch):
     """R1.4 §7 (POSIX-часть): неожиданный отказ communicate() НЕ оставляет
+    if not IS_POSIX:
+        pytest.skip("POSIX process-group cleanup test")
     дерево без контроля; исключение ИЗОЛИРУЕТСЯ на уровне набора:
     INFRASTRUCTURE ERROR (rc 6), runner продолжает работу, дерево мертво."""
     real_popen = subprocess.Popen
