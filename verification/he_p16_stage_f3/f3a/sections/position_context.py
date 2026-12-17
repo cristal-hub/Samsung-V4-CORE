@@ -44,16 +44,27 @@ def _build_position_context_record_index(records):
     unverifiable association must fail closed rather than cross-match.
     """
     runtime_instrument = {}
+    ambiguous_runtime_ids = set()
     for record in records:
         opcount.count_ops(1)
         channel = record.get("position_context")
         instrument_id = (
             channel.get("instrument_id")
-            if isinstance(channel, dict) else record.get("instrument_id")
+            if isinstance(channel, dict) else None
         )
+        if instrument_id is None:
+            instrument_id = record.get("instrument_id")
         rid = record.get("runtime_instance_id")
         if instrument_id is not None and rid is not None:
-            runtime_instrument[rid] = str(instrument_id)
+            instrument_id = str(instrument_id)
+            previous = runtime_instrument.get(rid)
+            if previous is not None and previous != instrument_id:
+                ambiguous_runtime_ids.add(rid)
+            else:
+                runtime_instrument[rid] = instrument_id
+    for rid in ambiguous_runtime_ids:
+        opcount.count_ops(1)
+        runtime_instrument.pop(rid, None)
 
     index = {}
     for record in records:
@@ -61,8 +72,10 @@ def _build_position_context_record_index(records):
         channel = record.get("position_context")
         instrument_id = (
             channel.get("instrument_id")
-            if isinstance(channel, dict) else record.get("instrument_id")
+            if isinstance(channel, dict) else None
         )
+        if instrument_id is None:
+            instrument_id = record.get("instrument_id")
         if instrument_id is None:
             instrument_id = runtime_instrument.get(
                 record.get("runtime_instance_id"))
