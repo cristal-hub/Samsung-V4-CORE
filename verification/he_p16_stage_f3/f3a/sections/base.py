@@ -140,7 +140,7 @@ def build_report_bar_index(report: Mapping,
       non_bar_count — records outside the BAR_CLOSED volume
         (GAP-AUD-01 documented limitation).
 
-    Op-counted: one op per BAR_CLOSED event examined. References only
+    Op-counted: one op per report event examined, including non-BAR branches. References only
     (no payload copying, O(N) memory)."""
     bar_index: "dict[tuple, list]" = {}
     bar_counts: "dict[object, int]" = {}
