@@ -168,7 +168,7 @@ Suite: `python -m pytest -q verification/he_p16_stage_f3/tests`
 CPython 3.11.18 and CPython 3.12.16). Modules:
 `test_f3_matrix.py` (20), `test_f3_adversarial.py` (11),
 `test_f3_digests.py` (8), `test_f3_complexity.py` (5, strengthened),
-`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7).
+`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7). The three C2 follow-up tests in `test_f3_owner_c2.py` are authored separately and pending execution.
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -195,6 +195,8 @@ CPython 3.11.18 and CPython 3.12.16). Modules:
 | F3-T21 | bootstrap-MISSING channel record → per-event NOT_APPLICABLE (T-F2-BST linkage) | `test_f3_t21_bootstrap_missing_not_applicable` | PASS |
 | F3-T22 | reset event → explicit NOT_APPLICABLE channel record (T-F2-RST linkage) | `test_f3_t22_reset_event_not_applicable_channel` | PASS |
 | F3-T23 | read-only gate: static AST parts + runtime immutability guard | `test_f3_t23_static_ast_gate_*`, `test_input_immutability_runtime_guard`, `test_mutation_attempt_detected` | PASS |
+
+C2 follow-up (`test_f3_owner_c2.py`): instrument-scoped PositionContext index, RESET runtime binding, and complete BAR/non-BAR operation counting | **AUTHORED; execution pending** |
 
 Additional scenarios (task §Шаг 6):
 
