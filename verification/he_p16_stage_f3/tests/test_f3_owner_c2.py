@@ -78,3 +78,25 @@ def test_report_bar_index_counts_before_non_bar_continue():
     assert isinstance(first.value, ast.Call)
     assert isinstance(first.value.func, ast.Attribute)
     assert first.value.func.attr == "count_ops"
+
+
+
+def test_reset_binding_fails_closed_for_ambiguous_runtime_identity():
+    records = [
+        {"event_id": "a", "sequence_number": 1,
+         "runtime_instance_id": "rid-shared",
+         "position_context": {"instrument_id": "INST-A"}},
+        {"event_id": "b", "sequence_number": 1,
+         "runtime_instance_id": "rid-shared",
+         "position_context": {"instrument_id": "INST-B"}},
+        {"event_id": "reset", "sequence_number": 2,
+         "runtime_instance_id": "rid-shared",
+         "position_context": {
+             "status": "NOT_APPLICABLE",
+             "reason_code": "RESET_EVENT_NO_PROVISIONING",
+             "reset_skipped": True,
+         }},
+    ]
+    index = _build_position_context_record_index(records)
+    assert ("INST-A", "reset", 2) not in index
+    assert ("INST-B", "reset", 2) not in index
