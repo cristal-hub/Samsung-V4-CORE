@@ -20,7 +20,7 @@ d60b57f2c3574dff73647dd667f278e909ae6815235c56d287472811570be7d5  ./f3a/opcount.
 928909d89f1990f5baaff87056a96bc539bf7fb5929c90e4e8d4f385ba697d45  ./f3a/report.py
 a33ee2a06837b3f520296cba929a92388a337ba18541987eaadf88cb990ff0aa  ./f3a/sections/__init__.py
 e8ef2d093b35ae5a51b9c589878f6f7ee20c4bfa953a72be05fa87967746afb3  ./f3a/sections/audit_provenance.py
-63e214793a0ab5369f9358527a5bae8f5cd9370fdfbb7de0fc8aaa6772ef318c  ./f3a/sections/base.py
+d5e387ecbd49aa7e3950f465552a2e1fd33a6f657aed9c9c80e2b396c50922f6  ./f3a/sections/base.py
 eda6f67a55d16b4c3c920895c22474a2e56a9ed43ace601c61df174e0148ffd2  ./f3a/sections/determinism.py
 b3ccf757b94b85c32d06354ea066d17d386697e3e5b6b88543825418139a4545  ./f3a/sections/event_acceptance.py
 3221a73a7d11c053ff9774e9fbdc4bec5d17600e00603165180a4965f90d073a  ./f3a/sections/event_identity.py
