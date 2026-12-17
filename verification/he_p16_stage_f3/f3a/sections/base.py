@@ -146,10 +146,12 @@ def build_report_bar_index(report: Mapping,
     bar_counts: "dict[object, int]" = {}
     non_bar_count = 0
     for event in report.get("events") or []:
+        # Count every visited event, including non-BAR records and the
+        # branch/continue path (GAP-AUD-01).
+        opcount.count_ops(1)
         if event.get("event_type") != EVENT_TYPE_BAR_CLOSED:
             non_bar_count += 1
             continue
-        opcount.count_ops(1)
         key = (event.get("instrument_id"), event.get("event_id"),
                event.get("sequence_number"))
         bar_index.setdefault(key, []).append(event)
