@@ -62,9 +62,6 @@ def _build_position_context_record_index(records):
                 ambiguous_runtime_ids.add(rid)
             else:
                 runtime_instrument[rid] = instrument_id
-    for rid in ambiguous_runtime_ids:
-        opcount.count_ops(1)
-        runtime_instrument.pop(rid, None)
 
     index = {}
     for record in records:
@@ -76,9 +73,9 @@ def _build_position_context_record_index(records):
         )
         if instrument_id is None:
             instrument_id = record.get("instrument_id")
-        if instrument_id is None:
-            instrument_id = runtime_instrument.get(
-                record.get("runtime_instance_id"))
+        rid = record.get("runtime_instance_id")
+        if instrument_id is None and rid not in ambiguous_runtime_ids:
+            instrument_id = runtime_instrument.get(rid)
         if instrument_id is None:
             continue
         key = (str(instrument_id), record.get("event_id"),
