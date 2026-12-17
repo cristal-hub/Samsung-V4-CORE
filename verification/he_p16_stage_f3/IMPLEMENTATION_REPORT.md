@@ -104,6 +104,19 @@ previously skipped passes are counted. Evidence:
 
 ---
 
+## 0.1 Owner correction F3-A-C2 (instrument-scoped PositionContext + complete event counting)
+
+The follow-up review identified two residual issues in C1:
+
+1. The SF-1 `position_context` outcome index used only `(event_id, sequence_number)`. It now uses `(instrument_id, event_id, sequence_number)`. Normal TC-1 records supply the instrument through their provenance. RESET records intentionally carry only the fixed NOT_APPLICABLE marker; their instrument is resolved through the same record's `runtime_instance_id` using a first-pass runtime-to-instrument map. If no such binding exists, the RESET record is not indexed (fail-closed; no cross-instrument fallback).
+2. `build_report_bar_index()` now increments the operation counter at the top of every event iteration, before the BAR_CLOSED test and non-BAR `continue`. Thus non-BAR events are included in the measured traversal.
+
+Three focused C2 regressions were added in `tests/test_f3_owner_c2.py`: same event identity isolated across two instruments, RESET binding through runtime_instance_id, and exact operation count for mixed BAR/non-BAR events (plus an AST assertion that the counter is the first loop statement).
+
+**Execution status:** these C2 changes have been authored on the isolated branch `sf2-f3a-correction-c2`. The C2 tests have NOT yet been executed in the owner's Windows environment; no new 3.11/3.12 PASS claim is made for this correction. The prior C1 results remain historical C1 results only.
+
+---
+
 ## 1. What was delivered
 
 All new files live ONLY under `verification/he_p16_stage_f3/`:
