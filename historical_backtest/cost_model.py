@@ -15,10 +15,9 @@
 #   * в отчёте отдельно показываются gross PnL, slippage impact,
 #     commissions и net PnL.
 #
-# ТОЧНОСТЬ (ТЗ §12.4): денежная арифметика на Decimal (исключает
-# накопление ошибок float); ставки из конфигурации; цены округляются
-# ТОЛЬКО к явно заданной точности инструмента (price_precision +
-# ROUND_HALF_UP; None => без округления, исходные OHLC не изменяются).
+# ТОЧНОСТЬ (ТЗ §12.4): денежная арифметика на Decimal; цена исполнения
+# округляется к явному tick_size. BUY — вверх, SELL — вниз, чтобы
+# округление не улучшало цену исполнения. Исходные OHLC не изменяются.
 #
 # БЕЗОПАСНОСТЬ: только stdlib.
 
@@ -44,15 +43,20 @@ def to_decimal(value) -> Decimal:
     return Decimal(str(value))
 
 
-def round_price(value, precision: Optional[int]) -> Decimal:
-    """Округление цены по ЯВНО заданной точности инструмента
-    (ROUND_HALF_UP); precision=None => без округления (исходное
-    значение)."""
+def round_price(value, precision: Optional[int], tick_size=None,
+                rounding=decimal.ROUND_HALF_UP) -> Decimal:
+    """Round to a tick multiple; fall back to decimal precision if absent."""
     price = to_decimal(value)
+    if tick_size is not None:
+        tick = to_decimal(tick_size)
+        if not tick.is_finite() or tick <= 0:
+            raise ValueError("tick_size must be finite and > 0")
+        units = (price / tick).to_integral_value(rounding=rounding)
+        return units * tick
     if precision is None:
         return price
     quantum = Decimal(1).scaleb(-int(precision))
-    return price.quantize(quantum, rounding=decimal.ROUND_HALF_UP)
+    return price.quantize(quantum, rounding=rounding)
 
 
 def money(value) -> Decimal:
@@ -123,7 +127,10 @@ class BacktestCostModel:
         else:
             raise ValueError(
                 f"cost model: неизвестная сторона {side!r} (BUY|SELL)")
-        return round_price(raw, instrument.price_precision)
+        rounding = (decimal.ROUND_CEILING if side == "BUY"
+                    else decimal.ROUND_FLOOR)
+        return round_price(raw, instrument.price_precision,
+                           instrument.tick_size, rounding=rounding)
 
     # --- расходы стороны ---------------------------------------------------
 
