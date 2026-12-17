@@ -78,8 +78,10 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
 
     win_rate = (Decimal(len(wins)) / Decimal(closed) * Decimal(100)
                 if closed else None)
-    if wins and losses and gross_loss != 0:
-        profit_factor_value = abs(gross_profit / gross_loss)
+    net_wins = sum((t.net_pnl for t in wins), Decimal("0"))
+    net_losses = sum((t.net_pnl for t in losses), Decimal("0"))
+    if wins and losses and net_losses != 0:
+        profit_factor_value = net_wins / abs(net_losses)
     else:
         profit_factor_value = None
     average_win = (sum((t.net_pnl for t in wins), Decimal("0"))
@@ -89,7 +91,8 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
     expectancy = (net_profit / Decimal(closed) if closed else None)
 
     curve = portfolio.equity_curve
-    max_drawdown, max_drawdown_pct = _max_drawdown(curve)
+    max_drawdown, max_drawdown_pct = _max_drawdown(
+        curve, initial_capital)
 
     avg_duration_bars = (sum(t.holding_bars for t in trades) / closed
                          if closed else None)
@@ -213,29 +216,27 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
     return summary
 
 
-def _max_drawdown(curve) -> "tuple[Optional[Decimal], Optional[Decimal]]":
-    """Максимальная просадка по кривой капитала (peak-to-trough; в
-    валюте и в % от peak)."""
-    if len(curve) < 2:
+def _max_drawdown(curve, initial_capital: Decimal) \
+        -> "tuple[Optional[Decimal], Optional[Decimal]]":
+    """Peak-to-trough drawdown including initial capital."""
+    if not curve:
         return None, None
-    peak = None
-    max_dd = None
-    max_dd_pct = None
+    peak = initial_capital
+    max_dd = Decimal("0")
+    max_dd_pct = Decimal("0")
     for point in curve:
         equity = point.equity
-        if peak is None or equity > peak:
+        if equity > peak:
             peak = equity
             continue
         drawdown = peak - equity
-        if max_dd is None or drawdown > max_dd:
+        if drawdown > max_dd:
             max_dd = drawdown
-            max_dd_pct = (drawdown / peak * Decimal(100)
-                          if peak != 0 else None)
-    if max_dd is None:
-        max_dd = Decimal("0")
-        max_dd_pct = Decimal("0")
+        if peak > 0:
+            pct = drawdown / peak * Decimal(100)
+            if pct > max_dd_pct:
+                max_dd_pct = pct
     return max_dd, max_dd_pct
-
 
 def _streaks(trades: "list[TradeRecord]") -> "tuple[int, int]":
     max_win = 0
