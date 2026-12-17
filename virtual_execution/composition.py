@@ -54,6 +54,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from decision_stream import ResetNotice
@@ -263,6 +264,26 @@ class VpmPositionStateSource:
         return self._vpm.config_sha256
 
 
+# --- duck-typed state для PositionContext provisioning (F0-OD-A A1) -------------
+
+
+class _PositionContextAnchorState:
+    """Неизменяемая пара (event_stream_epoch, state_version) для
+    duck-typed аргумента `state` provisioning'а PositionContext
+    (F0-OD-A; SF-1). Значения фиксируются В МОМЕНТ захвата (S-B —
+    pre-dispatch H.3-маркер версии N-1; S-A — VPM watermark точки
+    вызова), поэтому последующие коммиты не влияют на якорь.
+    Требование wiring: оба поля — int >= 1; никакого другого
+    содержания (никакого кэша, P-11)."""
+
+    __slots__ = ("event_stream_epoch", "state_version")
+
+    def __init__(self, event_stream_epoch: int,
+                 state_version: int) -> None:
+        self.event_stream_epoch = event_stream_epoch
+        self.state_version = state_version
+
+
 # --- композиционный корень + координатор -----------------------------------------
 
 
@@ -286,6 +307,8 @@ class ExecutionCompositionRoot:
                  stream_merge: Callable[[Sequence[Any]], tuple],
                  instance_reactivator: Callable[[str], Mapping],
                  instance_resolver: Callable[[str], Any],
+                 position_context_wiring: Optional[Any] = None,
+                 dispatch_target_resolver: Optional[Any] = None,
                  price_provider: Optional[PriceEvidenceProvider] = None,
                  engine: Optional[ExecutionEngine] = None,
                  journal: Optional[ExecutionJournal] = None) -> None:
@@ -300,7 +323,20 @@ class ExecutionCompositionRoot:
         цикл RuntimeLifecycleController: reinitialize → activate),
         выполняемая ТОЛЬКО на границах батчей. instance_resolver —
         владелец-привязка rid → RuntimeInstance H.3 для публичного
-        build_input H.6 (trace readback; прецедент GATE-2 harness)."""
+        build_input H.6 (trace readback; прецедент GATE-2 harness).
+
+        position_context_wiring — duck-typed provisioning TC-1
+        (SF-1; F0-OD-A A1): объект с публичным
+        provision(*, identity, state, event) (прецедент duck-typed
+        зависимостей выше); конверт возвращается wired-исходом,
+        BlockExecutionContext v1 не затрагивается. None — provisioning
+        отсутствует, поведение бит-в-бит прежнему (T-F2-NOOP).
+        dispatch_target_resolver — duck-typed read-only источник
+        адресатов S-B: объект с публичным targets_for(event)
+        (штатный EventDispatcher H.5, инъецируется сборщиком);
+        H.5 не изменяется. None при заданном wiring — режим S-A
+        (якорь из VPM watermark точки вызова; в batch_post_pass
+        допустим, Q-6)."""
         if not isinstance(execution_config, ExecutionConfig):
             raise ExecutionInputError(
                 "execution_config: ожидается ExecutionConfig (ED-18)")
@@ -325,6 +361,10 @@ class ExecutionCompositionRoot:
         self._stream_merge = stream_merge
         self._instance_reactivator = instance_reactivator
         self._instance_resolver = instance_resolver
+        # SF-1 (F0-OD-A): duck-typed provisioning TC-1 + read-only
+        # источник адресатов S-B; None = бит-в-бит прежнее поведение
+        self._position_context_wiring = position_context_wiring
+        self._dispatch_target_resolver = dispatch_target_resolver
         self._price_provider = price_provider or NextBarOpenPriceProvider(
             source="execution_composition_provider_v1")
         self._engine = engine or ExecutionEngine(
@@ -379,6 +419,21 @@ class ExecutionCompositionRoot:
             raise ExecutionInputError(
                 f"mode: неизвестный режим драйвера {mode!r} (ТЗ §6 GROUP "
                 "E: только batch_post_pass и interleaved)")
+        # Q-6 (D-F2-5): S-B требует pre-dispatch H.3-маркера отдельного
+        # события; в batch_post_pass H.3-коммиты всего батча исполняются
+        # loop.run ДО walk'ов — маркера не существует. Типированный
+        # отказ ДО любой обработки (никакого частичного прогона);
+        # S-A (wiring без dispatch_target_resolver) в batch остаётся
+        # допустимым; wiring=None режим не меняет вовсе.
+        if mode == "batch_post_pass" \
+                and self._position_context_wiring is not None \
+                and self._dispatch_target_resolver is not None:
+            raise ExecutionStateError(
+                "POSITION_WIRING_SB_MODE_UNSUPPORTED: S-B требует "
+                "pre-dispatch H.3-маркер; режим batch_post_pass "
+                "исполняет H.3-коммиты всего батча до per-event walk — "
+                "маркер отдельного события не существует; используйте "
+                "mode='interleaved' (Q-6/D-F2-5)")
         if self._recovery_session_open:
             raise ExecutionStateError(
                 "доставка остановлена: открыта recovery-сессия (R §3.3.1 "
@@ -458,17 +513,22 @@ class ExecutionCompositionRoot:
     def _run_interleaved(self, batch: Sequence[Any]) -> None:
         ordered = self._stream_merge(tuple(batch))
         for index, event in enumerate(ordered):
+            # S-B (D-F2-2): захват pre-dispatch H.3-маркера РОВНО в той
+            # же итерации, ДО loop.run (одна итерация = один маркер =
+            # одно использование; передача параметром, не mutable-поле).
+            sb_marker = self._capture_position_context_marker(event)
             singleton = self._loop.run([event])
             outcomes = list(getattr(singleton, "outcomes", []))
             if len(outcomes) != 1:
                 raise ExecutionStateError(
                     "singleton run([e]) обязан давать РОВНО один исход "
                     "(P-7)")
-            self._walk_event(event, outcomes[0], index)
+            self._walk_event(event, outcomes[0], index, sb_marker=sb_marker)
 
     # --- пер-событийный протокол -----------------------------------------------------
 
-    def _walk_event(self, event: Any, outcome: Any, index: int) -> None:
+    def _walk_event(self, event: Any, outcome: Any, index: int,
+                    sb_marker: Any = None) -> None:
         report = self._report
         rid = outcome.runtime_instance_id
         record = {
@@ -503,6 +563,24 @@ class ExecutionCompositionRoot:
                 event, outcome, runtime_instance_id=rid)
             record["decision"] = None
 
+        # --- шаг 1b: PositionContext provisioning (SF-1; F0-OD-A A1) ----------
+        # Точка 1b (D-F2-1): после intake, до fill-фазы; VPM == committed
+        # N-1 во всём интервале [начало walk, fill). wiring=None — блок
+        # не выполняется вовсе (бит-в-бит прежнее поведение, T-F2-NOOP).
+        if self._position_context_wiring is not None:
+            if outcome.kind == "reset":
+                # OD-RT-1 (D-F2-4): provisioning на reset-событии НЕ
+                # выполняется; ВСЕГДА явная запись NOT_APPLICABLE
+                # (никакого молчаливого пропуска reset-события).
+                record["position_context"] = {
+                    "status": "NOT_APPLICABLE",
+                    "reason_code": "RESET_EVENT_NO_PROVISIONING",
+                    "reset_skipped": True,
+                }
+            elif outcome.accepted and outcome.kind == "event":
+                self._provision_position_context(event, outcome, record,
+                                                 sb_marker)
+
         # --- шаг 2: FILL-фаза окна ED-27 ДО advance ---------------------------
         if outcome.accepted and outcome.kind == "event":
             self._window_phase(event, outcome, record)
@@ -526,6 +604,161 @@ class ExecutionCompositionRoot:
             self._risk_phase(signal, event, record)
         report["event_records"].append(record)
         del index
+
+    # --- PositionContext provisioning (SF-1; F0-OD-A A1) ----------------------------
+
+    def _capture_position_context_marker(self, event: Any) -> Optional[Any]:
+        """Захват S-B-маркера (D-F2-2): pre-dispatch H.3-состояние
+        (event_stream_epoch, state_version) версии N-1 — РОВНО до
+        коммита события N. Только штатный read-only
+        EventDispatcher.targets_for (H.5 не изменяется); состояние
+        читается публичным state_payload() H.3 через существующий
+        instance_resolver. Возвращает None БЕЗ provisioning'а:
+        wiring/resolver не заданы (S-A/не задействовано) либо
+        количество ACTIVE-целей != 1 (0 → dispatch откажет DispatchError;
+        >1 → AmbiguousDispatchError; оба — fail-closed без
+        provisioning'а, T-F2-SB2). Значения фиксируются в момент
+        захвата (_PositionContextAnchorState) — последующий коммит N
+        якорь не меняет."""
+        if self._position_context_wiring is None \
+                or self._dispatch_target_resolver is None:
+            return None
+        targets = self._dispatch_target_resolver.targets_for(event)
+        if len(targets) != 1:
+            return None
+        payload = self._instance_resolver(targets[0]).state_payload()
+        if payload is None:
+            return None
+        return _PositionContextAnchorState(
+            event_stream_epoch=payload["event_stream_epoch"],
+            state_version=payload["state_version"])
+
+    def _provision_position_context(self, event: Any, outcome: Any,
+                                    record: Mapping,
+                                    sb_marker: Any) -> None:
+        """Шаг 1b (D-F2-1): provisioning TC-1 на принятом событии N
+        внутри интервала [начало walk, fill); read-only (никаких
+        мутаций VPM). Конверт TC-1 возвращается wired-исходом
+        ProvisioningOutcome.context и передаётся РОВНО как требует
+        спецификация (§6.2 SF-1; §4.5): ОТДЕЛЬНЫМ outcome-каналом —
+        полное jsonable-представление конверта попадает в event record
+        ключом "context" (PositionContext.as_jsonable(); НЕ
+        сериализация объекта-ссылки), BlockExecutionContext v1 НЕ
+        затрагивается (§9.1; G-1/G-2; OD-2b §3.1). Для MISSING/INVALID
+        конверта не существует (§6.1.2) — канал несёт context=None
+        (никакой подмены). Результат — provenance + конверт в record
+        (доп. ключ идёт ПОСЛЕ decision_input/decision; никакого
+        повторного provisioning'а события: блок исполняется ровно один
+        раз за walk)."""
+        rid = outcome.runtime_instance_id
+        if self._dispatch_target_resolver is not None:  # режим S-B
+            if sb_marker is None:
+                # fail-closed инвариант: для ПРИНЯТОГО события в S-B
+                # маркер существует по построению (dispatch при 0/>1
+                # целей отказывает раньше walk'а) — расхождение
+                # протокольно недопустимо, отказ без provisioning'а.
+                raise ExecutionStateError(
+                    "POSITION_WIRING_SB_MARKER_UNAVAILABLE: S-B-маркер "
+                    f"не захвачен для принятого события "
+                    f"{event.event_id!r} — provisioning не выполняется "
+                    "(fail-closed; T-F2-SB2)")
+            anchor_state = sb_marker
+        else:                                           # режим S-A
+            watermark = self._vpm.confirmed_watermark(rid)
+            if watermark is None:
+                # OD-RT-3-A (D-F2-3), S-A-вариант: подтверждённого
+                # состояния позиции нет — bootstrap; штатный исход
+                # MISSING с РОВНО той причиной, которую вернул бы
+                # существующий провайдер на том же состоянии (никакого
+                # расхождения запись/провайдер — причина выводится
+                # _bootstrap_missing_reason из ТЕХ ЖЕ публичных чтений
+                # VPM в ТОМ ЖЕ порядке, что у провайдера), маркер
+                # bootstrap_window; FLAT не подставляется. Вызов wiring
+                # невозможен (якорь S-A не существует: аргумент state
+                # обязан нести версию N-1 — досье Q-2) — запись зеркальна
+                # provenance wiring'а; конверта не существует (§6.1.2) —
+                # outcome-канал несёт context=None.
+                record["position_context"] = {
+                    "runtime_instance_id": rid,
+                    "execution_run_id": event.execution_run_id,
+                    "instrument_id": event.instrument_id,
+                    "anchor_stream_epoch": None,
+                    "anchor_state_version": None,
+                    "anchor_state_sha256": None,
+                    "event_id": event.event_id,
+                    "event_sequence_number": event.sequence_number,
+                    "event_stream_epoch": event.stream_epoch,
+                    "provider_status": "MISSING",
+                    "context_id": None,
+                    "position_state_sha256": None,
+                    "reason": self._bootstrap_missing_reason(rid),
+                    "bootstrap_window": True,
+                    "context": None,
+                }
+                return
+            anchor_state = _PositionContextAnchorState(
+                event_stream_epoch=watermark[0],
+                state_version=watermark[1])
+        provision_outcome = self._position_context_wiring.provision(
+            identity=self._instance_resolver(rid),
+            state=anchor_state,
+            event=event)
+        # OD-RT-3-A (D-F2-3): маркер bootstrap_window — нет
+        # подтверждённого состояния позиции в момент provisioning'а
+        # (read-only чтение того же N-1 состояния, что читает wiring).
+        bootstrap_window = self._vpm.confirmed_watermark(rid) is None
+        position_context = dict(asdict(provision_outcome.provenance))
+        position_context["bootstrap_window"] = bootstrap_window
+        # Отдельный outcome-канал конверта TC-1 (§6.2 SF-1; WIR:463-468
+        # "конверт возвращается в outcome, НИКОГДА не встраивается в
+        # BlockExecutionContext v1"): полное jsonable-представление
+        # конверта в event record; для MISSING/INVALID конверта не
+        # существует — context=None (никакой подмены, I-13).
+        if provision_outcome.context is not None:
+            position_context["context"] = dict(
+                provision_outcome.context.as_jsonable())
+        else:
+            position_context["context"] = None
+        record["position_context"] = position_context
+
+    def _bootstrap_missing_reason(self, rid: str) -> str:
+        """S-A bootstrap (OD-RT-3-A/D-F2-3): причина MISSING — РОВНО код
+        закрытого словаря причин, который вернул бы СУЩЕСТВУЮЩИЙ
+        провайдер на том же состоянии VPM (никакого расхождения
+        запись/провайдер; паритет машинного кода причины закреплён
+        тестами T-F2-BST/T-F2-SB3 против фактического wired-результата
+        S-B). Провайдер в build_for_event читает view ДО watermark
+        (exit_contracts/providers/position_context_provider.py:466-489):
+          * read_position_view недоступен (None — экземпляр VPM ещё не
+            создан до первого advance, или отказ источника) → MISSING
+            "POSITION_VIEW_UNAVAILABLE" (REASON_VIEW_UNAVAILABLE,
+            :129);
+          * view доступен, watermark недоступен (эпоха открыта без
+            подтверждений — bootstrap/пост-reset) → MISSING
+            "STATE_WATERMARK_UNAVAILABLE" (REASON_WATERMARK_UNAVAILABLE,
+            :130).
+        Диагностический prose после кода в составной строке
+        провайдера — не часть закрытого словаря и конструктивно не
+        воспроизводится композиционным уровнем (импорт exit_contracts
+        запрещён — HE_P16_R1_F2_ARCHITECTURE_CLOSURE.md §6); машинный
+        код причины — контракт. Классификация отказа чтения view —
+        СУЩЕСТВУЮЩАЯ нормативная таблица композиции (CORRECTION C
+        §3.1; VpmPositionStateSource.position_view), РОВНО та же, что
+        у read-only фасада wiring'а. Прочие причины источника
+        (POSITION_VIEW_AMBIGUOUS/INVALID) провайдер отображает в
+        INVALID, а не MISSING — вне bootstrap-предпосылки: fail-closed
+        без записи (механически недостижимо в bootstrap-окне: >1
+        открытых слотов требуют подтверждённых fill'ов, т.е. watermark
+        был бы не None)."""
+        try:
+            view = self._position_source.position_view(rid)
+        except PositionStateSourceUnavailable as failure:
+            if failure.reason == "POSITION_VIEW_UNAVAILABLE":
+                return "POSITION_VIEW_UNAVAILABLE"
+            raise
+        if view is None:
+            return "POSITION_VIEW_UNAVAILABLE"
+        return "STATE_WATERMARK_UNAVAILABLE"
 
     # --- FILL-фаза ----------------------------------------------------------------
 
