@@ -111,7 +111,7 @@ The follow-up review identified two residual issues in C1:
 1. The SF-1 `position_context` outcome index used only `(event_id, sequence_number)`. It now uses `(instrument_id, event_id, sequence_number)`. Normal TC-1 records supply the instrument through their provenance. RESET records intentionally carry only the fixed NOT_APPLICABLE marker; their instrument is resolved through the same record's `runtime_instance_id` using a first-pass runtime-to-instrument map. If no such binding exists, the RESET record is not indexed (fail-closed; no cross-instrument fallback).
 2. `build_report_bar_index()` now increments the operation counter at the top of every event iteration, before the BAR_CLOSED test and non-BAR `continue`. Thus non-BAR events are included in the measured traversal.
 
-Three focused C2 regressions were added in `tests/test_f3_owner_c2.py`: same event identity isolated across two instruments, RESET binding through runtime_instance_id, and exact operation count for mixed BAR/non-BAR events (plus an AST assertion that the counter is the first loop statement).
+Four focused C2 regressions were added in `tests/test_f3_owner_c2.py`: same event identity isolated across two instruments, RESET binding through runtime_instance_id, fail-closed refusal for ambiguous runtime-to-instrument bindings, and exact operation count for mixed BAR/non-BAR events (plus an AST assertion that the counter is the first loop statement).
 
 **Execution status:** these C2 changes have been authored on the isolated branch `sf2-f3a-correction-c2`. The C2 tests have NOT yet been executed in the owner's Windows environment; no new 3.11/3.12 PASS claim is made for this correction. The prior C1 results remain historical C1 results only.
 
@@ -168,7 +168,7 @@ Suite: `python -m pytest -q verification/he_p16_stage_f3/tests`
 CPython 3.11.18 and CPython 3.12.16). Modules:
 `test_f3_matrix.py` (20), `test_f3_adversarial.py` (11),
 `test_f3_digests.py` (8), `test_f3_complexity.py` (5, strengthened),
-`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7). The three C2 follow-up tests in `test_f3_owner_c2.py` are authored separately and pending execution.
+`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7). The four C2 follow-up tests in `test_f3_owner_c2.py` are authored separately and pending execution.
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
