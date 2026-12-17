@@ -1,0 +1,156 @@
+{
+  "stage": "SF-2 gate — pre-implementation snapshot",
+  "head": "7be0b35d279a2085c5dd419a8727f9a8457acf8c",
+  "head_subject": "Integrate Stage F SF-1 position context wiring",
+  "worktree_status": [],
+  "worktree_clean": true,
+  "protected_files_total": 28,
+  "files": {
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py": {
+      "sha256_at_7be0b35": "d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800",
+      "accepted_f1_manifest": "d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800",
+      "matches_f1_manifest": true
+    },
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py": {
+      "sha256_at_7be0b35": "d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19",
+      "accepted_f1_manifest": "d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19",
+      "matches_f1_manifest": true
+    },
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py": {
+      "sha256_at_7be0b35": "1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b",
+      "accepted_f1_manifest": "1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b",
+      "matches_f1_manifest": true
+    },
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py": {
+      "sha256_at_7be0b35": "f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb",
+      "accepted_f1_manifest": "f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb",
+      "matches_f1_manifest": true
+    },
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py": {
+      "sha256_at_7be0b35": "17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed",
+      "accepted_f1_manifest": "17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed",
+      "matches_f1_manifest": true
+    },
+    "Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py": {
+      "sha256_at_7be0b35": "312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6",
+      "accepted_f1_manifest": "312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6",
+      "matches_f1_manifest": true
+    },
+    "decision_engine/decision_engine.py": {
+      "sha256_at_7be0b35": "a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d",
+      "accepted_f1_manifest": "a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d",
+      "matches_f1_manifest": true
+    },
+    "decision_engine/decision_input.py": {
+      "sha256_at_7be0b35": "d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2",
+      "accepted_f1_manifest": "d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/__init__.py": {
+      "sha256_at_7be0b35": "49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0",
+      "accepted_f1_manifest": "49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/carriers/__init__.py": {
+      "sha256_at_7be0b35": "38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506",
+      "accepted_f1_manifest": "38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/carriers/bar_progression.py": {
+      "sha256_at_7be0b35": "b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e",
+      "accepted_f1_manifest": "b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/errors.py": {
+      "sha256_at_7be0b35": "1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b",
+      "accepted_f1_manifest": "1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/exit_result.py": {
+      "sha256_at_7be0b35": "ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8",
+      "accepted_f1_manifest": "ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/exit_result_adapter.py": {
+      "sha256_at_7be0b35": "7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45",
+      "accepted_f1_manifest": "7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/historical_context.py": {
+      "sha256_at_7be0b35": "d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f",
+      "accepted_f1_manifest": "d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/position_context.py": {
+      "sha256_at_7be0b35": "2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9",
+      "accepted_f1_manifest": "2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/providers/__init__.py": {
+      "sha256_at_7be0b35": "ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e",
+      "accepted_f1_manifest": "ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/providers/historical_context_provider.py": {
+      "sha256_at_7be0b35": "7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f",
+      "accepted_f1_manifest": "7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/providers/position_context_provider.py": {
+      "sha256_at_7be0b35": "4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e",
+      "accepted_f1_manifest": "4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/state_document.py": {
+      "sha256_at_7be0b35": "59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b",
+      "accepted_f1_manifest": "59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b",
+      "matches_f1_manifest": true
+    },
+    "exit_contracts/versioning.py": {
+      "sha256_at_7be0b35": "29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200",
+      "accepted_f1_manifest": "29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200",
+      "matches_f1_manifest": true
+    },
+    "exit_glue/historical_context_wiring.py": {
+      "sha256_at_7be0b35": "c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c",
+      "accepted_f1_manifest": "c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c",
+      "matches_f1_manifest": true
+    },
+    "exit_glue/position_context_wiring.py": {
+      "sha256_at_7be0b35": "ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e",
+      "accepted_f1_manifest": "ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e",
+      "matches_f1_manifest": true
+    },
+    "historical_engine/carrier_integration.py": {
+      "sha256_at_7be0b35": "bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038",
+      "accepted_f1_manifest": "bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038",
+      "matches_f1_manifest": true
+    },
+    "historical_engine/event_certification.py": {
+      "sha256_at_7be0b35": "333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989",
+      "accepted_f1_manifest": "333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989",
+      "matches_f1_manifest": true
+    },
+    "historical_engine/event_driver.py": {
+      "sha256_at_7be0b35": "002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8",
+      "accepted_f1_manifest": "002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8",
+      "matches_f1_manifest": true
+    },
+    "historical_engine/virtual_integration.py": {
+      "sha256_at_7be0b35": "134e8b195850f221d720b5974fd9d0d48537e11f97c5e46d1fcd7a88d0427341",
+      "accepted_f1_manifest": "f652d5015db6b0f236b7bf6133e489c90cc464f44b2d8243b5630ae80eb4c3d5",
+      "matches_f1_manifest": false
+    },
+    "virtual_execution/composition.py": {
+      "sha256_at_7be0b35": "19b19a8e1ee9b3326a72c7434a30608017bf7dd33e0f00a28e61614aec4537d9",
+      "accepted_f1_manifest": "d5b0cb364c21481df44931ebec0f7813de8bcbd66cdcb3191c8ea1ec956daf38",
+      "matches_f1_manifest": false
+    }
+  },
+  "deviations_from_f1_manifest": [
+    "historical_engine/virtual_integration.py",
+    "virtual_execution/composition.py"
+  ],
+  "deviation_note": "Ожидаемые отклонения: только 2 allowlist-файла SF-1 (composition.py, virtual_integration.py), интегрированные владельцем в 7be0b35; прочие совпадают.",
+  "sf1_dir_absent": true
+}
