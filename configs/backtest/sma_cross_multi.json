@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.0",
+  "run_id": "sma_cross_backtest_multi",
+  "strategy": {
+    "strategy_id": "sma_cross",
+    "strategy_version": "1.0.0",
+    "profile_id": "default",
+    "parameters": {
+      "sma_fast": 10,
+      "sma_slow": 30
+    }
+  },
+  "instruments": [
+    {
+      "instrument_id": "gazp",
+      "figi": "BBG000000001",
+      "ticker": "GAZP",
+      "lot_size": 10,
+      "tick_size": 0.01,
+      "price_precision": 2,
+      "currency": "RUB",
+      "direction": "LONG",
+      "quantity": 100
+    },
+    {
+      "instrument_id": "lkoh",
+      "figi": "BBG000000002",
+      "ticker": "LKOH",
+      "lot_size": 1,
+      "tick_size": 0.01,
+      "price_precision": 2,
+      "currency": "RUB",
+      "direction": "LONG",
+      "quantity": 10
+    },
+    {
+      "instrument_id": "rosn",
+      "figi": "BBG000000003",
+      "ticker": "ROSN",
+      "lot_size": 1,
+      "tick_size": 0.01,
+      "price_precision": 2,
+      "currency": "RUB",
+      "direction": "LONG",
+      "quantity": 10
+    },
+    {
+      "instrument_id": "sber",
+      "figi": "BBG000000004",
+      "ticker": "SBER",
+      "lot_size": 10,
+      "tick_size": 0.01,
+      "price_precision": 2,
+      "currency": "RUB",
+      "direction": "LONG",
+      "quantity": 100
+    },
+    {
+      "instrument_id": "vtbr",
+      "figi": "BBG000000005",
+      "ticker": "VTBR",
+      "lot_size": 10000,
+      "tick_size": 0.00005,
+      "price_precision": 5,
+      "currency": "RUB",
+      "direction": "LONG",
+      "quantity": 10000
+    }
+  ],
+  "data": {
+    "csv_paths": {
+      "GAZP": "data/gazp_5m.csv",
+      "LKOH": "data/lkoh_5m.csv",
+      "ROSN": "data/rosn_5m.csv",
+      "SBER": "data/sber_5m.csv",
+      "VTBR": "data/vtbr_5m.csv"
+    },
+    "interval": "5m",
+    "start": null,
+    "end": null
+  },
+  "account": {
+    "currency": "RUB",
+    "initial_capital": 1000000.0,
+    "position_size_mode": "FIXED_QUANTITY",
+    "quantity": null
+  },
+  "risk": {
+    "stop_loss": {
+      "enabled": true,
+      "distance_pct": 1.0
+    },
+    "trailing_stop": {
+      "enabled": true,
+      "distance_pct": 0.7
+    },
+    "breakeven": {
+      "enabled": true,
+      "trigger_pct": 0.8,
+      "offset_pct": 0.0
+    },
+    "take_profit": {
+      "enabled": false,
+      "distance_pct": null
+    },
+    "max_total_exposure": 1000000.0,
+    "max_consecutive_losses": null
+  },
+  "costs": {
+    "commission_buy_pct": 0.05,
+    "commission_sell_pct": 0.05,
+    "slippage_buy_pct": 0.02,
+    "slippage_sell_pct": 0.02
+  },
+  "execution": {
+    "signal_execution": "NEXT_BAR_OPEN",
+    "intrabar_collision_policy": "CONSERVATIVE_STOP_FIRST",
+    "end_of_data_policy": "MARK_TO_MARKET"
+  }
+}
