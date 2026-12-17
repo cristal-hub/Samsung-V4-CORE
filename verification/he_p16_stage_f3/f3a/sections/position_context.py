@@ -32,6 +32,48 @@ _RESET_NOT_APPLICABLE = {
 }
 
 
+
+def _build_position_context_record_index(records):
+    """Build the SF-1 outcome index with instrument-scoped identity.
+
+    Ordinary BAR/event records carry instrument_id in their TC-1
+    provenance. RESET records intentionally carry only the explicit
+    NOT_APPLICABLE marker, so their instrument is resolved through the
+    runtime_instance_id observed on another record from the same run.
+    If no such binding exists, the RESET record is not indexed: an
+    unverifiable association must fail closed rather than cross-match.
+    """
+    runtime_instrument = {}
+    for record in records:
+        opcount.count_ops(1)
+        channel = record.get("position_context")
+        instrument_id = (
+            channel.get("instrument_id")
+            if isinstance(channel, dict) else record.get("instrument_id")
+        )
+        rid = record.get("runtime_instance_id")
+        if instrument_id is not None and rid is not None:
+            runtime_instrument[rid] = str(instrument_id)
+
+    index = {}
+    for record in records:
+        opcount.count_ops(1)
+        channel = record.get("position_context")
+        instrument_id = (
+            channel.get("instrument_id")
+            if isinstance(channel, dict) else record.get("instrument_id")
+        )
+        if instrument_id is None:
+            instrument_id = runtime_instrument.get(
+                record.get("runtime_instance_id"))
+        if instrument_id is None:
+            continue
+        key = (str(instrument_id), record.get("event_id"),
+               record.get("sequence_number"))
+        index.setdefault(key, []).append(record)
+    return index
+
+
 def check_position_context(view: EvidenceView, ctx: CheckContext,
                            ) -> "tuple[SectionResult, List[Finding]]":
     name = "position_context"
@@ -56,11 +98,8 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
         return result, findings
 
     events = list(report.get("events") or [])
-    record_index = {}
-    for record in records:
-        opcount.count_ops(1)
-        key = (record.get("event_id"), record.get("sequence_number"))
-        record_index.setdefault(key, []).append(record)
+    record_index = _build_position_context_record_index(records)
+
 
     compared = 0
     mismatches = 0
@@ -75,7 +114,8 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
             "reason_codes": [], "details": {
                 "not_applicable_events": 0},
         })
-        key = (event.get("event_id"), event.get("sequence_number"))
+        key = (instrument_id, event.get("event_id"),
+               event.get("sequence_number"))
         matches = record_index.get(key) or []
         if not matches:
             compared += 1
