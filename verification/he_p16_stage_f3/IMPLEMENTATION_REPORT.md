@@ -3,11 +3,104 @@
 **Stage:** HE-P16 Stage F, task SF-2 (F3-A Read-Only Parity Harness).
 **Baseline HEAD:** `4e07b852192bad107bf9ab827b9cae9baebed356` (origin/main,
 clean tree, 28/28 protected files bit-identical before the work).
-**Harness version:** `sf2-f3a-1.0.0`; protocol `he_p16_f3_parity_v1`.
-**Python:** 3.11+/3.12 compatible (developed and verified on CPython
-3.12.16 in the sandbox; no version-gated syntax beyond 3.8 typing
-conventions).
-**Result: 49/49 tests PASS (0 failed, 0 skipped).**
+**Harness version:** `sf2-f3a-1.1.0` (Correction F3-A-C1); protocol
+`he_p16_f3_parity_v1`.
+**Python:** verified on CPython 3.11.18 and CPython 3.12.16 (both suites
+green; real logs retained by the owner task F3-A-C1).
+
+---
+
+## 0. Correction F3-A-C1 (owner BLOCKER: claimed O(N) not observed)
+
+**Blocker (owner review of commit `9c4d42b`, the initial delivery
+`SF2_F3A_DELIVERY.zip` / harness `sf2-f3a-1.0.0`):** the payload parity
+section called `_find_report_event()` — a linear scan over the report
+BAR_CLOSED events — INSIDE the per-observation parity loop. The scan
+was NOT reflected in the operation counters, so the counters reported
+linear growth (~17 ops/record) while the real work was O(P×R) ≈ O(N²).
+Measured on the initial delivery (single instrument, n events):
+
+| n | counted_ops (old) | ops ratio | wall-clock (old) | clock ratio |
+|---|---|---|---|---|
+| 1000 | 17 007 | — | 0.112 s | — |
+| 2000 | 34 007 | 2.00 | 0.299 s | 2.67 |
+| 4000 | 68 007 | 2.00 | 0.953 s | 3.19 |
+
+The counter said "linear" precisely because it skipped the actual
+passes — the exact failure mode the owner correction forbids.
+
+**Correction (v1.1), scope strictly limited to
+`verification/he_p16_stage_f3/`:**
+
+1. **Single O(N) instrument-scoped index** (`payload_ohlcv.py` +
+   `base.py::build_report_bar_index`): ONE counted pass over the
+   report events builds `bar_index`
+   `(instrument_id, event_id, sequence_number) -> [events]` (D-F3-10)
+   plus per-instrument BAR_CLOSED coverage counts; every parity
+   observation resolves via an O(1)-expected lookup
+   (`lookup_report_event`, no per-observation scanning). The old
+   `_find_report_event` linear scan is removed. Duplicate report
+   identities are now detected (`IDENTITY_DUPLICATE`) instead of being
+   silently first-matched.
+2. **All analogous nested linear searches removed**:
+   * `event_identity.py` — `events_by_instrument(report, BAR_CLOSED)`
+     was re-computed PER INSTRUMENT inside the A1↔A3 loop (O(I×N) →
+     computed once, O(N));
+   * `progression.py` — the zero-certificate branch rescanned ALL
+     report events per rid (O(I×N) → one counted index);
+   * `audit_provenance.py` — `_reconciliation_for()` scanned the
+     reconciliations list per layer (O(L×R) → one-pass O(R) dict,
+     first-report-wins semantics preserved).
+3. **Full operation-counter coverage (statically enforced)** —
+   every indexing/search/comparison/transformation pass is counted;
+   the new static gate `tests/test_f3_counting_audit.py` makes an
+   uncounted traversal impossible to introduce silently:
+   R1 every for/while body contains `count_ops`; R2 every comprehension
+   is covered by the reviewed `ALLOWED_COMPREHENSIONS` table (36
+   entries with per-pass accounting justifications); R3 every
+   loop-bearing function calls `count_ops`.
+4. **Instrument-scoped identity keys carry `instrument_id`
+   (D-F3-10)**: payload parity index, event_identity A1↔A3
+   certificate/record divergence keys, SF-1 channel provenance anchors
+   (`instrument_id` added to the six-field anchor — the wiring contract
+   pins provenance.instrument_id to the event instrument,
+   `exit_glue/position_context_wiring.py:352-383`). The A1↔A2 trace
+   index remains RUN-LEVEL and is documented as such: trace records
+   carry no instrument_id (H.3 contract), so the key cannot include
+   one; the instrument binding is enforced on the instrument-scoped
+   paths above (see SPEC §6.2 table).
+5. **T19/T20 strengthened** (`tests/test_f3_complexity.py`):
+   several sizes per run (T19: 625→5000, T20: 1000→8000 — three
+   consecutive doublings each), per-doubling ratio < 2.05, span and
+   per-record drift bounds; `wall-clock` strictly informational (no
+   assertion depends on machine performance);
+   `test_f3_t20_quadratic_injection_is_detected` injects the blocker
+   pattern (linear scan in the parity loop, WITH honest counting) and
+   proves the growth acceptance REJECTS it; a positive control accepts
+   the unmodified series at the same sizes. Combined with the static
+   gate, the blocker can no longer slip through counted or uncounted.
+
+**Complexity proof of the corrected harness (real measured counters,
+single instrument, n events; isolated HEAD copy, CPython 3.12.16):**
+
+| n | counted_ops (new) | ops ratio | wall-clock (info only) | clock ratio |
+|---|---|---|---|---|
+| 1000 | 152 342 | — | 0.099 s | — |
+| 2000 | 304 342 | 2.00 | 0.213 s | 2.16 |
+| 4000 | 608 342 | 2.00 | 0.399 s | 1.87 |
+| 8000 | 1 216 342 | 2.00 | 0.822 s | 2.06 |
+
+ops(n) = 152·n + 342 exactly (verified at four sizes); per-record cost
+is constant (152.3 → 152.0 ops/record across 8× data growth) — O(N).
+The wall-clock ratio is 2.06 at n=8000 where the initial delivery
+showed 3.80 (→ 4.0 quadratic limit). The counters now see ~9× more
+real passes per record than the initial delivery (152 vs 17): the
+previously skipped passes are counted. Evidence:
+`download/evidence/f3a_corrected_linear_probe.log` (corrected) and
+`download/evidence/f3a_blocker_demo_old_harness.log` (initial).
+
+**Result: 55/55 tests PASS on CPython 3.11.18 and CPython 3.12.16
+(0 failed, 0 skipped on both).**
 
 ---
 
@@ -58,10 +151,11 @@ against digests produced by REAL protected code (see §4).
 ## 3. Test results and the F3-T01…T23 matrix
 
 Suite: `python -m pytest -q verification/he_p16_stage_f3/tests`
-→ **49 passed** (in the isolated copy of HEAD; see §5). Modules:
+→ **55 passed** (in the isolated copy of HEAD; see §5; verified on
+CPython 3.11.18 and CPython 3.12.16). Modules:
 `test_f3_matrix.py` (20), `test_f3_adversarial.py` (11),
-`test_f3_digests.py` (8), `test_f3_complexity.py` (3),
-`test_f3_readonly_static.py` (7).
+`test_f3_digests.py` (8), `test_f3_complexity.py` (5, strengthened),
+`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7).
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -83,8 +177,8 @@ Suite: `python -m pytest -q verification/he_p16_stage_f3/tests`
 | F3-T16 | absent/unsupported source → SECTION_NOT_COLLECTED with reason | `test_f3_t16_unsupported_source_section_not_collected` | PASS |
 | F3-T17 | malformed evidence → ERROR + SOURCE_READ_FAILED (never masked) | `test_f3_t17_malformed_evidence` | PASS |
 | F3-T18 | consistent empty volume → EMPTY_PARITY_SET_REFUSED, never VERIFIED | `test_f3_t18_empty_input_refused` | PASS |
-| F3-T19 | linear growth, N vs 2N, operation counters (primary criterion) | `test_f3_t19_linear_growth_operation_counters` | PASS |
-| F3-T20 | complexity regression budget: ops(2N)/ops(N) < 2.5 | `test_f3_t20_complexity_regression_budget` | PASS |
+| F3-T19 | linear growth over SEVERAL sizes (625→1250→2500→5000), operation counters (primary criterion); wall-clock informational | `test_f3_t19_linear_growth_operation_counters` | PASS |
+| F3-T20 | complexity regression budget over 1000→2000→4000→8000 + quadratic-injection sensitivity proof + positive control | `test_f3_t20_complexity_regression_budget`, `test_f3_t20_quadratic_injection_is_detected`, `test_f3_t20_linear_series_is_accepted_by_the_same_bound` | PASS |
 | F3-T21 | bootstrap-MISSING channel record → per-event NOT_APPLICABLE (T-F2-BST linkage) | `test_f3_t21_bootstrap_missing_not_applicable` | PASS |
 | F3-T22 | reset event → explicit NOT_APPLICABLE channel record (T-F2-RST linkage) | `test_f3_t22_reset_event_not_applicable_channel` | PASS |
 | F3-T23 | read-only gate: static AST parts + runtime immutability guard | `test_f3_t23_static_ast_gate_*`, `test_input_immutability_runtime_guard`, `test_mutation_attempt_detected` | PASS |
@@ -100,6 +194,7 @@ Additional scenarios (task §Шаг 6):
 | F3-B8 empty parity set refused (section + invariant) | `test_f3_b8_empty_parity_set_refused` (+T18) | PASS |
 | F3-MS foreign/reordered/duplicated/removed segments + index anomalies | `test_f3_ms_segment_*` (4) + `test_f3_ms_segment_indexes_reordered_and_removed` | PASS |
 | F3-G01 non-BAR records → documented LIMITATION (INFO + skipped counter) | `test_f3_g01_non_bar_records_limitation` | PASS |
+| F3-A-C1 static counting-completeness gate (R1/R2/R3 + allowlist meta-integrity) | `test_f3_counting_audit.py` (4 tests) | PASS |
 | canonical digest stability / run-binding / registry BLOCKED / NaN BLOCKED | `test_f3_digests.py` (8 tests) | PASS |
 | digest mirrors vs REAL repository digests (live parity integrity) | `test_parity_integrity_mirror_matches_real_repository_digest` | PASS |
 | multi-instrument isolation (2-instrument real contour run) | T13 + fixtures | PASS |
@@ -174,7 +269,8 @@ Additional scenarios (task §Шаг 6):
 | Gate | Status |
 |---|---|
 | Only new files; protected files byte-identical before/after | verified (SHA-256 28/28 before and after; `git status` clean) |
-| Typed-refusal scenarios green | 49/49 PASS |
+| Typed-refusal scenarios green | 55/55 PASS (3.11 + 3.12) |
+| O(N) complexity with FULL counter coverage | verified (multi-size counter proof + static counting gate + quadratic-injection sensitivity) |
 | Harness read-only (AST gate: no network/broker/wall-clock/random/open outside writer) | verified (`test_f3_t23_static_ast_gate_*`) |
 | Two identical runs → byte-identical reports | verified |
 | Every ≠ VERIFIED status has an explicit justification | enforced structurally (PARTIAL requires unchecked_volume; findings carry reason codes) |

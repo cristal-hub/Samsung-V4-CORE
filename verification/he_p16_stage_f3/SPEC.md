@@ -1,4 +1,10 @@
-# SF-2 — F3-A READ-ONLY PARITY HARNESS — SPECIFICATION (v1.0)
+# SF-2 — F3-A READ-ONLY PARITY HARNESS — SPECIFICATION (v1.1)
+
+**Spec version:** v1.1 = Correction F3-A-C1 (owner BLOCKER: claimed
+O(N) not observed in the initial delivery — a linear report-event scan
+inside the parity loop; see §6 for the corrected complexity doctrine).
+v1.0 = initial F3-A delivery (harness `sf2-f3a-1.0.0`); v1.1
+corresponds to harness `sf2-f3a-1.1.0`.
 
 **Stage:** HE-P16 Stage F, task SF-2 (F3-A).
 **Protocol:** `he_p16_f3_parity_v1`; evidence bundle `he_p16_f3_evidence_v1`.
@@ -136,17 +142,76 @@ the full evidence set actually verified.
 
 ## 6. Comparison algorithm (D-F3-9)
 
-One-pass O(N) hash indexes on identity keys
-(`(event_id, sequence_number[+instrument_id])`); positional merge
-passes over ленты ordered by construction; missing/unexpected/
-duplicate/reordered detection through the indexes (O(1) per lookup);
-memory O(N) by reference. All diagnostic lists are sorted by fixed
-keys; no set/dict iteration order ever reaches the output. OHLCV and
-payload comparisons are bit-level (no tolerance, no rounding, no
+One-pass O(N) hash indexes on identity keys; positional merge passes
+over ленты ordered by construction; missing/unexpected/duplicate/
+reordered detection through the indexes (O(1) per lookup); memory O(N)
+by reference. All diagnostic lists are sorted by fixed keys; no
+set/dict iteration order ever reaches the output. OHLCV and payload
+comparisons are bit-level (no tolerance, no rounding, no
 normalization; bool-vs-number distinguished). Duplicates are findings
-(`IDENTITY_DUPLICATE`), never silent merges. Linearity is proven with
-operation counters (F3-T19/T20); wall-clock is never a mandatory test
-criterion.
+(`IDENTITY_DUPLICATE`), never silent merges.
+
+### 6.1 Instrument-scoped report bar index (Correction F3-A-C1)
+
+The payload parity section builds ONE hash index over the report
+BAR_CLOSED events in a single O(N) pass, keyed by the
+instrument-scoped identity key `(instrument_id, event_id,
+sequence_number)` (D-F3-10). Every parity observation is compared via
+an O(1)-expected lookup into this index; a parity record claiming a
+foreign instrument can never match another instrument's report record
+(the lookup key carries the claimed instrument_id). Duplicate report
+identities (len(positions) > 1) are `IDENTITY_DUPLICATE` findings.
+Instruments `events_by_instrument` grouping and the per-instrument
+BAR_CLOSED coverage counts are derived from the same single pass —
+re-computing the grouping per instrument (the O(I×N) pattern present
+in the initial delivery) is removed (event_identity, progression).
+The audit-ledger reconciliation lookup by layer is likewise a one-pass
+O(R) hash index, not a per-layer linear scan.
+
+### 6.2 Identity-key composition table (D-F3-10, Correction F3-A-C1)
+
+| Comparison | Identity key | Scope |
+|---|---|---|
+| payload parity ↔ report BAR_CLOSED | `(instrument_id, event_id, sequence_number)` | instrument-scoped |
+| certificates ↔ report BAR_CLOSED (event_identity A1↔A3) | `(instrument_id, event_id, sequence_number)` | instrument-scoped |
+| report ↔ trace records (event_identity A1↔A2) | `(event_id, sequence_number)` | run-level — trace records carry no instrument_id (H.3 contract); instrument binding is enforced on the instrument-scoped paths above |
+| SF-1 channel provenance anchors (position_context) | six-field anchor incl. `instrument_id` | instrument-scoped |
+| segment concat ↔ report (restore_restart) | `(instrument_id, event_id, sequence_number)` | instrument-scoped |
+| audit ledger anchors (audit_provenance) | `(event_id, stream_epoch)` | run-level |
+
+### 6.3 Operation-counter completeness doctrine (Correction F3-A-C1)
+
+Every traversal pass over evidence-sized data is reflected in the
+operation counters (`f3a/opcount.py`): indexing, search, comparison
+AND transformation passes (canonical normalization, wall-clock strip,
+leaf metrics). This is enforced STRUCTURALLY by the static
+counting-completeness gate `tests/test_f3_counting_audit.py`:
+
+* R1 — every `for`/`while` statement body in `f3a/` contains an
+  `opcount.count_ops` call;
+* R2 — every comprehension in `f3a/` is covered by the reviewed
+  `ALLOWED_COMPREHENSIONS` table (exact count + justification stating
+  how its pass is accounted: counted at the site, counted at recursion
+  entry, or a fixed-size constant tuple);
+* R3 — every function containing a loop statement calls
+  `opcount.count_ops`.
+
+A regression that re-introduces an O(N²) search WITH counting is
+rejected by the growth tests (§6.4); WITHOUT counting it is rejected
+by this gate. The blocker cannot slip through either way.
+
+### 6.4 Linearity proof methodology (F3-T19/T20, strengthened)
+
+Linearity is proven with operation counters on synthetic data over
+SEVERAL sizes (multiple consecutive doublings + the full span):
+per-doubling ratio < 2.05 (a counted quadratic reaches 4.0), full-span
+ratio < data-growth × 1.15, per-record counter drift ≤ 1.30. The
+acceptance is PROVEN able to detect the blocker pattern: an
+artificially injected O(N²) report-event lookup (with honest counting)
+is rejected by `test_f3_t20_quadratic_injection_is_detected`, and a
+positive control accepts the unmodified harness series at the same
+sizes. Wall-clock is recorded informationally and is never a mandatory
+criterion (D-F3-9): no assertion depends on machine performance.
 
 ## 7. Multi-instrument (D-F3-10)
 
@@ -218,3 +283,8 @@ two identical evidence sets produce byte-identical reports.
    unchecked item.
 7. **processing_timestamp** is excluded from determinism comparison
    per master-roadmap §12.4 (recorded as INFO finding).
+8. **Diagnostic sorting complexity:** divergence/duplicate diagnostic
+   lists are sorted per fixed keys; the sort is O(K log K) where K is
+   the number of ANOMALOUS keys (0 on the verified path). The verified
+   path is linear end-to-end; anomaly paths add only the
+   anomaly-subset sort.

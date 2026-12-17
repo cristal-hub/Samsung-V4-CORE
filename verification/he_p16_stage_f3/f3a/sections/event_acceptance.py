@@ -29,8 +29,12 @@ def check_event_acceptance(view: EvidenceView, ctx: CheckContext,
         return failure
 
     events = list(report.get("events") or [])
-    traces_present = any(view.execution_trace(rid) is not None
-                         for rid in view.runtime_instance_ids)
+    traces_present = False
+    for rid in view.runtime_instance_ids:
+        opcount.count_ops(1)
+        if view.execution_trace(rid) is not None:
+            traces_present = True
+            break
     if not traces_present:
         return _unavailable(name, findings,
                             "execution_traces absent (A2)")
@@ -39,13 +43,18 @@ def check_event_acceptance(view: EvidenceView, ctx: CheckContext,
     details: dict = {"counters": {}, "per_instance": {}}
 
     # --- trace acceptance facts per instance --------------------------------
-    trace_index = build_index(
-        [record for rid in view.runtime_instance_ids
-         for record in (view.execution_trace(rid) or [])
-         if record.get("kind") in ("event", "reset")
-         and record.get("event_id") is not None],
-        ("event_id", "sequence_number"))
+    trace_records = []
+    for rid in view.runtime_instance_ids:
+        trace = view.execution_trace(rid) or []
+        for record in trace:
+            opcount.count_ops(1)
+            if record.get("kind") in ("event", "reset") and \
+                    record.get("event_id") is not None:
+                trace_records.append(record)
+    trace_index = build_index(trace_records,
+                              ("event_id", "sequence_number"))
     for key in duplicate_keys(trace_index):
+        opcount.count_ops(1)
         findings.append(Finding(
             name, codes.IDENTITY_DUPLICATE,
             detail={"kind": "trace_record_duplicate", "key": list(key)},
@@ -122,6 +131,7 @@ def check_event_acceptance(view: EvidenceView, ctx: CheckContext,
     reset_records = []
     for rid in sorted(view.runtime_instance_ids):
         for record in view.execution_trace(rid) or []:
+            opcount.count_ops(1)
             if record.get("kind") == "reset":
                 reset_records.append({"rid": rid, "record": dict(record)})
     details["reset_trace_records"] = reset_records
@@ -155,6 +165,9 @@ def check_event_acceptance(view: EvidenceView, ctx: CheckContext,
 
 
 def findings_with_defect(findings: List[Finding]) -> bool:
+    """Op-counted scan over the section's own findings (Correction
+    F3-A-C1: no uncounted passes)."""
+    opcount.count_ops(len(findings))
     return any(f.severity == codes.SEVERITY_DEFECT for f in findings)
 
 

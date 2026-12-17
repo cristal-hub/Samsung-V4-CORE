@@ -2,24 +2,46 @@
 # A7/A5 witnesses). Bit-level, five fields, no tolerance (Correction
 # 02). Non-BAR records are documented limitations (GAP-AUD-01), never
 # hidden.
+#
+# Correction F3-A-C1 (owner BLOCKER: claimed O(N) not observed): the
+# per-observation linear scan _find_report_event() is REPLACED by ONE
+# O(N) hash index over the report BAR_CLOSED events keyed by the
+# instrument-scoped identity key (instrument_id, event_id,
+# sequence_number) built in a single pass (D-F3-9, D-F3-10). Every
+# indexing/search/comparison pass is reflected in the operation
+# counters.
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Mapping
 
-from .. import codes
+from .. import codes, opcount
 from ..classify import (Finding, SectionResult, STATUS_BLOCKED,
                         STATUS_MISMATCH, STATUS_NOT_COLLECTED,
                         STATUS_PARTIAL, STATUS_UNAVAILABLE,
                         STATUS_VERIFIED)
-from ..evidence import EvidenceView
-from .. import opcount
 from ..compare import (parity_dict_shape_valid, parity_integrity_sha256,
                        validate_payload_ohlcv)
-from .base import (CheckContext, EVENT_TYPE_BAR_CLOSED, event_slice,
-                   events_by_instrument, report_precondition_failure)
+from ..evidence import EvidenceView
+from ..identity import PARITY_OHLCV_FIELDS, PARITY_PROVENANCE_FIELDS
+from .base import (CheckContext, build_report_bar_index,
+                   count_defect_findings, event_slice,
+                   report_precondition_failure)
 
 _PARITY_SHAPE_INVALID = "PARITY_RESTORE_SHAPE_INVALID"
+
+
+def lookup_report_event(bar_index: Mapping, provenance: Mapping):
+    """O(1)-expected hash lookup by the instrument-scoped identity key
+    (instrument_id, event_id, sequence_number). Returns the list of
+    report events carrying that exact identity (empty list = no match;
+    len > 1 = duplicate report identity). Module-level function so the
+    complexity tests can inject a counted quadratic probe and prove the
+    growth tests detect it (F3-T20)."""
+    opcount.count_ops(1)
+    key = (provenance.get("instrument_id"), provenance.get("event_id"),
+           provenance.get("sequence_number"))
+    return bar_index.get(key) or []
 
 
 def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
@@ -33,9 +55,12 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
     if failure is not None:
         return failure
 
-    parity_available = any(
-        view.parity_log(rid) is not None
-        for rid in view.runtime_instance_ids)
+    parity_available = False
+    for rid in view.runtime_instance_ids:
+        opcount.count_ops(1)
+        if view.parity_log(rid) is not None:
+            parity_available = True
+            break
     if not parity_available:
         # Q-3: contour not wired into the composition -> honest
         # NOT_COLLECTED (never MISMATCH, never VERIFIED).
@@ -53,15 +78,13 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
     compared = 0
     mismatches = 0
     per_instrument: "dict[str, dict]" = {}
-    non_bar_skipped = 0
     unchecked: List[dict] = []
     witness_checked = True
     contour_state_checked = True
 
-    bar_events = events_by_instrument(report,
-                                      event_type=EVENT_TYPE_BAR_CLOSED)
-    non_bar_skipped = len(list(report.get("events") or [])) - sum(
-        len(items) for items in bar_events.values())
+    # --- ONE O(N) instrument-scoped index (Correction F3-A-C1) -----------
+    bar_index, bar_counts, non_bar_skipped = build_report_bar_index(
+        report)
 
     for rid in sorted(view.runtime_instance_ids):
         parity = view.parity_log(rid)
@@ -74,7 +97,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
             event_slice(name, STATUS_VERIFIED, 0))
         instrument_id_str = str(instrument_id)
 
-        report_events = bar_events.get(instrument_id, [])
+        report_bar_count = bar_counts.get(instrument_id, 0)
 
         # --- coverage ------------------------------------------------------
         if certificates is not None and len(parity) != len(certificates):
@@ -87,7 +110,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                         "certificates": len(certificates)},
                 instrument_id=instrument_id_str,
                 severity=codes.SEVERITY_DEFECT))
-        if len(parity) != len(report_events):
+        if len(parity) != report_bar_count:
             # wired-but-empty or foreign лента: fail-closed coverage
             # refusal ("пустая лента ≠ пустая проверка")
             mismatches += 1
@@ -96,7 +119,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                 name, codes.PAYLOAD_COVERAGE_MISMATCH,
                 detail={"kind": "parity_report_length", "rid": rid,
                         "parity": len(parity),
-                        "report_bar_closed": len(report_events)},
+                        "report_bar_closed": report_bar_count},
                 instrument_id=instrument_id_str,
                 severity=codes.SEVERITY_DEFECT))
 
@@ -113,17 +136,14 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                     severity=codes.SEVERITY_DEFECT))
                 continue
             provenance = {field: observation.get(field)
-                          for field in ("event_id", "sequence_number",
-                                        "runtime_instance_id",
-                                        "execution_run_id",
-                                        "instrument_id", "stream_epoch")}
+                          for field in PARITY_PROVENANCE_FIELDS}
             ohlcv = {field: observation.get(field)
-                     for field in ("open", "high", "low", "close",
-                                   "volume")}
+                     for field in PARITY_OHLCV_FIELDS}
 
             # integrity digest recompute (Correction 03 mirror)
             compared += 1
             recomputed = parity_integrity_sha256(provenance, ohlcv)
+            opcount.count_ops(1)
             if recomputed != observation.get("integrity_sha256"):
                 mismatches += 1
                 _flag(slice_state, codes.PARITY_INTEGRITY_MISMATCH)
@@ -135,7 +155,8 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                     instrument_id=instrument_id_str,
                     severity=codes.SEVERITY_DEFECT))
 
-            # strict OHLCV values
+            # strict OHLCV values (validate_payload_ohlcv counts one op
+            # per field internally)
             problems = validate_payload_ohlcv(ohlcv)
             compared += 5
             if problems:
@@ -148,7 +169,8 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                     instrument_id=instrument_id_str,
                     severity=codes.SEVERITY_DEFECT))
 
-            # provenance binding
+            # provenance binding (carrier rid + run identity)
+            opcount.count_ops(2)
             if provenance["runtime_instance_id"] != rid:
                 mismatches += 1
                 _flag(slice_state, codes.CERTIFICATE_CARRIER_MISMATCH)
@@ -170,27 +192,50 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
                     instrument_id=instrument_id_str,
                     severity=codes.SEVERITY_DEFECT))
 
-            # OHLCV vs the report record with the same identity
-            match = _find_report_event(report_events, provenance)
+            # OHLCV vs the report record with the same instrument-scoped
+            # identity (Correction F3-A-C1: O(1)-expected hash lookup;
+            # the key carries instrument_id per D-F3-10, so a parity
+            # record claiming a foreign instrument can never silently
+            # match another instrument's report record)
+            matches = lookup_report_event(bar_index, provenance)
             compared += 5
-            if match is None:
+            if not matches:
                 mismatches += 1
                 _flag(slice_state, codes.PAYLOAD_COVERAGE_MISMATCH)
                 findings.append(Finding(
                     name, codes.PAYLOAD_COVERAGE_MISMATCH,
                     detail={"kind": "parity_report_binding",
                             "position": position,
+                            "instrument_id":
+                                provenance["instrument_id"],
                             "event_id": provenance["event_id"],
                             "sequence_number":
                                 provenance["sequence_number"]},
                     instrument_id=instrument_id_str,
                     severity=codes.SEVERITY_DEFECT))
             else:
+                if len(matches) > 1:
+                    # duplicate report identity (H.3: cannot
+                    # legitimately exist) — never a silent merge
+                    mismatches += 1
+                    _flag(slice_state, codes.IDENTITY_DUPLICATE)
+                    findings.append(Finding(
+                        name, codes.IDENTITY_DUPLICATE,
+                        detail={"kind": "report_event_duplicate",
+                                "instrument_id":
+                                    provenance["instrument_id"],
+                                "event_id": provenance["event_id"],
+                                "sequence_number":
+                                    provenance["sequence_number"],
+                                "count": len(matches)},
+                        instrument_id=instrument_id_str,
+                        severity=codes.SEVERITY_DEFECT))
+                match = matches[0]
+                opcount.count_ops(len(PARITY_OHLCV_FIELDS))
                 field_mismatches = [
                     {"field": field, "parity": ohlcv.get(field),
                      "report": match.get(field)}
-                    for field in ("open", "high", "low", "close",
-                                  "volume")
+                    for field in PARITY_OHLCV_FIELDS
                     if ohlcv.get(field) != match.get(field)]
                 if field_mismatches:
                     mismatches += 1
@@ -240,10 +285,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
             "reason": "carrier_state_payloads (A5) not provided",
         })
 
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
     if mismatches or defect_count:
         status = STATUS_MISMATCH
     elif compared == 0:
@@ -260,6 +302,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
     details = {
         "compared_fields": 5,
         "non_bar_closed_records_skipped": non_bar_skipped,
+        "report_bar_index_keys": len(bar_index),
         "gap_aud_01": "non-BAR records are outside payload parity "
                       "volume (accepted limitation; MDU witness "
                       "strengthening = OD-RT-2, F3-B scope)",
@@ -267,6 +310,7 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
     section_codes = []
     for slice_state in (per_instrument or {}).values():
         for code in slice_state.get("reason_codes") or []:
+            opcount.count_ops(1)
             if code not in section_codes:
                 section_codes.append(code)
     if status == STATUS_BLOCKED and codes.EMPTY_PARITY_SET_REFUSED \
@@ -290,18 +334,22 @@ def check_payload_ohlcv(view: EvidenceView, ctx: CheckContext,
 def _compare_witness(name, rid, instrument_id, witness, observation,
                      kind, slice_state, findings, mismatches_flag) -> int:
     """Tail witness: state last_bar (5 OHLCV) vs last parity
-    observation (C04-B semantics)."""
-    opcount.count_ops(5)
+    observation (C04-B semantics). Op-counted: one op per OHLCV field
+    plus one op for the witness event identity when applicable
+    (Correction F3-A-C1)."""
     state_last_bar = witness.get("last_bar") or {}
     mismatches = []
-    for field in ("open", "high", "low", "close", "volume"):
+    for field in PARITY_OHLCV_FIELDS:
+        opcount.count_ops(1)
         if state_last_bar.get(field) != observation.get(field):
             mismatches.append({"field": field,
                                "state": state_last_bar.get(field),
                                "parity": observation.get(field)})
-    event_id_mismatch = (witness.get("last_event") or {}).get(
-        "event_id") != observation.get("event_id") \
-        if kind == "instance_witness_last_bar" else False
+    event_id_mismatch = False
+    if kind == "instance_witness_last_bar":
+        opcount.count_ops(1)
+        event_id_mismatch = (witness.get("last_event") or {}).get(
+            "event_id") != observation.get("event_id")
     if mismatches or event_id_mismatch:
         _flag(slice_state, codes.RUNTIME_WITNESS_MISMATCH)
         findings.append(Finding(
@@ -319,6 +367,7 @@ def _crosscheck_verdict(name, rid, instrument_id, verdict, parity,
                         certificates, slice_state, findings) -> int:
     """Corroborate an externally produced correlate_delivery_report
     verdict (jsonable) against harness own observations."""
+    opcount.count_ops(1)
     compared = 0
     refusal = verdict.get("refusal_code")
     if refusal:
@@ -346,18 +395,6 @@ def _crosscheck_verdict(name, rid, instrument_id, verdict, parity,
     return compared
 
 
-def _find_report_event(report_events, provenance):
-    """O(1) expected; linear scan fallback (report ленты are small
-    per instrument in evidence bundles; index built by identity.py
-    for O(N) paths)."""
-    for event in report_events:
-        if event.get("event_id") == provenance["event_id"] and \
-                event.get("sequence_number") == \
-                provenance["sequence_number"]:
-            return event
-    return None
-
-
 def _flag(slice_state: dict, reason_code: str) -> None:
     slice_state["status"] = STATUS_MISMATCH
     codes_list = slice_state.setdefault("reason_codes", [])
@@ -366,9 +403,12 @@ def _flag(slice_state: dict, reason_code: str) -> None:
 
 
 def _rid_instrument(view: EvidenceView, rid: str):
+    """Instrument attribution of a carrier rid (certificates first,
+    progression views second). Op-counted scan (Correction F3-A-C1)."""
     certificates = view.certification_log(rid)
     if certificates:
         for certificate in certificates:
+            opcount.count_ops(1)
             instrument_id = certificate.get("instrument_id")
             if instrument_id:
                 return str(instrument_id)

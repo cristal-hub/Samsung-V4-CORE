@@ -12,7 +12,8 @@ from ..classify import (Finding, SectionResult, STATUS_BLOCKED,
                         STATUS_VERIFIED)
 from ..evidence import EvidenceView
 from .. import opcount
-from .base import CheckContext, report_precondition_failure
+from .base import (CheckContext, build_report_bar_index,
+                   count_defect_findings, report_precondition_failure)
 
 
 def check_progression(view: EvidenceView, ctx: CheckContext,
@@ -26,8 +27,12 @@ def check_progression(view: EvidenceView, ctx: CheckContext,
     if failure is not None:
         return failure
 
-    views_available = any(view.progression_view(rid) is not None
-                          for rid in view.runtime_instance_ids)
+    views_available = False
+    for rid in view.runtime_instance_ids:
+        opcount.count_ops(1)
+        if view.progression_view(rid) is not None:
+            views_available = True
+            break
     if not views_available:
         result = SectionResult(
             name, STATUS_NOT_COLLECTED,
@@ -47,7 +52,13 @@ def check_progression(view: EvidenceView, ctx: CheckContext,
     unchecked: List[dict] = []
     segments_seen = False
 
+    # ONE O(N) pass over report events (Correction F3-A-C1: the
+    # zero-certificate branch previously rescanned ALL report events
+    # per rid — O(I×N); now a counted index built once — O(N)).
+    _bar_index, bar_counts, _non_bar = build_report_bar_index(report)
+
     for rid in sorted(view.runtime_instance_ids):
+        opcount.count_ops(1)
         progression = view.progression_view(rid)
         if progression is None:
             continue
@@ -151,10 +162,7 @@ def check_progression(view: EvidenceView, ctx: CheckContext,
                 # BAR_CLOSED events for this instrument -> honest
                 # refusal to certify) from coverage defect (report HAS
                 # bars the contour never certified).
-                report_bars = sum(
-                    1 for event in (report.get("events") or [])
-                    if event.get("instrument_id") == instrument_id
-                    and event.get("event_type") == "BAR_CLOSED")
+                report_bars = bar_counts.get(instrument_id, 0)
                 if report_bars > 0:
                     mismatches += 1
                     _flag(slice_state, codes.PAYLOAD_COVERAGE_MISMATCH)
@@ -234,16 +242,17 @@ def check_progression(view: EvidenceView, ctx: CheckContext,
                     instrument_id=instrument_id_str,
                     severity=codes.SEVERITY_DEFECT))
 
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
+    # consistent empty volume on a wired contour (all slices refused):
+    # the scan over slices is op-counted (Correction F3-A-C1)
+    opcount.count_ops(len(per_instrument))
+    all_slices_refused = bool(per_instrument) and all(
+        codes.EMPTY_PARITY_SET_REFUSED in
+        (state.get("reason_codes") or [])
+        for state in per_instrument.values())
     if mismatches or defect_count:
         status = STATUS_MISMATCH
-    elif empty_refusal and per_instrument and all(
-            codes.EMPTY_PARITY_SET_REFUSED in
-            (state.get("reason_codes") or [])
-            for state in per_instrument.values()):
+    elif empty_refusal and all_slices_refused:
         # consistent empty volume on a wired contour: honest refusal
         status = STATUS_BLOCKED
         findings.append(Finding(
@@ -264,6 +273,7 @@ def check_progression(view: EvidenceView, ctx: CheckContext,
     section_codes = []
     for slice_state in (per_instrument or {}).values():
         for code in slice_state.get("reason_codes") or []:
+            opcount.count_ops(1)
             if code not in section_codes:
                 section_codes.append(code)
     if status == STATUS_BLOCKED and codes.EMPTY_PARITY_SET_REFUSED \

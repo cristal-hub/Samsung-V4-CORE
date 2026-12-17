@@ -87,8 +87,18 @@ def check_audit_provenance(view: EvidenceView, ctx: CheckContext,
 
     # --- 2. layer digest recompute ----------------------------------------------
     journals = audit.get("layer_journals") or {}
+    # Correction F3-A-C1: reconciliation lookup by layer is a ONE-PASS
+    # O(R) hash index (first report wins, preserving the previous
+    # first-match semantics); the per-layer linear scan
+    # _reconciliation_for() was O(L×R).
+    reconciliation_by_layer: "dict[str, dict]" = {}
+    for reconciliation in reconciliations:
+        opcount.count_ops(1)
+        reconciliation_by_layer.setdefault(
+            reconciliation.get("layer"), reconciliation)
     for layer in sorted(journals.keys()):
         records = list(journals[layer] or [])
+        opcount.count_ops(len(records))
         details["layers"][layer] = {"records": len(records)}
         expected = expected_layer_digest(layer, records)
         if expected is None:
@@ -98,7 +108,7 @@ def check_audit_provenance(view: EvidenceView, ctx: CheckContext,
             })
             continue
         compared += len(records)
-        reconciliation = _reconciliation_for(reconciliations, layer)
+        reconciliation = reconciliation_by_layer.get(layer)
         if reconciliation is None:
             unchecked.append({
                 "item": f"layer_digest[{layer}]",
@@ -106,6 +116,7 @@ def check_audit_provenance(view: EvidenceView, ctx: CheckContext,
             })
             continue
         for field in ("expected_digest", "actual_digest"):
+            opcount.count_ops(1)
             declared = reconciliation.get(field)
             if declared is not None and declared != expected:
                 mismatches += 1
@@ -234,17 +245,13 @@ def check_audit_provenance(view: EvidenceView, ctx: CheckContext,
     return result, findings
 
 
-def _reconciliation_for(reconciliations, layer):
-    for reconciliation in reconciliations:
-        if reconciliation.get("layer") == layer:
-            return reconciliation
-    return None
-
-
 def _run_event_keys(view: EvidenceView) -> "set[tuple]":
+    """Run-level anchor key set (event_id, stream_epoch) of the run's
+    report events. One op-counted pass (Correction F3-A-C1)."""
     keys: "set[tuple]" = set()
     report = view.delivery_report or {}
     for event in (report.get("events") or []):
+        opcount.count_ops(1)
         keys.add((event.get("event_id"), event.get("stream_epoch")))
     return keys
 
@@ -255,8 +262,10 @@ def _crosscheck_collector(name, collector, view, findings) -> int:
     compared = 0
     result_payload = {key: value for key, value in collector.items()
                       if key != "result_sha256"}
+    opcount.count_ops(len(collector))
     compared += 1
     recomputed = canonical_sha256(strip_wall_clock(result_payload))
+    opcount.count_ops(1)
     if recomputed != collector.get("result_sha256"):
         findings.append(Finding(
             name, codes.PARITY_INTEGRITY_MISMATCH,

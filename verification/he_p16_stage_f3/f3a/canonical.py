@@ -15,6 +15,8 @@ import json
 import math
 from typing import Any, Mapping
 
+from . import opcount
+
 CONFIG_DIGEST_VERSION = "f3a_config_digest_v1"
 RUN_BINDING_DIGEST_VERSION = "f3a_run_binding_digest_v1"
 
@@ -92,6 +94,7 @@ def _validate_json_value(value: Any, where: str) -> None:
         return
     if isinstance(value, Mapping):
         for key, item in value.items():
+            opcount.count_ops(1)
             if not isinstance(key, str):
                 raise CanonicalizationBlocked(
                     "CONFIG_FIELD_UNCANONICALIZABLE",
@@ -100,6 +103,7 @@ def _validate_json_value(value: Any, where: str) -> None:
         return
     if isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
+            opcount.count_ops(1)
             _validate_json_value(item, f"{where}[{index}]")
         return
     raise CanonicalizationBlocked(
@@ -125,6 +129,7 @@ def compute_config_digest(config_identity: Mapping) -> "dict[str, Any]":
                 "detail": "virtual_run_config/dataset_manifest missing "
                           "or not a mapping"}
     for field in _UNCANONICALIZABLE_CONFIG_FIELDS:
+        opcount.count_ops(1)
         if vrc.get(field) is not None:
             return {"status": "BLOCKED",
                     "reason_code": "CONFIG_FIELD_UNCANONICALIZABLE",
@@ -142,6 +147,7 @@ def compute_config_digest(config_identity: Mapping) -> "dict[str, Any]":
         "virtual_run_config": {},
     }
     for field in _CONFIG_CANONICAL_FIELDS:
+        opcount.count_ops(1)
         if field not in vrc:
             return {"status": "BLOCKED",
                     "reason_code": "CONFIG_FIELD_UNCANONICALIZABLE",
@@ -170,8 +176,13 @@ def compute_run_binding_digest(config_digest: "str | None",
                 "detail": "run_binding_digest requires a canonical "
                           "config_digest"}
     rids = run.get("runtime_instance_ids")
-    if not isinstance(rids, (list, tuple)) or \
-            any(not isinstance(r, str) or not r for r in rids):
+    if not isinstance(rids, (list, tuple)):
+        return {"status": "BLOCKED",
+                "reason_code": "CONFIG_FIELD_UNCANONICALIZABLE",
+                "detail": "runtime_instance_ids must be a list of "
+                          "non-empty strings"}
+    opcount.count_ops(len(rids))
+    if any(not isinstance(r, str) or not r for r in rids):
         return {"status": "BLOCKED",
                 "reason_code": "CONFIG_FIELD_UNCANONICALIZABLE",
                 "detail": "runtime_instance_ids must be a list of "

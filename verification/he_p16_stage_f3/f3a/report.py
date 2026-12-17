@@ -15,6 +15,7 @@ from .version import (HARNESS_VERSION, PARITY_PROTOCOL,
 from .classify import (Finding, SectionResult, final_status, sort_findings,
                        FINAL_FAIL, FINAL_INCOMPLETE, FINAL_PASS)
 from .compare import canonical_json_text
+from . import opcount
 
 
 def assemble_report(run_meta: Mapping,
@@ -28,9 +29,12 @@ def assemble_report(run_meta: Mapping,
                     accepted_limitations: "list[str]",
                     final: str,
                     ) -> dict:
-    """Assemble the parity report dict (fixed schema v1)."""
+    """Assemble the parity report dict (fixed schema v1). Op-counted
+    (Correction F3-A-C1: no uncounted output passes)."""
+    opcount.count_ops(len(findings))
     ordered_sections = {}
     for name in SECTION_NAMES:
+        opcount.count_ops(1)
         section = sections.get(name)
         if section is not None:
             ordered_sections[name] = section.as_dict()
@@ -93,8 +97,11 @@ def write_parity_report(report: Mapping, path: str) -> str:
 def final_status_from_sections(sections: "dict[str, SectionResult]",
                                findings: List[Finding]) -> str:
     """D-F3-7 outcome; a HARNESS_MUTATION_ATTEMPTED defect forces
-    FAIL regardless of section statuses."""
+    FAIL regardless of section statuses. Op-counted (Correction
+    F3-A-C1)."""
+    opcount.count_ops(len(findings))
     for finding in findings:
+        opcount.count_ops(1)
         if finding.reason_code == "HARNESS_MUTATION_ATTEMPTED" and \
                 finding.severity == "DEFECT":
             return FINAL_FAIL

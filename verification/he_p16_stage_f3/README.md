@@ -3,6 +3,17 @@
 **Stage:** HE-P16 Stage F, task SF-2 (F3-A) per ratified owner decisions
 D-F3-6…D-F3-11. Baseline HEAD: `4e07b852192bad107bf9ab827b9cae9baebed356`.
 
+**Harness version: `sf2-f3a-1.1.0` (Correction F3-A-C1).** v1.1 fixes
+the owner-reported BLOCKER of the initial delivery
+(`SF2_F3A_DELIVERY.zip`, owner commit `9c4d42b`): the claimed O(N) was
+not observed because the payload section performed a linear
+report-event scan inside the parity loop. The correction builds ONE
+O(N) instrument-scoped hash index, removes every nested linear search,
+makes the operation counters cover EVERY traversal pass (statically
+enforced), and strengthens the linearity tests so that an artificially
+injected O(N²) search is detected. Details: `SPEC.md` §6,
+`IMPLEMENTATION_REPORT.md` §0.
+
 ## What this is
 
 An independent, post-hoc, READ-ONLY parity verification harness for the
@@ -21,13 +32,13 @@ reported as `NOT_COLLECTED`.
 
 ```
 verification/he_p16_stage_f3/
-├── SPEC.md                 — normative specification (sources, contracts, digests, statuses)
+├── SPEC.md                 — normative specification (sources, contracts, digests, statuses, complexity doctrine)
 ├── REPORT_SCHEMA.md        — parity-report schema v1
 ├── REASON_CODES.md         — closed reason-code taxonomy
 ├── README.md               — this file
-├── IMPLEMENTATION_REPORT.md — delivery matrix F3-T01…T23 + limitations
+├── IMPLEMENTATION_REPORT.md — delivery matrix F3-T01…T23 + correction F3-A-C1 + limitations
 ├── SHA256SUMS.txt          — SHA-256 of all delivery files
-├── examples/parity_report_example.json — deterministic sample report
+├── examples/               — deterministic sample reports (3 files)
 ├── conftest.py             — sys.path bootstrap (repo root + H2/H3 + historical_engine/tests)
 ├── f3a/                    — harness package (stdlib-only)
 │   ├── version.py codes.py canonical.py opcount.py identity.py
@@ -38,7 +49,8 @@ verification/he_p16_stage_f3/
     ├── test_f3_matrix.py           — F3-T01…T23 scenarios
     ├── test_f3_adversarial.py      — F3-B4…B8, F3-MS, F3-G01
     ├── test_f3_digests.py          — digest stability, run-binding, config identity
-    ├── test_f3_complexity.py       — T19/T20 linearity (operation counters)
+    ├── test_f3_complexity.py       — T19/T20 linearity (several sizes + quadratic-injection sensitivity)
+    ├── test_f3_counting_audit.py   — static counting-completeness gate (no uncounted passes)
     └── test_f3_readonly_static.py  — AST static gate + input immutability + report determinism
 ```
 
@@ -49,7 +61,7 @@ The ZIP unpacks DIRECTLY into the repository root: all paths start with
 
 ```
 cd Samsung-V4-CORE
-unzip SF2_F3A_DELIVERY.zip     # creates verification/he_p16_stage_f3/…
+unzip SF2_F3A_DELIVERY_CORRECTED.zip   # creates verification/he_p16_stage_f3/…
 ```
 
 No existing file is touched; the harness adds new files only.

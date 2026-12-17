@@ -70,7 +70,11 @@ def build_index(records: Iterable[Mapping],
 
 
 def duplicate_keys(index: Mapping) -> "list[Tuple]":
-    """Deterministic duplicate list (sorted by canonical key repr)."""
+    """Deterministic duplicate list (sorted by canonical key repr).
+    The scan over the index is op-counted (Correction F3-A-C1); the
+    sort of the found duplicate subset is O(D log D), D = duplicate
+    keys (0 on the verified path)."""
+    opcount.count_ops(len(index))
     dups = [key for key, positions in index.items()
             if len(positions) > 1]
     return sorted(dups, key=lambda k: tuple(str(part) for part in k))
@@ -80,14 +84,18 @@ def find_missing_unexpected(expected_keys: "list[Tuple]",
                             actual_keys: "list[Tuple]",
                             ) -> "dict[str, list[Tuple]]":
     """O(N) set divergence via hash indexes (missing/unexpected).
-    Output lists sorted for deterministic reporting."""
-    opcount.count_ops(len(expected_keys) + len(actual_keys))
+    Output lists sorted for deterministic reporting. Op-counted
+    (Correction F3-A-C1): one op per key insertion plus one op per
+    unique-key scan in the missing/unexpected derivations."""
     expected_index: "dict[Tuple, int]" = {}
     for key in expected_keys:
+        opcount.count_ops(1)
         expected_index[key] = expected_index.get(key, 0) + 1
     actual_index: "dict[Tuple, int]" = {}
     for key in actual_keys:
+        opcount.count_ops(1)
         actual_index[key] = actual_index.get(key, 0) + 1
+    opcount.count_ops(len(expected_index) + len(actual_index))
     missing = [k for k in expected_index
                if k not in actual_index
                or actual_index[k] < expected_index[k]]

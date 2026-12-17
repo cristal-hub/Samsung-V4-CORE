@@ -27,8 +27,8 @@ from ..compare import first_divergence, normalize_run_fields
 from ..evidence import EvidenceView
 from .. import opcount
 from .base import (CheckContext, EVENT_TYPE_BAR_CLOSED, event_slice,
-                   events_by_instrument, report_precondition_failure,
-                   reset_trace_records)
+                   count_defect_findings, events_by_instrument,
+                   report_precondition_failure, reset_trace_records)
 
 _CURSOR_CODES = (codes.RESTORE_CURSOR_MISMATCH,
                  codes.CONTOUR_RESTORE_CURSOR_MISMATCH)
@@ -92,6 +92,7 @@ def check_restore_restart(view: EvidenceView, ctx: CheckContext,
     # --- 1. segment contiguity ----------------------------------------------
     indexes = [segment.get("segment_index") for segment in segments]
     compared += len(indexes)
+    opcount.count_ops(len(indexes))
     if indexes != list(range(len(segments))):
         if sorted(indexes) != sorted(set(indexes)):
             code = codes.SEGMENT_DUPLICATED
@@ -130,6 +131,7 @@ def check_restore_restart(view: EvidenceView, ctx: CheckContext,
 
     # --- 4. cursor mirror at boundaries -----------------------------------------
     for position in range(1, len(segments)):
+        opcount.count_ops(1)
         marker = segments[position].get("restore_marker")
         if not isinstance(marker, dict):
             cursor_markers_seen = False
@@ -165,10 +167,7 @@ def check_restore_restart(view: EvidenceView, ctx: CheckContext,
         })
 
     # defect findings emitted by the helpers define the status
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
     if defect_count:
         status = STATUS_MISMATCH
     elif unchecked:
@@ -190,7 +189,9 @@ def _segment_certificates(segments: "list") -> "list":
     for segment in segments:
         logs = segment.get("certification_logs") or {}
         for rid in sorted(logs.keys()):
-            logs_merged.extend(logs[rid] or [])
+            certificates = logs[rid] or []
+            opcount.count_ops(len(certificates))
+            logs_merged.extend(certificates)
     return logs_merged
 
 
@@ -198,6 +199,7 @@ def _segment_report_bar_keys(segment: dict) -> "list[tuple]":
     report = segment.get("delivery_report") or {}
     keys = []
     for event in (report.get("events") or []):
+        opcount.count_ops(1)
         if event.get("event_type") == EVENT_TYPE_BAR_CLOSED:
             keys.append((event.get("instrument_id"),
                          event.get("event_id"),
@@ -211,6 +213,7 @@ def _verify_concat_identity(name, view, segments, emit) -> int:
     compared = 0
     concat_keys: "list[tuple]" = []
     for certificate in _segment_certificates(segments):
+        opcount.count_ops(1)
         concat_keys.append((
             certificate.get("instrument_id"),
             certificate.get("event_id"),
@@ -221,6 +224,7 @@ def _verify_concat_identity(name, view, segments, emit) -> int:
 
     seen: "dict[tuple, int]" = {}
     for key in concat_keys:
+        opcount.count_ops(1)
         seen[key] = seen.get(key, 0) + 1
     duplicated = sorted(k for k, n in seen.items() if n > 1)
     if duplicated:
@@ -228,6 +232,7 @@ def _verify_concat_identity(name, view, segments, emit) -> int:
              {"kind": "concat_duplicate",
               "keys": [list(k) for k in duplicated]})
 
+    opcount.count_ops(len(concat_keys) + len(report_keys))
     report_set = set(report_keys)
     concat_set = set(concat_keys)
     foreign = sorted(concat_set - report_set)
@@ -246,6 +251,7 @@ def _verify_concat_identity(name, view, segments, emit) -> int:
     # order check on the concat лента per instrument (sequence numbers)
     per_instrument: "dict[str, list[int]]" = {}
     for instrument_id, _event_id, sequence in concat_keys:
+        opcount.count_ops(1)
         per_instrument.setdefault(str(instrument_id), []).append(
             sequence)
     for instrument_id, sequences in sorted(per_instrument.items()):
@@ -315,8 +321,9 @@ def _verify_concat_vs_continuous(name, view, segments, reference,
     concat_certs = _segment_certificates(segments)
     reference_certs: "list" = []
     for rid in sorted(view.runtime_instance_ids):
-        reference_certs.extend(
-            reference.certification_log(rid) or [])
+        rid_certs = reference.certification_log(rid) or []
+        opcount.count_ops(len(rid_certs))
+        reference_certs.extend(rid_certs)
     compared += max(len(concat_certs), len(reference_certs))
     divergence = first_divergence(
         normalize_run_fields(concat_certs, _token_map(view, reference)),
@@ -332,15 +339,18 @@ def _verify_concat_vs_continuous(name, view, segments, reference,
 def _token_map(primary_view, peer_view) -> dict:
     """D-F3-8 normalization: replace run-specific identity strings by
     canonical tokens (execution_run_id -> {RUN}; runtime_instance_id ->
-    {RTI:<sorted index>})."""
+    {RTI:<sorted index>}). Op-counted (Correction F3-A-C1)."""
     exec_map = {}
     for view in (primary_view, peer_view):
         rid_value = view.execution_run_id
         if rid_value:
+            opcount.count_ops(1)
             exec_map[rid_value] = "{RUN}"
     inst_map = {}
     for view in (primary_view, peer_view):
-        for index, rid in enumerate(sorted(view.runtime_instance_ids)):
+        sorted_rids = sorted(view.runtime_instance_ids)
+        for index, rid in enumerate(sorted_rids):
+            opcount.count_ops(1)
             inst_map[rid] = f"{{RTI:{index}}}"
     return {"execution_run_id": exec_map,
             "runtime_instance_id": inst_map}

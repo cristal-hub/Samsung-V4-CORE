@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import List, Mapping, Optional
 
-from . import codes
+from . import codes, opcount
 from .canonical import (CanonicalizationBlocked, compute_config_digest,
                         compute_run_binding_digest)
 from .classify import (Finding, SectionResult, STATUS_ERROR,
@@ -40,6 +40,7 @@ def _error_report(bundle_like, error: EvidenceError) -> HarnessResult:
     sections = {}
     findings = []
     for name, _checker in SECTION_CHECKERS:
+        opcount.count_ops(1)
         sections[name] = SectionResult(
             name, STATUS_ERROR,
             reason_codes=[error.reason_code],
@@ -154,6 +155,7 @@ def build_parity_report(bundle: Mapping,
 
     # --- independent section checks (fixed order) --------------------------
     for name, checker in SECTION_CHECKERS:
+        opcount.count_ops(1)
         try:
             result, section_findings = checker(primary, ctx)
         except EvidenceError as error:

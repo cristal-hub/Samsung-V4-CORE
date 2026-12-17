@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
-from . import codes
+from . import codes, opcount
 
 # Exactly eight statuses (D-F3-7).
 STATUS_VERIFIED = "VERIFIED"
@@ -135,7 +135,9 @@ def aggregate_slices(slice_statuses: "dict[str, str]",
     """D-F3-10 aggregation of per-instrument slices: VERIFIED iff all
     applicable slices VERIFIED; one MISMATCH slice -> MISMATCH; other
     states aggregate without hiding incompleteness. NOT_APPLICABLE
-    slices do not downgrade the aggregate."""
+    slices do not downgrade the aggregate. Op-counted (Correction
+    F3-A-C1)."""
+    opcount.count_ops(len(slice_statuses))
     if not slice_statuses:
         return STATUS_BLOCKED, [codes.EMPTY_PARITY_SET_REFUSED]
     applicable = [s for s in slice_statuses.values()
@@ -143,6 +145,7 @@ def aggregate_slices(slice_statuses: "dict[str, str]",
     if not applicable:
         return STATUS_NOT_APPLICABLE, []
     for status in _AGGREGATION_PRECEDENCE:
+        opcount.count_ops(1)
         if status in applicable:
             return status, []
     return STATUS_VERIFIED, []
@@ -172,6 +175,7 @@ def apply_dependency_blocking(sections: "dict[str, SectionResult]",
     identity = sections.get("event_identity")
     if identity is not None and identity.status == STATUS_MISMATCH:
         for name in _IDENTITY_DEPENDENT_SECTIONS:
+            opcount.count_ops(1)
             target = sections.get(name)
             if target is None or target.status in (
                     STATUS_MISMATCH, STATUS_ERROR):
@@ -186,6 +190,7 @@ def apply_dependency_blocking(sections: "dict[str, SectionResult]",
     ) if sections.get("event_identity") is not None else False
     if config_blocked:
         for name in _CONFIG_DEPENDENT_SECTIONS:
+            opcount.count_ops(1)
             target = sections.get(name)
             if target is None or target.status in (
                     STATUS_MISMATCH, STATUS_ERROR):
@@ -199,7 +204,8 @@ def final_status(sections: "dict[str, SectionResult]") -> str:
     """D-F3-7: PASS iff every section VERIFIED or provably
     NOT_APPLICABLE; FAIL if any MISMATCH or ERROR; INCOMPLETE
     otherwise (UNAVAILABLE/NOT_COLLECTED/PARTIAL/BLOCKED never look
-    like full certification)."""
+    like full certification). Op-counted (Correction F3-A-C1)."""
+    opcount.count_ops(len(sections))
     statuses = [section.status for section in sections.values()]
     if any(s in (STATUS_MISMATCH, STATUS_ERROR) for s in statuses):
         return FINAL_FAIL
@@ -212,7 +218,9 @@ def final_status(sections: "dict[str, SectionResult]") -> str:
 def sort_findings(findings: List[Finding]) -> List[Finding]:
     """Deterministic findings order (no set/dict traversal in output):
     sort by (section, instrument_id or "", reason_code, canonical
-    detail text)."""
+    detail text). Op-counted scan over findings (Correction F3-A-C1);
+    the sort itself is O(F log F), F = findings (output-bounded)."""
+    opcount.count_ops(len(findings))
     def sort_key(finding: Finding) -> tuple:
         from .compare import canonical_json_text
         detail = canonical_json_text(finding.detail) \

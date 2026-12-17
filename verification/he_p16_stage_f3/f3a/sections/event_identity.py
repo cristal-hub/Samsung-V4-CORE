@@ -16,8 +16,8 @@ from ..identity import (build_index, duplicate_keys,
                         find_missing_unexpected)
 from .. import opcount
 from .base import (CheckContext, EVENT_TYPE_BAR_CLOSED,
-                   event_slice, events_by_instrument,
-                   report_precondition_failure)
+                   count_defect_findings, event_slice,
+                   events_by_instrument, report_precondition_failure)
 
 _CALLER_ACCEPTED = "accepted"
 
@@ -34,9 +34,12 @@ def check_event_identity(view: EvidenceView, ctx: CheckContext,
     if failure is not None:
         return failure
 
-    traces_present = any(
-        view.execution_trace(rid) is not None
-        for rid in view.runtime_instance_ids)
+    traces_present = False
+    for rid in view.runtime_instance_ids:
+        opcount.count_ops(1)
+        if view.execution_trace(rid) is not None:
+            traces_present = True
+            break
     if not traces_present:
         return section_unavailable(name, findings,
                                    "execution_traces absent (A2)")
@@ -48,6 +51,7 @@ def check_event_identity(view: EvidenceView, ctx: CheckContext,
     # --- A1 <-> A2: full identity per event ------------------------------
     trace_index = _global_trace_index(view)
     for key in duplicate_keys(trace_index):
+        opcount.count_ops(1)
         findings.append(Finding(
             name, codes.IDENTITY_DUPLICATE,
             detail={"kind": "trace_record_duplicate", "key": list(key)},
@@ -57,6 +61,7 @@ def check_event_identity(view: EvidenceView, ctx: CheckContext,
                         "sequence_number", "event_time")
     mismatches = 0
     for event in events:
+        opcount.count_ops(1)
         key = (event.get("event_id"),
                event.get("sequence_number"))
         positions = trace_index.get(key) or []
@@ -133,11 +138,15 @@ def check_event_identity(view: EvidenceView, ctx: CheckContext,
     certs_by_instrument = _certificates_by_instrument(view, findings, name)
     if certs_by_instrument is not None:
         cert_checked = True
+        # ONE grouping pass over report events (Correction F3-A-C1:
+        # events_by_instrument was previously re-computed per instrument
+        # — O(I×N); now computed once — O(N)).
+        bar_events = events_by_instrument(
+            report, event_type=EVENT_TYPE_BAR_CLOSED)
         for instrument_id, certificates in sorted(
                 certs_by_instrument.items()):
-            report_events = events_by_instrument(
-                report, event_type=EVENT_TYPE_BAR_CLOSED).get(
-                instrument_id, [])
+            opcount.count_ops(1)
+            report_events = bar_events.get(instrument_id, [])
             slice_state = per_instrument.setdefault(
                 str(instrument_id),
                 event_slice(name, STATUS_VERIFIED, 0))
@@ -155,13 +164,7 @@ def check_event_identity(view: EvidenceView, ctx: CheckContext,
                     name, instrument_id, certificates, view,
                     slice_state, findings)
 
-    per_instrument = {key: value for key, value
-                      in per_instrument.items()}
-
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
     if mismatches or defect_count:
         status = STATUS_MISMATCH
     elif compared == 0:
@@ -189,6 +192,7 @@ def _aggregate_slice_codes(per_instrument) -> list:
     codes_list = []
     for slice_state in (per_instrument or {}).values():
         for code in slice_state.get("reason_codes") or []:
+            opcount.count_ops(1)
             if code not in codes_list:
                 codes_list.append(code)
     return codes_list
@@ -207,12 +211,20 @@ def section_unavailable(name: str, findings: List[Finding],
 
 def _global_trace_index(view: EvidenceView) -> "dict[tuple, list]":
     """(event_id, sequence_number) -> [(rid, record)] across all
-    instances; O(N) one pass. Event records AND event-triggered reset
-    records (H.3 appends kind="reset" with event identity for reset
-    events) are indexed."""
+    instances; O(N) one pass, op-counted (one op per record examined).
+    Event records AND event-triggered reset records (H.3 appends
+    kind="reset" with event identity for reset events) are indexed.
+
+    NOTE (D-F3-10, Correction F3-A-C1): the key is RUN-LEVEL, not
+    instrument-scoped — trace records carry no instrument_id field
+    (H.3 contract), so the identity key cannot include one. The
+    instrument binding is enforced on the instrument-scoped paths
+    instead: certificate keys carry instrument_id (A1<->A3 below) and
+    the payload parity index carries instrument_id (payload_ohlcv)."""
     index: "dict[tuple, list]" = {}
     for rid in view.runtime_instance_ids:
         for record in view.execution_trace(rid) or []:
+            opcount.count_ops(1)
             kind = record.get("kind")
             if kind not in ("event", "reset"):
                 continue
@@ -234,6 +246,7 @@ def _certificates_by_instrument(view: EvidenceView,
     for rid in sorted(logs.keys()):
         certificates = view.certification_log(rid) or []
         for certificate in certificates:
+            opcount.count_ops(1)
             instrument_id = certificate.get("instrument_id")
             # C04-D/B-7: certificate must belong to its carrier rid
             if certificate.get("runtime_instance_id") != rid:
@@ -282,14 +295,21 @@ def _compare_certificates_vs_records(name, instrument_id, certificates,
     """Positional merge + index divergence: certificate set vs report
     BAR_CLOSED set per instrument (Correction 01/02 identity).
     Duplicate certificate keys are detected through the index
-    (IDENTITY_DUPLICATE — duplicates never silently merge)."""
+    (IDENTITY_DUPLICATE — duplicates never silently merge).
+
+    Correction F3-A-C1 (D-F3-10): the divergence keys are
+    instrument-scoped — (instrument_id, event_id, sequence_number)."""
     compared = 0
-    cert_keys = [(c.get("event_id"), c.get("sequence_number"))
+    opcount.count_ops(len(certificates))
+    cert_keys = [(c.get("instrument_id"), c.get("event_id"),
+                  c.get("sequence_number"))
                  for _, c in certificates]
     cert_index: "dict[tuple, int]" = {}
     for key in cert_keys:
+        opcount.count_ops(1)
         cert_index[key] = cert_index.get(key, 0) + 1
     for key, count in sorted(cert_index.items()):
+        opcount.count_ops(1)
         if count > 1:
             slice_state["status"] = STATUS_MISMATCH
             if codes.IDENTITY_DUPLICATE not in                     slice_state.setdefault("reason_codes", []):
@@ -301,7 +321,9 @@ def _compare_certificates_vs_records(name, instrument_id, certificates,
                         "key": list(key), "count": count},
                 instrument_id=instrument_id,
                 severity=codes.SEVERITY_DEFECT))
-    record_keys = [(e.get("event_id"), e.get("sequence_number"))
+    opcount.count_ops(len(report_events))
+    record_keys = [(e.get("instrument_id"), e.get("event_id"),
+                    e.get("sequence_number"))
                    for e in report_events]
     divergence = find_missing_unexpected(record_keys, cert_keys)
     if divergence["missing"] or divergence["unexpected"]:
@@ -315,6 +337,7 @@ def _compare_certificates_vs_records(name, instrument_id, certificates,
                                    for k in divergence["unexpected"]]},
             instrument_id=instrument_id,
             severity=codes.SEVERITY_DEFECT))
+    opcount.count_ops(len(cert_keys) + len(record_keys))
     compared += len(set(cert_keys) | set(record_keys))
     return compared
 

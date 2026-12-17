@@ -80,6 +80,7 @@ def check_event_order(view: EvidenceView, ctx: CheckContext,
     # --- per-instance trace sequence monotonicity --------------------------
     for rid in sorted(view.runtime_instance_ids):
         trace = view.execution_trace(rid) or []
+        opcount.count_ops(len(trace))
         event_records = [record for record in trace
                          if record.get("kind") == "event"]
         compared += _check_monotonic(
@@ -87,12 +88,12 @@ def check_event_order(view: EvidenceView, ctx: CheckContext,
             detail_kind="trace_sequence_inversion",
             instrument_id=_rid_instrument(view, rid),
             findings=findings, name=name)
-        opcount.count_ops(len(event_records))
 
     # --- per-instrument certificate sequence monotonicity -------------------
     logs = view._bundle.get("certification_logs")
     if logs is not None:
         for rid in sorted(logs.keys()):
+            opcount.count_ops(1)
             certificates = view.certification_log(rid) or []
             instrument_id = _rid_instrument(
                 view, rid, certificates)
@@ -115,6 +116,8 @@ def check_event_order(view: EvidenceView, ctx: CheckContext,
     else:
         status = STATUS_VERIFIED
 
+    section_codes = []
+    opcount.count_ops(len(findings))
     section_codes = [finding.reason_code for finding in findings
                      if finding.severity == codes.SEVERITY_DEFECT]
     if status == STATUS_BLOCKED and codes.EMPTY_PARITY_SET_REFUSED \
@@ -163,6 +166,7 @@ def _rid_instrument(view: EvidenceView, rid: str,
     progression views; None if unknown)."""
     if certificates:
         for certificate in certificates:
+            opcount.count_ops(1)
             instrument_id = certificate.get("instrument_id")
             if instrument_id:
                 return str(instrument_id)

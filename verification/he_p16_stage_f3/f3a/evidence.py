@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import codes
+from . import codes, opcount
 from .canonical import CanonicalizationBlocked
 
 from .version import BUNDLE_SCHEMA as _BUNDLE_SCHEMA_CONST
@@ -198,6 +198,7 @@ def validate_bundle(bundle: Any) -> EvidenceView:
         raise EvidenceError(
             codes.SOURCE_READ_FAILED, "run must be a mapping")
     for key in RUN_REQUIRED_KEYS:
+        opcount.count_ops(1)
         if key not in run:
             raise EvidenceError(
                 codes.SOURCE_READ_FAILED, f"run.{key} missing")
@@ -213,8 +214,12 @@ def validate_bundle(bundle: Any) -> EvidenceView:
             codes.SOURCE_READ_FAILED,
             "run.stream_epoch must be an int >= 1")
     rids = run.get("runtime_instance_ids")
-    if not isinstance(rids, (list, tuple)) or \
-            any(not isinstance(r, str) or not r for r in rids) or \
+    if not isinstance(rids, (list, tuple)):
+        raise EvidenceError(
+            codes.SOURCE_READ_FAILED,
+            "run.runtime_instance_ids must be unique non-empty strings")
+    opcount.count_ops(len(rids))
+    if any(not isinstance(r, str) or not r for r in rids) or \
             len(set(rids)) != len(rids):
         raise EvidenceError(
             codes.SOURCE_READ_FAILED,
@@ -238,11 +243,14 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                 codes.SOURCE_READ_FAILED,
                 "execution_traces must be a mapping rid -> list")
         for rid, records in traces.items():
+            opcount.count_ops(len(records) if isinstance(records,
+                                  (list, tuple)) else 1)
             if not isinstance(records, (list, tuple)):
                 raise EvidenceError(
                     codes.SOURCE_READ_FAILED,
                     f"execution_traces[{rid!r}] must be a list")
             for record in records:
+                opcount.count_ops(1)
                 if not isinstance(record, Mapping):
                     raise EvidenceError(
                         codes.SOURCE_READ_FAILED,
@@ -250,6 +258,7 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                         "mapping")
 
     for name in ("certification_logs", "parity_logs"):
+        opcount.count_ops(1)
         logs = bundle.get(name)
         if logs is not None:
             if not isinstance(logs, Mapping):
@@ -257,11 +266,14 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                     codes.SOURCE_READ_FAILED,
                     f"{name} must be a mapping rid -> list")
             for rid, records in logs.items():
+                opcount.count_ops(len(records) if isinstance(records,
+                                      (list, tuple)) else 1)
                 if not isinstance(records, (list, tuple)):
                     raise EvidenceError(
                         codes.SOURCE_READ_FAILED,
                         f"{name}[{rid!r}] must be a list")
                 for record in records:
+                    opcount.count_ops(1)
                     if not isinstance(record, Mapping):
                         raise EvidenceError(
                             codes.SOURCE_READ_FAILED,
@@ -272,7 +284,9 @@ def validate_bundle(bundle: Any) -> EvidenceView:
         if not isinstance(segments, (list, tuple)):
             raise EvidenceError(
                 codes.SOURCE_READ_FAILED, "segments must be a list")
+        opcount.count_ops(len(segments))
         for index, segment in enumerate(segments):
+            opcount.count_ops(1)
             if not isinstance(segment, Mapping):
                 raise EvidenceError(
                     codes.SOURCE_READ_FAILED,
@@ -284,6 +298,7 @@ def validate_bundle(bundle: Any) -> EvidenceView:
 
     for name in ("instance_state_payloads", "carrier_state_payloads",
                  "progression_views"):
+        opcount.count_ops(1)
         payloads = bundle.get(name)
         if payloads is not None and not isinstance(payloads, Mapping):
             raise EvidenceError(
@@ -291,12 +306,14 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                 f"{name} must be a mapping rid -> payload")
 
     for name in ("composition_event_records", "historical_contexts"):
+        opcount.count_ops(1)
         records = bundle.get(name)
         if records is not None:
             if not isinstance(records, (list, tuple)):
                 raise EvidenceError(
                     codes.SOURCE_READ_FAILED, f"{name} must be a list")
             for record in records:
+                opcount.count_ops(1)
                 if not isinstance(record, Mapping):
                     raise EvidenceError(
                         codes.SOURCE_READ_FAILED,
@@ -313,7 +330,9 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                 raise EvidenceError(
                     codes.SOURCE_READ_FAILED,
                     "audit_ledger.reconciliations must be a list")
+            opcount.count_ops(len(reconciliations))
             for item in reconciliations:
+                opcount.count_ops(1)
                 if not isinstance(item, Mapping):
                     raise EvidenceError(
                         codes.SOURCE_READ_FAILED,
@@ -326,12 +345,15 @@ def validate_bundle(bundle: Any) -> EvidenceView:
                     codes.SOURCE_READ_FAILED,
                     "audit_ledger.layer_journals must be layer -> list")
             for layer, records in journals.items():
+                opcount.count_ops(len(records) if isinstance(records,
+                                      (list, tuple)) else 1)
                 if not isinstance(records, (list, tuple)):
                     raise EvidenceError(
                         codes.SOURCE_READ_FAILED,
                         f"audit_ledger.layer_journals[{layer!r}] must be "
                         "a list")
                 for record in records:
+                    opcount.count_ops(1)
                     if not isinstance(record, Mapping):
                         raise EvidenceError(
                             codes.SOURCE_READ_FAILED,

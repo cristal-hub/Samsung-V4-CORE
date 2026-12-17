@@ -21,7 +21,8 @@ from ..classify import (Finding, SectionResult, STATUS_BLOCKED,
 from ..compare import position_context_id_valid, position_context_self_hash
 from ..evidence import EvidenceView
 from .. import opcount
-from .base import CheckContext, EVENT_TYPE_RESET, report_precondition_failure
+from .base import (CheckContext, EVENT_TYPE_RESET,
+                   count_defect_findings, report_precondition_failure)
 
 _PROVIDER_STATUSES = ("OPEN", "FLAT", "MISSING", "INVALID")
 _RESET_NOT_APPLICABLE = {
@@ -57,6 +58,7 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
     events = list(report.get("events") or [])
     record_index = {}
     for record in records:
+        opcount.count_ops(1)
         key = (record.get("event_id"), record.get("sequence_number"))
         record_index.setdefault(key, []).append(record)
 
@@ -151,10 +153,7 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
             name, event, record, channel, instrument_id, slice_state,
             findings, view)
 
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
     if mismatches or defect_count:
         status = STATUS_MISMATCH
     elif compared == 0:
@@ -166,6 +165,7 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
     else:
         status = STATUS_VERIFIED
 
+    opcount.count_ops(len(per_instrument or {}))
     slice_na_total = sum(
         (slice_state.get("details") or {}).get("not_applicable_events", 0)
         for slice_state in (per_instrument or {}).values())
@@ -176,6 +176,7 @@ def check_position_context(view: EvidenceView, ctx: CheckContext,
     section_codes = []
     for slice_state in (per_instrument or {}).values():
         for code in slice_state.get("reason_codes") or []:
+            opcount.count_ops(1)
             if code not in section_codes:
                 section_codes.append(code)
     if status == STATUS_BLOCKED and codes.EMPTY_PARITY_SET_REFUSED \
@@ -194,13 +195,18 @@ def _verify_channel_record(name, event, record, channel, instrument_id,
     (when present) the TC-1 envelope integrity."""
     compared = 0
 
-    # provenance anchor identity vs the event
+    # provenance anchor identity vs the event. Correction F3-A-C1
+    # (D-F3-10): instrument_id is part of the instrument-scoped anchor
+    # identity (the SF-1 wiring contract pins provenance.instrument_id
+    # to the event instrument; exit_glue/position_context_wiring.py:
+    # 352-383).
     anchor_fields = (
         ("event_id", event.get("event_id")),
         ("event_sequence_number", event.get("sequence_number")),
         ("event_stream_epoch", event.get("stream_epoch")),
         ("runtime_instance_id", record.get("runtime_instance_id")),
         ("execution_run_id", view.execution_run_id),
+        ("instrument_id", event.get("instrument_id")),
     )
     mismatches = []
     for field, expected in anchor_fields:
@@ -312,6 +318,7 @@ def _verify_envelope(name, event, channel, envelope, instrument_id,
     )
     mismatches = []
     for field, expected in cross_fields:
+        opcount.count_ops(1)
         compared += 1
         if expected is not None and \
                 envelope.get(field) != expected:

@@ -74,9 +74,11 @@ def compare_fields(left: Mapping, right: Mapping,
 
 def validate_payload_ohlcv(ohlcv: Mapping) -> "list[str]":
     """Strict OHLCV validation: exactly the five fields, strict finite
-    numbers. Returns a deterministic list of reason codes (empty = OK)."""
+    numbers. Returns a deterministic list of reason codes (empty = OK).
+    Op-counted: one op per field (Correction F3-A-C1)."""
     problems: "list[str]" = []
     for field in PARITY_OHLCV_FIELDS:
+        opcount.count_ops(1)
         value = ohlcv.get(field)
         if value is None:
             problems.append(codes.PAYLOAD_FIELD_MISMATCH)
@@ -176,7 +178,9 @@ def historical_context_self_hash(envelope: Mapping) -> str:
 
 def strip_wall_clock(value: Any) -> Any:
     """Recursively drop excluded wall-clock keys (P-ID projection;
-    master-roadmap §12.4 rule)."""
+    master-roadmap §12.4 rule). Op-counted: one op per visited node
+    (Correction F3-A-C1: transformation passes are real passes)."""
+    opcount.count_ops(1)
     if isinstance(value, Mapping):
         return {key: strip_wall_clock(item) for key, item in value.items()
                 if key not in WALL_CLOCK_EXCLUDED_KEYS}
@@ -257,10 +261,11 @@ def audit_record_sha256(record: Mapping) -> str:
 
 def verify_audit_chain(records: "list[Mapping]") -> "dict[str, Any]":
     """O(N) chain verification: per-record audit_sha256 recompute +
-    prev_audit_sha256 linkage. Deterministic first-failure report."""
-    opcount.count_ops(len(records))
+    prev_audit_sha256 linkage. Deterministic first-failure report.
+    Op-counted: one op per verified record (Correction F3-A-C1)."""
     prev_hash: Optional[str] = None
     for position, record in enumerate(records):
+        opcount.count_ops(1)
         recomputed = audit_record_sha256(record)
         stored = record.get("audit_sha256")
         if recomputed != stored:
@@ -290,7 +295,10 @@ def normalize_run_fields(value: Any,
     """Replace run-specific identity strings by canonical tokens:
     execution_run_id -> token, runtime_instance_id -> token.
     run_token_map: {"execution_run_id": {rid: token},
-                    "runtime_instance_id": {rid: token}}."""
+                    "runtime_instance_id": {rid: token}}.
+    Op-counted: one op per visited node (Correction F3-A-C1:
+    transformation passes are real passes)."""
+    opcount.count_ops(1)
     if isinstance(value, Mapping):
         return {key: normalize_run_fields(item, run_token_map)
                 for key, item in value.items()}
@@ -310,10 +318,12 @@ def normalize_run_fields(value: Any,
 def first_divergence(left: Any, right: Any,
                      path: str = "") -> "dict | None":
     """Deterministic first-divergence search over canonical structures
-    (sorted mapping keys; fixed list order). O(N)."""
-    opcount.count_ops(1)
+    (sorted mapping keys; fixed list order). O(N). Op-counted: one op
+    per key/element iteration; leaf comparisons are counted by the
+    recursive bit_equal call (Correction F3-A-C1)."""
     if isinstance(left, Mapping) and isinstance(right, Mapping):
         for key in sorted(set(left) | set(right)):
+            opcount.count_ops(1)
             sub = first_divergence(left.get(key), right.get(key),
                                    f"{path}.{key}" if path else str(key))
             if sub is not None:
@@ -325,6 +335,7 @@ def first_divergence(left: Any, right: Any,
             return {"path": path, "left_len": len(left),
                     "right_len": len(right)}
         for index, (a, b) in enumerate(zip(left, right)):
+            opcount.count_ops(1)
             sub = first_divergence(a, b, f"{path}[{index}]")
             if sub is not None:
                 return sub

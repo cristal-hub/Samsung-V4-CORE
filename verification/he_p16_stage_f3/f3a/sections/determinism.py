@@ -106,9 +106,11 @@ def check_determinism(view: EvidenceView, ctx: CheckContext,
     for evidence_view in (view, peer):
         run_id = evidence_view.execution_run_id
         if run_id:
+            opcount.count_ops(1)
             token_map["execution_run_id"][run_id] = "{RUN}"
-        for index, rid in enumerate(
-                sorted(evidence_view.runtime_instance_ids)):
+        sorted_rids = sorted(evidence_view.runtime_instance_ids)
+        for index, rid in enumerate(sorted_rids):
+            opcount.count_ops(1)
             token_map["runtime_instance_id"][rid] = f"{{RTI:{index}}}"
 
     compared = 0
@@ -117,6 +119,7 @@ def check_determinism(view: EvidenceView, ctx: CheckContext,
     divergence = None
 
     for artifact in _COMPARED_ARTIFACTS:
+        opcount.count_ops(1)
         left = _artifact(view, artifact)
         right = _artifact(peer, artifact)
         if left is None or right is None:
@@ -185,7 +188,10 @@ def _artifact(view: EvidenceView, artifact: str):
 
 def _count_leaves(value) -> int:
     """Number of leaf comparisons a full traversal would perform
-    (O(N); used for the compared_count metric)."""
+    (O(N); used for the compared_count metric). Op-counted: one op per
+    visited node (Correction F3-A-C1: the metric pass is a real
+    pass)."""
+    opcount.count_ops(1)
     if isinstance(value, dict):
         return sum(_count_leaves(item) for item in value.values())
     if isinstance(value, (list, tuple)):

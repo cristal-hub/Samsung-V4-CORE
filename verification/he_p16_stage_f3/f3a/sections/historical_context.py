@@ -19,7 +19,8 @@ from ..classify import (Finding, SectionResult, STATUS_BLOCKED,
 from ..compare import historical_context_self_hash
 from ..evidence import EvidenceView
 from .. import opcount
-from .base import CheckContext, report_precondition_failure
+from .base import (CheckContext, count_defect_findings,
+                   report_precondition_failure)
 
 _STATUS_COMPLETE = "COMPLETE"
 _STATUS_INSUFFICIENT = "INSUFFICIENT_HISTORY"
@@ -50,10 +51,12 @@ def check_historical_context(view: EvidenceView, ctx: CheckContext,
             severity=codes.SEVERITY_LIMITATION))
         return result, findings
 
-    # report record index per instrument: sequence -> event
+    # report record index per instrument: (instrument_id) ->
+    # {sequence_number: event} — O(N) one pass, op-counted.
     events = list(report.get("events") or [])
     by_instrument: "dict[str, dict]" = {}
     for event in events:
+        opcount.count_ops(1)
         by_instrument.setdefault(
             str(event.get("instrument_id")), {})[
             event.get("sequence_number")] = event
@@ -162,6 +165,7 @@ def check_historical_context(view: EvidenceView, ctx: CheckContext,
                                  "report":
                                      report_event.get("event_time")})
             for field in _BAR_FIELDS:
+                opcount.count_ops(1)
                 if bar.get(field) != report_event.get(field):
                     problems.append({"field": field,
                                      "envelope": bar.get(field),
@@ -233,10 +237,7 @@ def check_historical_context(view: EvidenceView, ctx: CheckContext,
                 instrument_id=instrument_id,
                 severity=codes.SEVERITY_DEFECT))
 
-    defect_count = sum(
-        1 for finding in findings
-        if finding.section == name
-        and finding.severity == codes.SEVERITY_DEFECT)
+    defect_count = count_defect_findings(name, findings)
     if mismatches or defect_count:
         status = STATUS_MISMATCH
     elif compared == 0:
@@ -251,6 +252,7 @@ def check_historical_context(view: EvidenceView, ctx: CheckContext,
     section_codes = []
     for slice_state in (per_instrument or {}).values():
         for code in slice_state.get("reason_codes") or []:
+            opcount.count_ops(1)
             if code not in section_codes:
                 section_codes.append(code)
     if status == STATUS_BLOCKED and codes.EMPTY_PARITY_SET_REFUSED \

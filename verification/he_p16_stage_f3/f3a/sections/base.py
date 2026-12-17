@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, List, Mapping, Optional
 
-from .. import codes
+from .. import codes, opcount
 from ..classify import (Finding, SectionResult, STATUS_ERROR,
                         STATUS_MISMATCH, STATUS_NOT_APPLICABLE,
                         STATUS_UNAVAILABLE)
@@ -69,6 +69,7 @@ def report_stop_artifacts(report: Mapping) -> "dict | None":
     """Stop artifacts of a DeliveryReport-as-dict; None = clean."""
     artifacts = {}
     for key in _STOP_ARTIFACT_KEYS:
+        opcount.count_ops(1)
         value = report.get(key)
         if value is None or value == () or value == []:
             continue
@@ -110,14 +111,52 @@ def events_by_instrument(report: Mapping,
                          event_type: Optional[str] = None,
                          ) -> "dict[str, list[Mapping]]":
     """Group report events by instrument_id (deterministic: report
-    order preserved within each instrument)."""
+    order preserved within each instrument). One O(N) pass, op-counted
+    (one op per event examined — Correction F3-A-C1: every traversal
+    pass is reflected in the operation counters)."""
     grouped: "dict[str, list[Mapping]]" = {}
     for event in report.get("events") or []:
+        opcount.count_ops(1)
         if event_type is not None and \
                 event.get("event_type") != event_type:
             continue
         grouped.setdefault(event.get("instrument_id"), []).append(event)
     return grouped
+
+
+def build_report_bar_index(report: Mapping,
+                           ) -> "tuple[dict, dict, int]":
+    """ONE O(N) pass over report events (Correction F3-A-C1) building:
+
+      bar_index — (instrument_id, event_id, sequence_number) -> list of
+        the report BAR_CLOSED event mappings. The instrument-scoped
+        identity key carries instrument_id (D-F3-10): a parity record
+        claiming a foreign instrument can never match another
+        instrument's report record. Duplicate keys keep ALL references
+        (len(positions) > 1 => IDENTITY_DUPLICATE finding; never a
+        silent merge).
+      bar_counts — instrument_id -> BAR_CLOSED record count (coverage
+        metric).
+      non_bar_count — records outside the BAR_CLOSED volume
+        (GAP-AUD-01 documented limitation).
+
+    Op-counted: one op per BAR_CLOSED event examined. References only
+    (no payload copying, O(N) memory)."""
+    bar_index: "dict[tuple, list]" = {}
+    bar_counts: "dict[object, int]" = {}
+    non_bar_count = 0
+    for event in report.get("events") or []:
+        if event.get("event_type") != EVENT_TYPE_BAR_CLOSED:
+            non_bar_count += 1
+            continue
+        opcount.count_ops(1)
+        key = (event.get("instrument_id"), event.get("event_id"),
+               event.get("sequence_number"))
+        bar_index.setdefault(key, []).append(event)
+        instrument_key = event.get("instrument_id")
+        bar_counts[instrument_key] = \
+            bar_counts.get(instrument_key, 0) + 1
+    return bar_index, bar_counts, non_bar_count
 
 
 def instrument_ids_sorted(report: Mapping) -> "list[str]":
@@ -126,14 +165,25 @@ def instrument_ids_sorted(report: Mapping) -> "list[str]":
 
 def reset_trace_records(view) -> "list[Mapping]":
     """All kind='reset' trace records across instances (deterministic
-    order: rid order, record order)."""
+    order: rid order, record order). Op-counted pass."""
     resets: "list[Mapping]" = []
     for rid in sorted(view.runtime_instance_ids):
         trace = view.execution_trace(rid) or []
         for record in trace:
+            opcount.count_ops(1)
             if record.get("kind") == "reset":
                 resets.append(record)
     return resets
+
+
+def count_defect_findings(name: str, findings: "list[Finding]") -> int:
+    """Defect-severity findings of ONE section, with the traversal pass
+    reflected in the operation counters (Correction F3-A-C1: no
+    uncounted passes over data)."""
+    opcount.count_ops(len(findings))
+    return sum(1 for finding in findings
+               if finding.section == name
+               and finding.severity == codes.SEVERITY_DEFECT)
 
 
 def event_slice(name: str, status: str, compared: int,
