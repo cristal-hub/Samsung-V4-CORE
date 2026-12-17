@@ -5,8 +5,10 @@
 clean tree, 28/28 protected files bit-identical before the work).
 **Harness version:** `sf2-f3a-1.1.0` (Correction F3-A-C1); protocol
 `he_p16_f3_parity_v1`.
-**Python:** verified on CPython 3.11.18 and CPython 3.12.16 (both suites
-green; real logs retained by the owner task F3-A-C1).
+**Python:** C1 baseline was verified on CPython 3.11.18 and CPython 3.12.16.
+C2 owner verification: CPython 3.11 on Windows, 59 passed in 21.73 s
+(command: `py -3.11 -m pytest -q -W error::FutureWarning verification/he_p16_stage_f3/tests`).
+Python 3.12 was not available in the owner's environment; no C2 result is claimed for 3.12.
 
 ---
 
@@ -104,6 +106,19 @@ previously skipped passes are counted. Evidence:
 
 ---
 
+## 0.1 Owner correction F3-A-C2 (instrument-scoped PositionContext + complete event counting)
+
+The follow-up review identified two residual issues in C1:
+
+1. The SF-1 `position_context` outcome index used only `(event_id, sequence_number)`. It now uses `(instrument_id, event_id, sequence_number)`. Normal TC-1 records supply the instrument through their provenance. RESET records intentionally carry only the fixed NOT_APPLICABLE marker; their instrument is resolved through the same record's `runtime_instance_id` using a first-pass runtime-to-instrument map. If no such binding exists, the RESET record is not indexed (fail-closed; no cross-instrument fallback).
+2. `build_report_bar_index()` now increments the operation counter at the top of every event iteration, before the BAR_CLOSED test and non-BAR `continue`. Thus non-BAR events are included in the measured traversal.
+
+Four focused C2 regressions were added in `tests/test_f3_owner_c2.py`: same event identity isolated across two instruments, RESET binding through runtime_instance_id, fail-closed refusal for ambiguous runtime-to-instrument bindings, and exact operation count for mixed BAR/non-BAR events (plus an AST assertion that the counter is the first loop statement).
+
+**Execution status: PASS on the owner's Windows environment (Python 3.11).** The complete SF-2 suite, including all four C2 regressions, completed with `59 passed in 21.73s`. The run used `-W error::FutureWarning`; pytest emitted a `PytestDeprecationWarning` from pytest-asyncio because `asyncio_default_fixture_loop_scope` is not configured. This warning did not fail the run. Python 3.12 was not installed (`No suitable Python runtime found`), so C2 has no Python 3.12 execution claim. The earlier C1 55/55 results on 3.11.18 and 3.12.16 remain historical C1 evidence, not a substitute for the owner's C2 run.
+
+---
+
 ## 1. What was delivered
 
 All new files live ONLY under `verification/he_p16_stage_f3/`:
@@ -151,11 +166,12 @@ against digests produced by REAL protected code (see §4).
 ## 3. Test results and the F3-T01…T23 matrix
 
 Suite: `python -m pytest -q verification/he_p16_stage_f3/tests`
-→ **55 passed** (in the isolated copy of HEAD; see §5; verified on
-CPython 3.11.18 and CPython 3.12.16). Modules:
+→ **59 passed** on the owner's Windows / Python 3.11 run (21.73 s; see §0.1).
+C1's earlier isolated-copy baseline was 55 passed on CPython 3.11.18 and 3.12.16.
+Modules:
 `test_f3_matrix.py` (20), `test_f3_adversarial.py` (11),
 `test_f3_digests.py` (8), `test_f3_complexity.py` (5, strengthened),
-`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7).
+`test_f3_counting_audit.py` (4, new), `test_f3_readonly_static.py` (7), plus `test_f3_owner_c2.py` (4 C2 regressions).
 
 | ID | Scenario | Test | Result |
 |---|---|---|---|
@@ -182,6 +198,8 @@ CPython 3.11.18 and CPython 3.12.16). Modules:
 | F3-T21 | bootstrap-MISSING channel record → per-event NOT_APPLICABLE (T-F2-BST linkage) | `test_f3_t21_bootstrap_missing_not_applicable` | PASS |
 | F3-T22 | reset event → explicit NOT_APPLICABLE channel record (T-F2-RST linkage) | `test_f3_t22_reset_event_not_applicable_channel` | PASS |
 | F3-T23 | read-only gate: static AST parts + runtime immutability guard | `test_f3_t23_static_ast_gate_*`, `test_input_immutability_runtime_guard`, `test_mutation_attempt_detected` | PASS |
+
+C2 follow-up (`test_f3_owner_c2.py`): instrument-scoped PositionContext index, RESET runtime binding, fail-closed ambiguous binding, and complete BAR/non-BAR operation counting | **PASS (4 tests; included in 59 passed)** |
 
 Additional scenarios (task §Шаг 6):
 
@@ -269,7 +287,7 @@ Additional scenarios (task §Шаг 6):
 | Gate | Status |
 |---|---|
 | Only new files; protected files byte-identical before/after | verified (SHA-256 28/28 before and after; `git status` clean) |
-| Typed-refusal scenarios green | 55/55 PASS (3.11 + 3.12) |
+| Typed-refusal scenarios green | 59/59 PASS (owner Windows / Python 3.11; C2); C1 baseline 55/55 (3.11 + 3.12) |
 | O(N) complexity with FULL counter coverage | verified (multi-size counter proof + static counting gate + quadratic-injection sensitivity) |
 | Harness read-only (AST gate: no network/broker/wall-clock/random/open outside writer) | verified (`test_f3_t23_static_ast_gate_*`) |
 | Two identical runs → byte-identical reports | verified |

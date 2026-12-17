@@ -3,7 +3,7 @@
 **Stage:** HE-P16 Stage F, task SF-2 (F3-A) per ratified owner decisions
 D-F3-6…D-F3-11. Baseline HEAD: `4e07b852192bad107bf9ab827b9cae9baebed356`.
 
-**Harness version: `sf2-f3a-1.1.0` (Correction F3-A-C1).** v1.1 fixes
+**Harness version: `sf2-f3a-1.1.0` (C1 + owner correction C2; no production API change).** v1.1 fixes
 the owner-reported BLOCKER of the initial delivery
 (`SF2_F3A_DELIVERY.zip`, owner commit `9c4d42b`): the claimed O(N) was
 not observed because the payload section performed a linear
@@ -11,8 +11,11 @@ report-event scan inside the parity loop. The correction builds ONE
 O(N) instrument-scoped hash index, removes every nested linear search,
 makes the operation counters cover EVERY traversal pass (statically
 enforced), and strengthens the linearity tests so that an artificially
-injected O(N²) search is detected. Details: `SPEC.md` §6,
-`IMPLEMENTATION_REPORT.md` §0.
+injected O(N²) search is detected. C2 additionally scopes PositionContext
+identity by instrument, resolves RESET via runtime_instance_id with
+fail-closed ambiguity handling, and counts non-BAR events. Owner Windows
+verification: 59 passed on Python 3.11; Python 3.12 was unavailable.
+Details: `SPEC.md` §6, `IMPLEMENTATION_REPORT.md` §§0–0.1.
 
 ## What this is
 
@@ -52,6 +55,7 @@ verification/he_p16_stage_f3/
     ├── test_f3_complexity.py       — T19/T20 linearity (several sizes + quadratic-injection sensitivity)
     ├── test_f3_counting_audit.py   — static counting-completeness gate (no uncounted passes)
     └── test_f3_readonly_static.py  — AST static gate + input immutability + report determinism
+    └── test_f3_owner_c2.py         — C2 instrument-scoped identity / RESET / operation-count regressions
 ```
 
 ## Unpacking
