@@ -81,14 +81,10 @@ from historical_backtest.execution_adapter import (
     PROVIDER_VERSIONS,
 )
 from historical_backtest.portfolio import BacktestPortfolio
-from historical_backtest.strategy_adapter import (
-    build_decision_output_bindings,
-    build_definition_mapping,
-    build_profile_mapping,
-)
-from historical_backtest.strategy_blocks import (
-    build_backtest_specification_registry,
-    register_backtest_executors,
+from historical_backtest.strategy_catalog import (
+    build_production_catalog,
+    build_specification_registry,
+    register_catalog_executors,
 )
 
 EXECUTION_POLICY_VERSION = "backtest_execution_v1"
@@ -202,9 +198,18 @@ def build_position_policy(config: BacktestConfig) \
 
 
 class BacktestStack:
-    """Полная сборка стекa бэктестера (одна сборка = один прогон)."""
+    """Полная сборка стекa бэктестера (одна сборка = один прогон).
 
-    def __init__(self, *, config: BacktestConfig, dataset) -> None:
+    Выбор стратегии ЯВЕН: стратегия берётся из производственного
+    каталога по config.strategy_id (неизвестная — fail-closed); профиль
+    либо синтезирован адаптером стратегии из параметров прогона, либо
+    передан владельцем (--profile); выбор активируется принятым
+    ActiveSelectionManager H.2 (полная валидация профиля, fail-closed,
+    отпечатки профиля для отчёта)."""
+
+    def __init__(self, *, config: BacktestConfig, dataset,
+                 profile=None, selection_mode: "str | None" = None,
+                 catalog=None) -> None:
         self.config = config
         self.dataset = dataset
         instrument_configs = sorted(config.instruments,
@@ -213,17 +218,34 @@ class BacktestStack:
         self._instrument_by_id = {item.instrument_id: item
                                   for item in instrument_configs}
 
+        # --- единый контракт стратегии: каталог + адаптер -----------------
+        # catalog — необязательный реестр (тестовые контуры подставляют
+        # собственный; по умолчанию — производственный каталог).
+        self.catalog = catalog
+        if self.catalog is None:
+            self.catalog = build_production_catalog()
+        self.strategy_adapter = self.catalog.get(config.strategy_id)
+
         # --- H.2: реестры и артефакты стратегии ---------------------------
         self.specification_registry: BlockRegistry = \
-            build_backtest_specification_registry()
+            build_specification_registry(self.catalog)
         self.executive_registry: ExecutiveBlockRegistry = \
-            register_backtest_executors(ExecutiveBlockRegistry(),
-                                        self.specification_registry)
-        self.definition_mapping = build_definition_mapping(config)
-        self.profile_mapping = build_profile_mapping(config)
+            register_catalog_executors(self.catalog,
+                                       ExecutiveBlockRegistry(),
+                                       self.specification_registry)
+        run_parameters = dict(config.strategy_parameters)
+        self.definition_mapping = \
+            self.strategy_adapter.build_definition_mapping(run_parameters)
+        if profile is not None:
+            self.profile = profile
+        else:
+            self.profile_mapping = \
+                self.strategy_adapter.build_profile_mapping(
+                    run_parameters, profile_id=config.profile_id)
+            self.profile = ParameterProfile.from_mapping(
+                self.profile_mapping)
         self.definition = DefinitionDocument.from_mapping(
             self.definition_mapping)
-        self.profile = ParameterProfile.from_mapping(self.profile_mapping)
         self.definition_store = DefinitionStore()
         self.profile_store = ProfileStore()
         self.definition_store.register(self.definition)
@@ -231,6 +253,25 @@ class BacktestStack:
         self.selection = ActiveSelectionManager(
             self.definition_store, self.profile_store,
             self.specification_registry)
+        # ЯВНАЯ активация выбора (H.2 §8): полная валидация профиля
+        # против definition и реестра + запись выбора с отпечатками.
+        # activated_at_utc — фиксированная константа (детерминизм:
+        # артефакты прогона не зависят от wall-clock).
+        from historical_backtest.strategy_adapter import (
+            PROFILE_CREATED_AT_UTC,
+        )
+        self.selection_record = self.selection.activate(
+            strategy_id=config.strategy_id,
+            strategy_version=config.strategy_version,
+            profile_id=self.profile.profile_id,
+            profile_version=self.profile.profile_version,
+            scope="GLOBAL",
+            activated_at_utc=PROFILE_CREATED_AT_UTC,
+            activated_by="historical_backtest")
+        # Режим явного выбора (уровень бэктестера): из CLI
+        # (resolve_selection) либо выводится по наличию профиля.
+        self.selection_mode = selection_mode \
+            or ("CLI_PROFILE" if profile is not None else "CONFIG")
 
         # --- инструменты ---------------------------------------------------
         self.instruments = InstrumentDirectory()
@@ -267,7 +308,7 @@ class BacktestStack:
                 execution_run_id=self.execution_run_id,
                 strategy_id=config.strategy_id,
                 profile_id=config.profile_id,
-                profile_version="1.0.0",
+                profile_version=self.profile.profile_version,
                 data_source_id=self.data_source_id,
             )
             instance = assembled.instance
@@ -292,7 +333,8 @@ class BacktestStack:
         # --- H.6: DecisionEngine -------------------------------------------
         self.decision_engine = de.DecisionEngine(
             de.DecisionConfig(
-                output_bindings=build_decision_output_bindings(),
+                output_bindings=self.strategy_adapter.
+                decision_output_bindings(),
                 scoring_threshold_param=None,
                 cadence_mode=de.CADENCE_BAR_ONLY,
                 policy_version=DECISION_POLICY_VERSION),
@@ -361,6 +403,37 @@ class BacktestStack:
             price_provider=self.price_provider,
             engine=self.engine,
         )
+
+    # --- идентичность стратегии/профиля (Stage G) ---------------------------
+
+    @property
+    def signal_exit(self):
+        """Контракт сигнального выхода выбранной стратегии (glue)."""
+        return self.strategy_adapter.signal_exit_spec()
+
+    def strategy_identity(self) -> Mapping:
+        """Полная идентификация выбранной стратегии и профиля для
+        отчётов/метаданных прогона (Stage G): идентификаторы, версии,
+        отпечатки definition/profile/config и режимы выбора
+        (selection_mode — уровень бэктестера/CLI; h2_selection_mode —
+        режим записи H.2 ActiveSelectionManager: MANUAL)."""
+        record = self.selection_record
+        return {
+            "strategy_id": self.config.strategy_id,
+            "strategy_version": self.config.strategy_version,
+            "profile_id": self.profile.profile_id,
+            "profile_version": self.profile.profile_version,
+            "definition_sha256": self.decision_engine.definition_sha256,
+            "profile_hash": self.decision_engine.profile_hash,
+            "profile_config_hash": self.decision_engine.config_hash,
+            "selection_profile_hash": record.profile_hash,
+            "selection_profile_content_sha256":
+                record.profile_content_sha256,
+            "selection_id": record.selection_id,
+            "selection_mode": self.selection_mode,
+            "h2_selection_mode": record.selection_mode,
+            "strategy_parameters": dict(self.config.strategy_parameters),
+        }
 
     # --- slot-identity -------------------------------------------------------
 

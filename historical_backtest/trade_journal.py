@@ -283,6 +283,7 @@ class TradeJournalWriter:
 
     def write_run_meta(self, *, config, dataset_meta: Mapping,
                        run_identity: Mapping) -> Path:
+        strategy = dict(run_identity.get("strategy") or {})
         payload = {
             "backtester_version": BACKTESTER_VERSION,
             "schema_version": "historical_backtest_run_meta_v1",
@@ -292,6 +293,24 @@ class TradeJournalWriter:
             "strategy_id": config.strategy_id,
             "strategy_version": config.strategy_version,
             "profile_id": config.profile_id,
+            # Идентификация выбранной стратегии/профиля (Stage G):
+            # отпечатки из активации выбора H.2 (дополнение схемы v1,
+            # существующие поля сохранены).
+            "strategy": {
+                "strategy_id": config.strategy_id,
+                "strategy_version": config.strategy_version,
+                "profile_id": config.profile_id,
+                "profile_version": strategy.get("profile_version"),
+                "selection_mode": strategy.get("selection_mode"),
+                "selection_id": strategy.get("selection_id"),
+                "strategy_parameters": dict(config.strategy_parameters),
+                "definition_sha256": strategy.get("definition_sha256"),
+                "profile_hash": strategy.get("profile_hash"),
+                "profile_config_hash":
+                    strategy.get("profile_config_hash"),
+                "profile_content_sha256":
+                    strategy.get("selection_profile_content_sha256"),
+            },
             "dataset_id": dataset_meta["dataset_id"],
             "dataset_sha256": dataset_meta["dataset_sha256"],
             "dataset_first_event_time":

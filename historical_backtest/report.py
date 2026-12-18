@@ -105,16 +105,34 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
     equity = portfolio.equity()
     open_positions = portfolio.open_positions_count
 
+    # Идентификация стратегии/профиля (Stage G): отпечатки из активации
+    # выбора H.2; параметры — эффективные параметры прогона выбранной
+    # стратегии (для sma_cross — {sma_fast, sma_slow}, исторический вид).
+    strategy_identity = dict(run_identity.get("strategy") or {})
+    effective_parameters = dict(config.strategy_parameters) or \
+        {"sma_fast": config.sma_fast, "sma_slow": config.sma_slow}
+
     summary = {
         "schema_version": _SUMMARY_SCHEMA,
         "run_id": config.run_id,
         "execution_run_id": run_identity["execution_run_id"],
         "config_sha256": config.config_sha256,
-        "strategy": {"strategy_id": config.strategy_id,
-                     "strategy_version": config.strategy_version,
-                     "profile_id": config.profile_id,
-                     "parameters": {"sma_fast": config.sma_fast,
-                                    "sma_slow": config.sma_slow}},
+        "strategy": {
+            "strategy_id": config.strategy_id,
+            "strategy_version": config.strategy_version,
+            "profile_id": config.profile_id,
+            "profile_version": strategy_identity.get("profile_version"),
+            "selection_mode": strategy_identity.get("selection_mode"),
+            "parameters": effective_parameters,
+            "definition_sha256":
+                strategy_identity.get("definition_sha256"),
+            "profile_hash": strategy_identity.get("profile_hash"),
+            "profile_config_hash":
+                strategy_identity.get("profile_config_hash"),
+            "profile_content_sha256":
+                strategy_identity.get("selection_profile_content_sha256"),
+            "selection_id": strategy_identity.get("selection_id"),
+        },
         "dataset": {
             "dataset_id": dataset_meta["dataset_id"],
             "dataset_sha256": dataset_meta["dataset_sha256"],
@@ -294,6 +312,15 @@ def write_summary_markdown(path: Path, summary: Mapping,
                  f"{summary['strategy']['strategy_id']} "
                  f"(run_id: {summary['run_id']})")
     lines.append("")
+    strategy = summary["strategy"]
+    lines.append(f"* strategy: `{strategy['strategy_id']}` "
+                 f"(версия {strategy['strategy_version']}, профиль "
+                 f"`{strategy['profile_id']}` v"
+                 f"{strategy.get('profile_version')}, режим выбора "
+                 f"{strategy.get('selection_mode')})")
+    lines.append(f"* profile_hash: `{strategy.get('profile_hash')}`")
+    lines.append(f"* definition_sha256: "
+                 f"`{strategy.get('definition_sha256')}`")
     lines.append(f"* config_sha256: `{summary['config_sha256']}`")
     lines.append(f"* dataset_sha256: "
                  f"`{summary['dataset']['dataset_sha256']}`")
