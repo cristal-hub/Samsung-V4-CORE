@@ -180,6 +180,16 @@ class BacktestRunner:
                 "event_time": event_time,
             })
             return None  # драйвер принимает None как «доставлено»
+        if event.event_type.value == "BAR_CLOSED":
+            payload = event.payload
+            if (not isinstance(payload, Mapping)
+                    or not isinstance(payload.get("bar"), Mapping)
+                    or "close" not in payload["bar"]):
+                raise BacktestExecutionError(
+                    "BAR_CLOSED event has no valid close mark",
+                    reason_code="bar_close_missing")
+            self.stack.portfolio.update_mark(
+                event.instrument_id, payload["bar"]["close"])
         result = self.stack.composition.run(batch, mode="interleaved")
         if not result.halted:
             self._after_event(event)
@@ -217,7 +227,6 @@ class BacktestRunner:
                 f"{instrument_id!r} без runtime-экземпляра",
                 reason_code="instance_missing")
         bar = dict(event.payload["bar"])
-        self.stack.portfolio.update_mark(instrument_id, bar["close"])
         self._drain_position_journal(event)
         # --- шаг 3 ТЗ §5.6: защитные уровни, действовавшие ДО свечи -----
         self._protective_check(event, rid, instrument, bar)
