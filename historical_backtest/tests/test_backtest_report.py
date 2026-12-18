@@ -201,8 +201,9 @@ def test_max_drawdown_computed_from_equity_curve():
         points.append(point)
     # имитируем кривую напрямую через приватное поле недопустимо —
     # вычисляем просадку тем же алгоритмом через публичный helper
+    # (Owner Correction 01: сигнатура требует начальный капитал)
     from historical_backtest.report import _max_drawdown
-    max_dd, max_dd_pct = _max_drawdown(points)
+    max_dd, max_dd_pct = _max_drawdown(points, Decimal("100000"))
     # peak 101000 -> trough 99800 -> dd 1200 (1.188...%)
     assert max_dd == Decimal("1200.00")
     assert max_dd_pct == Decimal("1200") / Decimal("101000") * 100
