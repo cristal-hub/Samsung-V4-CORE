@@ -1,0 +1,48 @@
+# HE-P16 R1.1 RE-AUDIT — SHA-256 MANIFEST поставки
+# Сгенерирован: 2026-12-18 (аудит на main = 32fcfe5343380a120523155a0f13e9767dfe6e34)
+# Рабочая ветка: hardening/r1-1-reaudit. Режим: READ ONLY DATA / RESEARCH ONLY.
+#
+# == Секция 1: файлы поставки R1.1 RE-AUDIT (SHA-256 от фактического содержимого) ==
+
+PASS bcf6021e0d28cffc00b7af21091bfda53275997a90a7d93d8e2ca109401c6446  HE_P16_R1_1_REAUDIT_REPORT.md
+NOTE HE_P16_R1_1_REAUDIT_SHA256_MANIFEST.txt  self-hash не включается (конвенция манифестов проекта)
+
+# == Секция 2: повторная сверка 28 защищённых файлов (пересчёт от содержимого) ==
+# Группы: 24 unchanged F1-эталон / 2 post-SF-1 (owner-merge 7be0b35, провенанс
+# sf2_gate_pre_snapshot.json) / 2 F1-owned. Полная таблица и метод —
+# HE_P16_R1_1_REAUDIT_REPORT.md §5.
+
+UNCHANGED-F1 d36b71af6f217c32b020fee56331897eaae8decb5c23b9338ee75451f77b7800  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/blocks.py
+UNCHANGED-F1 d0d6d1197ea4e03f0a98dcee9a4237e814372ec72f129bf6e67a45d590b6df19  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/events.py
+UNCHANGED-F1 1a00ca776300017f76ec77fa99d98f4a8245165d7ac87fd96dcf2819efda7e5b  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/identity.py
+UNCHANGED-F1 f614a0d38be184595c2581559fb6f051b59f4e14a95e7832584b3c05bc1770fb  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/instance.py
+UNCHANGED-F1 17a19bef5cb2a49e467bbe98fc9167728ba2a1b2ac8a35523323deadd10175ed  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/persistence.py
+UNCHANGED-F1 312dd9aa8511dfb6de89a1278151ad339a2aba118199c4b462c34c427d3225a6  Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/strategy_runtime/state.py
+UNCHANGED-F1 a4e3f529cc7f5ec716d3b65b0f9a3d742e250a067681e0d82031a4cab82a404d  decision_engine/decision_engine.py
+UNCHANGED-F1 d09ab8f688a868545c4fa75dbc9f8e48227006f6351c1cd2905308327aacd8b2  decision_engine/decision_input.py
+UNCHANGED-F1 49df5b767907fc9ee450fb79e77acb3bd465f2f9ee0cd76ad5c1e553c310f9a0  exit_contracts/__init__.py
+UNCHANGED-F1 38dd4aed6fbf3d711f66078686ef7cc41c081d4962a516e644140aca69181506  exit_contracts/carriers/__init__.py
+UNCHANGED-F1 b955e9af2cc67d0a63c199be970d1fa9ceb0289d4b1bb0d3de58557dd6959e7e  exit_contracts/carriers/bar_progression.py
+UNCHANGED-F1 1333662a91009ed2cb1d38e8891f40432b55f8d77f70ffd1ace2c86a63e4894b  exit_contracts/errors.py
+UNCHANGED-F1 ff6779ac086aa64df85a7a94d64d122e5c744b98652ef4c5f072d400e913bfd8  exit_contracts/exit_result.py
+UNCHANGED-F1 7d7b18e22200df6cd50be3dba4e58a8dad8e21299e312d14902e3c05a611ab45  exit_contracts/exit_result_adapter.py
+UNCHANGED-F1 d934467f7e474f289aa4f91d33930f22527d7f466913442c18087bc9b5f8a93f  exit_contracts/historical_context.py
+UNCHANGED-F1 2ab83d2238a7f25b503d75c4595a4be0d732aa1efb6a0868462ee51816b42be9  exit_contracts/position_context.py
+UNCHANGED-F1 ddbda3ce22b882b4132f2ea5768de0c5878ee5dff57d3080f36ed37d85c1654e  exit_contracts/providers/__init__.py
+UNCHANGED-F1 7de69a7449739c524160c94e1c64f706c5005ca7624b3b5899b6ce88eeab0d3f  exit_contracts/providers/historical_context_provider.py
+UNCHANGED-F1 4f6a124b37a9ef51ae0de59308853cc875d1580eaf95a9827a970104da5c953e  exit_contracts/providers/position_context_provider.py
+UNCHANGED-F1 59a35434972eeabfbe4d8c1203f30268f3a7704d212a6317f09a06a856acee9b  exit_contracts/state_document.py
+UNCHANGED-F1 29d24eb8852a1821e407b0e32bd81ef0393cca83bf099447297b93515431f200  exit_contracts/versioning.py
+UNCHANGED-F1 c91d468877434e97b938fef7d7805ec66f3f37043a42d62e0d6a39f0bdc4ec3c  exit_glue/historical_context_wiring.py
+UNCHANGED-F1 ccf8726f14997256134bbb7fe81ef3a54b6a286d318e6564e81603bf1e41c62e  exit_glue/position_context_wiring.py
+UNCHANGED-F1 002d9afd4cd1cded07cdc1dd5a62517550003fddb6d596b3a66a10fc5a5830b8  historical_engine/event_driver.py
+POST-SF-1    134e8b195850f221d720b5974fd9d0d48537e11f97c5e46d1fcd7a88d0427341  historical_engine/virtual_integration.py
+POST-SF-1    19b19a8e1ee9b3326a72c7434a30608017bf7dd33e0f00a28e61614aec4537d9  virtual_execution/composition.py
+F1-OWNED     bd1527c9b85c63d0c4e4dfda83ec000d6295488920e7cbf148d4bcffd8f87038  historical_engine/carrier_integration.py
+F1-OWNED     333a2b9474c9450df6997d6c6277c46d0ac484141c5f737b9f5edde1dff8a989  historical_engine/event_certification.py
+
+# == Секция 3: результат ==
+# delivery: 2 NEW files, 0 modified tracked, 0 deleted
+# protected: 28/28 VERIFIED (24 F1-unchanged + 2 post-SF-1 + 2 F1-owned)
+# registry drift на main: 2 new roots (historical_backtest/tests,
+# verification/he_p16_stage_f3/tests) — классификация владельцем (Q1/Q2)
