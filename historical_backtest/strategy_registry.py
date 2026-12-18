@@ -131,8 +131,15 @@ class StrategyAdapter:
             "StrategyAdapter.signal_exit_spec")
 
     def validate_config_parameters(self, parameters: Mapping) -> None:
-        """Проверка параметров прогона стратегии (fail-closed;
-        никаких молчаливых дефолтов критичных значений)."""
+        """Проверка параметров прогона стратегии (fail-closed).
+
+        Каждый исполняемый адаптер обязан реализовать собственную
+        строгую валидацию. Базовая реализация намеренно падает, чтобы
+        новый адаптер нельзя было случайно запустить без проверки.
+        """
+        raise NotImplementedError(
+            "StrategyAdapter.validate_config_parameters: адаптер "
+            "обязан реализовать строгую валидацию параметров")
 
     def run_parameters_from_profile_params(
             self, profile_params: Mapping) -> "dict[str, Any]":
@@ -156,8 +163,41 @@ class StrategyCatalog:
     неизвестному идентификатору — StrategySelectionError.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, production: bool = False) -> None:
         self._adapters: "dict[str, StrategyAdapter]" = {}
+        self._production = bool(production)
+
+    def _validate_adapter(self, adapter: StrategyAdapter) -> StrategyDescriptor:
+        descriptor = adapter.descriptor()
+        if not isinstance(descriptor, StrategyDescriptor):
+            raise StrategySelectionError(
+                "catalog: adapter.descriptor() обязан вернуть "
+                "StrategyDescriptor",
+                reason_code="strategy_descriptor_invalid")
+        if descriptor.strategy_id != adapter.strategy_id:
+            raise StrategySelectionError(
+                "catalog: strategy_id дескриптора не совпадает с "
+                "adapter.strategy_id",
+                reason_code="strategy_descriptor_id_mismatch")
+        if self._production:
+            if descriptor.status == STATUS_TEST_ONLY:
+                raise StrategySelectionError(
+                    f"production catalog: стратегия {adapter.strategy_id!r} "
+                    "имеет статус TEST_ONLY и не может быть запущена",
+                    reason_code="strategy_test_only_forbidden")
+            if not descriptor.executable:
+                raise StrategySelectionError(
+                    f"production catalog: стратегия {adapter.strategy_id!r} "
+                    "помечена executable=False",
+                    reason_code="strategy_not_executable")
+            if (type(adapter).validate_config_parameters
+                    is StrategyAdapter.validate_config_parameters):
+                raise StrategySelectionError(
+                    f"production catalog: адаптер {adapter.strategy_id!r} "
+                    "не реализует validate_config_parameters(); запуск "
+                    "без строгой проверки параметров запрещён",
+                    reason_code="strategy_parameter_validator_missing")
+        return descriptor
 
     def register(self, adapter: StrategyAdapter) -> StrategyAdapter:
         if not isinstance(adapter, StrategyAdapter):
@@ -171,6 +211,7 @@ class StrategyCatalog:
                 "catalog.register: adapter.strategy_id обязан быть "
                 "непустой строкой",
                 reason_code="strategy_id_invalid")
+        self._validate_adapter(adapter)
         if strategy_id in self._adapters:
             raise StrategySelectionError(
                 f"catalog.register: стратегия {strategy_id!r} уже "
@@ -192,6 +233,9 @@ class StrategyCatalog:
                 f"доступные: {self.strategy_ids()} "
                 "(неявный выбор другой стратегии запрещён)",
                 reason_code="strategy_unknown")
+        # Повторная проверка при чтении защищает production-каталог и
+        # от изменения descriptor/status адаптера после регистрации.
+        self._validate_adapter(adapter)
         return adapter
 
     def strategy_ids(self) -> Tuple[str, ...]:
