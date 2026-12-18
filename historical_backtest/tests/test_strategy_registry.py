@@ -8,6 +8,7 @@
 # для проверки программной механики (не выдаются за рыночные данные).
 
 import pytest
+from dataclasses import replace
 
 from historical_backtest.config import (
     parse_config,
@@ -21,6 +22,7 @@ from historical_backtest.strategy_catalog import (
 from historical_backtest.strategy_registry import (
     STATUS_AVAILABLE_TECHNICAL_DEMO,
     STATUS_TEST_ONLY,
+    StrategyAdapter,
     StrategyCatalog,
     StrategySelectionError,
 )
@@ -72,6 +74,44 @@ def test_production_catalog_contains_sma_cross_only():
     """Производственный каталог: ровно готовые к запуску стратегии."""
     catalog = build_production_catalog()
     assert catalog.strategy_ids() == ("sma_cross",)
+
+
+def test_production_catalog_rejects_test_only_adapter():
+    catalog = StrategyCatalog(production=True)
+    with pytest.raises(StrategySelectionError) as error:
+        catalog.register(TestPriceLevelStrategyAdapter())
+    assert error.value.reason_code == "strategy_test_only_forbidden"
+
+
+def test_production_catalog_rejects_non_executable_adapter():
+    class DisabledSmaAdapter(SmaCrossStrategyAdapter):
+        strategy_id = "disabled_sma"
+
+        def descriptor(self):
+            return replace(
+                super().descriptor(),
+                strategy_id=self.strategy_id,
+                executable=False,
+            )
+
+    catalog = StrategyCatalog(production=True)
+    with pytest.raises(StrategySelectionError) as error:
+        catalog.register(DisabledSmaAdapter())
+    assert error.value.reason_code == "strategy_not_executable"
+
+
+def test_production_catalog_requires_explicit_parameter_validator():
+    class MissingValidatorAdapter(SmaCrossStrategyAdapter):
+        strategy_id = "missing_validator_sma"
+        validate_config_parameters = StrategyAdapter.validate_config_parameters
+
+        def descriptor(self):
+            return replace(super().descriptor(), strategy_id=self.strategy_id)
+
+    catalog = StrategyCatalog(production=True)
+    with pytest.raises(StrategySelectionError) as error:
+        catalog.register(MissingValidatorAdapter())
+    assert error.value.reason_code == "strategy_parameter_validator_missing"
 
 
 def test_supported_strategy_ids_single_source_of_truth():
