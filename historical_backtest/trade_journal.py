@@ -185,8 +185,9 @@ def _build_trade(*, trade_id: str, entry: Mapping, exit_event: Mapping,
     exit_commission = Decimal(exit_event["commission"])
     entry_slippage = Decimal(entry["slippage_impact"])
     exit_slippage = Decimal(exit_event["slippage_impact"])
-    total_costs = entry_commission + exit_commission \
-        + entry_slippage + exit_slippage
+    # Slippage is already embedded in execution prices and gross PnL.
+    # Only commissions reconcile gross PnL to net PnL.
+    total_costs = entry_commission + exit_commission
     net = Decimal(exit_event["net_pnl"])
     entry_notional = Decimal(str(entry["execution_price"])) * \
         Decimal(str(entry["quantity"]))
