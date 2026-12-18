@@ -1,6 +1,6 @@
 # Unified Strategy + Financial + CLI Integration
 
-Status: Windows owner acceptance executed on the integration branch; PR remains NOT approved for merge pending final manifest regeneration and review.
+Status: Windows owner acceptance executed on the integration branch; SHA256 manifest regenerated and verified on the final local checkout. PR remains open as Draft pending final code review and owner merge decision.
 
 Base: current main at integration branch creation (2026-12-18).
 Source work:
@@ -40,7 +40,7 @@ A combined invocation of `exit_contracts\tests exit_glue\tests risk_gate\tests v
 - No live orders or real-money execution are enabled.
 
 ## Hash manifests
-The pre-existing historical_backtest/SHA256SUMS.txt has NOT been regenerated for this combined tree. It remains stale and must be regenerated from the final local checkout before this PR can be considered merge-ready.
+`historical_backtest/SHA256SUMS.txt` was regenerated from all tracked files under `historical_backtest/` (excluding the manifest itself) on the final local checkout. The owner verified every listed SHA256 entry: `SHA256 VERIFICATION: ALL OK`. The manifest-only change was committed and pushed as `2b493c1` (`Regenerate historical backtest SHA256 manifest`).
 
 ## Final status
-Owner Windows acceptance is substantially green for the listed suites. PR remains open as Draft, main is unchanged, and no merge is authorized by this report. Resolve/document the test collection import collision and regenerate/verify the SHA256 manifest before final merge review.
+Owner Windows acceptance is substantially green for the listed suites. The combined test-collection import collision remains documented; the affected suites passed when run separately. The manifest is regenerated and verified. PR remains open as Draft, main is unchanged, and no merge is authorized by this report; a final code review and explicit owner decision are still required.
