@@ -4,7 +4,8 @@
 #
 # Пример ТЗ §12.4: покупка 100 акций по reference 100 RUB ->
 #   exec 100.02 (slip 0.02%), комиссия 0.05% от фактического оборота;
-# продажа по reference 101 RUB -> exec 100.9798 (точность 4).
+# продажа по reference 101 RUB -> exec 100.97 (Correction 01: SELL
+# округляется ВНИЗ к кратности tick 0.01, в неблагоприятную сторону).
 #
 # Только stdlib.
 
@@ -58,21 +59,23 @@ def test_buy_slippage_and_commission_manual_arithmetic():
 
 
 def test_sell_slippage_and_commission_manual_arithmetic():
-    """ТЗ §12.4: продажа 100 по reference 101.00, точность 4:
-    exec = 101 * (1 - 0.02%) = 100.9798; notional = 10097.98;
-    комиссия = 10097.98 * 0.05% = 5.048990."""
+    """ТЗ §12.4 + Correction 01: продажа 100 по reference 101.00,
+    tick 0.01 (price_precision 4): exec = 101 * (1 - 0.02%) = 100.9798
+    -> округление SELL ВНИЗ к кратности tick 0.01 = 100.97
+    (в неблагоприятную сторону); notional = 10097.00;
+    комиссия = 10097.00 * 0.05% = 5.0485."""
     model = make_cost_model()
     instrument = make_instrument(price_precision=4)
     exec_price = model.execution_price(
         reference_price=Decimal("101.00"), side="SELL",
         instrument=instrument)
-    assert exec_price == Decimal("100.9798")
+    assert exec_price == Decimal("100.97")
     costs = model.side_costs(reference_price=Decimal("101.00"),
                              execution_price=exec_price,
                              quantity=100, side="SELL")
-    assert costs.execution_notional == Decimal("10097.98")
-    assert costs.commission == Decimal("5.048990")
-    assert costs.slippage_impact == Decimal("0.0202") * 100
+    assert costs.execution_notional == Decimal("10097.00")
+    assert costs.commission == Decimal("5.0485")
+    assert costs.slippage_impact == Decimal("0.03") * 100
 
 
 def test_gross_net_no_double_counting():
@@ -98,10 +101,11 @@ def test_gross_net_no_double_counting():
     net = model.net_pnl(gross=gross,
                         entry_commission=entry_costs.commission,
                         exit_commission=exit_costs.commission)
-    # ручная проверка: gross = (100.9798 - 100.02) * 100 = 95.98
-    assert gross == Decimal("95.98")
-    assert net == Decimal("95.98") - Decimal("5.001") \
-        - Decimal("5.048990")
+    # ручная проверка: exec BUY 100.02, exec SELL 100.97 (tick 0.01,
+    # вниз в неблагоприятную сторону); gross = (100.97 - 100.02) * 100
+    assert gross == Decimal("95.00")
+    assert net == Decimal("95.00") - Decimal("5.001") \
+        - Decimal("5.0485")
     # slippage НЕ вычитается из gross повторно
     assert net == gross - entry_costs.commission - exit_costs.commission
 
