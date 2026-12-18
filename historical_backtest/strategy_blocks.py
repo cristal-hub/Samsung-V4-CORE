@@ -47,6 +47,13 @@ SMA_CROSS_BLOCK_VERSION = "1.0.0"
 BACKTEST_CATALOG_VERSION = "historical_backtest_blocks_v1"
 IMPLEMENTATION_REF = "historical_backtest/strategy_blocks.py"
 
+_STATE_REQUIREMENTS: Tuple[str, ...] = (
+    "closes: окно последних slow_period закрытий (JSON-список)",
+    "prev_fast/prev_slow: предыдущие значения SMA для "
+    "детекции пересечения",
+)
+_SMA_CROSS_STATE_REQUIREMENTS = _STATE_REQUIREMENTS
+
 _ENTRY_PARAM_SPECS: Tuple[Mapping, ...] = (
     {"name": "fast_period", "param_type": "int", "minimum": 1,
      "required": True,
@@ -206,45 +213,23 @@ def _catalog_entry(*, block_id: str, family: str, purpose: str,
                    param_specs: Tuple[Mapping, ...]) -> Mapping[str, Any]:
     """Запись block_catalog_v1 (16 ключей; прецедент
     historical_engine/tests/test_hep3_bar_range.py::bar_range_spec_entry):
-    production-статус IMPLEMENTED + implementation_ref; fixture=False."""
-    return {
-        "block_id": block_id,
-        "block_version": SMA_CROSS_BLOCK_VERSION,
-        "contract_version": "block_contract_v1",
-        "family": family,
-        "purpose": purpose,
-        "inputs": ["BAR_CLOSED"],
-        "outputs": list(outputs),
-        "param_specs": [dict(spec) for spec in param_specs],
-        "required_history_hint": 0,
-        "stateful": True,
-        "state_requirements": [
-            "closes: окно последних slow_period закрытий (JSON-список)",
-            "prev_fast/prev_slow: предыдущие значения SMA для "
-            "детекции пересечения",
-        ],
-        "historical_engine_compatibility": {
-            "supported": False,
-            "engines": [],
-            "notes": (
-                "Реализован BlockExecutor пакета historical_backtest "
-                "(исполнение через ExecutiveBlockRegistry H.3 на "
-                "исторических данных; EXECUTION_DISABLED HE-3 не "
-                "затрагивается; promote на ENGINE_SUPPORTED — отдельное "
-                "решение владельца)."),
-        },
-        "usage_constraints": [
-            "COMPUTATION_ONLY",
-            "DETERMINISTIC_PURE_FUNCTION",
-            "NO_SYSTEM_TIME",
-            "NO_RANDOMNESS",
-            "SIGNAL_SOURCE_FOR_BACKTEST_ONLY",
-            "NOT_AN_ORDER",
-        ],
-        "status": "IMPLEMENTED",
-        "fixture": False,
-        "implementation_ref": IMPLEMENTATION_REF,
-    }
+    production-статус IMPLEMENTED + implementation_ref; fixture=False.
+
+    Форма записи — ЕДИНАЯ (build_catalog_entry из strategy_registry);
+    SMA-значения подставляются здесь.
+    """
+    from historical_backtest.strategy_registry import build_catalog_entry
+
+    return build_catalog_entry(
+        block_id=block_id,
+        block_version=SMA_CROSS_BLOCK_VERSION,
+        family=family,
+        purpose=purpose,
+        outputs=outputs,
+        param_specs=param_specs,
+        implementation_ref=IMPLEMENTATION_REF,
+        state_requirements=_STATE_REQUIREMENTS,
+    )
 
 
 def backtest_block_catalog_mapping() -> Mapping[str, Any]:
