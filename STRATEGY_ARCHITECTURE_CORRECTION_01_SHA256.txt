@@ -1,0 +1,8 @@
+# SHA-256 — CORRECTION 01 FILES
+# Repository: cristal-hub/Samsung-V4-CORE
+# Branch: feature/strategy-architecture-selector
+# Hashes are SHA-256 of UTF-8 file contents.
+
+8faf4bde97b6996c8d402578f0081b7b706cf6676b9b22176d226e66521e13f8  historical_backtest/strategy_registry.py
+98afcf40aa62b2a47ff91ca218bc781f0a0c932f6b154674020e8951d3e16cbb  historical_backtest/strategy_catalog.py
+b4879b0398b054375263acf681da5e52c8c78c782daf581e5e12459be467c855  historical_backtest/tests/test_strategy_registry.py
