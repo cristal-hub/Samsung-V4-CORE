@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 from historical_engine.data_source import (
     HistoricalDataSource,
@@ -34,6 +34,7 @@ from historical_backtest.errors import (
     BacktestExecutionError,
 )
 from historical_backtest.report import (
+    NOT_AVAILABLE,
     compute_summary,
     write_equity_curve,
     write_summary_json,
@@ -50,6 +51,18 @@ EXIT_CONFIG_ERROR = 2
 EXIT_DATA_ERROR = 3
 EXIT_EXECUTION_ERROR = 4
 EXIT_ERROR = 5
+
+
+def console_metric(metric) -> str:
+    """Честная строка показателя для консоли (ТЗ §7.1: отсутствие
+    данных НИКОГДА не подменяется нулём и не печатается как None):
+    значение или явный NOT_AVAILABLE с причиной."""
+    if isinstance(metric, Mapping) and \
+            metric.get("status") == NOT_AVAILABLE:
+        return f"{NOT_AVAILABLE} ({metric.get('reason', '')})"
+    if isinstance(metric, Mapping):
+        return str(metric.get("value"))
+    return str(metric)
 
 
 def load_dataset(config):
@@ -157,8 +170,8 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
     print(f"processed events  : {outcome.processed_events} "
           f"(skipped by range filter: {outcome.skipped_events})")
     print(f"closed trades     : {len(trades)}")
-    print(f"net profit        : {financial['net_profit'].get('value')}")
-    print(f"total equity      : {financial['total_equity'].get('value')}")
+    print(f"net profit        : {console_metric(financial['net_profit'])}")
+    print(f"total equity      : {console_metric(financial['total_equity'])}")
     print(f"open positions    : "
           f"{financial['open_positions_at_end']['value']}")
     print("artifacts:")
@@ -217,4 +230,5 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     return EXIT_ERROR
 
 
-__all__ = ["main", "build_parser", "run_backtest", "load_dataset"]
+__all__ = ["main", "build_parser", "run_backtest", "load_dataset",
+           "console_metric"]
