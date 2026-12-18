@@ -25,7 +25,7 @@
 
 Обычный StrategyCatalog() оставлен доступным изолированным тестовым контурам, где TEST_ONLY адаптеры необходимы для проверки механизма переключения.
 
-## Изменённые файлы
+## Изменённые файлы Correction 01
 
 - historical_backtest/strategy_registry.py
 - historical_backtest/strategy_catalog.py
@@ -33,27 +33,42 @@
 
 Другие файлы движка, защищённые стадии H2/H3/H4/H5/H7, virtual_execution, virtual_position, risk_gate, EXECUTION_DISABLED, FORCE_TRADE, SL/TS/BE/TP, комиссии, проскальзывание и торговые пороги не менялись в Correction 01.
 
-## Проверки
+## Windows acceptance — выполнено владельцем
 
-До Correction 01 владелец выполнил на Windows:
-- historical_backtest: 155 passed;
-- historical_engine: 831 passed;
-- H2: 159 passed, 1 skipped;
-- H3: 150 passed;
-- выбранные H7: 1039 passed, 25 skipped;
-- exit_contracts, exit_glue, risk_gate, virtual_position и virtual_execution сообщены владельцем как зелёные.
+Проверенная кодовая ревизия: `4afdf93f7c17a3495424eb2cbd44eee56b0ebfa0`  
+Среда: Windows, Python 3.11.
 
-Эти результаты относятся к предыдущей ревизии. После Correction 01 требуется повторно выполнить на Windows:
+Команды и фактические результаты:
 
 ```powershell
 py -3.11 -m pytest historical_backtest\tests -q
+# 158 passed in 29.41s
+
 py -3.11 -m pytest historical_engine\tests -q
+# 831 passed in 56.90s
+
+py -3.11 -m historical_backtest strategies list
+# зарегистрирована ровно одна production-стратегия: sma_cross
+
+py -3.11 -m historical_backtest strategies show sma_cross
+# статус AVAILABLE_TECHNICAL_DEMO; демонстрационная, не прибыльная,
+# не оптимизированная и не рекомендованная стратегия
+
+py -3.11 -m historical_backtest strategies show no_such_strategy
+# CONFIG ERROR; неизвестный ID отклонён, fallback отсутствует
 ```
 
-Ожидаемое число тестов historical_backtest — 158; это ожидание, не заявленный результат. До повторного запуска нельзя считать Correction 01 принятой.
+Итого: 989 тестов пройдены на Windows в двух основных наборах. Все три CLI-проверки дали ожидаемое поведение.
 
-Реальные MOEX CSV отсутствуют. Реальный рыночный прогон не выполнялся. sma_cross остаётся AVAILABLE_TECHNICAL_DEMO и не является подтверждённой прибыльной стратегией.
+Во время pytest выводилось предупреждение pytest-asyncio о незаданном `asyncio_default_fixture_loop_scope`. Оно носит предупредительный характер; оба набора завершились с нулём ошибок.
+
+## Ограничения приёмки
+
+- Проверены именно `historical_backtest/tests` и `historical_engine/tests`; это не полный запуск всех тестов репозитория.
+- Реальные MOEX CSV отсутствуют. Реальный рыночный прогон не выполнялся.
+- `sma_cross` остаётся `AVAILABLE_TECHNICAL_DEMO` и не является подтверждённой прибыльной стратегией.
+- Windows acceptance выполнен на кодовом HEAD `4afdf93`. Последующие изменения этого документа и PR-описания — только документация; код не менялся.
 
 ## Решение
 
-Correction 01 закрывает найденные замечания безопасности production registry и документации. Слияние PR запрещено до успешного Windows acceptance именно текущего HEAD.
+Correction 01 и основная Windows acceptance пройдены. PR готов к обычному review. Это НЕ разрешение на слияние или реальную торговлю: перед merge остаётся обычное рассмотрение PR, а перед реальным исследовательским прогоном необходимы корректные реальные CSV и заполненная конфигурация. FORCE_TRADE не используется, live orders не добавляются, реальная торговля запрещена.
