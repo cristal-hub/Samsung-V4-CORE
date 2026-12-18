@@ -185,15 +185,20 @@ class BacktestPortfolio:
             - record.entry_commission
 
     def unrealized_total(self) -> Decimal:
+        missing_marks = sorted(set(self._open) - set(self._marks))
+        if missing_marks:
+            raise RuntimeError(
+                "portfolio: cannot calculate unrealized PnL; "
+                f"missing close marks for {missing_marks!r}")
         total = Decimal("0")
-        known = False
         for instrument_id in self._open:
             value = self.unrealized(instrument_id)
             if value is None:
-                continue
+                raise RuntimeError(
+                    "portfolio: open position has no usable mark for "
+                    f"{instrument_id!r}")
             total += value
-            known = True
-        return total if known else Decimal("0")
+        return total
 
     @property
     def realized_gross(self) -> Decimal:
