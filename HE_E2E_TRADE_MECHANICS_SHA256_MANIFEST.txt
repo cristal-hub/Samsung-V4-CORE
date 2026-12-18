@@ -1,0 +1,26 @@
+# HE-E2E TRADE MECHANICS — SHA256 MANIFEST
+# База: main 81c0e709f536749b21e7a9b6f5d16c037b7c8c20
+# Ветка: functional/e2e-trade-mechanics
+# HEAD: ba8f48021e4d8f2f273739d80ba4e414a0e20ea8
+# Дата: 2026-12-18 (UTC)
+# Бандлы содержат ref refs/heads/functional/e2e-trade-mechanics -> ba8f480
+# Инкрементальный бандл требует наличия коммита 81c0e70 (ваш текущий main)
+
+303af173c3ab33be60347f1b90a11cb12bdb056a716973e50d9478fac4763e98  e2e_trade_mechanics_full.diff
+ecf760df808cc57124d5d18ce57dcf8417909134f9313c918f2ff009039397a3  0001_e2e_trade_mechanics_cli_regression.patch
+596719c66a8d8312b7cc67873bf4186e26ad5843bab146fb901c84ba5944ae23  e2e_trade_mechanics_full.bundle
+b6d5cb1dbf8de98542f78dfac942b95547a78048b06315ae417b10f12b5ad25d  e2e_trade_mechanics_full.bundle.part1of3
+8c8196f8e3d1a7280289e52f96db81db5ddbb3cc6a78e85e9ab3ce03fe46f543  e2e_trade_mechanics_full.bundle.part2of3
+98ea35936374ac57f956682264d5a9cef15e6854f06d85144b792487114b6734  e2e_trade_mechanics_full.bundle.part3of3
+f19c36540207f8cc9f04792ac084a35d49c7fd9301626ba922b1210d625720e5  e2e_trade_mechanics_incremental_from_main_81c0e70.bundle
+
+# SHA256 изменённых/новых файлов репозитория (в HEAD ba8f480):
+#   historical_backtest/cli.py
+#   historical_backtest/tests/test_cli_end_to_end.py
+#   historical_backtest/SHA256SUMS.txt
+# — см. пересобранный historical_backtest/SHA256SUMS.txt (30 записей).
+#
+# Склейка полного бандла из частей (Windows, из cmd):
+#   copy /b e2e_trade_mechanics_full.bundle.part1of3+e2e_trade_mechanics_full.bundle.part2of3+e2e_trade_mechanics_full.bundle.part3of3 e2e_trade_mechanics_full.bundle
+# Проверка: certutil -hashfile e2e_trade_mechanics_full.bundle SHA256
+# (ожидание — см. строку e2e_trade_mechanics_full.bundle выше)
