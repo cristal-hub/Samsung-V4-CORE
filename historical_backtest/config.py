@@ -391,13 +391,7 @@ def _parse_instruments(raw: Mapping, account: Mapping) \
                   f"{lot_size} (ТЗ §10: количество корректно для лотности)")
         direction = _require_enum(item, "direction", where,
                                   SUPPORTED_DIRECTIONS)
-        tick_size = item.get("tick_size")
-        if tick_size is not None and (isinstance(tick_size, bool)
-                                      or not isinstance(tick_size,
-                                                        (int, float))
-                                      or float(tick_size) <= 0.0):
-            _fail(f"{where}: tick_size должно быть положительным числом "
-                  f"или null; получено {tick_size!r}")
+        tick_size = _require_positive_number(item, "tick_size", where)
         price_precision = item.get("price_precision")
         if price_precision is not None and (
                 isinstance(price_precision, bool)
@@ -410,7 +404,7 @@ def _parse_instruments(raw: Mapping, account: Mapping) \
             instrument_id=instrument_id, figi=figi, ticker=ticker,
             lot_size=lot_size, currency=currency, direction=direction,
             quantity=int(quantity),
-            tick_size=float(tick_size) if tick_size is not None else None,
+            tick_size=float(tick_size),
             price_precision=price_precision,
         )
         if instrument_id in seen_ids:
