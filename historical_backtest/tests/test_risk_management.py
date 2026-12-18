@@ -252,7 +252,8 @@ def _modified_known_rows(replacements):
 def test_stop_loss_integration_closes_position(tmp_path):
     """SL действительно закрывает позицию в конвейере: вход по OPEN
     бара 16 (exec 129.83), бар 17 пробивает SL 128.5317 -> выход по
-    стоп-уровню с проскальзыванием (exec 128.51)."""
+    стоп-уровню с проскальзыванием (exec 128.50 — округление SELL
+    вниз к tick 0.01, в неблагоприятную сторону; Correction 01)."""
     rows, closes = _modified_known_rows({
         17: (130.3, 129.0, 130.5, 127.0),   # low ниже SL, без гэпа
     })
@@ -267,12 +268,15 @@ def test_stop_loss_integration_closes_position(tmp_path):
     assert exit_event["exit_reason"] == "STOP_LOSS"
     assert exit_event["exit_class"] == "PROTECTIVE"
     assert exit_event["reference_price"] == pytest.approx(128.5317)
-    assert exit_event["execution_price"] == pytest.approx(128.51)
+    assert exit_event["execution_price"] == pytest.approx(128.50)
     assert exit_event["stop_loss_initial"] == pytest.approx(128.5317)
-    # ручная арифметика сделки (Decimal-сравнение без учёта нулей)
-    assert Decimal(exit_event["gross_pnl"]) == Decimal("-132.00")
-    assert Decimal(exit_event["commission"]) == Decimal("6.4255")
-    assert Decimal(exit_event["net_pnl"]) == Decimal("-144.917")
+    # ручная арифметика сделки (Decimal-сравнение без учёта нулей):
+    # exec 128.50 -> gross (128.50 - 129.83) * 100 = -133.00;
+    # комиссия 128.50 * 100 * 0.0005 = 6.4250;
+    # net = -133.00 - 6.4915 - 6.4250 = -145.9165
+    assert Decimal(exit_event["gross_pnl"]) == Decimal("-133.00")
+    assert Decimal(exit_event["commission"]) == Decimal("6.4250")
+    assert Decimal(exit_event["net_pnl"]) == Decimal("-145.9165")
 
 
 def test_gap_through_stop_integration(tmp_path):
