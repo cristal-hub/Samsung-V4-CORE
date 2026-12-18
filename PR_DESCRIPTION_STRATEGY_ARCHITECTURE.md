@@ -2,7 +2,7 @@
 
 - **Base:** `f9c55b79b84e34839a79007d0eee94f3f04a3580` (main)
 - **Branch:** `feature/strategy-architecture-selector`
-- **Head:** `d7610c2` (один коммит; один PR на всю задачу)
+- **Head:** актуальный HEAD указан в метаданных PR #5; реализация и Correction 01 опубликованы последовательными коммитами в одной ветке.
 - **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
   NO LIVE ORDERS / NO REAL MONEY
 
@@ -64,7 +64,7 @@ audit_ledger/durable_persistence. EXECUTION_DISABLED, FORCE_TRADE,
 historical_engine 831, H.2 159+1 skip, runtime_orchestration 85,
 decision_engine 180, virtual_execution 312, virtual_position 207,
 risk_gate 93, signal_interpretation 53, decision_stream 62.
-Windows acceptance НЕ заявляется (тесты в Windows не запускались).
+Первоначальный отчёт GLM был выполнен на Linux. Владелец отдельно провёл Windows acceptance базовой версии PR до Correction 01: historical_backtest 155 passed; historical_engine 831 passed; H2 159 passed/1 skipped; H3 150 passed; выбранные H7-наборы 1039 passed/25 skipped; exit_contracts, exit_glue, risk_gate, virtual_position и virtual_execution сообщены как зелёные. Повторный Windows acceptance ПОСЛЕ Correction 01 пока не выполнялся и не заявляется.
 
 ## Ограничения (задокументированы)
 
@@ -73,3 +73,16 @@ Exit-периоды профиля == entry-периоды (v1); Risk/Execution 
 исторические поля демонстрационной стратегии (другие стратегии несут
 параметры в strategy_parameters); производственная стратегия ровно
 одна; подключение стратегий MOEX-STRATEGY-LAB — через явный адаптер.
+
+
+## Correction 01 — результат независимого ревью
+
+- Production catalog создаётся с production-ограничениями.
+- TEST_ONLY и executable=False отклоняются при регистрации в production catalog.
+- Адаптер без собственной реализации validate_config_parameters() отклоняется.
+- Базовая реализация validate_config_parameters() теперь fail-closed (NotImplementedError).
+- Дескриптор проверяется на тип и совпадение strategy_id; проверки повторяются при получении адаптера.
+- Добавлены три регрессионных теста. Ожидаемый набор historical_backtest теперь 158 тестов; фактический результат после Correction 01 должен быть подтверждён владельцем на Windows.
+- Изменения Correction 01 ограничены strategy_registry.py, strategy_catalog.py и test_strategy_registry.py. Protected H2/H3/H4/H5/H7, execution/risk modules, FORCE_TRADE, EXECUTION_DISABLED, комиссии, проскальзывание и торговые пороги не менялись.
+
+**Текущий статус:** Draft PR. Не сливать до повторного Windows acceptance после Correction 01. Реальные MOEX CSV отсутствуют; запуск на реальном рынке не выполнялся.
