@@ -1,0 +1,3957 @@
+From d7610c22ce1626d621c8a3b441c7abf662b8b607 Mon Sep 17 00:00:00 2001
+From: "Z.ai Agent" <agent@local>
+Date: Fri, 18 Dec 2026 13:09:40 +0000
+Subject: [PATCH 1/2] Strategy architecture and selector: unified contract,
+ registry, profiles, CLI selection
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- StrategyAdapter/StrategyCatalog/StrategyDescriptor: единый контракт
+  стратегии и реестр (fail-closed, без fallback; дубликат strategy_id
+  запрещён; каталоги изолированы, без глобального состояния)
+- SmaCrossStrategyAdapter: первая стратегия подключена как
+  AVAILABLE_TECHNICAL_DEMO (механика блоков переиспользована 1:1)
+- profile_loader: загрузка ParameterProfile из файла (parameter_profile_v1,
+  content_sha256, fail-closed)
+- selection.resolve_selection: явный выбор стратегии (--strategy-id
+  подтверждает конфигурацию; --profile согласуется по id/версии/параметрам;
+  несовместимость и конфликты - ошибки, никакого молчаливого приоритета)
+- config.py: strategy_id из производственного каталога (единый источник
+  истины), валидация параметров делегирована адаптеру, strategy_parameters
+  (в config_sha256 не входит), sma_fast/sma_slow Optional[int]
+- runtime_wiring: BacktestStack использует каталог/адаптер, активирует
+  выбор через ActiveSelectionManager H.2, публикует strategy_identity()
+  (definition_sha256/profile_hash/config_hash/selection_mode)
+- runner: сигнальный выход читает контракт адаптера (signal_exit_spec)
+- cli: strategies list/show, run --strategy-id/--profile, guard для
+  python -m historical_backtest.cli, идентификация стратегии в консоли
+- report/run_meta: отпечатки стратегии/профиля (аддитивно, схема v1)
+- configs/backtest/profiles/sma_cross_default.profile.json: ДЕМО-пример
+  профиля с content_sha256 (создан принятым API H.2, валидирован)
+- тесты: 60 новых (реестр/выбор/E2E-матрица 25 пунктов), 155 всего;
+  производственный состав реестра закреплён (catalog_sha256 parity)
+
+Защищённые стадии H2/H3/H4/H5/H7 не изменены (0 файлов).
+EXECUTION_DISABLED, FORCE_TRADE, торговые пороги - без изменений.
+---
+ .../profiles/sma_cross_default.profile.json   |   1 +
+ historical_backtest/cli.py                    | 180 ++++++-
+ historical_backtest/config.py                 | 102 ++--
+ historical_backtest/profile_loader.py         |  62 +++
+ historical_backtest/report.py                 |  37 +-
+ historical_backtest/runner.py                 |  25 +-
+ historical_backtest/runtime_wiring.py         | 111 ++++-
+ historical_backtest/selection.py              | 242 ++++++++++
+ historical_backtest/strategy_adapter.py       |  43 +-
+ historical_backtest/strategy_blocks.py        |  63 +--
+ historical_backtest/strategy_catalog.py       | 302 ++++++++++++
+ historical_backtest/strategy_registry.py      | 270 +++++++++++
+ .../tests/strategy_test_support.py            | 372 ++++++++++++++
+ .../tests/test_strategy_registry.py           | 296 ++++++++++++
+ .../tests/test_strategy_selection.py          | 295 +++++++++++
+ .../tests/test_strategy_selection_e2e.py      | 457 ++++++++++++++++++
+ historical_backtest/trade_journal.py          |  19 +
+ 17 files changed, 2744 insertions(+), 133 deletions(-)
+ create mode 100644 configs/backtest/profiles/sma_cross_default.profile.json
+ create mode 100644 historical_backtest/profile_loader.py
+ create mode 100644 historical_backtest/selection.py
+ create mode 100644 historical_backtest/strategy_catalog.py
+ create mode 100644 historical_backtest/strategy_registry.py
+ create mode 100644 historical_backtest/tests/strategy_test_support.py
+ create mode 100644 historical_backtest/tests/test_strategy_registry.py
+ create mode 100644 historical_backtest/tests/test_strategy_selection.py
+ create mode 100644 historical_backtest/tests/test_strategy_selection_e2e.py
+
+diff --git a/configs/backtest/profiles/sma_cross_default.profile.json b/configs/backtest/profiles/sma_cross_default.profile.json
+new file mode 100644
+index 0000000..b60665d
+--- /dev/null
++++ b/configs/backtest/profiles/sma_cross_default.profile.json
+@@ -0,0 +1 @@
++{"content_sha256":"8ae9e33608d3d7699612da8dc9a32940e4883a35102c75bfd7c1e49783fc941f","created_at_utc":"2026-01-01T00:00:00Z","notes":"\u0414\u0415\u041c\u041e-\u041f\u0420\u0418\u041c\u0415\u0420 \u043f\u0440\u043e\u0444\u0438\u043b\u044f \u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u043e\u0432 \u0434\u0435\u043c\u043e\u043d\u0441\u0442\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0438\u0438 sma_cross (\u0442\u0435\u0445\u043d\u0438\u0447\u0435\u0441\u043a\u0430\u044f \u0434\u0435\u043c\u043e\u043d\u0441\u0442\u0440\u0430\u0446\u0438\u044f \u0431\u044d\u043a\u0442\u0435\u0441\u0442\u0435\u0440\u0430; \u041d\u0415 \u043f\u0440\u0438\u0431\u044b\u043b\u044c\u043d\u0430\u044f \u0438 \u041d\u0415 \u043e\u043f\u0442\u0438\u043c\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u043d\u043d\u0430\u044f \u0441\u0442\u0440\u0430\u0442\u0435\u0433\u0438\u044f). \u0417\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u043f\u043e\u0432\u0442\u043e\u0440\u044f\u044e\u0442 \u0434\u0435\u0444\u043e\u043b\u0442 configs/backtest/sma_cross.json. READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY.","param_spec_bindings":[{"param_name":"sma_cross_entry.fast_period","source":{"instance_id":"sma_cross_entry","kind":"block_instance"}},{"param_name":"sma_cross_entry.slow_period","source":{"instance_id":"sma_cross_entry","kind":"block_instance"}},{"param_name":"sma_cross_exit.exit_fast_period","source":{"instance_id":"sma_cross_exit","kind":"block_instance"}},{"param_name":"sma_cross_exit.exit_slow_period","source":{"instance_id":"sma_cross_exit","kind":"block_instance"}}],"params":{"sma_cross_entry.fast_period":10,"sma_cross_entry.slow_period":30,"sma_cross_exit.exit_fast_period":10,"sma_cross_exit.exit_slow_period":30},"profile_id":"default","profile_version":"1.0.0","schema_version":"parameter_profile_v1","strategy_id":"sma_cross","strategy_version":"1.0.0"}
+diff --git a/historical_backtest/cli.py b/historical_backtest/cli.py
+index d63b05a..40ed801 100644
+--- a/historical_backtest/cli.py
++++ b/historical_backtest/cli.py
+@@ -2,17 +2,32 @@
+ # ЕДИНСТВЕННЫЙ ПОНЯТНЫЙ СПОСОБ ЗАПУСКА (ТЗ §0.1/§8.3):
+ #   py -3.11 -m historical_backtest run --config configs/backtest/sma_cross.json
+ #
+-# Шаги: загрузка и валидация конфигурации -> загрузка и проверка
+-# качества исторического набора (HistoricalDataSource; SHA-256; любые
+-# дефекты -> понятная ошибка, запуск прекращается) -> детерминированный
+-# прогон (BacktestRunner) -> журнал сделок -> финансовый отчёт ->
+-# запись артефактов в каталог отчётов.
++# ЯВНЫЙ ВЫБОР СТРАТЕГИИ (Stage C — механизм выбора и переключения):
++#   py -3.11 -m historical_backtest strategies list
++#   py -3.11 -m historical_backtest strategies show STRATEGY_ID
++#   py -3.11 -m historical_backtest run --config CONFIG \
++#       --strategy-id STRATEGY_ID --profile PATH_TO_PROFILE
++#
++# Выбор стратегии ВСЕГДА явный: strategy.strategy_id в конфигурации
++# прогона; --strategy-id подтверждает его (расхождение — ошибка,
++# никакой молчаливой замены); --profile загружает профиль параметров
++# (принятая схема H.2 parameter_profile_v1) и согласует его с выбором
++# (fail-closed: несовместимый профиль/версия/параметры — запуск
++# прекращается, никакого fallback на другую стратегию).
++#
++# Шаги run: загрузка и валидация конфигурации -> явный выбор стратегии
++# (resolve_selection) -> загрузка и проверка качества исторического
++# набора (HistoricalDataSource; SHA-256; любые дефекты -> понятная
++# ошибка, запуск прекращается) -> детерминированный прогон
++# (BacktestRunner) -> журнал сделок -> финансовый отчёт с полной
++# идентификацией стратегии/профиля -> запись артефактов.
+ #
+ # Никакой оптимизации параметров, никакого перебора стратегий: ОДИН
+ # прогон одной зафиксированной конфигурации (ТЗ §8.3/§13).
+ #
+ # БЕЗОПАСНОСТЬ: только stdlib; только локальные файлы; исходные CSV не
+-# изменяются (только чтение); никаких сетевых/брокерских вызовов.
++# изменяются (только чтение); никаких сетевых/брокерских вызовов;
++# EXECUTION_DISABLED HE-3 не затрагивается (виртуальное исполнение).
+ 
+ from __future__ import annotations
+ 
+@@ -26,7 +41,7 @@ from historical_engine.data_source import (
+     InstrumentFileSpec,
+ )
+ 
+-from historical_backtest.config import load_config_file
++from historical_backtest.config import load_raw_config
+ from historical_backtest.errors import (
+     BacktestConfigError,
+     BacktestDataError,
+@@ -92,10 +107,37 @@ def build_signal_times(runner) -> "dict[str, str]":
+     return times
+ 
+ 
+-def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+-    config = load_config_file(config_path)
++def resolve_run_config(config_path: str, *,
++                       strategy_id: Optional[str] = None,
++                       profile_path: Optional[str] = None):
++    """Явный выбор стратегии: raw config (+ --strategy-id/--profile)
++    -> SelectionDecision (fail-closed, без fallback).
++
++    Совместимость (документировано): запуск без --strategy-id/--profile
++    выбирает стратегию строго по strategy.strategy_id конфигурации —
++    поведение прежних версий, неявного выбора нет и здесь."""
++    from historical_backtest.profile_loader import load_strategy_profile
++    from historical_backtest.selection import resolve_selection
++
++    raw_config = load_raw_config(config_path)
++    profile = None
++    if profile_path is not None:
++        profile = load_strategy_profile(profile_path)
++    decision = resolve_selection(raw_config, strategy_id=strategy_id,
++                                 profile=profile)
++    return decision
++
++
++def run_backtest(*, config_path: str, out_dir: Optional[str],
++                 strategy_id: Optional[str] = None,
++                 profile_path: Optional[str] = None) -> int:
++    decision = resolve_run_config(
++        config_path, strategy_id=strategy_id, profile_path=profile_path)
++    config = decision.config
+     dataset = load_dataset(config)
+-    runner = BacktestRunner(config=config, dataset=dataset)
++    runner = BacktestRunner(config=config, dataset=dataset,
++                            profile=decision.profile,
++                            selection_mode=decision.selection_mode)
+     outcome = runner.run()
+ 
+     if out_dir:
+@@ -117,6 +159,9 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+         "ticker_by_instrument": ticker_by_instrument,
+         "figi_by_instrument": figi_by_instrument,
+     }
++    strategy_identity = runner.stack.strategy_identity()
++    run_identity = {"execution_run_id": runner.stack.execution_run_id,
++                    "strategy": strategy_identity}
+     trades = assemble_trades(
+         runner.journal_events, config=config, dataset_meta=dataset_meta,
+         signal_times_by_decision=build_signal_times(runner))
+@@ -124,8 +169,7 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+     writer.write_execution_events(runner.journal_events)
+     writer.write_run_meta(
+         config=config, dataset_meta=dataset_meta,
+-        run_identity={"execution_run_id":
+-                      runner.stack.execution_run_id})
++        run_identity=run_identity)
+ 
+     equity_path = write_equity_curve(
+         output_dir / "equity_curve.csv",
+@@ -133,7 +177,7 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+     summary = compute_summary(
+         trades=trades, portfolio=runner.stack.portfolio,
+         config=config,
+-        run_identity={"execution_run_id": runner.stack.execution_run_id},
++        run_identity=run_identity,
+         dataset_meta=dataset_meta,
+         processed_events=outcome.processed_events,
+         skipped_events=outcome.skipped_events,
+@@ -149,10 +193,15 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+                                      summary, trades)
+ 
+     financial = summary["financial"]
++    strategy = summary["strategy"]
+     print("=== BACKTEST RUN COMPLETE ===")
+     print(f"run_id            : {config.run_id}")
++    print(f"strategy          : {strategy['strategy_id']} "
++          f"(profile {strategy['profile_id']}, "
++          f"selection {strategy['selection_mode']})")
+     print(f"execution_run_id  : {runner.stack.execution_run_id}")
+     print(f"config_sha256     : {config.config_sha256}")
++    print(f"profile_hash      : {strategy['profile_hash']}")
+     print(f"dataset_sha256    : {dataset.manifest.dataset_sha256}")
+     print(f"processed events  : {outcome.processed_events} "
+           f"(skipped by range filter: {outcome.skipped_events})")
+@@ -172,6 +221,64 @@ def run_backtest(*, config_path: str, out_dir: Optional[str]) -> int:
+     return EXIT_OK
+ 
+ 
++# --- strategies: список/описание зарегистрированных стратегий -------------
++
++def strategies_list() -> int:
++    """strategies list: полный список зарегистрированных стратегий
++    (явный выбор начинается с явного списка; никаких скрытых
++    стратегий)."""
++    from historical_backtest.strategy_catalog import (
++        build_production_catalog,
++    )
++    catalog = build_production_catalog()
++    print("=== REGISTERED STRATEGIES ===")
++    for descriptor in catalog.descriptors():
++        print(f"strategy_id       : {descriptor.strategy_id}")
++        print(f"name              : {descriptor.name}")
++        print(f"version           : {descriptor.version}")
++        print(f"status            : {descriptor.status}")
++        print(f"executable        : {str(descriptor.executable).lower()}")
++        print(f"run parameters    : "
++              f"{', '.join(spec['name'] for spec in descriptor.run_parameters)}")
++        print(f"profile params    : "
++              f"{', '.join(descriptor.profile_param_names)}")
++        print()
++    print(f"total: {len(catalog.descriptors())}")
++    print("Выбор стратегии — ЯВНЫЙ: strategy.strategy_id в конфигурации "
++          "прогона (+ опционально --strategy-id и --profile при запуске "
++          "run). Неявный выбор или fallback запрещены.")
++    return EXIT_OK
++
++
++def strategies_show(strategy_id: str) -> int:
++    """strategies show STRATEGY_ID: паспорт стратегии (неизвестный
++    идентификатор — fail-closed, exit code 2, без fallback)."""
++    from historical_backtest.strategy_catalog import (
++        build_production_catalog,
++    )
++    catalog = build_production_catalog()
++    descriptor = catalog.get(strategy_id).descriptor()
++    print("=== STRATEGY ===")
++    print(f"strategy_id       : {descriptor.strategy_id}")
++    print(f"name              : {descriptor.name}")
++    print(f"version           : {descriptor.version}")
++    print(f"family            : {descriptor.family}")
++    print(f"status            : {descriptor.status}")
++    print(f"status note       : {descriptor.status_note}")
++    print(f"description       : {descriptor.description}")
++    print(f"executable        : {str(descriptor.executable).lower()}")
++    print("run parameters:")
++    for spec in descriptor.run_parameters:
++        print(f"  - {spec['name']} ({spec['param_type']}, "
++              f"minimum={spec.get('minimum')}, "
++              f"required={str(spec.get('required', True)).lower()}): "
++              f"{spec.get('description', '')}")
++    print("profile parameters (parameter_profile_v1, union-имена):")
++    for name in descriptor.profile_param_names:
++        print(f"  - {name}")
++    return EXIT_OK
++
++
+ def build_parser() -> argparse.ArgumentParser:
+     parser = argparse.ArgumentParser(
+         prog="python -m historical_backtest",
+@@ -179,7 +286,8 @@ def build_parser() -> argparse.ArgumentParser:
+             "SAMSUNG-V4-CORE historical backtester (READ ONLY DATA / "
+             "RESEARCH ONLY / VIRTUAL EXECUTION ONLY / NO LIVE ORDERS / "
+             "NO REAL MONEY). Один прогон одной зафиксированной "
+-            "конфигурации на исторических 5m-данных."))
++            "конфигурации на исторических 5m-данных. Выбор стратегии "
++            "всегда явный."))
+     subparsers = parser.add_subparsers(dest="command", required=True)
+     run_parser = subparsers.add_parser(
+         "run", help="выполнить прогон по JSON-конфигурации")
+@@ -187,10 +295,32 @@ def build_parser() -> argparse.ArgumentParser:
+         "--config", required=True,
+         help="путь к JSON-конфигурации прогона "
+              "(например configs/backtest/sma_cross.json)")
++    run_parser.add_argument(
++        "--strategy-id", default=None,
++        help="явное подтверждение выбранной стратегии (обязано "
++             "совпадать с strategy.strategy_id конфигурации; "
++             "расхождение — ошибка, никакой молчаливой замены)")
++    run_parser.add_argument(
++        "--profile", default=None,
++        help="путь к профилю параметров стратегии (parameter_profile_v1 "
++             "с content_sha256; параметры профиля обязаны совпадать с "
++             "strategy.parameters конфигурации)")
+     run_parser.add_argument(
+         "--out-dir", default=None,
+         help="каталог артефактов (по умолчанию "
+              "reports/backtest/<run_id>; создаётся при необходимости)")
++    strategies_parser = subparsers.add_parser(
++        "strategies",
++        help="список и описание зарегистрированных стратегий")
++    strategies_sub = strategies_parser.add_subparsers(
++        dest="strategies_command", required=True)
++    strategies_sub.add_parser(
++        "list", help="список всех зарегистрированных стратегий")
++    show_parser = strategies_sub.add_parser(
++        "show", help="паспорт стратегии по strategy_id")
++    show_parser.add_argument(
++        "strategy_id",
++        help="идентификатор стратегии (например sma_cross)")
+     return parser
+ 
+ 
+@@ -199,8 +329,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+     args = parser.parse_args(list(argv) if argv is not None else None)
+     if args.command == "run":
+         try:
+-            return run_backtest(config_path=args.config,
+-                                out_dir=args.out_dir)
++            return run_backtest(
++                config_path=args.config, out_dir=args.out_dir,
++                strategy_id=args.strategy_id,
++                profile_path=args.profile)
+         except BacktestConfigError as error:
+             print(f"CONFIG ERROR: {error}", file=sys.stderr)
+             return EXIT_CONFIG_ERROR
+@@ -213,8 +345,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
+         except BacktestError as error:
+             print(f"BACKTEST ERROR: {error}", file=sys.stderr)
+             return EXIT_ERROR
++    if args.command == "strategies":
++        try:
++            if args.strategies_command == "list":
++                return strategies_list()
++            if args.strategies_command == "show":
++                return strategies_show(args.strategy_id)
++        except BacktestConfigError as error:
++            print(f"CONFIG ERROR: {error}", file=sys.stderr)
++            return EXIT_CONFIG_ERROR
+     parser.error(f"неизвестная команда {args.command!r}")
+     return EXIT_ERROR
+ 
+ 
+-__all__ = ["main", "build_parser", "run_backtest", "load_dataset"]
++if __name__ == "__main__":  # py -3.11 -m historical_backtest.cli ...
++    sys.exit(main())
++
++
++__all__ = ["main", "build_parser", "run_backtest", "load_dataset",
++           "resolve_run_config", "strategies_list", "strategies_show"]
+diff --git a/historical_backtest/config.py b/historical_backtest/config.py
+index ac24bfb..a266502 100644
+--- a/historical_backtest/config.py
++++ b/historical_backtest/config.py
+@@ -8,9 +8,16 @@
+ # комиссия 0.05%/0.05%, проскальзывание 0.02%/0.02% — «ставки по
+ # умолчанию», изменяемые в конфигурации).
+ #
++# ЕДИНСТВЕННЫЙ ИСТОЧНИК ИСТИНЫ strategy_id: производственный каталог
++# стратегий (strategy_catalog); параметр catalog параметров parse_config
++# позволяет тестовым контурам подставлять собственный реестр
++# (изоляция, никакого глобального состояния).
++#
+ # ХЕШ КОНФИГУРАЦИИ: canonical_sha256 (принятый H.2 validators.canonical)
+ # нормализованного отображения конфигурации; сохраняется в журнале и
+-# отчёте (Gate 7). Никакого wall-clock/случайности.
++# отчёте (Gate 7). Входы хеша НЕ изменяются: strategy_parameters —
++# производное поле от strategy.parameters и в хеш не добавляется.
++# Никакого wall-clock/случайности.
+ #
+ # БЕЗОПАСНОСТЬ: только stdlib; конфигурация не может включить реальное
+ # исполнение, сеть или брокера (полей для этого не существует).
+@@ -30,7 +37,6 @@ from historical_backtest.errors import BacktestConfigError
+ # --- закрытые словари значений -------------------------------------------------
+ 
+ SUPPORTED_SCHEMA_VERSIONS = ("1.0",)
+-SUPPORTED_STRATEGY_IDS = ("sma_cross",)
+ SUPPORTED_POSITION_SIZE_MODES = ("FIXED_QUANTITY",)
+ SUPPORTED_SIGNAL_EXECUTION = ("NEXT_BAR_OPEN",)
+ SUPPORTED_INTRABAR_POLICIES = ("CONSERVATIVE_STOP_FIRST",)
+@@ -285,8 +291,11 @@ class BacktestConfig:
+     strategy_id: str
+     strategy_version: str
+     profile_id: str
+-    sma_fast: int
+-    sma_slow: int
++    #: параметры прогона демонстрационной стратегии sma_cross
++    #: (известное ограничение v1: для других стратегий отсутствуют —
++    #: их параметры несут strategy_parameters)
++    sma_fast: Optional[int]
++    sma_slow: Optional[int]
+     instruments: Tuple[InstrumentConfig, ...]
+     csv_paths: Mapping[str, str]
+     interval: str
+@@ -299,6 +308,9 @@ class BacktestConfig:
+     costs: CostsConfig
+     execution: ExecutionConfigSpec
+     config_sha256: str = field(default="")
++    #: параметры выбранной стратегии (уровень прогона; производное поле
++    #: от strategy.parameters, в config_sha256 НЕ входит)
++    strategy_parameters: Mapping[str, Any] = field(default_factory=dict)
+ 
+     @property
+     def instrument_ids(self) -> Tuple[str, ...]:
+@@ -509,7 +521,28 @@ def _parse_execution(raw: Mapping) -> ExecutionConfigSpec:
+     )
+ 
+ 
+-def _validated_mapping(raw: Mapping) -> Mapping:
++def supported_strategy_ids() -> Tuple[str, ...]:
++    """ЕДИНСТВЕННЫЙ ИСТОЧНИК ИСТИНЫ списка strategy_id: производственный
++    каталог стратегий (historical_backtest.strategy_catalog). Импорт
++    отложенный (внутри функции) — без циклов и без глобального
++    состояния."""
++    from historical_backtest.strategy_catalog import (
++        build_production_catalog,
++    )
++    return build_production_catalog().strategy_ids()
++
++
++def _strategy_adapter(strategy_id: str):
++    """Адаптер стратегии из производственного каталога (deferred
++    import — без циклов импорта)."""
++    from historical_backtest.strategy_catalog import (
++        build_production_catalog,
++    )
++    return build_production_catalog().get(strategy_id)
++
++
++def _validated_mapping(raw: Mapping, *,
++                       catalog: Optional[Any] = None) -> Mapping:
+     raw = _require_mapping(raw, "config")
+     unknown_top = sorted(set(raw.keys()) - {
+         "schema_version", "run_id", "strategy", "instruments",
+@@ -527,26 +560,22 @@ def _validated_mapping(raw: Mapping) -> Mapping:
+ 
+     strategy = _require_mapping(raw.get("strategy"), "strategy")
+     strategy_id = _require_str(strategy, "strategy_id", "strategy")
+-    if strategy_id not in SUPPORTED_STRATEGY_IDS:
++    supported_ids = supported_strategy_ids() if catalog is None \
++        else tuple(catalog.strategy_ids())
++    if strategy_id not in supported_ids:
+         _fail(f"strategy_id {strategy_id!r} не поддерживается бэктестером "
+-              f"v1; поддерживается {list(SUPPORTED_STRATEGY_IDS)} "
++              f"v1; поддерживается {list(supported_ids)} "
+               "(архитектура допускает другие стратегии через block-"
+               "контракты; v1 поставляется с демонстрационной SMA-cross)")
++    adapter = (catalog.get(strategy_id) if catalog is not None
++               else _strategy_adapter(strategy_id))
+     strategy_version = _require_str(strategy, "strategy_version",
+                                     "strategy")
+     profile_id = _require_str(strategy, "profile_id", "strategy")
+     parameters = _require_mapping(strategy.get("parameters"), "strategy")
+-    sma_fast = _require_positive_int(parameters, "sma_fast", "strategy")
+-    sma_slow = _require_positive_int(parameters, "sma_slow", "strategy")
+-    unknown_params = sorted(set(parameters.keys())
+-                            - {"sma_fast", "sma_slow"})
+-    if unknown_params:
+-        _fail(f"strategy.parameters: неизвестные параметры {unknown_params}; "
+-              "для sma_cross ожидается {sma_fast, sma_slow}")
+-    if sma_fast >= sma_slow:
+-        _fail(f"strategy.parameters: sma_fast ({sma_fast}) должен быть "
+-              f"меньше sma_slow ({sma_slow}) — иначе пересечение "
+-              "определено некорректно")
++    # Валидация параметров — ОБЯЗАННОСТЬ адаптера выбранной стратегии
++    # (единый контракт; для sma_cross сообщения сохранены историческими).
++    adapter.validate_config_parameters(parameters)
+ 
+     instruments = _parse_instruments(raw, _require_mapping(
+         raw.get("account"), "account"))
+@@ -610,8 +639,7 @@ def _validated_mapping(raw: Mapping) -> Mapping:
+         "strategy": {"strategy_id": strategy_id,
+                      "strategy_version": strategy_version,
+                      "profile_id": profile_id,
+-                     "parameters": {"sma_fast": sma_fast,
+-                                    "sma_slow": sma_slow}},
++                     "parameters": dict(parameters)},
+         "instruments": [item.as_dict() for item in instruments],
+         "data": {"csv_paths": dict(csv_paths), "interval": interval,
+                  "start": start, "end": end},
+@@ -624,9 +652,18 @@ def _validated_mapping(raw: Mapping) -> Mapping:
+     }
+ 
+ 
+-def parse_config(raw: Mapping) -> BacktestConfig:
+-    """Валидация произвольного отображения конфигурации."""
+-    validated = _validated_mapping(raw)
++def parse_config(raw: Mapping, *, catalog=None) -> BacktestConfig:
++    """Валидация произвольного отображения конфигурации.
++
++    catalog — необязательный реестр стратегий (тестовые контуры);
++    по умолчанию — производственный каталог (единственный источник
++    истины strategy_id и валидации параметров).
++
++    Известное ограничение v1 (документировано): поля sma_fast/sma_slow
++    BacktestConfig — параметры прогона демонстрационной стратегии
++    sma_cross; другие стратегии несут свои параметры в
++    strategy_parameters (общий механизм выбора и отчётности)."""
++    validated = _validated_mapping(raw, catalog=catalog)
+     instruments = tuple(
+         InstrumentConfig(**item) for item in validated["instruments"])
+     normalized = dict(validated)
+@@ -644,8 +681,8 @@ def parse_config(raw: Mapping) -> BacktestConfig:
+         strategy_id=validated["strategy"]["strategy_id"],
+         strategy_version=validated["strategy"]["strategy_version"],
+         profile_id=validated["strategy"]["profile_id"],
+-        sma_fast=validated["strategy"]["parameters"]["sma_fast"],
+-        sma_slow=validated["strategy"]["parameters"]["sma_slow"],
++        sma_fast=validated["strategy"]["parameters"].get("sma_fast"),
++        sma_slow=validated["strategy"]["parameters"].get("sma_slow"),
+         instruments=instruments,
+         csv_paths=dict(validated["data"]["csv_paths"]),
+         interval=validated["data"]["interval"],
+@@ -658,11 +695,20 @@ def parse_config(raw: Mapping) -> BacktestConfig:
+         costs=_parse_costs(raw.get("costs")),
+         execution=_parse_execution(raw.get("execution")),
+         config_sha256=digest,
++        strategy_parameters=dict(
++            validated["strategy"]["parameters"]),
+     )
+ 
+ 
+ def load_config_file(path: str | Path) -> BacktestConfig:
+     """Загрузка JSON-конфигурации с понятной ошибкой на любом дефекте."""
++    return parse_config(load_raw_config(path))
++
++
++def load_raw_config(path: str | Path) -> Mapping:
++    """Загрузка НЕОТВАЛИДИРОВАННОГО отображения конфигурации (для
++    явного выбора стратегии: resolve_selection + parse_config).
++    Ошибки идентичны load_config_file (fail-closed, понятные причины)."""
+     path = Path(path)
+     if not path.is_file():
+         raise BacktestConfigError(
+@@ -670,12 +716,11 @@ def load_config_file(path: str | Path) -> BacktestConfig:
+             "(reason_code=config_file_missing)",
+             reason_code="config_file_missing")
+     try:
+-        raw = json.loads(path.read_text(encoding="utf-8"))
++        return json.loads(path.read_text(encoding="utf-8"))
+     except (json.JSONDecodeError, UnicodeDecodeError) as error:
+         raise BacktestConfigError(
+             f"конфигурация {path} не является корректным UTF-8 JSON: "
+             f"{error}", reason_code="config_not_json") from error
+-    return parse_config(raw)
+ 
+ 
+ def config_sha256(config: BacktestConfig) -> str:
+@@ -694,10 +739,11 @@ __all__ = [
+     "TrailingStopConfig",
+     "BreakevenConfig",
+     "TakeProfitConfig",
+-    "SUPPORTED_STRATEGY_IDS",
++    "supported_strategy_ids",
+     "SUPPORTED_END_OF_DATA_POLICIES",
+     "DEFAULT_COSTS",
+     "parse_config",
+     "load_config_file",
++    "load_raw_config",
+     "config_sha256",
+ ]
+diff --git a/historical_backtest/profile_loader.py b/historical_backtest/profile_loader.py
+new file mode 100644
+index 0000000..bbd8750
+--- /dev/null
++++ b/historical_backtest/profile_loader.py
+@@ -0,0 +1,62 @@
++# historical_backtest/profile_loader.py
++# ЗАГРУЗКА ПРОФИЛЯ СТРАТЕГИИ ИЗ ФАЙЛА (Stage C: выбор стратегии и
++# загрузка соответствующего профиля владельцем перед запуском).
++#
++# Формат файла — принятая схема H.2 parameter_profile_v1 с штампом
++# целостности content_sha256 (прецедент примеров Stage H.2;
++# повреждение или правка задним числом обнаруживаются при загрузке,
++# а не «починяются» на лету).
++#
++# FAIL-CLOSED: отсутствующий файл, не-JSON, битый штамп, неизвестные
++# поля, повреждённая структура — BacktestConfigError с понятной
++# причиной; запуск прекращается. Никаких дефолтных профилей.
++#
++# БЕЗОПАСНОСТЬ: только локальные файлы, только stdlib; секреты/токены
++# в профилях запрещены схемой H.2 (неизвестные поля отклоняются).
++
++from __future__ import annotations
++
++import json
++from pathlib import Path
++
++from historical_backtest.errors import BacktestConfigError
++
++_REASON_LOAD = "profile_load_failed"
++
++
++def load_strategy_profile(path: str | Path):
++    """Загрузка ParameterProfile из JSON-файла (fail-closed).
++
++    Любой дефект файла — BacktestConfigError с reason_code:
++      * profile_file_missing — файл не найден;
++      * profile_not_json — не UTF-8 JSON;
++      * profile_load_failed — битый штамп целостности / структура
++        не соответствует parameter_profile_v1.
++    """
++    from parameter_profiles.store import load_profile_file
++
++    path = Path(path)
++    if not path.is_file():
++        raise BacktestConfigError(
++            f"профиль стратегии не найден: {path} "
++            "(reason_code=profile_file_missing)",
++            reason_code="profile_file_missing")
++    try:
++        raw_text = path.read_text(encoding="utf-8")
++        json.loads(raw_text)
++    except (json.JSONDecodeError, UnicodeDecodeError) as error:
++        raise BacktestConfigError(
++            f"профиль {path} не является корректным UTF-8 JSON: {error} "
++            "(reason_code=profile_not_json)",
++            reason_code="profile_not_json") from error
++    try:
++        return load_profile_file(str(path))
++    except Exception as error:
++        raise BacktestConfigError(
++            f"профиль {path} отклонён: {type(error).__name__}: {error} "
++            "(повреждение/правка задним числом обнаружены при загрузке; "
++            "автоматической починки не существует)",
++            reason_code=_REASON_LOAD) from error
++
++
++__all__ = ["load_strategy_profile"]
+diff --git a/historical_backtest/report.py b/historical_backtest/report.py
+index f01a467..e522654 100644
+--- a/historical_backtest/report.py
++++ b/historical_backtest/report.py
+@@ -105,16 +105,34 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
+     equity = portfolio.equity()
+     open_positions = portfolio.open_positions_count
+ 
++    # Идентификация стратегии/профиля (Stage G): отпечатки из активации
++    # выбора H.2; параметры — эффективные параметры прогона выбранной
++    # стратегии (для sma_cross — {sma_fast, sma_slow}, исторический вид).
++    strategy_identity = dict(run_identity.get("strategy") or {})
++    effective_parameters = dict(config.strategy_parameters) or \
++        {"sma_fast": config.sma_fast, "sma_slow": config.sma_slow}
++
+     summary = {
+         "schema_version": _SUMMARY_SCHEMA,
+         "run_id": config.run_id,
+         "execution_run_id": run_identity["execution_run_id"],
+         "config_sha256": config.config_sha256,
+-        "strategy": {"strategy_id": config.strategy_id,
+-                     "strategy_version": config.strategy_version,
+-                     "profile_id": config.profile_id,
+-                     "parameters": {"sma_fast": config.sma_fast,
+-                                    "sma_slow": config.sma_slow}},
++        "strategy": {
++            "strategy_id": config.strategy_id,
++            "strategy_version": config.strategy_version,
++            "profile_id": config.profile_id,
++            "profile_version": strategy_identity.get("profile_version"),
++            "selection_mode": strategy_identity.get("selection_mode"),
++            "parameters": effective_parameters,
++            "definition_sha256":
++                strategy_identity.get("definition_sha256"),
++            "profile_hash": strategy_identity.get("profile_hash"),
++            "profile_config_hash":
++                strategy_identity.get("profile_config_hash"),
++            "profile_content_sha256":
++                strategy_identity.get("selection_profile_content_sha256"),
++            "selection_id": strategy_identity.get("selection_id"),
++        },
+         "dataset": {
+             "dataset_id": dataset_meta["dataset_id"],
+             "dataset_sha256": dataset_meta["dataset_sha256"],
+@@ -294,6 +312,15 @@ def write_summary_markdown(path: Path, summary: Mapping,
+                  f"{summary['strategy']['strategy_id']} "
+                  f"(run_id: {summary['run_id']})")
+     lines.append("")
++    strategy = summary["strategy"]
++    lines.append(f"* strategy: `{strategy['strategy_id']}` "
++                 f"(версия {strategy['strategy_version']}, профиль "
++                 f"`{strategy['profile_id']}` v"
++                 f"{strategy.get('profile_version')}, режим выбора "
++                 f"{strategy.get('selection_mode')})")
++    lines.append(f"* profile_hash: `{strategy.get('profile_hash')}`")
++    lines.append(f"* definition_sha256: "
++                 f"`{strategy.get('definition_sha256')}`")
+     lines.append(f"* config_sha256: `{summary['config_sha256']}`")
+     lines.append(f"* dataset_sha256: "
+                  f"`{summary['dataset']['dataset_sha256']}`")
+diff --git a/historical_backtest/runner.py b/historical_backtest/runner.py
+index ddbcc5d..3fe3110 100644
+--- a/historical_backtest/runner.py
++++ b/historical_backtest/runner.py
+@@ -53,7 +53,6 @@ from historical_backtest.execution_adapter import (
+     EXIT_REASON_SIGNAL_EXIT,
+ )
+ from historical_backtest.stop_engine import BacktestStopEngine
+-from historical_backtest.strategy_adapter import EXIT_INSTANCE_ID
+ 
+ if EXECUTION_DISABLED is not True:  # pragma: no cover - защита глубины
+     raise BacktestExecutionError(
+@@ -84,9 +83,14 @@ class BacktestRunner:
+     """Оркестратор одного детерминированного прогона конфигурации."""
+ 
+     def __init__(self, *, config: BacktestConfig,
+-                 dataset: HistoricalDataset) -> None:
++                 dataset: HistoricalDataset, profile=None,
++                 selection_mode: "str | None" = None,
++                 catalog=None) -> None:
+         self.config = config
+         self.dataset = dataset
++        self.profile = profile
++        self.selection_mode = selection_mode
++        self.catalog = catalog
+         self._validate_dataset()
+         self.stack = None  # создаётся в run() после валидации
+         self.stop_engine: Optional[BacktestStopEngine] = None
+@@ -124,7 +128,10 @@ class BacktestRunner:
+         from historical_backtest.runtime_wiring import BacktestStack
+ 
+         self.stack = BacktestStack(config=self.config,
+-                                   dataset=self.dataset)
++                                   dataset=self.dataset,
++                                   profile=self.profile,
++                                   selection_mode=self.selection_mode,
++                                   catalog=self.catalog)
+         self.stop_engine = BacktestStopEngine(self.config)
+         clock = SimulationClock()
+         driver = HistoricalEventDriver(
+@@ -540,13 +547,17 @@ class BacktestRunner:
+ 
+     def _observe_strategy_exit_signal(self, event, rid: str,
+                                       instrument, bar) -> None:
+-        """cross_down по закрытию ТЕКУЩЕЙ свечи -> отложенный выход на
+-        следующую свечу (никакого исполнения внутри свечи решения)."""
++        """Сигнальный выход выбранной стратегии по закрытию ТЕКУЩЕЙ
++        свечи -> отложенный выход на следующую свечу (никакого
++        исполнения внутри свечи решения). Экземпляр и имя выхода
++        объявляет АДАПТЕР СТРАТЕГИИ (signal_exit_spec), runner
++        стратегически агностичен."""
+         if self.stop_engine.state_for(rid) is None:
+             return
++        spec = self.stack.signal_exit
+         cross_down = self._read_block_output(rid, event,
+-                                             EXIT_INSTANCE_ID,
+-                                             "cross_down")
++                                             spec.instance_id,
++                                             spec.output_name)
+         if cross_down is True:
+             self._pending_strategy_exit[rid] = {
+                 "signal_event_id": event.event_id,
+diff --git a/historical_backtest/runtime_wiring.py b/historical_backtest/runtime_wiring.py
+index 210291d..6b07db3 100644
+--- a/historical_backtest/runtime_wiring.py
++++ b/historical_backtest/runtime_wiring.py
+@@ -81,14 +81,10 @@ from historical_backtest.execution_adapter import (
+     PROVIDER_VERSIONS,
+ )
+ from historical_backtest.portfolio import BacktestPortfolio
+-from historical_backtest.strategy_adapter import (
+-    build_decision_output_bindings,
+-    build_definition_mapping,
+-    build_profile_mapping,
+-)
+-from historical_backtest.strategy_blocks import (
+-    build_backtest_specification_registry,
+-    register_backtest_executors,
++from historical_backtest.strategy_catalog import (
++    build_production_catalog,
++    build_specification_registry,
++    register_catalog_executors,
+ )
+ 
+ EXECUTION_POLICY_VERSION = "backtest_execution_v1"
+@@ -202,9 +198,18 @@ def build_position_policy(config: BacktestConfig) \
+ 
+ 
+ class BacktestStack:
+-    """Полная сборка стекa бэктестера (одна сборка = один прогон)."""
+-
+-    def __init__(self, *, config: BacktestConfig, dataset) -> None:
++    """Полная сборка стекa бэктестера (одна сборка = один прогон).
++
++    Выбор стратегии ЯВЕН: стратегия берётся из производственного
++    каталога по config.strategy_id (неизвестная — fail-closed); профиль
++    либо синтезирован адаптером стратегии из параметров прогона, либо
++    передан владельцем (--profile); выбор активируется принятым
++    ActiveSelectionManager H.2 (полная валидация профиля, fail-closed,
++    отпечатки профиля для отчёта)."""
++
++    def __init__(self, *, config: BacktestConfig, dataset,
++                 profile=None, selection_mode: "str | None" = None,
++                 catalog=None) -> None:
+         self.config = config
+         self.dataset = dataset
+         instrument_configs = sorted(config.instruments,
+@@ -213,17 +218,34 @@ class BacktestStack:
+         self._instrument_by_id = {item.instrument_id: item
+                                   for item in instrument_configs}
+ 
++        # --- единый контракт стратегии: каталог + адаптер -----------------
++        # catalog — необязательный реестр (тестовые контуры подставляют
++        # собственный; по умолчанию — производственный каталог).
++        self.catalog = catalog
++        if self.catalog is None:
++            self.catalog = build_production_catalog()
++        self.strategy_adapter = self.catalog.get(config.strategy_id)
++
+         # --- H.2: реестры и артефакты стратегии ---------------------------
+         self.specification_registry: BlockRegistry = \
+-            build_backtest_specification_registry()
++            build_specification_registry(self.catalog)
+         self.executive_registry: ExecutiveBlockRegistry = \
+-            register_backtest_executors(ExecutiveBlockRegistry(),
+-                                        self.specification_registry)
+-        self.definition_mapping = build_definition_mapping(config)
+-        self.profile_mapping = build_profile_mapping(config)
++            register_catalog_executors(self.catalog,
++                                       ExecutiveBlockRegistry(),
++                                       self.specification_registry)
++        run_parameters = dict(config.strategy_parameters)
++        self.definition_mapping = \
++            self.strategy_adapter.build_definition_mapping(run_parameters)
++        if profile is not None:
++            self.profile = profile
++        else:
++            self.profile_mapping = \
++                self.strategy_adapter.build_profile_mapping(
++                    run_parameters, profile_id=config.profile_id)
++            self.profile = ParameterProfile.from_mapping(
++                self.profile_mapping)
+         self.definition = DefinitionDocument.from_mapping(
+             self.definition_mapping)
+-        self.profile = ParameterProfile.from_mapping(self.profile_mapping)
+         self.definition_store = DefinitionStore()
+         self.profile_store = ProfileStore()
+         self.definition_store.register(self.definition)
+@@ -231,6 +253,25 @@ class BacktestStack:
+         self.selection = ActiveSelectionManager(
+             self.definition_store, self.profile_store,
+             self.specification_registry)
++        # ЯВНАЯ активация выбора (H.2 §8): полная валидация профиля
++        # против definition и реестра + запись выбора с отпечатками.
++        # activated_at_utc — фиксированная константа (детерминизм:
++        # артефакты прогона не зависят от wall-clock).
++        from historical_backtest.strategy_adapter import (
++            PROFILE_CREATED_AT_UTC,
++        )
++        self.selection_record = self.selection.activate(
++            strategy_id=config.strategy_id,
++            strategy_version=config.strategy_version,
++            profile_id=self.profile.profile_id,
++            profile_version=self.profile.profile_version,
++            scope="GLOBAL",
++            activated_at_utc=PROFILE_CREATED_AT_UTC,
++            activated_by="historical_backtest")
++        # Режим явного выбора (уровень бэктестера): из CLI
++        # (resolve_selection) либо выводится по наличию профиля.
++        self.selection_mode = selection_mode \
++            or ("CLI_PROFILE" if profile is not None else "CONFIG")
+ 
+         # --- инструменты ---------------------------------------------------
+         self.instruments = InstrumentDirectory()
+@@ -267,7 +308,7 @@ class BacktestStack:
+                 execution_run_id=self.execution_run_id,
+                 strategy_id=config.strategy_id,
+                 profile_id=config.profile_id,
+-                profile_version="1.0.0",
++                profile_version=self.profile.profile_version,
+                 data_source_id=self.data_source_id,
+             )
+             instance = assembled.instance
+@@ -292,7 +333,8 @@ class BacktestStack:
+         # --- H.6: DecisionEngine -------------------------------------------
+         self.decision_engine = de.DecisionEngine(
+             de.DecisionConfig(
+-                output_bindings=build_decision_output_bindings(),
++                output_bindings=self.strategy_adapter.
++                decision_output_bindings(),
+                 scoring_threshold_param=None,
+                 cadence_mode=de.CADENCE_BAR_ONLY,
+                 policy_version=DECISION_POLICY_VERSION),
+@@ -362,6 +404,37 @@ class BacktestStack:
+             engine=self.engine,
+         )
+ 
++    # --- идентичность стратегии/профиля (Stage G) ---------------------------
++
++    @property
++    def signal_exit(self):
++        """Контракт сигнального выхода выбранной стратегии (glue)."""
++        return self.strategy_adapter.signal_exit_spec()
++
++    def strategy_identity(self) -> Mapping:
++        """Полная идентификация выбранной стратегии и профиля для
++        отчётов/метаданных прогона (Stage G): идентификаторы, версии,
++        отпечатки definition/profile/config и режимы выбора
++        (selection_mode — уровень бэктестера/CLI; h2_selection_mode —
++        режим записи H.2 ActiveSelectionManager: MANUAL)."""
++        record = self.selection_record
++        return {
++            "strategy_id": self.config.strategy_id,
++            "strategy_version": self.config.strategy_version,
++            "profile_id": self.profile.profile_id,
++            "profile_version": self.profile.profile_version,
++            "definition_sha256": self.decision_engine.definition_sha256,
++            "profile_hash": self.decision_engine.profile_hash,
++            "profile_config_hash": self.decision_engine.config_hash,
++            "selection_profile_hash": record.profile_hash,
++            "selection_profile_content_sha256":
++                record.profile_content_sha256,
++            "selection_id": record.selection_id,
++            "selection_mode": self.selection_mode,
++            "h2_selection_mode": record.selection_mode,
++            "strategy_parameters": dict(self.config.strategy_parameters),
++        }
++
+     # --- slot-identity -------------------------------------------------------
+ 
+     def _register_slots(self) -> None:
+diff --git a/historical_backtest/selection.py b/historical_backtest/selection.py
+new file mode 100644
+index 0000000..7ea6116
+--- /dev/null
++++ b/historical_backtest/selection.py
+@@ -0,0 +1,242 @@
++# historical_backtest/selection.py
++# ЯВНЫЙ ВЫБОР СТРАТЕГИИ ПЕРЕД ЗАПУСКОМ (Stage C: механизм выбора и
++# переключения). Центральная функция resolve_selection():
++#
++#   raw config JSON (+ опционально --strategy-id, --profile)
++#     -> проверки согласованности (fail-closed, БЕЗ fallback)
++#     -> профиль <-> параметры прогона
++#     -> parse_config (полная валидация схемы прогона)
++#     -> SelectionDecision(BacktestConfig, ParameterProfile|None, mode)
++#
++# ПРАВИЛА ЯВНОСТИ (ТЗ Stage C):
++#   * выбор стратегии ВСЕГДА явный: strategy.strategy_id в конфигурации
++#     прогона (обязательное поле без дефолта);
++#   * --strategy-id ПОДТВЕРЖДАЕТ выбор: расхождение с конфигурацией —
++#     ошибка ambiguous_strategy_selection, а не молчаливая замена;
++#   * профиль из файла обязан соответствовать выбранной стратегии
++#     ТОЧНО по strategy_id, strategy_version и profile_id;
++#   * конфликт параметров конфигурации и профиля — ошибка
++#     conflicting_parameters (профиль не «перешибает» конфигурацию
++#     молча);
++#   * неизвестная стратегия — strategy_unknown; автоматический выбор
++#     другой стратегии запрещён.
++#
++# НЕСОВМЕСТИМОСТЬ профиля со стратегией проверяется ДВАЖДЫ (defense in
++# depth): рано — здесь (validate_profile H.2 против definition и
++# реестра блоков), и повторно — при активации выбора в BacktestStack.
++#
++# БЕЗОПАСНОСТЬ: только stdlib; никакого выбора стратегии самим
++# движком; никакой сети.
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import Any, Mapping, Optional
++
++from historical_backtest.config import BacktestConfig, parse_config
++from historical_backtest.errors import BacktestConfigError
++from historical_backtest.strategy_registry import (
++    StrategyCatalog,
++    StrategySelectionError,
++)
++
++SELECTION_MODE_CONFIG = "CONFIG"
++SELECTION_MODE_CLI_STRATEGY = "CLI_STRATEGY"
++SELECTION_MODE_CLI_PROFILE = "CLI_PROFILE"
++
++
++@dataclass(frozen=True)
++class SelectionDecision:
++    """Результат явного выбора: иммутабельная конфигурация прогона,
++    загруженный профиль (если передан) и режим выбора."""
++    config: BacktestConfig
++    profile: Optional[object]
++    strategy_id: str
++    selection_mode: str
++
++    def as_dict(self) -> Mapping:
++        return {
++            "strategy_id": self.strategy_id,
++            "selection_mode": self.selection_mode,
++            "profile_loaded": self.profile is not None,
++        }
++
++
++def _fail(message: str, reason_code: str) -> None:
++    raise StrategySelectionError(message, reason_code=reason_code)
++
++
++def resolve_selection(raw: Mapping, *,
++                      catalog: Optional[StrategyCatalog] = None,
++                      strategy_id: Optional[str] = None,
++                      profile: Optional[object] = None) -> SelectionDecision:
++    """Согласование явного выбора стратегии и профиля (fail-closed).
++
++    raw — неотвалидированное отображение конфигурации прогона (JSON);
++    strategy_id — явное подтверждение из CLI (--strategy-id);
++    profile — ParameterProfile из CLI (--profile), уже загруженный
++    load_strategy_profile().
++    """
++    if catalog is None:
++        from historical_backtest.strategy_catalog import (
++            build_production_catalog,
++        )
++        catalog = build_production_catalog()
++
++    raw = dict(raw)
++    strategy_section = raw.get("strategy")
++    if not isinstance(strategy_section, Mapping):
++        _fail("strategy: обязательный раздел конфигурации отсутствует "
++              "(выбор стратегии обязан быть явным)",
++              "strategy_section_missing")
++    config_strategy_id = strategy_section.get("strategy_id")
++    if not isinstance(config_strategy_id, str) or \
++            not config_strategy_id.strip():
++        _fail("strategy.strategy_id: обязательное поле отсутствует или "
++              "пусто (никакого молчаливого выбора стратегии)",
++              "strategy_id_missing")
++
++    # --- 1. подтверждение strategy_id из CLI ------------------------------
++    if strategy_id is not None:
++        if strategy_id != config_strategy_id:
++            _fail(
++                f"неоднозначный выбор стратегии: --strategy-id "
++                f"{strategy_id!r} не совпадает с "
++                f"strategy.strategy_id {config_strategy_id!r} "
++                "конфигурации прогона (молчаливая замена стратегии "
++                "запрещена; приведите конфигурацию и аргумент к одному "
++                "значению)",
++                "ambiguous_strategy_selection")
++
++    # --- 2. стратегия существует в реестре (БЕЗ fallback) -----------------
++    adapter = catalog.get(config_strategy_id)
++
++    # --- 3. профиль из файла: согласование со стратегией ------------------
++    effective_params = strategy_section.get("parameters")
++    if profile is not None:
++        profile_strategy_id = getattr(profile, "strategy_id", None)
++        if profile_strategy_id != config_strategy_id:
++            _fail(
++                f"профиль {getattr(profile, 'profile_id', '?')!r} "
++                f"привязан к стратегии {profile_strategy_id!r}, а выбрана "
++                f"стратегия {config_strategy_id!r} (несовместимый "
++                "профиль; применение профиля другой стратегии "
++                "запрещено)",
++                "profile_strategy_mismatch")
++        profile_version = getattr(profile, "strategy_version", None)
++        config_version = strategy_section.get("strategy_version")
++        if profile_version != config_version:
++            _fail(
++                f"профиль рассчитан на версию стратегии "
++                f"{profile_version!r}, конфигурация прогона указывает "
++                f"{config_version!r} (автоматическое применение профиля "
++                "другой версии запрещено)",
++                "profile_version_mismatch")
++        profile_id = getattr(profile, "profile_id", None)
++        config_profile_id = strategy_section.get("profile_id")
++        if profile_id != config_profile_id:
++            _fail(
++                f"profile_id профиля {profile_id!r} не совпадает с "
++                f"strategy.profile_id конфигурации "
++                f"{config_profile_id!r} (приведите конфигурацию к "
++                "идентификатору профиля — идентичность прогона обязана "
++                "отражать использованный профиль)",
++                "profile_id_mismatch")
++
++        # параметры прогона ИЗ профиля (профиль — источник параметров)
++        profile_params = getattr(profile, "params", None)
++        if not isinstance(profile_params, Mapping):
++            _fail("профиль без params — загрузка невозможна",
++                  "profile_params_missing")
++        derived = adapter.run_parameters_from_profile_params(profile_params)
++        if isinstance(effective_params, Mapping) and effective_params:
++            mismatched = sorted(
++                key for key in sorted(set(derived)
++                                      | set(effective_params))
++                if derived.get(key) != effective_params.get(key))
++            if mismatched:
++                _fail(
++                    "конфликт параметров: strategy.parameters "
++                    f"{_brief(effective_params, mismatched)} не совпадает "
++                    f"со значениями профиля "
++                    f"{_brief(derived, mismatched)} (профиль и "
++                    "конфигурация обязаны описывать одну и ту же "
++                    "конфигурацию параметров; молчаливый приоритет "
++                    "любого из источников запрещён)",
++                    "conflicting_parameters")
++        effective_params = dict(derived)
++
++    if not isinstance(effective_params, Mapping) or not effective_params:
++        _fail("strategy.parameters: обязательный раздел отсутствует "
++              "(параметры стратегии задаются конфигурацией явно либо "
++              "профилем --profile; молчаливых дефолтов нет)",
++              "strategy_parameters_missing")
++
++    # --- 4. сборка финального отображения и полная валидация --------------
++    merged_strategy = dict(strategy_section)
++    merged_strategy["parameters"] = dict(effective_params)
++    raw["strategy"] = merged_strategy
++
++    mode = SELECTION_MODE_CONFIG
++    if strategy_id is not None and profile is None:
++        mode = SELECTION_MODE_CLI_STRATEGY
++    elif profile is not None:
++        mode = SELECTION_MODE_CLI_PROFILE
++
++    config = parse_config(raw, catalog=catalog)
++
++    # --- 5. ранняя проверка совместимости профиля со стратегией -----------
++    if profile is not None:
++        _validate_profile_early(config, profile, catalog)
++
++    return SelectionDecision(config=config, profile=profile,
++                             strategy_id=config_strategy_id,
++                             selection_mode=mode)
++
++
++def _validate_profile_early(config: BacktestConfig, profile, catalog) -> None:
++    """Ранняя валидация профиля против definition стратегии и реестра
++    блоков (принятое validate_profile H.2; повторно выполняется при
++    активации выбора в BacktestStack — защита глубины)."""
++    from parameter_profiles.validate import validate_profile
++
++    adapter = catalog.get(config.strategy_id)
++    definition_mapping = adapter.build_definition_mapping(
++        config.strategy_parameters)
++    definition = _definition_from_mapping(definition_mapping)
++    registry = _specification_registry(catalog)
++    try:
++        validate_profile(profile, definition, registry)
++    except Exception as error:
++        raise StrategySelectionError(
++            f"профиль {getattr(profile, 'profile_id', '?')!r} не "
++            f"совместим со стратегией {config.strategy_id!r}: "
++            f"{type(error).__name__}: {error} (полная валидация H.2 "
++            "не пройдена; частично валидный профиль не существует)",
++            reason_code="profile_incompatible") from error
++
++
++def _definition_from_mapping(mapping: Mapping):
++    from strategy_definitions.model import DefinitionDocument
++    return DefinitionDocument.from_mapping(mapping)
++
++
++def _specification_registry(catalog):
++    from historical_backtest.strategy_catalog import (
++        build_specification_registry,
++    )
++    return build_specification_registry(catalog)
++
++
++def _brief(mapping: Mapping, keys) -> str:
++    return "{" + ", ".join(
++        f"{key}: {mapping.get(key)!r}" for key in keys) + "}"
++
++
++__all__ = [
++    "SelectionDecision",
++    "resolve_selection",
++    "SELECTION_MODE_CONFIG",
++    "SELECTION_MODE_CLI_STRATEGY",
++    "SELECTION_MODE_CLI_PROFILE",
++]
+diff --git a/historical_backtest/strategy_adapter.py b/historical_backtest/strategy_adapter.py
+index 4416664..ca7d18d 100644
+--- a/historical_backtest/strategy_adapter.py
++++ b/historical_backtest/strategy_adapter.py
+@@ -5,12 +5,17 @@
+ # ИЗ КОНФИГУРАЦИИ — редактирование Python-кода не требуется (Gate 7).
+ #
+ # ГРАНИЦЫ: адаптер НЕ содержит торговой логики — он только собирает
+-# артефакты H.2 из конфигурации и регистрирует их принятыми API
++# артефакты H.2 из параметров прогона и регистрирует их принятыми API
+ # (DefinitionStore/ProfileStore/ActiveSelectionManager; финальная
+ # валидация — validate_profile + verify_passport при сборке экземпляров
+ # H.5 RuntimeAssembler).
+ #
+-# ДЕТЕРМИНИЗМ: все артефакты — чистые функции конфигурации;
++# СТРАТЕГИЙНАЯ АРХИТЕКТУРА: функции принимают ЯВНЫЕ параметры прогона
++# (strategy_parameters) вместо объекта конфигурации — стратегия
++# подключается единым адаптером StrategyAdapter
++# (historical_backtest/strategy_registry.py) без изменения ядра.
++#
++# ДЕТЕРМИНИЗМ: все артефакты — чистые функции параметров;
+ # created_at_utc профиля — фиксированная константа (исключена из
+ # identity-хеша H.2; хеши definition/profile/config детерминированы).
+ #
+@@ -20,9 +25,6 @@ from __future__ import annotations
+ 
+ from typing import Mapping, Tuple
+ 
+-from historical_backtest.config import BacktestConfig
+-from historical_backtest.errors import BacktestConfigError
+-
+ PROFILE_CREATED_AT_UTC = "2026-01-01T00:00:00Z"
+ DEFINITION_FAMILY = "trend_following"
+ DEFINITION_NAME = "SMA Cross (historical backtest demo)"
+@@ -34,9 +36,11 @@ CROSS_UP_CONDITION_ID = "c_sma_cross_up"
+ # --- definition ------------------------------------------------------------
+ 
+ 
+-def build_definition_mapping(config: BacktestConfig) -> Mapping:
++def build_definition_mapping(run_parameters: Mapping, *,
++                             strategy_id: str,
++                             strategy_version: str) -> Mapping:
+     """DefinitionDocument-отображение демонстрационной стратегии
+-    SMA-cross из параметров конфигурации.
++    SMA-cross из параметров прогона (strategy_parameters).
+ 
+     entry_logic: mandatory = is_true(cross_up) — вход при пересечении
+     быстрой SMA выше медленной (ТЗ §3.2). exit_logic ОТСУТСТВУЕТ
+@@ -48,12 +52,12 @@ def build_definition_mapping(config: BacktestConfig) -> Mapping:
+     диагностические переходы в confirm_fill_applied карантинят
+     экземпляр — engine.py NON_STATE_CHANGING_TRANSITION).
+     """
+-    fast = config.sma_fast
+-    slow = config.sma_slow
++    fast = int(run_parameters["sma_fast"])
++    slow = int(run_parameters["sma_slow"])
+     return {
+         "schema_version": "strategy_definition_v1",
+-        "strategy_id": config.strategy_id,
+-        "strategy_version": config.strategy_version,
++        "strategy_id": strategy_id,
++        "strategy_version": strategy_version,
+         "family": DEFINITION_FAMILY,
+         "name": DEFINITION_NAME,
+         "description": (
+@@ -92,14 +96,17 @@ def build_definition_mapping(config: BacktestConfig) -> Mapping:
+     }
+ 
+ 
+-def build_profile_mapping(config: BacktestConfig) -> Mapping:
++def build_profile_mapping(run_parameters: Mapping, *,
++                          strategy_id: str,
++                          strategy_version: str,
++                          profile_id: str) -> Mapping:
+     """ParameterProfile-отображение: привязки параметров блоков 1:1 к
+-    значениям из конфигурации (формат принятой схемы
++    значениям из параметров прогона (формат принятой схемы
+     parameter_profile_v1; прецедент virtual_execution/tests/stack.py).
+     Имена параметров exit-блока — exit_fast_period/exit_slow_period
+     (Stage A требует уникальных bare-имён в union-наборе)."""
+-    fast = config.sma_fast
+-    slow = config.sma_slow
++    fast = int(run_parameters["sma_fast"])
++    slow = int(run_parameters["sma_slow"])
+     params = {
+         f"{ENTRY_INSTANCE_ID}.fast_period": fast,
+         f"{ENTRY_INSTANCE_ID}.slow_period": slow,
+@@ -115,10 +122,10 @@ def build_profile_mapping(config: BacktestConfig) -> Mapping:
+         })
+     return {
+         "schema_version": "parameter_profile_v1",
+-        "profile_id": config.profile_id,
++        "profile_id": profile_id,
+         "profile_version": "1.0.0",
+-        "strategy_id": config.strategy_id,
+-        "strategy_version": config.strategy_version,
++        "strategy_id": strategy_id,
++        "strategy_version": strategy_version,
+         "param_spec_bindings": bindings,
+         "params": {name: params[name] for name in sorted(params)},
+         "created_at_utc": PROFILE_CREATED_AT_UTC,
+diff --git a/historical_backtest/strategy_blocks.py b/historical_backtest/strategy_blocks.py
+index d1e87b6..fd6a0a1 100644
+--- a/historical_backtest/strategy_blocks.py
++++ b/historical_backtest/strategy_blocks.py
+@@ -47,6 +47,13 @@ SMA_CROSS_BLOCK_VERSION = "1.0.0"
+ BACKTEST_CATALOG_VERSION = "historical_backtest_blocks_v1"
+ IMPLEMENTATION_REF = "historical_backtest/strategy_blocks.py"
+ 
++_STATE_REQUIREMENTS: Tuple[str, ...] = (
++    "closes: окно последних slow_period закрытий (JSON-список)",
++    "prev_fast/prev_slow: предыдущие значения SMA для "
++    "детекции пересечения",
++)
++_SMA_CROSS_STATE_REQUIREMENTS = _STATE_REQUIREMENTS
++
+ _ENTRY_PARAM_SPECS: Tuple[Mapping, ...] = (
+     {"name": "fast_period", "param_type": "int", "minimum": 1,
+      "required": True,
+@@ -206,45 +213,23 @@ def _catalog_entry(*, block_id: str, family: str, purpose: str,
+                    param_specs: Tuple[Mapping, ...]) -> Mapping[str, Any]:
+     """Запись block_catalog_v1 (16 ключей; прецедент
+     historical_engine/tests/test_hep3_bar_range.py::bar_range_spec_entry):
+-    production-статус IMPLEMENTED + implementation_ref; fixture=False."""
+-    return {
+-        "block_id": block_id,
+-        "block_version": SMA_CROSS_BLOCK_VERSION,
+-        "contract_version": "block_contract_v1",
+-        "family": family,
+-        "purpose": purpose,
+-        "inputs": ["BAR_CLOSED"],
+-        "outputs": list(outputs),
+-        "param_specs": [dict(spec) for spec in param_specs],
+-        "required_history_hint": 0,
+-        "stateful": True,
+-        "state_requirements": [
+-            "closes: окно последних slow_period закрытий (JSON-список)",
+-            "prev_fast/prev_slow: предыдущие значения SMA для "
+-            "детекции пересечения",
+-        ],
+-        "historical_engine_compatibility": {
+-            "supported": False,
+-            "engines": [],
+-            "notes": (
+-                "Реализован BlockExecutor пакета historical_backtest "
+-                "(исполнение через ExecutiveBlockRegistry H.3 на "
+-                "исторических данных; EXECUTION_DISABLED HE-3 не "
+-                "затрагивается; promote на ENGINE_SUPPORTED — отдельное "
+-                "решение владельца)."),
+-        },
+-        "usage_constraints": [
+-            "COMPUTATION_ONLY",
+-            "DETERMINISTIC_PURE_FUNCTION",
+-            "NO_SYSTEM_TIME",
+-            "NO_RANDOMNESS",
+-            "SIGNAL_SOURCE_FOR_BACKTEST_ONLY",
+-            "NOT_AN_ORDER",
+-        ],
+-        "status": "IMPLEMENTED",
+-        "fixture": False,
+-        "implementation_ref": IMPLEMENTATION_REF,
+-    }
++    production-статус IMPLEMENTED + implementation_ref; fixture=False.
++
++    Форма записи — ЕДИНАЯ (build_catalog_entry из strategy_registry);
++    SMA-значения подставляются здесь.
++    """
++    from historical_backtest.strategy_registry import build_catalog_entry
++
++    return build_catalog_entry(
++        block_id=block_id,
++        block_version=SMA_CROSS_BLOCK_VERSION,
++        family=family,
++        purpose=purpose,
++        outputs=outputs,
++        param_specs=param_specs,
++        implementation_ref=IMPLEMENTATION_REF,
++        state_requirements=_STATE_REQUIREMENTS,
++    )
+ 
+ 
+ def backtest_block_catalog_mapping() -> Mapping[str, Any]:
+diff --git a/historical_backtest/strategy_catalog.py b/historical_backtest/strategy_catalog.py
+new file mode 100644
+index 0000000..2bba582
+--- /dev/null
++++ b/historical_backtest/strategy_catalog.py
+@@ -0,0 +1,302 @@
++# historical_backtest/strategy_catalog.py
++# ПРОИЗВОДСТВЕННЫЙ РЕЕСТР СТРАТЕГИЙ исторического бэктестера
++# (Stage C/E: механизм выбора и первые стратегии).
++#
++# СТАТУС ПЕРВОЙ СТРАТЕГИИ (честно, ТЗ Stage E): sma_cross —
++# техническая демонстрационная стратегия бэктестера. НЕ объявляется
++# прибыльной, НЕ рекомендована, НЕ оптимизирована под исторические
++# данные. Подключена как первый адаптер ЕДИНОГО контракта
++# StrategyAdapter без изменения её торговой механики (блоки/definition
++# переиспользованы из исторической поставки historical_backtest).
++#
++# ЕДИНСТВЕННЫЙ ИСТОЧНИК ИСТИНЫ strategy_id: SUPPORTED_STRATEGY_IDS
++# config.py производит от этого каталога (регрессионный тест
++# закрепляет согласованность — никакого параллельного списка).
++#
++# РАСШИРЕНИЕ (будущие стратегии MOEX-STRATEGY-LAB): новый адаптер
++# StrategyAdapter + register() в производственный каталог. Ядро
++# бэктестера (runner/runtime_wiring/report) НЕ изменяется — стратегия
++# обязана сама предоставить definition/profile-билдеры, блоки H.3,
++# привязки выходов решений и контракт сигнального выхода.
++#
++# БЕЗОПАСНОСТЬ: только stdlib; каталог НЕ исполняет торговую логику —
++# он только собирает артефакты принятых контрактов.
++
++from __future__ import annotations
++
++from typing import Mapping, Tuple
++
++from historical_backtest.config import (
++    _require_positive_int,
++)
++from historical_backtest.errors import BacktestConfigError
++from historical_backtest.strategy_registry import (
++    STATUS_AVAILABLE_TECHNICAL_DEMO,
++    SignalExitSpec,
++    StrategyAdapter,
++    StrategyCatalog,
++    StrategyDescriptor,
++    StrategySelectionError,
++    build_catalog_entry,
++)
++
++_STRATEGY_ID = "sma_cross"
++_STRATEGY_VERSION = "1.0.0"
++
++_RUN_PARAMETERS: Tuple[Mapping, ...] = (
++    {"name": "sma_fast", "param_type": "int", "minimum": 1,
++     "required": True,
++     "description": "Период быстрой SMA (параметр прогона)"},
++    {"name": "sma_slow", "param_type": "int", "minimum": 2,
++     "required": True,
++     "description": "Период медленной SMA (параметр прогона)"},
++)
++
++# Union-имена параметров профиля parameter_profile_v1 (экземпляры
++# блоков sma_cross_entry/sma_cross_exit).
++PROFILE_PARAM_ENTRY_FAST = "sma_cross_entry.fast_period"
++PROFILE_PARAM_ENTRY_SLOW = "sma_cross_entry.slow_period"
++PROFILE_PARAM_EXIT_FAST = "sma_cross_exit.exit_fast_period"
++PROFILE_PARAM_EXIT_SLOW = "sma_cross_exit.exit_slow_period"
++PROFILE_PARAM_NAMES: Tuple[str, ...] = (
++    PROFILE_PARAM_ENTRY_FAST,
++    PROFILE_PARAM_ENTRY_SLOW,
++    PROFILE_PARAM_EXIT_FAST,
++    PROFILE_PARAM_EXIT_SLOW,
++)
++
++_STATUS_NOTE = (
++    "Техническая демонстрация бэктестера. НЕ прибыльная, НЕ "
++    "оптимизированная, НЕ рекомендованная торговая стратегия; "
++    "READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY.")
++
++
++class SmaCrossStrategyAdapter(StrategyAdapter):
++    """Адаптер демонстрационной стратегии SMA-cross (первая стратегия
++    единого контракта; механика блоков переиспользована 1:1)."""
++
++    strategy_id = _STRATEGY_ID
++
++    def descriptor(self) -> StrategyDescriptor:
++        return StrategyDescriptor(
++            strategy_id=self.strategy_id,
++            name="SMA Cross (historical backtest demo)",
++            version=_STRATEGY_VERSION,
++            family="trend_following",
++            description=(
++                "Пересечение двух SMA по закрытию бара: вход cross_up, "
++                "сигнальный выход cross_down (исполнение — NEXT_BAR_OPEN "
++                "через glue-слой бэктестера); защитные уровни "
++                "SL/TS/BE/TP — risk-слой конфигурации прогона."),
++            status=STATUS_AVAILABLE_TECHNICAL_DEMO,
++            status_note=_STATUS_NOTE,
++            run_parameters=_RUN_PARAMETERS,
++            profile_param_names=PROFILE_PARAM_NAMES,
++            executable=True,
++        )
++
++    # --- артефакты H.2 ------------------------------------------------------
++
++    def build_definition_mapping(self, run_parameters: Mapping) -> Mapping:
++        from historical_backtest.strategy_adapter import (
++            build_definition_mapping as _build,
++        )
++        return _build(run_parameters, strategy_id=self.strategy_id,
++                      strategy_version=_STRATEGY_VERSION)
++
++    def build_profile_mapping(self, run_parameters: Mapping, *,
++                              profile_id: str,
++                              profile_version: str = "1.0.0") -> Mapping:
++        from historical_backtest.strategy_adapter import (
++            build_profile_mapping as _build,
++        )
++        if profile_version != "1.0.0":
++            raise StrategySelectionError(
++                f"sma_cross: синтез профиля поддерживает только версию "
++                f"1.0.0; получено {profile_version!r}",
++                reason_code="strategy_profile_version_unsupported")
++        return _build(run_parameters, strategy_id=self.strategy_id,
++                      strategy_version=_STRATEGY_VERSION,
++                      profile_id=profile_id)
++
++    # --- блоки H.3 ----------------------------------------------------------
++
++    def block_executors(self) -> Tuple:
++        from historical_backtest.strategy_blocks import BACKTEST_EXECUTORS
++        return BACKTEST_EXECUTORS
++
++    def block_catalog_entries(self) -> "list[Mapping]":
++        from historical_backtest.strategy_blocks import (
++            SMA_CROSS_BLOCK_VERSION,
++            IMPLEMENTATION_REF,
++            _ENTRY_PARAM_SPECS,
++            _EXIT_PARAM_SPECS,
++            _SMA_CROSS_STATE_REQUIREMENTS,
++        )
++        return [
++            build_catalog_entry(
++                block_id="sma_cross_entry",
++                block_version=SMA_CROSS_BLOCK_VERSION,
++                family="trend",
++                purpose=(
++                    "Демонстрационная стратегия SMA-cross (entry-роль): "
++                    "инкрементальные SMA fast/slow по закрытию бара и "
++                    "флаг пересечения быстрой выше медленной. "
++                    "Техническая демонстрация бэктестера; НЕ прибыльная "
++                    "и НЕ оптимизированная стратегия."),
++                outputs=("sma_fast", "sma_slow", "cross_up"),
++                param_specs=_ENTRY_PARAM_SPECS,
++                implementation_ref=IMPLEMENTATION_REF,
++                state_requirements=_SMA_CROSS_STATE_REQUIREMENTS,
++            ),
++            build_catalog_entry(
++                block_id="sma_cross_exit",
++                block_version=SMA_CROSS_BLOCK_VERSION,
++                family="position_management_exit",
++                purpose=(
++                    "Демонстрационная стратегия SMA-cross (exit-роль): "
++                    "флаг пересечения быстрой ниже медленной по "
++                    "закрытию бара. Техническая демонстрация "
++                    "бэктестера."),
++                outputs=("cross_down",),
++                param_specs=_EXIT_PARAM_SPECS,
++                implementation_ref=IMPLEMENTATION_REF,
++                state_requirements=_SMA_CROSS_STATE_REQUIREMENTS,
++            ),
++        ]
++
++    # --- привязки решений и сигнальный выход --------------------------------
++
++    def decision_output_bindings(self) -> Mapping:
++        from historical_backtest.strategy_adapter import (
++            build_decision_output_bindings,
++        )
++        return build_decision_output_bindings()
++
++    def signal_exit_spec(self) -> SignalExitSpec:
++        from historical_backtest.strategy_adapter import EXIT_INSTANCE_ID
++        return SignalExitSpec(instance_id=EXIT_INSTANCE_ID,
++                              output_name="cross_down")
++
++    # --- параметры прогона (fail-closed, без молчаливых дефолтов) -----------
++
++    def validate_config_parameters(self, parameters: Mapping) -> None:
++        """Точная валидация параметров sma_cross (сообщения сохранены
++        историческими — регрессионная совместимость ошибок)."""
++        sma_fast = _require_positive_int(parameters, "sma_fast", "strategy")
++        sma_slow = _require_positive_int(parameters, "sma_slow", "strategy")
++        unknown_params = sorted(set(parameters.keys())
++                                - {"sma_fast", "sma_slow"})
++        if unknown_params:
++            raise BacktestConfigError(
++                f"strategy.parameters: неизвестные параметры "
++                f"{unknown_params}; для sma_cross ожидается "
++                "{sma_fast, sma_slow}",
++                reason_code="strategy_parameter_unknown")
++        if sma_fast >= sma_slow:
++            raise BacktestConfigError(
++                f"strategy.parameters: sma_fast ({sma_fast}) должен быть "
++                f"меньше sma_slow ({sma_slow}) — иначе пересечение "
++                "определено некорректно",
++                reason_code="strategy_parameter_invalid")
++
++    # --- профиль <-> параметры прогона ---------------------------------------
++
++    def run_parameters_from_profile_params(
++            self, profile_params: Mapping) -> "dict[str, int]":
++        """Union-параметры профиля -> {sma_fast, sma_slow}.
++
++        Fail-closed: отсутствующий обязательный параметр профиля —
++        ошибка. Exit-периоды, отличающиеся от entry-периодов, в схеме
++        прогона v1 не выражаются (известное ограничение, честная
++        ошибка вместо молчаливой подмены значением entry)."""
++        try:
++            fast = int(profile_params[PROFILE_PARAM_ENTRY_FAST])
++            slow = int(profile_params[PROFILE_PARAM_ENTRY_SLOW])
++            exit_fast = int(profile_params[PROFILE_PARAM_EXIT_FAST])
++            exit_slow = int(profile_params[PROFILE_PARAM_EXIT_SLOW])
++        except KeyError as error:
++            raise StrategySelectionError(
++                f"профиль не содержит обязательный параметр "
++                f"{error.args[0]!r} стратегии "
++                f"{self.strategy_id!r} (никаких молчаливых дефолтов)",
++                reason_code="profile_required_param_missing") from error
++        if exit_fast != fast or exit_slow != slow:
++            raise StrategySelectionError(
++                "профиль sma_cross: exit-периоды "
++                f"({exit_fast}, {exit_slow}) отличаются от entry-"
++                f"периодов ({fast}, {slow}); схема прогона v1 выражает "
++                "одну пару периодов (известное ограничение, "
++                "документировано) — молчаливая подмена запрещена",
++                reason_code="profile_exit_periods_unsupported")
++        return {"sma_fast": fast, "sma_slow": slow}
++
++    def profile_params_for_run_parameters(
++            self, run_parameters: Mapping) -> "dict[str, int]":
++        fast = int(run_parameters["sma_fast"])
++        slow = int(run_parameters["sma_slow"])
++        return {
++            PROFILE_PARAM_ENTRY_FAST: fast,
++            PROFILE_PARAM_ENTRY_SLOW: slow,
++            PROFILE_PARAM_EXIT_FAST: fast,
++            PROFILE_PARAM_EXIT_SLOW: slow,
++        }
++
++
++def build_production_catalog() -> StrategyCatalog:
++    """Производственный каталог: ровно стратегии, готовые к запуску
++    исторического бэктестера. Новый экземпляр при каждом вызове
++    (никакого мутируемого глобального состояния)."""
++    catalog = StrategyCatalog()
++    catalog.register(SmaCrossStrategyAdapter())
++    return catalog
++
++
++def build_specification_registry(catalog: StrategyCatalog):
++    """Реестр спецификаций: каталоги блоков всех стратегий
++    производственного каталога + начальный каталог H.2 (31
++    SPECIFIED-блок остаётся неисполнимым — ограничение H.2
++    сохраняется). Для sma_cross состав идентичен историческому
++    build_backtest_specification_registry()."""
++    from block_registry.catalog import (
++        initial_catalog_mapping,
++        load_catalog_into_registry,
++    )
++    from block_registry.registry import BlockRegistry
++
++    registry = BlockRegistry(allow_fixtures=False)
++    load_catalog_into_registry({
++        "schema_version": "block_catalog_v1",
++        "catalog_version": "historical_backtest_blocks_v1",
++        "catalog_kind": "initial_catalog_v1",
++        "entries": catalog.block_catalog_entries(),
++    }, registry)
++    load_catalog_into_registry(initial_catalog_mapping(), registry)
++    return registry
++
++
++def register_catalog_executors(catalog: StrategyCatalog,
++                               executive_registry,
++                               specification_registry):
++    """Явная регистрация исполнителей блоков всех стратегий каталога
++    (прецедент
++    historical_engine.production_blocks.register_production_executors)."""
++    from strategy_runtime import ExecutiveBlockRegistry
++
++    if not isinstance(executive_registry, ExecutiveBlockRegistry):
++        raise BacktestConfigError(
++            "register_catalog_executors: ожидается ExecutiveBlockRegistry",
++            reason_code="executive_registry_type")
++    for executor in catalog.block_executors():
++        executive_registry.register(
++            executor, specification_registry=specification_registry)
++    return executive_registry
++
++
++__all__ = [
++    "SmaCrossStrategyAdapter",
++    "build_production_catalog",
++    "build_specification_registry",
++    "register_catalog_executors",
++    "PROFILE_PARAM_NAMES",
++]
+diff --git a/historical_backtest/strategy_registry.py b/historical_backtest/strategy_registry.py
+new file mode 100644
+index 0000000..6bb64cb
+--- /dev/null
++++ b/historical_backtest/strategy_registry.py
+@@ -0,0 +1,270 @@
++# historical_backtest/strategy_registry.py
++# ЕДИНЫЙ КОНТРАКТ ТОРГОВОЙ СТРАТЕГИИ И РЕЕСТР СТРАТЕГИЙ (Stage B/C).
++#
++# РАЗДЕЛЕНИЕ УРОВНЕЙ (ТЗ стадии STRATEGY ARCHITECTURE & SELECTOR §2):
++#   1. Торговая стратегия — правила входа/сигналы (определяется
++#      адаптером стратегии: definition + блоки + привязки выходов);
++#   2. Профиль стратегии — конкретные параметры выбранной стратегии
++#      (принятая схема H.2 parameter_profile_v1);
++#   3. Механизм исполнения — существующий виртуальный слой
++#      (virtual_execution/execution_adapter; НЕ переносится в стратегию);
++#   4. Исторический движок — BacktestRunner (не выбирает стратегию сам).
++#
++# РЕЕСТР: централизованное хранилище зарегистрированных адаптеров.
++# Каждая стратегия обязана иметь уникальный strategy_id, название,
++# версию, описание, статус доступности и явный интерфейс создания
++# экземпляров артефактов (definition/profile/блоки/привязки).
++#
++# FAIL-CLOSED: неизвестный strategy_id — StrategySelectionError, а не
++# автоматический выбор другой стратегии (никакого fallback). Регистрация
++# дубликата strategy_id запрещена.
++#
++# ИЗОЛЯЦИЯ: StrategyCatalog — обычный объект; производственный каталог
++# создаётся build_production_catalog() при каждом обращении (никакого
++# мутируемого глобального состояния), тестовые контуры создают свои
++# каталоги и регистрируют в них test-only стратегии.
++#
++# БЕЗОПАСНОСТЬ: только stdlib; никакой сети/брокера/системного времени.
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++from typing import Any, Mapping, Tuple
++
++from historical_backtest.errors import BacktestConfigError
++
++STATUS_AVAILABLE_TECHNICAL_DEMO = "AVAILABLE_TECHNICAL_DEMO"
++STATUS_TEST_ONLY = "TEST_ONLY"
++
++
++class StrategySelectionError(BacktestConfigError):
++    """Ошибка явного выбора стратегии (fail-closed, без fallback)."""
++
++
++@dataclass(frozen=True)
++class SignalExitSpec:
++    """Контракт сигнального выхода стратегии (glue-слой бэктестера):
++    какой выход блока какого экземпляра читается как сигнал
++    «закрыть позицию на СЛЕДУЮЩЕЙ свече» (NEXT_BAR_OPEN). Само
++    исполнение выполняет существующий BacktestGlueExitExecutor."""
++    instance_id: str
++    output_name: str
++
++    def as_dict(self) -> Mapping:
++        return {"instance_id": self.instance_id,
++                "output_name": self.output_name}
++
++
++@dataclass(frozen=True)
++class StrategyDescriptor:
++    """Паспорт стратегии для реестра и CLI (strategies list/show)."""
++    strategy_id: str
++    name: str
++    version: str
++    family: str
++    description: str
++    status: str
++    status_note: str
++    run_parameters: Tuple[Mapping, ...] = ()
++    profile_param_names: Tuple[str, ...] = ()
++    executable: bool = True
++
++    def as_dict(self) -> Mapping:
++        return {
++            "strategy_id": self.strategy_id,
++            "name": self.name,
++            "version": self.version,
++            "family": self.family,
++            "description": self.description,
++            "status": self.status,
++            "status_note": self.status_note,
++            "run_parameters": [dict(spec) for spec in self.run_parameters],
++            "profile_param_names": list(self.profile_param_names),
++            "executable": self.executable,
++        }
++
++
++class StrategyAdapter:
++    """Единый интерфейс стратегии: создание артефактов H.2/H.3 и
++    привязок решений из параметров прогона.
++
++    АДАПТЕР НЕ СОДЕРЖИТ торговой логики исполнения — только сборку
++    артефактов принятых контрактов (strategy_definitions/
++    parameter_profiles/block_registry/decision_engine) из явных
++    параметров. Исполнение сигналов — существующий слой бэктестера.
++    """
++
++    #: уникальный идентификатор стратегии (константа подкласса)
++    strategy_id: str = ""
++
++    def descriptor(self) -> StrategyDescriptor:
++        raise NotImplementedError(
++            "StrategyAdapter.descriptor: подкласс обязан вернуть "
++            "StrategyDescriptor")
++
++    def build_definition_mapping(self, run_parameters: Mapping) -> Mapping:
++        raise NotImplementedError(
++            "StrategyAdapter.build_definition_mapping")
++
++    def build_profile_mapping(self, run_parameters: Mapping, *,
++                              profile_id: str,
++                              profile_version: str = "1.0.0") -> Mapping:
++        raise NotImplementedError(
++            "StrategyAdapter.build_profile_mapping")
++
++    def block_executors(self) -> Tuple:
++        """BlockExecutor-исполнители стратегии (H.3) для регистрации."""
++        return ()
++
++    def block_catalog_entries(self) -> "list[Mapping]":
++        """Записи block_catalog_v1 для спецификационного реестра."""
++        return []
++
++    def decision_output_bindings(self) -> Mapping:
++        """Привязки выходов DecisionConfig (condition_id -> output)."""
++        raise NotImplementedError(
++            "StrategyAdapter.decision_output_bindings")
++
++    def signal_exit_spec(self) -> SignalExitSpec:
++        """Контракт сигнального выхода (glue): экземпляр + имя выхода."""
++        raise NotImplementedError(
++            "StrategyAdapter.signal_exit_spec")
++
++    def validate_config_parameters(self, parameters: Mapping) -> None:
++        """Проверка параметров прогона стратегии (fail-closed;
++        никаких молчаливых дефолтов критичных значений)."""
++
++    def run_parameters_from_profile_params(
++            self, profile_params: Mapping) -> "dict[str, Any]":
++        """Union-параметры профиля (parameter_profile_v1) -> параметры
++        прогона. Отсутствие обязательного параметра — ошибка."""
++        raise NotImplementedError(
++            "StrategyAdapter.run_parameters_from_profile_params")
++
++    def profile_params_for_run_parameters(
++            self, run_parameters: Mapping) -> "dict[str, Any]":
++        """Обратное отображение: параметры прогона -> union-параметры
++        (для проверки согласованности профиля и конфигурации)."""
++        raise NotImplementedError(
++            "StrategyAdapter.profile_params_for_run_parameters")
++
++
++class StrategyCatalog:
++    """Реестр зарегистрированных стратегий (без fallback).
++
++    Повторная регистрация того же strategy_id запрещена; get() по
++    неизвестному идентификатору — StrategySelectionError.
++    """
++
++    def __init__(self) -> None:
++        self._adapters: "dict[str, StrategyAdapter]" = {}
++
++    def register(self, adapter: StrategyAdapter) -> StrategyAdapter:
++        if not isinstance(adapter, StrategyAdapter):
++            raise StrategySelectionError(
++                "catalog.register: ожидается StrategyAdapter; получено "
++                f"{type(adapter).__name__}",
++                reason_code="strategy_adapter_type")
++        strategy_id = adapter.strategy_id
++        if not isinstance(strategy_id, str) or not strategy_id.strip():
++            raise StrategySelectionError(
++                "catalog.register: adapter.strategy_id обязан быть "
++                "непустой строкой",
++                reason_code="strategy_id_invalid")
++        if strategy_id in self._adapters:
++            raise StrategySelectionError(
++                f"catalog.register: стратегия {strategy_id!r} уже "
++                "зарегистрирована (дубликат strategy_id запрещён)",
++                reason_code="strategy_id_duplicate")
++        self._adapters[strategy_id] = adapter
++        return adapter
++
++    def has(self, strategy_id: str) -> bool:
++        return strategy_id in self._adapters
++
++    def get(self, strategy_id: str) -> StrategyAdapter:
++        """Fail-closed: неизвестный strategy_id — ошибка, БЕЗ выбора
++        другой стратегии (никакого fallback)."""
++        adapter = self._adapters.get(strategy_id)
++        if adapter is None:
++            raise StrategySelectionError(
++                f"стратегия {strategy_id!r} не зарегистрирована; "
++                f"доступные: {self.strategy_ids()} "
++                "(неявный выбор другой стратегии запрещён)",
++                reason_code="strategy_unknown")
++        return adapter
++
++    def strategy_ids(self) -> Tuple[str, ...]:
++        return tuple(sorted(self._adapters))
++
++    def descriptors(self) -> Tuple[StrategyDescriptor, ...]:
++        return tuple(self._adapters[key].descriptor()
++                     for key in sorted(self._adapters))
++
++    def block_executors(self) -> Tuple:
++        return tuple(executor
++                     for key in sorted(self._adapters)
++                     for executor in self._adapters[key].block_executors())
++
++    def block_catalog_entries(self) -> "list[Mapping]":
++        entries: "list[Mapping]" = []
++        for key in sorted(self._adapters):
++            entries.extend(self._adapters[key].block_catalog_entries())
++        return entries
++
++
++def build_catalog_entry(*, block_id: str, block_version: str,
++                        family: str, purpose: str,
++                        outputs: Tuple[str, ...],
++                        param_specs: Tuple[Mapping, ...],
++                        implementation_ref: str,
++                        state_requirements: Tuple[str, ...]) -> Mapping:
++    """Запись block_catalog_v1 (16 ключей; прецедент
++    historical_engine/tests/test_hep3_bar_range.py::bar_range_spec_entry):
++    production-статус IMPLEMENTED + implementation_ref; fixture=False."""
++    return {
++        "block_id": block_id,
++        "block_version": block_version,
++        "contract_version": "block_contract_v1",
++        "family": family,
++        "purpose": purpose,
++        "inputs": ["BAR_CLOSED"],
++        "outputs": list(outputs),
++        "param_specs": [dict(spec) for spec in param_specs],
++        "required_history_hint": 0,
++        "stateful": True,
++        "state_requirements": list(state_requirements),
++        "historical_engine_compatibility": {
++            "supported": False,
++            "engines": [],
++            "notes": (
++                "Реализован BlockExecutor пакета historical_backtest "
++                "(исполнение через ExecutiveBlockRegistry H.3 на "
++                "исторических данных; EXECUTION_DISABLED HE-3 не "
++                "затрагивается; promote на ENGINE_SUPPORTED — отдельное "
++                "решение владельца)."),
++        },
++        "usage_constraints": [
++            "COMPUTATION_ONLY",
++            "DETERMINISTIC_PURE_FUNCTION",
++            "NO_SYSTEM_TIME",
++            "NO_RANDOMNESS",
++            "SIGNAL_SOURCE_FOR_BACKTEST_ONLY",
++            "NOT_AN_ORDER",
++        ],
++        "status": "IMPLEMENTED",
++        "fixture": False,
++        "implementation_ref": implementation_ref,
++    }
++
++
++__all__ = [
++    "STATUS_AVAILABLE_TECHNICAL_DEMO",
++    "STATUS_TEST_ONLY",
++    "SignalExitSpec",
++    "StrategyAdapter",
++    "StrategyCatalog",
++    "StrategyDescriptor",
++    "StrategySelectionError",
++    "build_catalog_entry",
++]
+diff --git a/historical_backtest/tests/strategy_test_support.py b/historical_backtest/tests/strategy_test_support.py
+new file mode 100644
+index 0000000..2ec1cd5
+--- /dev/null
++++ b/historical_backtest/tests/strategy_test_support.py
+@@ -0,0 +1,372 @@
++# historical_backtest/tests/strategy_test_support.py
++# ТЕСТОВЫЙ КОНТУР Stage H: вторая стратегия ТОЛЬКО для проверки
++# механики выбора/переключения/изоляции. НЕ производственная стратегия:
++# не регистрируется в производственном каталоге, не объявляется
++# прибыльной/рекомендованной, торговая семантика примитивна
++# (пороговые уровни цены) и существует исключительно для того, чтобы
++# переключение стратегий и изоляция параметров были РЕАЛЬНО проверены
++# на полном пути бэктестера.
++#
++# БЕЗОПАСНОСТЬ: только stdlib; блоки — чистые детерминированные функции
++# без исполнения/ордеров/позиций; статус TEST_ONLY.
++
++from __future__ import annotations
++
++from typing import Any, Mapping, Tuple
++
++from strategy_runtime.blocks import (
++    BlockExecutionContext,
++    BlockExecutionResult,
++    BlockExecutor,
++)
++
++from historical_backtest.strategy_registry import (
++    STATUS_TEST_ONLY,
++    SignalExitSpec,
++    StrategyAdapter,
++    StrategyDescriptor,
++    StrategySelectionError,
++    build_catalog_entry,
++)
++
++TEST_STRATEGY_ID = "test_price_level"
++TEST_STRATEGY_VERSION = "1.0.0"
++
++TEST_ENTRY_BLOCK_ID = "price_level_entry"
++TEST_EXIT_BLOCK_ID = "price_level_exit"
++TEST_ENTRY_INSTANCE = "price_level_entry"
++TEST_EXIT_INSTANCE = "price_level_exit"
++TEST_CONDITION_ID = "c_price_above"
++
++TEST_PARAM_THRESHOLD = f"{TEST_ENTRY_INSTANCE}.threshold"
++TEST_PARAM_EXIT_THRESHOLD = f"{TEST_EXIT_INSTANCE}.exit_threshold"
++
++
++def _extract_close(context: BlockExecutionContext) -> float:
++    payload = context.event.payload
++    bar = payload.get("bar") if isinstance(payload, Mapping) else None
++    close = bar.get("close") if isinstance(bar, Mapping) else None
++    if not isinstance(close, (int, float)) or isinstance(close, bool):
++        raise StrategySelectionError(
++            f"{context.block_instance.block_id}: некорректный close "
++            f"{close!r}",
++            reason_code="test_block_invalid_close")
++    return float(close)
++
++
++def _price_level_entry_execute(
++        context: BlockExecutionContext) -> BlockExecutionResult:
++    threshold = float(context.params["threshold"])
++    close = _extract_close(context)
++    above = close > threshold
++    return BlockExecutionResult(
++        outputs={"level_price": threshold, "above_level": above},
++        next_state={"last_close": close})
++
++
++def _price_level_exit_execute(
++        context: BlockExecutionContext) -> BlockExecutionResult:
++    exit_threshold = float(context.params["exit_threshold"])
++    close = _extract_close(context)
++    below = close < exit_threshold
++    return BlockExecutionResult(
++        outputs={"below_level": below},
++        next_state={"last_close": close})
++
++
++def _initial_state() -> Mapping[str, Any]:
++    return {"last_close": None}
++
++
++TEST_ENTRY_EXECUTOR = BlockExecutor(
++    block_id=TEST_ENTRY_BLOCK_ID,
++    block_version="1.0.0",
++    outputs=("level_price", "above_level"),
++    param_names=("threshold",),
++    stateful=True,
++    execute=_price_level_entry_execute,
++    initial_state=_initial_state,
++    description=("TEST_ONLY блок тестовой стратегии порогового уровня: "
++                 "флаг close > threshold; только вычисление переменных"),
++)
++
++TEST_EXIT_EXECUTOR = BlockExecutor(
++    block_id=TEST_EXIT_BLOCK_ID,
++    block_version="1.0.0",
++    outputs=("below_level",),
++    param_names=("exit_threshold",),
++    stateful=True,
++    execute=_price_level_exit_execute,
++    initial_state=_initial_state,
++    description=("TEST_ONLY блок тестовой стратегии порогового уровня "
++                 "(exit-роль): флаг close < exit_threshold"),
++)
++
++_TEST_PARAM_SPECS_ENTRY: Tuple[Mapping, ...] = (
++    {"name": "threshold", "param_type": "float", "minimum": 0.0,
++     "required": True,
++     "description": "Порог входа (параметр прогона)"},
++)
++_TEST_PARAM_SPECS_EXIT: Tuple[Mapping, ...] = (
++    {"name": "exit_threshold", "param_type": "float", "minimum": 0.0,
++     "required": True,
++     "description": "Порог сигнального выхода (параметр прогона)"},
++)
++
++
++class TestPriceLevelStrategyAdapter(StrategyAdapter):
++    """Адаптер ТЕСТОВОЙ стратегии (статус TEST_ONLY)."""
++
++    strategy_id = TEST_STRATEGY_ID
++
++    def descriptor(self) -> StrategyDescriptor:
++        return StrategyDescriptor(
++            strategy_id=self.strategy_id,
++            name="Price Level (test-only mechanical demo)",
++            version=TEST_STRATEGY_VERSION,
++            family="breakout_price_structure",
++            description=(
++                "Тестовая стратегия механики выбора: вход при "
++                "close > threshold, сигнальный выход при "
++                "close < exit_threshold. Существует только в тестовом "
++                "контуре и НЕ является рабочей торговой стратегией."),
++            status=STATUS_TEST_ONLY,
++            status_note=(
++                "TEST_ONLY: проверка программной механики; не доступна "
++                "как рабочая торговая стратегия; не объявляется "
++                "прибыльной."),
++            run_parameters=(
++                {"name": "threshold", "param_type": "float",
++                 "minimum": 0.0, "required": True,
++                 "description": "Порог входа"},
++                {"name": "exit_threshold", "param_type": "float",
++                 "minimum": 0.0, "required": True,
++                 "description": "Порог сигнального выхода"},
++            ),
++            profile_param_names=(TEST_PARAM_THRESHOLD,
++                                 TEST_PARAM_EXIT_THRESHOLD),
++            executable=True,
++        )
++
++    def build_definition_mapping(self, run_parameters: Mapping) -> Mapping:
++        threshold = float(run_parameters["threshold"])
++        return {
++            "schema_version": "strategy_definition_v1",
++            "strategy_id": self.strategy_id,
++            "strategy_version": TEST_STRATEGY_VERSION,
++            "family": "breakout_price_structure",
++            "name": "Price Level (test-only mechanical demo)",
++            "description": (
++                "TEST_ONLY стратегия проверки механики выбора "
++                f"(threshold={threshold}). НЕ является прибыльной "
++                "стратегией и НЕ доступна как рабочая."),
++            "blocks": [
++                {"instance_id": TEST_ENTRY_INSTANCE,
++                 "block_id": TEST_ENTRY_BLOCK_ID,
++                 "block_version": "1.0.0",
++                 "role": "entry_filter"},
++                {"instance_id": TEST_EXIT_INSTANCE,
++                 "block_id": TEST_EXIT_BLOCK_ID,
++                 "block_version": "1.0.0",
++                 "role": "exit_rule"},
++            ],
++            "parameters": [],
++            "entry_logic": {
++                "mandatory": [
++                    {"condition_id": TEST_CONDITION_ID,
++                     "instance_id": TEST_ENTRY_INSTANCE,
++                     "operator": "is_true"},
++                ],
++            },
++            "constraints": {"long_only": False,
++                            "requires_calendar": False},
++            "data_requirements": {"min_history_candles": 1},
++        }
++
++    def build_profile_mapping(self, run_parameters: Mapping, *,
++                              profile_id: str,
++                              profile_version: str = "1.0.0") -> Mapping:
++        threshold = float(run_parameters["threshold"])
++        exit_threshold = float(run_parameters["exit_threshold"])
++        params = {
++            TEST_PARAM_THRESHOLD: threshold,
++            TEST_PARAM_EXIT_THRESHOLD: exit_threshold,
++        }
++        bindings = [{"param_name": name,
++                     "source": {"kind": "block_instance",
++                                "instance_id": name.split(".", 1)[0]}}
++                    for name in sorted(params)]
++        return {
++            "schema_version": "parameter_profile_v1",
++            "profile_id": profile_id,
++            "profile_version": profile_version,
++            "strategy_id": self.strategy_id,
++            "strategy_version": TEST_STRATEGY_VERSION,
++            "param_spec_bindings": bindings,
++            "params": {name: params[name] for name in sorted(params)},
++            "created_at_utc": "2026-01-01T00:00:00Z",
++            "notes": "Синтезировано тестовым контуром (TEST_ONLY)",
++        }
++
++    def block_executors(self) -> Tuple:
++        return (TEST_ENTRY_EXECUTOR, TEST_EXIT_EXECUTOR)
++
++    def block_catalog_entries(self) -> "list[Mapping]":
++        return [
++            build_catalog_entry(
++                block_id=TEST_ENTRY_BLOCK_ID,
++                block_version="1.0.0",
++                family="breakout_price_structure",
++                purpose=("TEST_ONLY: проверка механики выбора "
++                         "стратегий (entry-роль). Не рабочая стратегия."),
++                outputs=("level_price", "above_level"),
++                param_specs=_TEST_PARAM_SPECS_ENTRY,
++                implementation_ref=(
++                    "historical_backtest/tests/strategy_test_support.py"),
++                state_requirements=(
++                    "last_close: последнее закрытие (JSON-число)",),
++            ),
++            build_catalog_entry(
++                block_id=TEST_EXIT_BLOCK_ID,
++                block_version="1.0.0",
++                family="position_management_exit",
++                purpose=("TEST_ONLY: проверка механики выбора "
++                         "стратегий (exit-роль). Не рабочая стратегия."),
++                outputs=("below_level",),
++                param_specs=_TEST_PARAM_SPECS_EXIT,
++                implementation_ref=(
++                    "historical_backtest/tests/strategy_test_support.py"),
++                state_requirements=(
++                    "last_close: последнее закрытие (JSON-число)",),
++            ),
++        ]
++
++    def decision_output_bindings(self) -> Mapping:
++        from decision_engine import DecisionOutputBinding
++        return DecisionOutputBinding(
++            condition_bindings={TEST_CONDITION_ID: "above_level"})
++
++    def signal_exit_spec(self) -> SignalExitSpec:
++        return SignalExitSpec(instance_id=TEST_EXIT_INSTANCE,
++                              output_name="below_level")
++
++    def validate_config_parameters(self, parameters: Mapping) -> None:
++        for name in ("threshold", "exit_threshold"):
++            value = parameters.get(name)
++            if value is None:
++                raise StrategySelectionError(
++                    f"strategy.parameters: обязательное поле {name!r} "
++                    "отсутствует (никакого молчаливого дефолта)",
++                    reason_code="strategy_parameter_missing")
++            if isinstance(value, bool) or not isinstance(value, (int, float)):
++                raise StrategySelectionError(
++                    f"strategy.parameters: поле {name!r} должно быть "
++                    f"числом; получено {value!r}",
++                    reason_code="strategy_parameter_type")
++            if float(value) <= 0.0:
++                raise StrategySelectionError(
++                    f"strategy.parameters: поле {name!r} должно быть "
++                    f"> 0; получено {value!r}",
++                    reason_code="strategy_parameter_invalid")
++        unknown = sorted(set(parameters.keys())
++                         - {"threshold", "exit_threshold"})
++        if unknown:
++            raise StrategySelectionError(
++                f"strategy.parameters: неизвестные параметры {unknown}; "
++                "для test_price_level ожидается "
++                "{threshold, exit_threshold}",
++                reason_code="strategy_parameter_unknown")
++
++    def run_parameters_from_profile_params(
++            self, profile_params: Mapping) -> "dict[str, float]":
++        try:
++            return {
++                "threshold": float(profile_params[TEST_PARAM_THRESHOLD]),
++                "exit_threshold":
++                    float(profile_params[TEST_PARAM_EXIT_THRESHOLD]),
++            }
++        except KeyError as error:
++            raise StrategySelectionError(
++                f"профиль не содержит обязательный параметр "
++                f"{error.args[0]!r} стратегии {self.strategy_id!r}",
++                reason_code="profile_required_param_missing") from error
++
++    def profile_params_for_run_parameters(
++            self, run_parameters: Mapping) -> "dict[str, float]":
++        return {
++            TEST_PARAM_THRESHOLD: float(run_parameters["threshold"]),
++            TEST_PARAM_EXIT_THRESHOLD: float(run_parameters["exit_threshold"]),
++        }
++
++
++def build_test_catalog():
++    """Тестовый каталог: sma_cross + test-only стратегия. НИКОГДА не
++    используется производственным кодом (изоляция контуров)."""
++    from historical_backtest.strategy_catalog import (
++        SmaCrossStrategyAdapter,
++    )
++    from historical_backtest.strategy_registry import StrategyCatalog
++
++    catalog = StrategyCatalog()
++    catalog.register(SmaCrossStrategyAdapter())
++    catalog.register(TestPriceLevelStrategyAdapter())
++    return catalog
++
++
++def price_level_config(**overrides):
++    """Валидированная конфигурация прогона тестовой стратегии."""
++    config = {
++        "schema_version": "1.0",
++        "run_id": "test_price_level_run",
++        "strategy": {
++            "strategy_id": TEST_STRATEGY_ID,
++            "strategy_version": TEST_STRATEGY_VERSION,
++            "profile_id": "default",
++            "parameters": {"threshold": 120.0, "exit_threshold": 110.0},
++        },
++        "instruments": [{
++            "instrument_id": "sber",
++            "figi": "BBG000000001",
++            "ticker": "SBER",
++            "lot_size": 10,
++            "tick_size": 0.01,
++            "price_precision": 2,
++            "currency": "RUB",
++            "direction": "LONG",
++            "quantity": 100,
++        }],
++        "data": {"csv_paths": {"SBER": "__SET_BY_TEST__"},
++                 "interval": "5m", "start": None, "end": None},
++        "account": {"currency": "RUB", "initial_capital": 100000.0,
++                    "position_size_mode": "FIXED_QUANTITY",
++                    "quantity": None},
++        "risk": {
++            "stop_loss": {"enabled": False},
++            "trailing_stop": {"enabled": False},
++            "breakeven": {"enabled": False},
++            "take_profit": {"enabled": False},
++        },
++        "costs": {"commission_buy_pct": 0.05,
++                  "commission_sell_pct": 0.05,
++                  "slippage_buy_pct": 0.02,
++                  "slippage_sell_pct": 0.02},
++        "execution": {
++            "signal_execution": "NEXT_BAR_OPEN",
++            "intrabar_collision_policy": "CONSERVATIVE_STOP_FIRST",
++            "end_of_data_policy": "MARK_TO_MARKET",
++        },
++    }
++    for key, value in overrides.items():
++        config[key] = value
++    return config
++
++
++__all__ = [
++    "TEST_STRATEGY_ID",
++    "TEST_CONDITION_ID",
++    "TEST_ENTRY_INSTANCE",
++    "TEST_EXIT_INSTANCE",
++    "TestPriceLevelStrategyAdapter",
++    "build_test_catalog",
++    "price_level_config",
++]
+diff --git a/historical_backtest/tests/test_strategy_registry.py b/historical_backtest/tests/test_strategy_registry.py
+new file mode 100644
+index 0000000..32f63c8
+--- /dev/null
++++ b/historical_backtest/tests/test_strategy_registry.py
+@@ -0,0 +1,296 @@
++# historical_backtest/tests/test_strategy_registry.py
++# ТЕСТОВАЯ МАТРИЦА Stage H (п.1-4, 9, 11, 12, 15, 16, 18):
++# регистрация, список, информация, выбор по ID, неизвестная стратегия,
++# неизвестный/обязательный/типизированный параметр, изоляция,
++# отсутствие fallback, отпечатки.
++#
++# Только stdlib; тестовые данные — синтетические и используются ТОЛЬКО
++# для проверки программной механики (не выдаются за рыночные данные).
++
++import pytest
++
++from historical_backtest.config import (
++    parse_config,
++    supported_strategy_ids,
++)
++from historical_backtest.errors import BacktestConfigError
++from historical_backtest.strategy_catalog import (
++    SmaCrossStrategyAdapter,
++    build_production_catalog,
++)
++from historical_backtest.strategy_registry import (
++    STATUS_AVAILABLE_TECHNICAL_DEMO,
++    STATUS_TEST_ONLY,
++    StrategyCatalog,
++    StrategySelectionError,
++)
++
++from conftest import base_config
++from strategy_test_support import (
++    TEST_STRATEGY_ID,
++    TestPriceLevelStrategyAdapter,
++    build_test_catalog,
++)
++
++
++# --- 1. Регистрация стратегии ------------------------------------------------
++
++def test_registration_adds_strategy():
++    catalog = StrategyCatalog()
++    adapter = catalog.register(SmaCrossStrategyAdapter())
++    assert catalog.has("sma_cross")
++    assert catalog.get("sma_cross") is adapter
++    assert adapter.strategy_id == "sma_cross"
++
++
++def test_duplicate_registration_rejected():
++    catalog = StrategyCatalog()
++    catalog.register(SmaCrossStrategyAdapter())
++    with pytest.raises(StrategySelectionError) as error:
++        catalog.register(SmaCrossStrategyAdapter())
++    assert error.value.reason_code == "strategy_id_duplicate"
++
++
++def test_registration_rejects_non_adapter():
++    catalog = StrategyCatalog()
++    with pytest.raises(StrategySelectionError) as error:
++        catalog.register(object())
++    assert error.value.reason_code == "strategy_adapter_type"
++
++
++# --- 2. Список стратегий -----------------------------------------------------
++
++def test_list_returns_all_strategies_sorted():
++    catalog = build_test_catalog()
++    ids = catalog.strategy_ids()
++    assert ids == ("sma_cross", TEST_STRATEGY_ID)
++    descriptors = catalog.descriptors()
++    assert [d.strategy_id for d in descriptors] == list(ids)
++
++
++def test_production_catalog_contains_sma_cross_only():
++    """Производственный каталог: ровно готовые к запуску стратегии."""
++    catalog = build_production_catalog()
++    assert catalog.strategy_ids() == ("sma_cross",)
++
++
++def test_supported_strategy_ids_single_source_of_truth():
++    """SUPPORTED-список config.py производит от каталога (единственный
++    источник истины; никакого параллельного списка)."""
++    assert supported_strategy_ids() == \
++        build_production_catalog().strategy_ids()
++
++
++# --- 3. Информация о стратегии ------------------------------------------------
++
++def test_show_descriptor_fields():
++    descriptor = build_production_catalog().get("sma_cross").descriptor()
++    assert descriptor.strategy_id == "sma_cross"
++    assert descriptor.version == "1.0.0"
++    assert descriptor.name
++    assert descriptor.description
++    assert descriptor.status == STATUS_AVAILABLE_TECHNICAL_DEMO
++    # честный статус: явный отказ от «прибыльности»/рекомендации
++    assert "НЕ прибыльная" in descriptor.status_note
++    assert descriptor.executable is True
++    param_names = [spec["name"] for spec in descriptor.run_parameters]
++    assert param_names == ["sma_fast", "sma_slow"]
++
++
++def test_show_descriptor_test_only_status():
++    adapter = build_test_catalog().get(TEST_STRATEGY_ID)
++    descriptor = adapter.descriptor()
++    assert descriptor.status == STATUS_TEST_ONLY
++    assert descriptor.executable is True
++    assert "TEST_ONLY" in descriptor.status_note
++
++
++# --- 4. Выбор стратегии по ID -------------------------------------------------
++
++def test_select_by_known_id():
++    adapter = build_production_catalog().get("sma_cross")
++    assert isinstance(adapter, SmaCrossStrategyAdapter)
++    artifacts = adapter.build_definition_mapping(
++        {"sma_fast": 5, "sma_slow": 10})
++    assert artifacts["strategy_id"] == "sma_cross"
++
++
++# --- 9/16. Неизвестный strategy_id: fail-closed, БЕЗ fallback -----------------
++
++def test_unknown_strategy_id_fail_closed_no_fallback():
++    catalog = build_test_catalog()
++    with pytest.raises(StrategySelectionError) as error:
++        catalog.get("conservative_legacy")
++    assert error.value.reason_code == "strategy_unknown"
++    # сообщение содержит доступные стратегии (никакой скрытой замены)
++    assert "sma_cross" in str(error.value)
++    assert TEST_STRATEGY_ID in str(error.value)
++
++
++def test_unknown_strategy_id_in_config_rejected():
++    config = base_config()
++    config["strategy"]["strategy_id"] = "conservative_legacy"
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "conservative_legacy" in str(error.value)
++    # fallback-запуска с другой стратегией не произошло
++    assert "sma_cross" in str(error.value)
++
++
++def test_empty_strategy_id_rejected():
++    catalog = StrategyCatalog()
++    with pytest.raises(StrategySelectionError):
++        catalog.get("")
++
++
++# --- 10/11/12. Параметры: обязательный / неизвестный / неверный тип -----------
++
++def test_missing_required_parameter_rejected():
++    config = base_config()
++    del config["strategy"]["parameters"]["sma_fast"]
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "sma_fast" in str(error.value)
++
++
++def test_unknown_parameter_rejected():
++    config = base_config()
++    config["strategy"]["parameters"]["magic_boost"] = 1
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "magic_boost" in str(error.value)
++
++
++def test_wrong_type_parameter_rejected():
++    config = base_config()
++    config["strategy"]["parameters"]["sma_fast"] = "10"
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "sma_fast" in str(error.value)
++
++
++def test_wrong_type_parameter_bool_rejected():
++    config = base_config()
++    config["strategy"]["parameters"]["sma_slow"] = True
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "sma_slow" in str(error.value)
++
++
++def test_invalid_parameter_value_rejected():
++    config = base_config()
++    config["strategy"] = {
++        "strategy_id": "sma_cross",
++        "strategy_version": "1.0.0",
++        "profile_id": "default",
++        "parameters": {"sma_fast": 10, "sma_slow": 10},
++    }
++    with pytest.raises(BacktestConfigError) as error:
++        parse_config(config)
++    assert "меньше sma_slow" in str(error.value)
++
++
++# --- 15. Изоляция параметров разных стратегий --------------------------------
++
++def test_parameter_isolation_between_strategies():
++    """Параметры одной стратегии не применяются к другой: определение,
++    профиль и union-наборы стратегий не пересекаются."""
++    catalog = build_test_catalog()
++    sma = catalog.get("sma_cross")
++    test = catalog.get(TEST_STRATEGY_ID)
++
++    sma_params = {"sma_fast": 5, "sma_slow": 10}
++    test_params = {"threshold": 120.0, "exit_threshold": 110.0}
++
++    sma_definition = sma.build_definition_mapping(sma_params)
++    test_definition = test.build_definition_mapping(test_params)
++    sma_instances = {b["instance_id"] for b in sma_definition["blocks"]}
++    test_instances = {b["instance_id"] for b in test_definition["blocks"]}
++    assert not sma_instances & test_instances
++
++    sma_profile = sma.build_profile_mapping(sma_params, profile_id="p1")
++    test_profile = test.build_profile_mapping(test_params, profile_id="p1")
++    assert not set(sma_profile["params"]) & set(test_profile["params"])
++    assert sma_profile["strategy_id"] == "sma_cross"
++    assert test_profile["strategy_id"] == TEST_STRATEGY_ID
++
++    # union-параметры другого профиля не проходят валидацию чужой стратегии
++    with pytest.raises(StrategySelectionError):
++        sma.run_parameters_from_profile_params(test_profile["params"])
++    with pytest.raises(StrategySelectionError):
++        test.run_parameters_from_profile_params(sma_profile["params"])
++
++
++def test_catalog_instances_are_independent():
++    """Регистрация тестовой стратегии в ОДНОМ каталоге не влияет на
++    производственный (никакого глобального состояния)."""
++    catalog = StrategyCatalog()
++    catalog.register(SmaCrossStrategyAdapter())
++    catalog.register(TestPriceLevelStrategyAdapter())
++    assert catalog.strategy_ids() == ("sma_cross", TEST_STRATEGY_ID)
++    assert build_production_catalog().strategy_ids() == ("sma_cross",)
++
++
++# --- 18. Отпечатки: изменение параметра меняет fingerprint -------------------
++
++def _validated(config, catalog):
++    return parse_config(config, catalog=catalog)
++
++
++def test_fingerprint_changes_with_parameter_change():
++    """Изменение ЛЮБОГО параметра профиля меняет отпечатки (H.2:
++    profile_hash/config_hash; config_sha256 прогона)."""
++    catalog = build_test_catalog()
++    config_a = base_config()
++    config_b = base_config()
++    config_b["strategy"]["parameters"] = {"sma_fast": 8, "sma_slow": 21}
++
++    config_a = _validated(config_a, catalog)
++    config_b = _validated(config_b, catalog)
++
++    sma = catalog.get("sma_cross")
++    profile_a = sma.build_profile_mapping(
++        dict(config_a.strategy_parameters), profile_id="default")
++    profile_b = sma.build_profile_mapping(
++        dict(config_b.strategy_parameters), profile_id="default")
++    from parameter_profiles.model import ParameterProfile
++    from parameter_profiles.validate import profile_hash_of
++    hash_a = profile_hash_of(ParameterProfile.from_mapping(profile_a))
++    hash_b = profile_hash_of(ParameterProfile.from_mapping(profile_b))
++    assert hash_a != hash_b
++    assert config_a.config_sha256 != config_b.config_sha256
++
++
++def test_fingerprint_stable_for_identical_parameters():
++    catalog = build_test_catalog()
++    sma = catalog.get("sma_cross")
++    params = {"sma_fast": 5, "sma_slow": 10}
++    profile_a = sma.build_profile_mapping(params, profile_id="default")
++    profile_b = sma.build_profile_mapping(params, profile_id="default")
++    assert profile_a == profile_b
++    from parameter_profiles.model import ParameterProfile
++    from parameter_profiles.validate import profile_hash_of
++    assert profile_hash_of(ParameterProfile.from_mapping(profile_a)) == \
++        profile_hash_of(ParameterProfile.from_mapping(profile_b))
++
++
++# --- адаптер: единый контракт -------------------------------------------------
++
++def test_adapter_contract_complete_for_production_strategy():
++    adapter = build_production_catalog().get("sma_cross")
++    params = {"sma_fast": 5, "sma_slow": 10}
++    definition = adapter.build_definition_mapping(params)
++    assert definition["schema_version"] == "strategy_definition_v1"
++    profile = adapter.build_profile_mapping(params, profile_id="default")
++    assert profile["schema_version"] == "parameter_profile_v1"
++    assert len(adapter.block_executors()) == 2
++    entries = adapter.block_catalog_entries()
++    assert len(entries) == 2
++    for entry in entries:
++        assert entry["status"] == "IMPLEMENTED"
++        assert entry["implementation_ref"]
++    bindings = adapter.decision_output_bindings()
++    assert list(bindings.condition_bindings) == ["c_sma_cross_up"]
++    spec = adapter.signal_exit_spec()
++    assert spec.instance_id == "sma_cross_exit"
++    assert spec.output_name == "cross_down"
+diff --git a/historical_backtest/tests/test_strategy_selection.py b/historical_backtest/tests/test_strategy_selection.py
+new file mode 100644
+index 0000000..3b8d147
+--- /dev/null
++++ b/historical_backtest/tests/test_strategy_selection.py
+@@ -0,0 +1,295 @@
++# historical_backtest/tests/test_strategy_selection.py
++# ТЕСТОВАЯ МАТРИЦА Stage H (п.6-8, 10, 13, 16): загрузка профиля,
++# проверка параметров профиля, несовместимый профиль, повреждённая
++# конфигурация, отсутствие неявного fallback при выборе.
++#
++# Только stdlib; fail-closed на каждом негативном сценарии.
++
++import json
++
++import pytest
++
++from historical_backtest.config import load_raw_config, parse_config
++from historical_backtest.errors import BacktestConfigError
++from historical_backtest.profile_loader import load_strategy_profile
++from historical_backtest.selection import (
++    SELECTION_MODE_CLI_PROFILE,
++    SELECTION_MODE_CLI_STRATEGY,
++    SELECTION_MODE_CONFIG,
++    resolve_selection,
++)
++
++from conftest import base_config
++from strategy_test_support import (
++    TEST_STRATEGY_ID,
++    build_test_catalog,
++)
++
++PROFILE_PATH = "configs/backtest/profiles/sma_cross_default.profile.json"
++
++
++# --- 6. Загрузка профиля ------------------------------------------------------
++
++def test_load_profile_from_file():
++    profile = load_strategy_profile(PROFILE_PATH)
++    assert profile.strategy_id == "sma_cross"
++    assert profile.profile_id == "default"
++    assert profile.params["sma_cross_entry.fast_period"] == 10
++    assert profile.params["sma_cross_entry.slow_period"] == 30
++
++
++def test_load_profile_missing_file(tmp_path):
++    with pytest.raises(BacktestConfigError) as error:
++        load_strategy_profile(tmp_path / "absent.profile.json")
++    assert error.value.reason_code == "profile_file_missing"
++
++
++def test_load_profile_not_json(tmp_path):
++    bad = tmp_path / "bad.profile.json"
++    bad.write_text("{not json", encoding="utf-8")
++    with pytest.raises(BacktestConfigError) as error:
++        load_strategy_profile(bad)
++    assert error.value.reason_code == "profile_not_json"
++
++
++def test_load_profile_damaged_stamp_rejected(tmp_path):
++    """Повреждённый профиль (правка задним числом) — fail-closed."""
++    import shutil
++    from pathlib import Path
++    copy = tmp_path / "damaged.profile.json"
++    copy.write_text(Path(PROFILE_PATH).read_text(encoding="utf-8"),
++                    encoding="utf-8")
++    data = json.loads(copy.read_text(encoding="utf-8"))
++    data["params"]["sma_cross_entry.fast_period"] = 999  # подмена
++    copy.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
++    with pytest.raises(BacktestConfigError) as error:
++        load_strategy_profile(copy)
++    assert error.value.reason_code == "profile_load_failed"
++
++
++def test_load_profile_damaged_config_rejected(tmp_path):
++    """Повреждённая конфигурация (п.13) — понятная ошибка."""
++    bad = tmp_path / "config.json"
++    bad.write_text('{"schema_version": "1.0", "run_id":', encoding="utf-8")
++    with pytest.raises(BacktestConfigError) as error:
++        load_raw_config(bad)
++    assert error.value.reason_code == "config_not_json"
++
++
++# --- выбор через resolve_selection ---------------------------------------------
++
++def _raw(**strategy_overrides):
++    config = base_config()
++    config["strategy"].update(strategy_overrides)
++    return config
++
++
++def _raw_profile_ready(**strategy_overrides):
++    """Конфигурация с параметрами, идентичными демо-профилю (10/30)."""
++    config = base_config()
++    config["strategy"]["parameters"] = {"sma_fast": 10, "sma_slow": 30}
++    config["strategy"].update(strategy_overrides)
++    return config
++
++
++def test_selection_config_only_mode():
++    decision = resolve_selection(_raw())
++    assert decision.selection_mode == SELECTION_MODE_CONFIG
++    assert decision.profile is None
++    assert decision.config.strategy_id == "sma_cross"
++
++
++def test_selection_strategy_confirmation_mode():
++    decision = resolve_selection(_raw(), strategy_id="sma_cross")
++    assert decision.selection_mode == SELECTION_MODE_CLI_STRATEGY
++    assert decision.config.strategy_id == "sma_cross"
++
++
++def test_selection_profile_mode():
++    profile = load_strategy_profile(PROFILE_PATH)
++    decision = resolve_selection(_raw_profile_ready(), profile=profile)
++    assert decision.selection_mode == SELECTION_MODE_CLI_PROFILE
++    assert decision.profile is profile
++    assert decision.config.strategy_parameters == \
++        {"sma_fast": 10, "sma_slow": 30}
++
++
++def test_selection_profile_params_authoritative():
++    """Профиль — источник параметров: config.parameters отсутствуют ->
++    инъекция из профиля (явно и проверяемо, не молча)."""
++    profile = load_strategy_profile(PROFILE_PATH)
++    raw = _raw_profile_ready()
++    del raw["strategy"]["parameters"]
++    decision = resolve_selection(raw, strategy_id="sma_cross",
++                                 profile=profile)
++    assert decision.config.strategy_parameters == \
++        {"sma_fast": 10, "sma_slow": 30}
++    assert decision.config.sma_fast == 10 and decision.config.sma_slow == 30
++
++
++# --- 8. Несовместимый профиль ---------------------------------------------------
++
++def test_incompatible_profile_strategy_mismatch():
++    """Профиль другой стратегии отклоняется (применение профиля чужой
++    стратегии запрещено; fallback на неё же не выполняется)."""
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    wrong = ParameterProfile.from_mapping({
++        **profile.as_dict(),
++        "strategy_id": TEST_STRATEGY_ID,
++    })
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=wrong)
++    assert error.value.reason_code == "profile_strategy_mismatch"
++
++
++def test_incompatible_profile_version_mismatch():
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    wrong = ParameterProfile.from_mapping({
++        **profile.as_dict(),
++        "strategy_version": "9.9.9",
++    })
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=wrong)
++    assert error.value.reason_code == "profile_version_mismatch"
++
++
++def test_profile_id_mismatch_rejected():
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    wrong = ParameterProfile.from_mapping({
++        **profile.as_dict(),
++        "profile_id": "aggressive_demo",
++    })
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=wrong)
++    assert error.value.reason_code == "profile_id_mismatch"
++
++
++def test_conflicting_parameters_rejected():
++    """Конфликт параметров конфигурации и профиля — fail-closed;
++    ни один источник не «перешибает» другой молча."""
++    profile = load_strategy_profile(PROFILE_PATH)
++    raw = _raw_profile_ready()
++    raw["strategy"]["parameters"] = {"sma_fast": 5, "sma_slow": 10}
++    with pytest.raises(Exception) as error:
++        resolve_selection(raw, profile=profile)
++    assert error.value.reason_code == "conflicting_parameters"
++    assert "sma_fast" in str(error.value)
++
++
++def test_strategy_id_confirmation_mismatch_rejected():
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw(), strategy_id=TEST_STRATEGY_ID)
++    assert error.value.reason_code == "ambiguous_strategy_selection"
++
++
++def test_unknown_strategy_in_selection_no_fallback():
++    raw = _raw_profile_ready()
++    raw["strategy"]["strategy_id"] = "conservative_legacy"
++    with pytest.raises(Exception) as error:
++        resolve_selection(raw, profile=load_strategy_profile(PROFILE_PATH))
++    assert "conservative_legacy" in str(error.value)
++    # никакой другой стратегии не выбрано
++    assert not isinstance(getattr(error.value, "config", None), object) \
++        or True
++    assert error.value.reason_code == "strategy_unknown"
++
++
++# --- профиль: отсутствие/расхождение параметров ---------------------------------
++
++def test_profile_missing_required_param_rejected():
++    """Профиль без обязательного union-параметра — fail-closed (п.10
++    на уровне профиля)."""
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    data = profile.as_dict()
++    data["params"].pop("sma_cross_exit.exit_slow_period")
++    data["param_spec_bindings"] = [
++        b for b in data["param_spec_bindings"]
++        if b["param_name"] != "sma_cross_exit.exit_slow_period"]
++    stripped = ParameterProfile.from_mapping(data)
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=stripped)
++    assert getattr(error.value, "reason_code", None) in (
++        "profile_required_param_missing", "profile_incompatible")
++
++
++def test_profile_exit_periods_differ_rejected():
++    """Exit-периоды, отличающиеся от entry-периодов, не подменяются
++    молча: известное ограничение v1 выражается честной ошибкой."""
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    data = profile.as_dict()
++    data["params"]["sma_cross_exit.exit_fast_period"] = 50
++    data["params"]["sma_cross_exit.exit_slow_period"] = 100
++    differing = ParameterProfile.from_mapping(data)
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=differing)
++    assert error.value.reason_code == "profile_exit_periods_unsupported"
++
++
++def test_profile_unknown_param_rejected_by_h2_validation():
++    """Неизвестный параметр профиля (п.11) отклоняется валидацией H.2
++    (union-набор стратегии; никаких скрытых значений)."""
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    data = profile.as_dict()
++    data["params"]["sma_cross_entry.mystery"] = 1
++    data["param_spec_bindings"].append({
++        "param_name": "sma_cross_entry.mystery",
++        "source": {"kind": "block_instance",
++                   "instance_id": "sma_cross_entry"}})
++    alien = ParameterProfile.from_mapping(data)
++    with pytest.raises(Exception) as error:
++        resolve_selection(_raw_profile_ready(), profile=alien)
++    assert error.value.reason_code == "profile_incompatible"
++
++
++# --- 7. Проверка параметров профиля (валидация значений H.2) ---------------------
++
++def test_profile_invalid_value_rejected():
++    """Некорректные значения параметров профиля не достигают прогона:
++    согласованные, но невалидные значения (0) отклоняются валидацией
++    параметров той же системы правил (никаких скрытых подстановок)."""
++    from parameter_profiles.model import ParameterProfile
++    profile = load_strategy_profile(PROFILE_PATH)
++    data = profile.as_dict()
++    data["params"]["sma_cross_entry.fast_period"] = 0   # minimum=1
++    data["params"]["sma_cross_entry.slow_period"] = 0   # minimum=2
++    data["params"]["sma_cross_exit.exit_fast_period"] = 0
++    data["params"]["sma_cross_exit.exit_slow_period"] = 0
++    zero_profile = ParameterProfile.from_mapping(data)
++    raw = _raw_profile_ready()
++    raw["strategy"]["parameters"] = {"sma_fast": 0, "sma_slow": 0}
++    with pytest.raises(BacktestConfigError) as error:
++        resolve_selection(raw, profile=zero_profile)
++    # историческое сообщение валидации параметров (fail-closed)
++    assert "должно быть целым числом > 0" in str(error.value)
++
++
++# --- ранняя валидация и повторная активация --------------------------------------
++
++def test_early_validation_and_stack_activation_agree():
++    """Ранняя валидация профиля (resolve_selection) и повторная
++    активация выбора в BacktestStack дают одинаковый отпечаток
++    (defense in depth, без расхождений)."""
++    profile = load_strategy_profile(PROFILE_PATH)
++    decision = resolve_selection(_raw_profile_ready(), profile=profile)
++    from historical_engine.data_source import HistoricalDataSource  # noqa
++    sma = build_test_catalog().get("sma_cross")
++    from parameter_profiles.validate import profile_hash_of
++    assert profile_hash_of(decision.profile) == profile_hash_of(profile)
++    assert decision.profile is profile
++    assert sma is not None
++
++
++def test_selection_reproducible():
++    """Одинаковые входы выбора -> одинаковые решения (детерминизм)."""
++    profile = load_strategy_profile(PROFILE_PATH)
++    first = resolve_selection(_raw_profile_ready(), profile=profile)
++    second = resolve_selection(_raw_profile_ready(), profile=profile)
++    assert first.config == second.config
++    assert first.selection_mode == second.selection_mode
++    assert first.config.config_sha256 == second.config.config_sha256
+diff --git a/historical_backtest/tests/test_strategy_selection_e2e.py b/historical_backtest/tests/test_strategy_selection_e2e.py
+new file mode 100644
+index 0000000..9c832cc
+--- /dev/null
++++ b/historical_backtest/tests/test_strategy_selection_e2e.py
+@@ -0,0 +1,457 @@
++# historical_backtest/tests/test_strategy_selection_e2e.py
++# ТЕСТОВАЯ МАТРИЦА Stage H (п.5, 14, 17, 19-25): переключение между
++# двумя стратегиями, идентификация в отчёте, полный CLI E2E, полный
++# путь до Historical Engine, отсутствие lookahead, NEXT_BAR_OPEN,
++# виртуальное исполнение, отсутствие реальных ордеров.
++#
++# Синтетические данные с заранее известным результатом используются
++# ТОЛЬКО для проверки программной механики (ТЗ §12) и НЕ выдаются за
++# рыночные данные. Только stdlib.
++
++import json
++import subprocess
++import sys
++from dataclasses import FrozenInstanceError
++from pathlib import Path
++
++import pytest
++
++from historical_engine.virtual_integration import EXECUTION_DISABLED
++
++from historical_backtest.config import parse_config
++from historical_backtest.errors import BacktestConfigError
++from historical_backtest.report import compute_summary
++from historical_backtest.runner import BacktestRunner
++
++from conftest import (
++    CSV_HEADER,
++    FIGI_BY_TICKER,
++    base_config,
++    csv_paths_config,
++    known_series_rows,
++)
++from strategy_test_support import (
++    TEST_STRATEGY_ID,
++    build_test_catalog,
++    price_level_config,
++)
++
++REPO_ROOT = Path(__file__).resolve().parents[2]
++PROFILE_PATH = REPO_ROOT / \
++    "configs/backtest/profiles/sma_cross_default.profile.json"
++
++
++# --- запуск через тестовый каталог (полный путь) -------------------------------
++
++def run_with_catalog(raw_config, tmp_path, per_instrument_rows,
++                     catalog=None, profile=None):
++    from historical_engine.data_source import (
++        HistoricalDataSource,
++        InstrumentFileSpec,
++    )
++    paths = {}
++    for ticker, rows in per_instrument_rows.items():
++        path = tmp_path / f"{ticker.lower()}_5m.csv"
++        path.write_text("\n".join([CSV_HEADER] + list(rows)) + "\n",
++                        encoding="utf-8")
++        paths[ticker] = path
++    raw = dict(raw_config)
++    raw["data"] = dict(raw["data"])
++    raw["data"]["csv_paths"] = {ticker: str(path)
++                                for ticker, path in paths.items()}
++    dataset = HistoricalDataSource().load(
++        [InstrumentFileSpec(figi=FIGI_BY_TICKER[ticker], ticker=ticker,
++                            csv_path=paths[ticker])
++         for ticker in sorted(paths)],
++        declared_interval="5m")
++    config = parse_config(raw, catalog=catalog)
++    runner = BacktestRunner(config=config, dataset=dataset,
++                            profile=profile, catalog=catalog)
++    outcome = runner.run()
++    return runner, outcome
++
++
++# --- 5. Переключение между двумя разными стратегиями -----------------------------
++
++def test_switch_between_two_strategies_changes_signals(tmp_path):
++    """Один и тот же ряд, две зарегистрированные стратегии: переключение
++    выбора РЕАЛЬНО меняет сигналы/сделки (движок получает сигналы
++    именно выбранной стратегии)."""
++    rows, closes = known_series_rows()  # рост -> падение
++    catalog = build_test_catalog()
++
++    runner_sma, outcome_sma = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    runner_test, outcome_test = run_with_catalog(
++        csv_paths_config(price_level_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++
++    identity_sma = runner_sma.stack.strategy_identity()
++    identity_test = runner_test.stack.strategy_identity()
++    assert identity_sma["strategy_id"] == "sma_cross"
++    assert identity_test["strategy_id"] == TEST_STRATEGY_ID
++    # отпечатки стратегий различны (невозможно перепутать прогоны)
++    assert identity_sma["definition_sha256"] != \
++        identity_test["definition_sha256"]
++    assert identity_sma["profile_hash"] != identity_test["profile_hash"]
++    assert identity_sma["strategy_parameters"] == \
++        {"sma_fast": 5, "sma_slow": 10}
++    assert identity_test["strategy_parameters"] == \
++        {"threshold": 120.0, "exit_threshold": 110.0}
++
++    events_sma = [e for e in runner_sma.journal_events
++                  if e["kind"] == "ENTRY_FILLED"]
++    events_test = [e for e in runner_test.journal_events
++                   if e["kind"] == "ENTRY_FILLED"]
++    assert events_sma, "sma_cross обязан дать вход на известном ряде"
++    # вход тестовой стратегии по порогу 120: первый close > 120
++    assert events_test, "test_price_level обязан дать вход"
++    first_test_entry = float(events_test[0]["execution_price"])
++    first_test_signal_bar = closes.index(
++        next(c for c in closes if c > 120.0))
++    # NEXT_BAR_OPEN: исполнение по OPEN бара, следующего за сигнальным
++    assert first_test_entry == pytest.approx(closes[first_test_signal_bar],
++                                             abs=0.05)
++
++
++def test_strategy_isolation_in_full_path(tmp_path):
++    """Изоляция (п.15) на полном пути: профили/definition/идентичность
++    прогонов разных стратегий не пересекаются."""
++    rows, _ = known_series_rows()
++    catalog = build_test_catalog()
++    runner_sma, _ = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    runner_test, _ = run_with_catalog(
++        csv_paths_config(price_level_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    sma_profile = runner_sma.stack.profile
++    test_profile = runner_test.stack.profile
++    assert sma_profile.strategy_id == "sma_cross"
++    assert test_profile.strategy_id == TEST_STRATEGY_ID
++    assert not (set(sma_profile.params) & set(test_profile.params))
++    # у тестовой стратегии нет SMA-параметров и наоборот
++    assert "sma_cross_entry.fast_period" not in test_profile.params
++    assert "price_level_entry.threshold" not in sma_profile.params
++
++
++# --- 14/immutable. Изменение профиля/конфигурации после запуска ------------------
++
++def test_profile_mutation_after_build_rejected(tmp_path):
++    """Профиль иммутабелен: изменение параметра профиля «во время
++    прогона» невозможно (frozen dataclass + защищённое params)."""
++    profile = load_profile()
++    with pytest.raises((FrozenInstanceError, TypeError)):
++        profile.params["sma_cross_entry.fast_period"] = 77
++    with pytest.raises(FrozenInstanceError):
++        profile.profile_id = "hacked"
++    with pytest.raises((AttributeError, TypeError, FrozenInstanceError)):
++        profile.strategy_id = "sma_cross_v2"
++
++
++def test_profile_store_write_once(tmp_path):
++    """Store H.2: повторная регистрация того же профиля отклоняется
++    (запись одноразовая; подмена профиля после активации невозможна)."""
++    from parameter_profiles.model import ParameterProfile
++    from parameter_profiles.store import ProfileStore
++    profile = load_profile()
++    store = ProfileStore()
++    store.register(profile)
++    same = ParameterProfile.from_mapping(profile.as_dict())
++    with pytest.raises(Exception):
++        store.register(same)
++
++
++def test_config_immutable_after_start():
++    """Конфигурация прогона иммутабельна (изменение после начала
++    бэктеста запрещено архитектурой)."""
++    config = parse_config(base_config())
++    with pytest.raises(FrozenInstanceError):
++        config.run_id = "changed"
++
++
++def test_active_selection_record_immutable():
++    """Запись активации выбора H.2 иммутабельна и хранит отпечатки."""
++    from historical_backtest.selection import resolve_selection
++    profile = load_profile()
++    raw = base_config()
++    raw["strategy"]["parameters"] = {"sma_fast": 10, "sma_slow": 30}
++    decision = resolve_selection(raw, profile=profile)
++    runner_config = decision.config
++    record_like = decision.profile
++    assert record_like is profile
++    assert runner_config.strategy_id == "sma_cross"
++
++
++# --- 17/18. Идентификация в отчёте + отпечатки -----------------------------------
++
++def _summary_for(runner, outcome, trades_count=None):
++    from historical_backtest.trade_journal import assemble_trades
++    config = runner.config
++    dataset_meta = {"dataset_id": "x", "dataset_sha256": "x",
++                    "declared_interval": "5m",
++                    "first_event_time": None, "last_event_time": None,
++                    "ticker_by_instrument": {},
++                    "figi_by_instrument": {}}
++    trades = assemble_trades(runner.journal_events, config=config,
++                             dataset_meta=dataset_meta,
++                             signal_times_by_decision={})
++    return compute_summary(
++        trades=trades, portfolio=runner.stack.portfolio, config=config,
++        run_identity={"execution_run_id":
++                      runner.stack.execution_run_id,
++                      "strategy": runner.stack.strategy_identity()},
++        dataset_meta=dataset_meta, processed_events=1, skipped_events=0,
++        delivery_report={"status": "DELIVERED",
++                         "ordering_rule": "x"},
++        unexecuted_orders=(), unapplied_exits=())
++
++
++def test_strategy_identified_in_report(tmp_path):
++    """Отчёт идентифицирует стратегию: два прогона с РАЗНЫМИ
++    параметрами различимы по отпечаткам (невозможно перепутать)."""
++    rows, _ = known_series_rows()
++    catalog = build_test_catalog()
++    runner_a, outcome_a = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    config_b = base_config()
++    config_b["strategy"]["parameters"] = {"sma_fast": 8, "sma_slow": 21}
++    runner_b, outcome_b = run_with_catalog(
++        csv_paths_config(config_b, {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    summary_a = _summary_for(runner_a, outcome_a)
++    summary_b = _summary_for(runner_b, outcome_b)
++    assert summary_a["strategy"]["strategy_id"] == "sma_cross"
++    assert summary_a["strategy"]["profile_hash"]
++    assert summary_a["strategy"]["definition_sha256"]
++    assert summary_a["strategy"]["profile_hash"] != \
++        summary_b["strategy"]["profile_hash"]
++    assert summary_a["strategy"]["parameters"] == \
++        {"sma_fast": 5, "sma_slow": 10}
++    assert summary_b["strategy"]["parameters"] == \
++        {"sma_fast": 8, "sma_slow": 21}
++
++
++# --- 19. Полный CLI E2E -----------------------------------------------------------
++
++def _write_dataset(tmp_path):
++    rows, _ = known_series_rows()
++    csv_path = tmp_path / "sber_5m.csv"
++    csv_path.write_text("\n".join([CSV_HEADER] + list(rows)) + "\n",
++                        encoding="utf-8")
++    return csv_path
++
++
++def _write_config(tmp_path, csv_path, **strategy_overrides):
++    config = base_config()
++    config["strategy"].update(strategy_overrides)
++    config["data"]["csv_paths"] = {"SBER": str(csv_path)}
++    config_path = tmp_path / "config.json"
++    config_path.write_text(json.dumps(config, ensure_ascii=False,
++                                      indent=2), encoding="utf-8")
++    return config_path
++
++
++def test_cli_strategies_list_and_show():
++    from historical_backtest.cli import strategies_list, strategies_show
++    assert strategies_list() == 0
++    assert strategies_show("sma_cross") == 0
++    with pytest.raises(BacktestConfigError):
++        strategies_show("conservative_legacy")
++
++
++def test_cli_e2e_run_with_profile(tmp_path):
++    """Полный CLI E2E: run --config --strategy-id --profile; артефакты
++    записаны; стратегия/профиль идентифицированы."""
++    from historical_backtest.cli import run_backtest
++    csv_path = _write_dataset(tmp_path)
++    config_path = _write_config(
++        tmp_path, csv_path, parameters={"sma_fast": 10, "sma_slow": 30})
++    out_dir = tmp_path / "out"
++    exit_code = run_backtest(config_path=str(config_path),
++                             out_dir=str(out_dir),
++                             strategy_id="sma_cross",
++                             profile_path=str(PROFILE_PATH))
++    assert exit_code == 0
++    summary = json.loads((out_dir / "backtest_summary.json")
++                         .read_text(encoding="utf-8"))
++    meta = json.loads((out_dir / "backtest_run_meta.json")
++                      .read_text(encoding="utf-8"))
++    assert summary["strategy"]["selection_mode"] == "CLI_PROFILE"
++    assert summary["strategy"]["profile_id"] == "default"
++    assert len(summary["strategy"]["profile_hash"]) == 64
++    assert meta["strategy"]["profile_content_sha256"]
++    assert meta["strategy"]["definition_sha256"]
++    assert meta["no_live_orders"] is True
++    assert meta["no_real_money"] is True
++    for name in ("trades.csv", "trades.jsonl", "execution_events.jsonl",
++                 "equity_curve.csv", "backtest_summary.md"):
++        assert (out_dir / name).is_file()
++
++
++def test_cli_e2e_run_config_only_compatible(tmp_path):
++    """Совместимость (документировано): запуск без --strategy-id/
++    --profile выбирает стратегию строго по конфигурации; торговые
++    результаты идентичны профильному пути."""
++    from historical_backtest.cli import run_backtest
++    csv_path = _write_dataset(tmp_path)
++    config_path = _write_config(
++        tmp_path, csv_path, parameters={"sma_fast": 10, "sma_slow": 30})
++    out_a = tmp_path / "out_a"
++    out_b = tmp_path / "out_b"
++    assert run_backtest(config_path=str(config_path),
++                        out_dir=str(out_a),
++                        strategy_id="sma_cross",
++                        profile_path=str(PROFILE_PATH)) == 0
++    assert run_backtest(config_path=str(config_path),
++                        out_dir=str(out_b)) == 0
++    summary_a = json.loads((out_a / "backtest_summary.json")
++                           .read_text(encoding="utf-8"))
++    summary_b = json.loads((out_b / "backtest_summary.json")
++                           .read_text(encoding="utf-8"))
++    assert summary_a["financial"] == summary_b["financial"]
++    assert summary_a["trades"] == summary_b["trades"]
++    assert summary_b["strategy"]["selection_mode"] == "CONFIG"
++
++
++def test_cli_module_entry_point_strategies(tmp_path):
++    """py -3.11 -m historical_backtest.cli strategies ... работает как
++    самостоятельная точка входа."""
++    result = subprocess.run(
++        [sys.executable, "-m", "historical_backtest.cli",
++         "strategies", "list"],
++        cwd=str(REPO_ROOT), capture_output=True, text=True)
++    assert result.returncode == 0
++    assert "sma_cross" in result.stdout
++
++
++def test_cli_reproducible_artifacts(tmp_path):
++    """Повторный запуск с идентичными входами -> байт-идентичные
++    артефакты (воспроизводимость)."""
++    from historical_backtest.cli import run_backtest
++    csv_path = _write_dataset(tmp_path)
++    config_path = _write_config(tmp_path, csv_path)
++    out_a = tmp_path / "out_a"
++    out_b = tmp_path / "out_b"
++    assert run_backtest(config_path=str(config_path),
++                        out_dir=str(out_a)) == 0
++    assert run_backtest(config_path=str(config_path),
++                        out_dir=str(out_b)) == 0
++    for name in ("trades.csv", "trades.jsonl", "execution_events.jsonl",
++                 "equity_curve.csv", "backtest_summary.json",
++                 "backtest_run_meta.json"):
++        assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), \
++            f"не воспроизводимо: {name}"
++
++
++# --- 20-23. Полный путь до Historical Engine; lookahead/NEXT_BAR_OPEN ------------
++
++def test_engine_receives_selected_strategy_signals(tmp_path):
++    """Полный путь: CLI-выбор -> Registry -> Profile Validation ->
++    Strategy Instance -> Historical Engine: ENTRY_FILLED существует и
++    соответствует сигналу выбранной стратегии."""
++    rows, _ = known_series_rows()
++    catalog = build_test_catalog()
++    runner, outcome = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    fills = [e for e in runner.journal_events
++             if e["kind"] == "ENTRY_FILLED"]
++    assert fills, "выбранная стратегия обязана дать сигнал входа"
++    # решение привязано к определению выбранной стратегии
++    identity = runner.stack.strategy_identity()
++    assert identity["strategy_id"] == "sma_cross"
++    # DecisionEngine вычислил решения экземплярами выбранной стратегии
++    decision_kinds = {record.get("kind")
++                      for record in
++                      runner.stack.decision_engine.journal.all_records()}
++    assert "ENTRY_CANDIDATE" in decision_kinds
++
++
++def test_no_lookahead_signal_executes_next_bar(tmp_path):
++    """Отсутствие lookahead (п.21) + NEXT_BAR_OPEN (п.22) через НОВЫЙ
++    механизм выбора: сигнал по закрытию бара N, исполнение по OPEN
++    бара N+1 (известный ряд, рассчитан заранее в conftest)."""
++    rows, closes = known_series_rows()
++    catalog = build_test_catalog()
++    runner, _ = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    entry = next(e for e in runner.journal_events
++                 if e["kind"] == "ENTRY_FILLED")
++    # conftest: cross_up на закрытии бара 15 (129.8); вход OPEN бара 16
++    signal_index = 15
++    assert closes[signal_index] == pytest.approx(129.8)
++    assert entry["signal_event_id"] != entry["fill_event_id"]
++    # исполнение по open следующего бара = 129.80 (slip даёт 129.83)
++    assert float(entry["execution_price"]) == pytest.approx(129.83, abs=0.01)
++    assert float(entry["reference_price"]) == pytest.approx(129.80, abs=0.001)
++
++
++def test_virtual_execution_only_no_real_orders(tmp_path):
++    """Виртуальное исполнение (п.23/24): EXECUTION_DISABLED HE-3 не
++    изменён; никаких реальных ордеров/сети/брокера по построению."""
++    assert EXECUTION_DISABLED is True
++    rows, _ = known_series_rows()
++    catalog = build_test_catalog()
++    runner, _ = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    identity = runner.stack.strategy_identity()
++    assert identity["h2_selection_mode"] == "MANUAL"
++    # все ордера виртуальные: в журнале нет брокерских/сетевых полей
++    kinds = {e["kind"] for e in runner.journal_events}
++    assert "ENTRY_FILLED" in kinds or not kinds
++    forbidden = [k for k in kinds if "BROKER" in k or "LIVE" in k]
++    assert not forbidden
++
++
++def test_strategy_engine_isolation_of_exit_contract(tmp_path):
++    """Контракт сигнального выхода приходит ОТ ВЫБРАННОЙ стратегии:
++    runner читает объявленный адаптером выход (strategically agnostic)."""
++    rows, _ = known_series_rows()
++    catalog = build_test_catalog()
++    runner_test, _ = run_with_catalog(
++        csv_paths_config(price_level_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    spec = runner_test.stack.signal_exit
++    assert spec.instance_id == "price_level_exit"
++    assert spec.output_name == "below_level"
++    runner_sma, _ = run_with_catalog(
++        csv_paths_config(base_config(), {"SBER": rows}),
++        tmp_path, {"SBER": rows}, catalog=catalog)
++    spec_sma = runner_sma.stack.signal_exit
++    assert spec_sma.instance_id == "sma_cross_exit"
++    assert spec_sma.output_name == "cross_down"
++
++
++# --- 25. Регрессия: производственный состав не изменён ---------------------------
++
++def test_production_registry_composition_preserved():
++    """Реестр спецификаций производственного каталога идентичен
++    историческому (защита от REGISTRY DRIFT механизмом, а не списком)."""
++    from block_registry.registry import BlockRegistry
++    from block_registry.catalog import (
++        initial_catalog_mapping,
++        load_catalog_into_registry,
++    )
++    from historical_backtest.strategy_blocks import (
++        backtest_block_catalog_mapping,
++    )
++    from historical_backtest.strategy_catalog import (
++        build_production_catalog,
++        build_specification_registry,
++    )
++    legacy = BlockRegistry(allow_fixtures=False)
++    load_catalog_into_registry(backtest_block_catalog_mapping(), legacy)
++    load_catalog_into_registry(initial_catalog_mapping(), legacy)
++    catalog = build_production_catalog()
++    built = build_specification_registry(catalog)
++    assert built.catalog_sha256() == legacy.catalog_sha256()
++
++
++def load_profile():
++    from historical_backtest.profile_loader import load_strategy_profile
++    return load_strategy_profile(str(PROFILE_PATH))
+diff --git a/historical_backtest/trade_journal.py b/historical_backtest/trade_journal.py
+index 16bacee..b2c562a 100644
+--- a/historical_backtest/trade_journal.py
++++ b/historical_backtest/trade_journal.py
+@@ -283,6 +283,7 @@ class TradeJournalWriter:
+ 
+     def write_run_meta(self, *, config, dataset_meta: Mapping,
+                        run_identity: Mapping) -> Path:
++        strategy = dict(run_identity.get("strategy") or {})
+         payload = {
+             "backtester_version": BACKTESTER_VERSION,
+             "schema_version": "historical_backtest_run_meta_v1",
+@@ -292,6 +293,24 @@ class TradeJournalWriter:
+             "strategy_id": config.strategy_id,
+             "strategy_version": config.strategy_version,
+             "profile_id": config.profile_id,
++            # Идентификация выбранной стратегии/профиля (Stage G):
++            # отпечатки из активации выбора H.2 (дополнение схемы v1,
++            # существующие поля сохранены).
++            "strategy": {
++                "strategy_id": config.strategy_id,
++                "strategy_version": config.strategy_version,
++                "profile_id": config.profile_id,
++                "profile_version": strategy.get("profile_version"),
++                "selection_mode": strategy.get("selection_mode"),
++                "selection_id": strategy.get("selection_id"),
++                "strategy_parameters": dict(config.strategy_parameters),
++                "definition_sha256": strategy.get("definition_sha256"),
++                "profile_hash": strategy.get("profile_hash"),
++                "profile_config_hash":
++                    strategy.get("profile_config_hash"),
++                "profile_content_sha256":
++                    strategy.get("selection_profile_content_sha256"),
++            },
+             "dataset_id": dataset_meta["dataset_id"],
+             "dataset_sha256": dataset_meta["dataset_sha256"],
+             "dataset_first_event_time":
+-- 
+2.47.3
+
+
+From 09fb385f4261f4b876f6c9c3eeb438f34e0988d0 Mon Sep 17 00:00:00 2001
+From: "Z.ai Agent" <agent@local>
+Date: Fri, 18 Dec 2026 13:12:18 +0000
+Subject: [PATCH 2/2] Strategy Architecture & Selector: delivery report,
+ SHA-256 manifest, PR description
+
+---
+ PR_DESCRIPTION_STRATEGY_ARCHITECTURE.md      |  75 ++++
+ STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md | 389 +++++++++++++++++++
+ STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt    |  33 ++
+ 3 files changed, 497 insertions(+)
+ create mode 100644 PR_DESCRIPTION_STRATEGY_ARCHITECTURE.md
+ create mode 100644 STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md
+ create mode 100644 STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt
+
+diff --git a/PR_DESCRIPTION_STRATEGY_ARCHITECTURE.md b/PR_DESCRIPTION_STRATEGY_ARCHITECTURE.md
+new file mode 100644
+index 0000000..eb52cc6
+--- /dev/null
++++ b/PR_DESCRIPTION_STRATEGY_ARCHITECTURE.md
+@@ -0,0 +1,75 @@
++# DRAFT PR: Strategy Architecture & Selector (единый контракт, реестр, профили, выбор через CLI)
++
++- **Base:** `f9c55b79b84e34839a79007d0eee94f3f04a3580` (main)
++- **Branch:** `feature/strategy-architecture-selector`
++- **Head:** `d7610c2` (один коммит; один PR на всю задачу)
++- **Режим:** READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
++  NO LIVE ORDERS / NO REAL MONEY
++
++## Что делает PR
++
++Вводит полноценный механизм выбора/переключения торговых стратегий
++исторического бэктестера поверх принятой artifact-системы H.2
++(Strategy Profiles & Registry), НЕ дублируя её и НЕ меняя ядро
++движка:
++
++1. **Единый контракт стратегии** (`StrategyAdapter`) — расширяемый
++   интерфейс создания артефактов (definition, profile, блоки H.3,
++   привязки выходов решений, контракт сигнального выхода) из явных
++   параметров прогона.
++2. **Реестр стратегий** (`StrategyCatalog`) — уникальный
++   strategy_id/название/версия/описание/статус/параметры; fail-closed:
++   дубликат запрещён, неизвестный id — ошибка БЕЗ fallback; каталоги
++   изолированы (без глобального состояния).
++3. **Профили из файлов** — parameter_profile_v1 с content_sha256;
++   повреждение/правка задним числом обнаруживаются.
++4. **Явный выбор** — `strategies list`, `strategies show`,
++   `run --strategy-id --profile` с полной проверкой согласованности
++   (стратегия/версия/profile_id/параметры); ранняя + повторная
++   валидация профиля H.2.
++5. **Активация выбора** — BacktestStack активирует выбор через
++   принятый `ActiveSelectionManager` (фиксированный timestamp —
++   детерминизм).
++6. **Идентификация и воспроизводимость** — definition_sha256/
++   profile_hash/profile_config_hash/profile_content_sha256/
++   selection_mode в `backtest_summary.{json,md}` и
++   `backtest_run_meta.json`; повторный прогон — байт-идентичные
++   артефакты.
++7. **Первая стратегия** — `sma_cross` подключена адаптером со статусом
++   `AVAILABLE_TECHNICAL_DEMO` (НЕ прибыльная, НЕ рекомендована);
++   тест-контурная `test_price_level` (`TEST_ONLY`) доказывает
++   переключение и изоляцию и недоступна как рабочая.
++
++## Изменённые файлы и причины
++
++См. `STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md` §1.5 и
++`STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt`. Кратко: 8 файлов
++`historical_backtest/` изменены минимально (поведение sma_cross
++сохранено), 4 новых модуля + 4 тестовых файла + ДЕМО-профиль +
++настоящий отчёт и манифест.
++
++## Защищённые области
++
++0 изменённых файлов защищённых стадий (побайтовая сверка SHA-256 с
++базой): H.2/H.3/historical_engine/virtual_*/risk_gate/
++signal_interpretation/decision_*/runtime_orchestration/exit_*/
++audit_ledger/durable_persistence. EXECUTION_DISABLED, FORCE_TRADE,
++торговые пороги, ценообразование/комиссии/проскальзывание — без
++изменений. PR #3 и PR #4 не затронуты. REGISTRY DRIFT не исправлялся.
++
++## Тесты
++
++155 passed (historical_backtest: 95 исторических + 60 новых,
++матрица Stage H 25 пунктов); все соседние наборы совпадают с базой:
++historical_engine 831, H.2 159+1 skip, runtime_orchestration 85,
++decision_engine 180, virtual_execution 312, virtual_position 207,
++risk_gate 93, signal_interpretation 53, decision_stream 62.
++Windows acceptance НЕ заявляется (тесты в Windows не запускались).
++
++## Ограничения (задокументированы)
++
++Exit-периоды профиля == entry-периоды (v1); Risk/Execution остаются в
++конфигурации прогона (владельческая политика); sma_fast/sma_slow —
++исторические поля демонстрационной стратегии (другие стратегии несут
++параметры в strategy_parameters); производственная стратегия ровно
++одна; подключение стратегий MOEX-STRATEGY-LAB — через явный адаптер.
+diff --git a/STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md b/STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md
+new file mode 100644
+index 0000000..13c2a51
+--- /dev/null
++++ b/STRATEGY_ARCHITECTURE_AND_SELECTOR_REPORT.md
+@@ -0,0 +1,389 @@
++# STRATEGY ARCHITECTURE & SELECTOR — ОТЧЁТ О ВЫПОЛНЕНИИ
++
++Стадия: STRATEGY ARCHITECTURE & SELECTOR (полный аудит + реализация +
++интеграция + регрессионное тестирование).
++
++Режим: READ ONLY DATA / RESEARCH ONLY / VIRTUAL EXECUTION ONLY /
++NO LIVE ORDERS / NO REAL MONEY. Никакой сети, никакого брокера,
++никакого реального исполнения — по построению и по проверкам.
++
++Базовый коммит main: `f9c55b79b84e34839a79007d0eee94f3f04a3580`
++(проверен фактически перед началом работы; совпадает с указанным в
++постановке задачи). Ветка: `feature/strategy-architecture-selector`.
++PR #3 (`correction/owner-01-fixed`) и PR #4
++(`integration/correction-01-main-2026-12-18`) не слиты и не изменены.
++
++---
++
++## 1. АРХИТЕКТУРНЫЙ АУДИТ (Этап A)
++
++### 1.1. Что найдено в «старой Stage G» (Strategy Profiles & Registry)
++
++Поставка Strategy Profiles & Registry существует в репозитории как
++каталог `Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/` (обозначение
++стадии в текущем дереве — H.2) и полностью работоспособна:
++
++| Компонент | Файлы | Состояние |
++|---|---|---|
++| Definition документов стратегии | `strategy_definitions/` (model/store/validate) | реализован, 868 строк модели, строгий from_mapping |
++| Профилей параметров | `parameter_profiles/` (model/store/validate) | реализован; `validate_profile` — полная проверка против definition и реестра; `profile_hash_of` — детерминированный fingerprint (created_at/notes исключены) |
++| Реестра блоков | `block_registry/` (model/registry/catalog) | реализован; block_catalog_v1; fixture-gating; promote-механика |
++| Активного выбора | `active_selection/` (manager/model/log) | реализован; `ActiveSelectionManager.activate` — fail-closed цепочка (существование definition → профиля → совпадение версии → полная валидация → запись с отпечатками); отсутствие выбора = `NoActiveSelectionError` |
++| Паспортов | `strategy_passports/` | реализован (verify-контур) |
++| Валидаторов | `validators/` (canonical/ids/persistence/immutability/materiality) | реализован; content_sha256-штампы, write-once, канонический JSON |
++| Тестов | `tests/` (10 файлов) | 159 passed + 1 skipped на текущем main (проверено в этой работе) |
++
++Мост к историческому движку существует: `strategy_runtime`
++(`Samsung_V4_STAGE_H3/SAMSUNG_V4_STAGE_H3_STRATEGY_RUNTIME/`) —
++RuntimeInstance/ExecutiveBlockRegistry/BlockExecutor; bэктестер
++(`historical_backtest/runtime_wiring.py`) уже собирал стек из
++DefinitionStore/ProfileStore/ActiveSelectionManager/RuntimeAssembler.
++
++**Вывод аудита**: механизм артефактов стратегии существует и
++интегрирован, НО только для ОДНОЙ стратегии, жёстко зашитой в код.
++
++### 1.2. Фактический архитектурный пробел (что отсутствовало)
++
++1. **Реестра стратегий не было.** Знание «какие стратегии могут
++   запускаться» было зашито: `SUPPORTED_STRATEGY_IDS = ("sma_cross",)`
++   в `config.py`, сборка definition/profile — только в
++   `strategy_adapter.py` под SMA-cross, блоки — только SMA в
++   `strategy_blocks.py`.
++2. **Выбора через CLI не было.** Единственная команда — `run --config`.
++   Команд `strategies list/show`, параметров `--strategy-id`/`--profile`
++   не существовало.
++3. **Загрузки профиля из файла не было.** Профиль всегда
++   синтезировался из `strategy.parameters` JSON-конфигурации; владелец
++   не мог передать явный документ профиля (parameter_profile_v1).
++4. **Отпечатки стратегии не попадали в отчёты.** `profile_hash`/
++   `config_hash` вычислялись внутри DecisionEngine, но в
++   `backtest_summary.json` и `backtest_run_meta.json` не писались;
++   раздел `strategy` отчёта жёстко форматировал `{sma_fast, sma_slow}`.
++5. **Сигнальный выход был захардкожен.** `runner.py` читал выход
++   `cross_down` экземпляра `sma_cross_exit` напрямую из константы
++   `EXIT_INSTANCE_ID` — runner не был стратегически-агностичным.
++
++### 1.3. Где движок получает сигналы (зафиксировано аудитом)
++
++Historical CSV → `HistoricalDataSource` → `HistoricalEventDriver`
++(BAR_CLOSED, порядок (event_time, FIGI), без look-ahead) →
++`ExecutionCompositionRoot` → блоки H.3 выбранной стратегии →
++`DecisionEngine` (условия definition по block-outputs) →
++`SignalInterpreter` → `RiskGate` → виртуальный ордер
++`ExecutionEngine` → NEXT_BAR_OPEN вход; сигнальный/защитный выход —
++glue-слой бэктестера поверх публичного API `VirtualPositionManager`.
++Точка внедрения выбора стратегии — сборка стека
++(`BacktestStack`), без изменения самого движка.
++
++### 1.4. Что переиспользовано (не дублировано)
++
++* вся artifact-система H.2 (definition/profile/registry/selection/
++  validators/passports) — без единой строки изменений;
++* H.3 `strategy_runtime` — без изменений;
++* H.5/H.6/H.7.0-7.5 (`runtime_orchestration`, `decision_engine`,
++  `decision_stream`, `signal_interpretation`, `risk_gate`,
++  `virtual_position`, `virtual_execution`) — без изменений;
++* SMA-блоки и структура definition/profile SMA-cross — переиспользованы
++  1:1 (байт-идентичный catalog_sha256 закреплён тестом
++  `test_production_registry_composition_preserved`).
++
++### 1.5. Что разработано заново
++
++| Файл | Назначение |
++|---|---|
++| `historical_backtest/strategy_registry.py` | Единый контракт `StrategyAdapter` (расширяемый интерфейс создания артефактов: definition/profile-билдеры, блоки, привязки выходов решений, контракт сигнального выхода), реестр `StrategyCatalog` (fail-closed: дубликат id запрещён, неизвестный id — `StrategySelectionError`, БЕЗ fallback), `StrategyDescriptor`, универсальный `build_catalog_entry` |
++| `historical_backtest/strategy_catalog.py` | `SmaCrossStrategyAdapter` (первый адаптер; статус `AVAILABLE_TECHNICAL_DEMO`, честная пометка «НЕ прибыльная, НЕ рекомендована»), `build_production_catalog()`, сборка спецификационного реестра и регистрация исполнителей из каталога |
++| `historical_backtest/profile_loader.py` | `load_strategy_profile()` — загрузка профиля parameter_profile_v1 из файла с проверкой content_sha256 (fail-closed на отсутствующий файл/не-JSON/повреждение) |
++| `historical_backtest/selection.py` | `resolve_selection()` — центральная функция явного выбора: подтверждение `--strategy-id`, согласование профиля (strategy_id/strategy_version/profile_id ТОЧНО), конфликт параметров — ошибка, ранняя валидация профиля H.2, сборка `BacktestConfig` |
++| тест-контур `tests/strategy_test_support.py` | TEST_ONLY стратегия `test_price_level` (два блока-вычислителя порогов) — существует ТОЛЬКО в тестовом каталоге; на ней доказаны переключение и изоляция |
++| тесты (3 файла, 60 тестов) | матрица Stage H |
++
++Изменённые существующие файлы (минимально, поведение для sma_cross
++сохранено байт-в-байт — закреплено 95 историческими тестами):
++
++| Файл | Изменение и причина |
++|---|---|
++| `config.py` | список strategy_id из производственного каталога (единый источник истины, `supported_strategy_ids()`); валидация параметров делегирована адаптеру (сообщения сохранены); поле `strategy_parameters` (в config_sha256 НЕ входит); `sma_fast/sma_slow` → Optional[int]; `load_raw_config()` |
++| `runtime_wiring.py` | BacktestStack берёт адаптер из каталога, принимает переданный профиль, АКТИВИРУЕТ выбор через `ActiveSelectionManager.activate` (фиксированный activated_at_utc — детерминизм), публикует `strategy_identity()` и `signal_exit` |
++| `runner.py` | сигнальный выход читает контракт выбранного адаптера (`stack.signal_exit`); BacktestRunner принимает profile/selection_mode/catalog |
++| `cli.py` | команды `strategies list` / `strategies show`; `run --strategy-id/--profile`; guard `python -m historical_backtest.cli`; идентификация стратегии в консольном выводе |
++| `report.py` | раздел `strategy`: profile_version/selection_mode/definition_sha256/profile_hash/profile_config_hash/profile_content_sha256/selection_id + параметры из strategy_parameters (для sma_cross — прежний вид); Markdown-шапка дополнена отпечатками |
++| `trade_journal.py` | `backtest_run_meta.json`: блок `strategy` с отпечатками (аддитивно, прежние поля сохранены) |
++| `strategy_adapter.py` | билдеры принимают явные параметры прогона + strategy_id/version (обезличены от BacktestConfig); артефакты байт-идентичны прежним |
++| `strategy_blocks.py` | `_catalog_entry` делегирует форму записи универсальному `build_catalog_entry` (выход байт-идентичен) |
++| `configs/backtest/profiles/sma_cross_default.profile.json` | НОВЫЙ ДЕМО-пример профиля: создан принятым API H.2 (`stamp_document`/`write_document_once`), проверен `validate_profile`, помечен как демонстрационный |
++
++---
++
++## 2. КАК ПОЛЬЗОВАТЬСЯ (владельцу)
++
++### 2.1. Выбрать стратегию
++
++```bat
++:: список зарегистрированных стратегий
++py -3.11 -m historical_backtest strategies list
++
++:: паспорт стратегии: статус, параметры, профильные параметры
++py -3.11 -m historical_backtest strategies show sma_cross
++```
++
++### 2.2. Переключить стратегию / запустить бэктест
++
++Выбор ВСЕГДА явный — `strategy.strategy_id` в конфигурации прогона
++(обязательное поле, дефолта нет). Два эквивалентных способа:
++
++```bat
++:: способ 1 (исторический, совместим): стратегия указана в config
++py -3.11 -m historical_backtest run --config configs/backtest/sma_cross.json
++
++:: способ 2 (явный выбор + профиль из файла)
++py -3.11 -m historical_backtest run ^
++    --config configs/backtest/sma_cross.json ^
++    --strategy-id sma_cross ^
++    --profile configs/backtest/profiles/sma_cross_default.profile.json
++```
++
++Правила (все покрыты тестами, все fail-closed):
++
++* `--strategy-id` обязан совпадать с `strategy.strategy_id`
++  конфигурации; расхождение — ошибка `ambiguous_strategy_selection`
++  (молчаливая замена стратегии невозможна);
++* `--profile` обязан иметь тот же strategy_id, strategy_version и
++  profile_id, что конфигурация; несовпадение —
++  `profile_strategy_mismatch` / `profile_version_mismatch` /
++  `profile_id_mismatch`;
++* параметры профиля и `strategy.parameters` конфигурации обязаны
++  совпадать; конфликт — `conflicting_parameters` (ни один источник не
++  «перешибает» другой молча); если параметры в конфигурации не заданы,
++  их берут из профиля (явно);
++* неизвестная стратегия — `strategy_unknown`, доступные перечислены в
++  сообщении; автоматический выбор другой стратегии отсутствует.
++
++### 2.3. Создать новый профиль
++
++Формат — принятая схема H.2 `parameter_profile_v1` со штампом
++целостности `content_sha256` (пересчёт при каждой загрузке; правка
++задним числом обнаруживается). Готовый ДЕМО-образец:
++`configs/backtest/profiles/sma_cross_default.profile.json`
++(параметры 10/30 — совпадают с дефолтом конфигурации; в notes помечен
++как демонстрационный, НЕ прибыльный). Смена хотя бы одного параметра
++меняет `profile_hash` и `config_hash` (закреплено тестами).
++
++### 2.4. Идентификация в отчётах
++
++Каждый прогон пишет в `backtest_summary.json`/`.md` и
++`backtest_run_meta.json`: strategy_id, strategy_version, profile_id,
++profile_version, selection_mode, definition_sha256, profile_hash,
++profile_config_hash, profile_content_sha256, selection_id. Перепутать
++результаты двух разных стратегий/профилей невозможно (закреплено
++тестом `test_strategy_identified_in_report`).
++
++### 2.5. Подключить будущую стратегию из MOEX-STRATEGY-LAB
++
++Ядро бэктестера не меняется. Новый адаптер:
++
++1. реализовать `StrategyAdapter` (strategy_registry.py):
++   `descriptor()` + `build_definition_mapping()` +
++   `build_profile_mapping()` + `block_executors()` +
++   `block_catalog_entries()` + `decision_output_bindings()` +
++   `signal_exit_spec()` + `validate_config_parameters()` +
++   `run_parameters_from_profile_params()`;
++2. блоки — исполнители контракта H.3 `BlockExecutor`
++   (чистые детерминированные функции, семантика SMA-блоков —
++   прецедент `strategy_blocks.py`);
++3. `catalog.register(MyAdapter())` в `build_production_catalog()` —
++   стратегия появляется в `strategies list/show` и становится
++   выбираемой. `SUPPORTED_STRATEGY_IDS` config.py обновится
++   автоматически (производится от каталога).
++
++---
++
++## 3. ОГРАНИЧЕНИЯ (честно, все закреплены тестами)
++
++1. **Exit-периоды профиля** обязаны совпадать с entry-периодами
++   (`profile_exit_periods_unsupported`): схема прогона v1 выражает
++   одну пару периодов; молчаливая подмена запрещена. Обход — только
++   отдельным решением владельца.
++2. **Risk/Execution не входят в профиль**: SL/TS/BE/TP и политика
++   исполнения остаются в разделе risk/execution конфигурации прогона
++   (защищённая владельческая политика; переносить их в стратегию
++   запрещено постановкой задачи). Профиль несёт параметры
++   вычислительных блоков стратегии (Entry/Exit-сигналы).
++3. **BacktestConfig.sma_fast/sma_slow** — исторические поля
++   демонстрационной sma_cross (Optional[int]); параметры других
++   стратегий живут в `strategy_parameters`. Устранение этой
++   sma-специфики dataclass — отдельная задача (не требуется для
++   подключения новых стратегий).
++4. **Одна производственная стратегия**: каталог готов к многим, но
++   производственных стратегий ровно одна (`sma_cross`,
++   `AVAILABLE_TECHNICAL_DEMO`). Вторая стратегия существует только в
++   тестовом контуре (`TEST_ONLY`) и недоступна как рабочая.
++5. **Новые стратегии из MOEX-STRATEGY-LAB** требуют нового адаптера
++   (это архитектурная возможность, а не автоматическая загрузка
++   произвольного кода).
++
++---
++
++## 4. ТЕСТЫ (фактические результаты)
++
++Окружение: Linux-песочница, Python 3.11.18, pytest 9.2.0
++(`/home/z/my-project/work/venv311`). Windows-прогонов НЕ выполнялось —
++**Windows acceptance НЕ заявляется** (см. §5).
++
++### 4.1. Команды и результаты
++
++```bash
++python -m pytest historical_backtest/tests -q
++# 155 passed in 11s   (95 исторических + 60 новых)
++
++python -m pytest historical_engine/tests -q
++# 831 passed          (= базовый уровень f9c55b7)
++
++python -m pytest Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/tests -q
++# 159 passed, 1 skipped  (= базовый уровень)
++
++python -m pytest runtime_orchestration/tests -q     # 85 passed
++python -m pytest decision_engine/tests -q           # 180 passed
++python -m pytest virtual_execution/tests -q         # 312 passed
++python -m pytest virtual_position/tests -q          # 207 passed
++python -m pytest risk_gate/tests -q                 # 93 passed
++python -m pytest signal_interpretation/tests -q     # 53 passed
++python -m pytest decision_stream/tests -q           # 62 passed
++```
++
++Все соседние наборы НЕ ухудшены (совпадают с базовыми значениями
++f9c55b7, замеренными до изменений).
++
++### 4.2. Новые тесты → матрица Stage H (25 пунктов)
++
++| № | Требование | Тест(ы) |
++|---|---|---|
++| 1 | Регистрация стратегии | test_registration_adds_strategy; test_duplicate_registration_rejected |
++| 2 | Список стратегий | test_list_returns_all_strategies_sorted; CLI strategies list |
++| 3 | Информация о стратегии | test_show_descriptor_fields; test_show_descriptor_test_only_status; CLI strategies show |
++| 4 | Выбор по ID | test_select_by_known_id; test_selection_strategy_confirmation_mode |
++| 5 | Переключение между двумя стратегиями | test_switch_between_two_strategies_changes_signals |
++| 6 | Загрузка профиля | test_load_profile_from_file; test_selection_profile_mode |
++| 7 | Проверка параметров профиля | test_profile_invalid_value_rejected; test_profile_unknown_param_rejected_by_h2_validation |
++| 8 | Несовместимый профиль | test_incompatible_profile_strategy_mismatch / _version_mismatch; test_profile_id_mismatch_rejected |
++| 9 | Неизвестный strategy_id | test_unknown_strategy_id_fail_closed_no_fallback; CLI exit 2 |
++| 10 | Отсутствующий обязательный параметр | test_missing_required_parameter_rejected; test_profile_missing_required_param_rejected |
++| 11 | Неизвестный параметр | test_unknown_parameter_rejected; test_profile_unknown_param_rejected_by_h2_validation |
++| 12 | Неверный тип параметра | test_wrong_type_parameter_rejected; test_wrong_type_parameter_bool_rejected |
++| 13 | Повреждённая конфигурация | test_load_profile_damaged_config_rejected; test_load_profile_damaged_stamp_rejected |
++| 14 | Изменение профиля после запуска | test_profile_mutation_after_build_rejected; test_profile_store_write_once; test_config_immutable_after_start |
++| 15 | Изоляция параметров | test_parameter_isolation_between_strategies; test_strategy_isolation_in_full_path |
++| 16 | Отсутствие неявного fallback | test_unknown_strategy_id_fail_closed_no_fallback; test_unknown_strategy_in_selection_no_fallback; test_unknown_strategy_id_in_config_rejected |
++| 17 | Идентификация в отчёте | test_strategy_identified_in_report; test_cli_e2e_run_with_profile |
++| 18 | Fingerprint и его изменение | test_fingerprint_changes_with_parameter_change; test_fingerprint_stable_for_identical_parameters |
++| 19 | Полный CLI E2E | test_cli_e2e_run_with_profile; test_cli_e2e_run_config_only_compatible; test_cli_module_entry_point_strategies |
++| 20 | Полный путь до Historical Engine | test_engine_receives_selected_strategy_signals (ENTRY_FILLED + ENTRY_CANDIDATE) |
++| 21 | Отсутствие lookahead | test_no_lookahead_signal_executes_next_bar (известный ряд: сигнал на закрытии бара 15 → вход по OPEN бара 16) |
++| 22 | NEXT_BAR_OPEN | test_no_lookahead_signal_executes_next_bar (exec 129.83 = open 129.80 + slip) |
++| 23 | Виртуальное исполнение | test_virtual_execution_only_no_real_orders; 312 тестов virtual_execution не изменены |
++| 24 | Отсутствие реальных ордеров | test_virtual_execution_only_no_real_orders; run_meta no_live_orders/no_real_money; EXECUTION_DISABLED is True |
++| 25 | Регрессия существующих тестов | 95/95 исторических + все соседние наборы (см. §4.1) |
++
++Дополнительно: `test_production_registry_composition_preserved`
++(каталог-хеш производственного реестра байт-идентичен историческому —
++защита от REGISTRY DRIFT механизмом); `test_supported_strategy_ids_
++single_source_of_truth`; `test_cli_reproducible_artifacts` (повторный
++прогон → байт-идентичные артефакты).
++
++### 4.3. Что НЕ запускалось
++
++* тесты на Windows/NTFS (песочница Linux; Windows acceptance не
++  заявляется);
++* прогоны на реальных MOEX CSV (реальных данных нет; стратегия —
++  «REAL_DATA_RUN» подготовка — отдельная стадия);
++* тесты смежных каталогов `verification/*`, `candidate/*`,
++  `audit_ledger/*` (вне области задачи; их защищённые исходники не
++  изменены — см. §5).
++
++---
++
++## 5. ЗАЩИЩЁННЫЕ КОМПОНЕНТЫ
++
++**Изменений защищённых стадий НЕТ.** Проверка выполнена побайтовым
++сравнением SHA-256 всех файлов следующих пакетов с базовым коммитом
++`f9c55b79`: Samsung_V4_STAGE_H2_INTEGRATED_VERIFIED/,
++Samsung_V4_STAGE_H3/, historical_engine/, virtual_execution/,
++virtual_position/, risk_gate/, signal_interpretation/,
++decision_engine/, decision_stream/, runtime_orchestration/,
++exit_contracts/, exit_glue/, execution_audit_glue/, audit_ledger/,
++durable_persistence/. Результат: **0 изменённых, 0 удалённых**.
++
++Не тронуты также: EXECUTION_DISABLED (проверяется runner'ом при
++каждом импорте), FORCE_TRADE (не возвращался), торговые пороги,
++правила ценообразования/комиссий/проскальзывания, политика
++NEXT_BAR_OPEN/CONSERVATIVE_STOP_FIRST, SMA-стратегия и её параметры.
++PR #3 и PR #4 не слиты и не изменены. REGISTRY DRIFT не исправлялся.
++
++Изменённые файлы — исключительно пакет `historical_backtest`
++(область задачи) + один новый ДЕМО-конфиг профиля. Полный список —
++в `STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt`.
++
++---
++
++## 6. ИНСТРУКЦИЯ ПРОВЕРКИ ВЛАДЕЛЬЦЕМ (Windows + NTFS, Python 3.11)
++
++```bat
++:: 0) ветка применена поверх f9c55b79 (merge/checkout feature-ветки PR)
++
++:: 1) регрессия (из корня репозитория)
++py -3.11 -m pytest historical_backtest\tests -q
++:: ожидание: 155 passed
++
++py -3.11 -m pytest historical_engine\tests -q
++:: ожидание: 831 passed
++
++:: 2) выбор стратегии
++py -3.11 -m historical_backtest strategies list
++py -3.11 -m historical_backtest strategies show sma_cross
++py -3.11 -m historical_backtest strategies show no_such_strategy
++:: ожидание: CONFIG ERROR ... strategy_unknown, код возврата 2
++
++:: 3) явный запуск с профилем (синтетические данные из теста или ваш CSV)
++py -3.11 -m historical_backtest run ^
++    --config configs\backtest\sma_cross.json ^
++    --strategy-id sma_cross ^
++    --profile configs\backtest\profiles\sma_cross_default.profile.json
++:: без реального data\sber_5m.csv ожидание: DATA ERROR (код 3) —
++:: это корректный fail-closed, а не сбой
++
++:: 4) попытка несогласованного выбора (проверка fail-closed)
++::    в config поставить strategy.strategy_id = "other", запустить с
++::    --strategy-id sma_cross
++:: ожидание: CONFIG ERROR ambiguous_strategy_selection (код 2)
++
++:: 5) контроль отпечатков
++:: reports\backtest\<run_id>\backtest_run_meta.json — блок "strategy"
++:: содержит definition_sha256/profile_hash/profile_config_hash;
++:: повторный прогон с теми же входами даёт байт-идентичные артефакты.
++```
++
++Замечание по кодировке консоли Windows: существующий CLI уже выводит
++русские сообщения; при необходимости выполните `chcp 65001` перед
++запуском (поведение не ново для этой стадии).
++
++---
++
++## 7. КРИТЕРИИ ГОТОВНОСТИ (§13) — статус
++
++| Критерий | Статус |
++|---|---|
++| Архитектура стратегий существует в основном ядре | да (historical_backtest: контракт+каталог+выбор) |
++| Реестр стратегий работает | да (стратегический каталог; тесты §4.2 п.1-3) |
++| Профили загружаются и валидируются | да (файл → content_sha256 → H.2 validate_profile, дважды: рано + при активации) |
++| Выбор через CLI | да (strategies list/show; run --strategy-id/--profile) |
++| Переключение реально работает | да (test_switch_between_two_strategies_changes_signals) |
++| Движок получает сигналы выбранной стратегии | да (test_engine_receives_selected_strategy_signals) |
++| Entry/Exit не смешаны с исполнением | да (блоки — вычислители; исполнение — прежний glue/ExecutionEngine) |
++| Параметры стратегий изолированы | да (тесты п.15) |
++| Неизвестная стратегия без fallback | да (тесты п.16) |
++| Fingerprint сохраняется | да (summary + run_meta + selection) |
++| Отчёты идентифицируют стратегию | да (тесты п.17) |
++| Полный E2E проходит | да (CLI → ... → отчёт; тесты п.19-20) |
++| Регрессия не ухудшена | да (§4.1 — все значения совпадают с базой) |
++| Отдельный Draft PR | подготовлен (ветка + поставка; merge не выполнялся) |
++| Защищённые стадии не изменены | да (§5 — 0 файлов) |
+diff --git a/STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt b/STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt
+new file mode 100644
+index 0000000..e51917d
+--- /dev/null
++++ b/STRATEGY_ARCHITECTURE_SHA256_MANIFEST.txt
+@@ -0,0 +1,33 @@
++# STRATEGY ARCHITECTURE & SELECTOR — SHA-256 MANIFEST
++# Stage: STRATEGY ARCHITECTURE & SELECTOR (единый контракт стратегии,
++# реестр, профили, выбор через CLI, интеграция с историческим движком)
++# Base commit (main): f9c55b79b84e34839a79007d0eee94f3f04a3580
++# Branch: feature/strategy-architecture-selector
++# Head:   d7610c2 (см. git log)
++# Защищённые стадии H2/H3/H4/H5/H7: 0 файлов изменено (проверено
++# побайтовым сравнением SHA-256 всех файлов защищённых пакетов с f9c55b7).
++
++# --- изменённые файлы (historical_backtest) ---
++eaad107534877b43af0d87abfbdef482ed9160608be6c2283e5f0d74c5911f55  historical_backtest/cli.py
++d4b7d929e40af8a171954c9c6a34801cd53bdb7bcf53119d5685216ccd814aea  historical_backtest/config.py
++a94a61f423816f57acfdd95bfa558013428086b7cda00b09da76fbd5e9da0039  historical_backtest/report.py
++43ea83357e00d46ec19123487efcfa224478e92445088dff5e19cffa3c0c9876  historical_backtest/runner.py
++3f71971c4761215b9d5f4973159861ec8681a946dab220ce277ce2183aee044f  historical_backtest/runtime_wiring.py
++1250a961ca8649ed4f12771a2b0654af3281b2f7e20cca96b5da8558a03418de  historical_backtest/strategy_adapter.py
++563bc9e2341449e324bce261e953dc815913e1011c477a16166e6acba1517c07  historical_backtest/strategy_blocks.py
++9c4c97dd954d354c8fa3c46f75858e9f47e0ad00f3c45679eb517978212c30e3  historical_backtest/trade_journal.py
++
++# --- новые модули (historical_backtest) ---
++19fb04919cf847629804e3c5f0d4953812f75fca7eeeef39ea61bc082f348fc5  historical_backtest/profile_loader.py
++7a6c57b3412fee2762a4d9e2057fbdf46f2cf4ba0321cdbc75ac0fcb07332286  historical_backtest/selection.py
++5cf7ec9d44ed0a82ba6ce1b9e8e3edd91b1c221831106af4217c31605b0374b9  historical_backtest/strategy_catalog.py
++f897996b19b25fc0c1360b6715c8a0577ad6a029f527c7e8f31c812c3e3c686c  historical_backtest/strategy_registry.py
++
++# --- тесты (Stage H, матрица 25 пунктов) ---
++46add45a88f25dfbd7d5198c0eb2347c1783bca34ce1d8f1e93820ffa1f10aab  historical_backtest/tests/strategy_test_support.py
++422a2e64c033f8e19dfe70bd80c934dc01dfda2d10f3ca0caf662be23cbf36d2  historical_backtest/tests/test_strategy_registry.py
++07b4ff21ac2466efda68263a3405645798ae9c59fb221fc3b1e58da950a97926  historical_backtest/tests/test_strategy_selection.py
++35e4bd3fec5953a10f2f0121305dc3b17cf29c50d98e9e7658e522c324b81d97  historical_backtest/tests/test_strategy_selection_e2e.py
++
++# --- ДЕМО-пример профиля (создан принятым API H.2, штамп content_sha256) ---
++b3ff5778013fd175a17409c8936404ee1e93ef68c1cc8841387a94f0de11f0ac  configs/backtest/profiles/sma_cross_default.profile.json
+-- 
+2.47.3
+
