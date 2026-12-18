@@ -1,0 +1,33 @@
+# STRATEGY ARCHITECTURE & SELECTOR — SHA-256 MANIFEST
+# Stage: STRATEGY ARCHITECTURE & SELECTOR (единый контракт стратегии,
+# реестр, профили, выбор через CLI, интеграция с историческим движком)
+# Base commit (main): f9c55b79b84e34839a79007d0eee94f3f04a3580
+# Branch: feature/strategy-architecture-selector
+# Head:   d7610c2 (см. git log)
+# Защищённые стадии H2/H3/H4/H5/H7: 0 файлов изменено (проверено
+# побайтовым сравнением SHA-256 всех файлов защищённых пакетов с f9c55b7).
+
+# --- изменённые файлы (historical_backtest) ---
+eaad107534877b43af0d87abfbdef482ed9160608be6c2283e5f0d74c5911f55  historical_backtest/cli.py
+d4b7d929e40af8a171954c9c6a34801cd53bdb7bcf53119d5685216ccd814aea  historical_backtest/config.py
+a94a61f423816f57acfdd95bfa558013428086b7cda00b09da76fbd5e9da0039  historical_backtest/report.py
+43ea83357e00d46ec19123487efcfa224478e92445088dff5e19cffa3c0c9876  historical_backtest/runner.py
+3f71971c4761215b9d5f4973159861ec8681a946dab220ce277ce2183aee044f  historical_backtest/runtime_wiring.py
+1250a961ca8649ed4f12771a2b0654af3281b2f7e20cca96b5da8558a03418de  historical_backtest/strategy_adapter.py
+563bc9e2341449e324bce261e953dc815913e1011c477a16166e6acba1517c07  historical_backtest/strategy_blocks.py
+9c4c97dd954d354c8fa3c46f75858e9f47e0ad00f3c45679eb517978212c30e3  historical_backtest/trade_journal.py
+
+# --- новые модули (historical_backtest) ---
+19fb04919cf847629804e3c5f0d4953812f75fca7eeeef39ea61bc082f348fc5  historical_backtest/profile_loader.py
+7a6c57b3412fee2762a4d9e2057fbdf46f2cf4ba0321cdbc75ac0fcb07332286  historical_backtest/selection.py
+5cf7ec9d44ed0a82ba6ce1b9e8e3edd91b1c221831106af4217c31605b0374b9  historical_backtest/strategy_catalog.py
+f897996b19b25fc0c1360b6715c8a0577ad6a029f527c7e8f31c812c3e3c686c  historical_backtest/strategy_registry.py
+
+# --- тесты (Stage H, матрица 25 пунктов) ---
+46add45a88f25dfbd7d5198c0eb2347c1783bca34ce1d8f1e93820ffa1f10aab  historical_backtest/tests/strategy_test_support.py
+422a2e64c033f8e19dfe70bd80c934dc01dfda2d10f3ca0caf662be23cbf36d2  historical_backtest/tests/test_strategy_registry.py
+07b4ff21ac2466efda68263a3405645798ae9c59fb221fc3b1e58da950a97926  historical_backtest/tests/test_strategy_selection.py
+35e4bd3fec5953a10f2f0121305dc3b17cf29c50d98e9e7658e522c324b81d97  historical_backtest/tests/test_strategy_selection_e2e.py
+
+# --- ДЕМО-пример профиля (создан принятым API H.2, штамп content_sha256) ---
+b3ff5778013fd175a17409c8936404ee1e93ef68c1cc8841387a94f0de11f0ac  configs/backtest/profiles/sma_cross_default.profile.json
