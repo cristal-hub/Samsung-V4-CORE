@@ -247,7 +247,7 @@ def build_production_catalog() -> StrategyCatalog:
     """Производственный каталог: ровно стратегии, готовые к запуску
     исторического бэктестера. Новый экземпляр при каждом вызове
     (никакого мутируемого глобального состояния)."""
-    catalog = StrategyCatalog()
+    catalog = StrategyCatalog(production=True)
     catalog.register(SmaCrossStrategyAdapter())
     return catalog
 
