@@ -1,0 +1,246 @@
+From a59426255025bb79bdeb24f10888fc9689bbd21e Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Fri, 18 Dec 2026 07:14:39 +0000
+Subject: [PATCH] Fix outdated test expectations for owner correction 01
+
+* test_backtest_report: _max_drawdown now receives initial_capital
+  (new required signature; expected values unchanged: 1200 / 1.1881%)
+* test_risk_management (stop loss integration): SELL adverse tick
+  rounding to 0.01 gives exec 128.50 (was 128.51); gross -133.00,
+  exit commission 6.4250, net -145.9165 recomputed
+* test_trading_costs: SELL exec 100.97 (tick multiple, adverse;
+  100.9798 was unachievable at tick 0.01); notional 10097.00,
+  commission 5.0485; gross 95.00, net 84.9505
+* OWNER_CORRECTION_01_REPORT.md: full cost breakdown of the losing
+  trade with both commissions (entry 6.4915, exit 6.4250), arithmetic
+  verified against the real pipeline output
+* SHA256SUMS.txt: 4 entries recomputed for changed files (31/31 OK)
+
+No production code changed; no assertion removed or weakened;
+no skip/xfail. Protected stages untouched.
+---
+ .../OWNER_CORRECTION_01_REPORT.md             | 60 ++++++++++++++++++-
+ historical_backtest/SHA256SUMS.txt            |  8 +--
+ .../tests/test_backtest_report.py             |  3 +-
+ .../tests/test_risk_management.py             | 16 +++--
+ .../tests/test_trading_costs.py               | 28 +++++----
+ 5 files changed, 91 insertions(+), 24 deletions(-)
+
+diff --git a/historical_backtest/OWNER_CORRECTION_01_REPORT.md b/historical_backtest/OWNER_CORRECTION_01_REPORT.md
+index bca56b5..586753d 100644
+--- a/historical_backtest/OWNER_CORRECTION_01_REPORT.md
++++ b/historical_backtest/OWNER_CORRECTION_01_REPORT.md
+@@ -9,8 +9,66 @@ Scope: `historical_backtest/` only. Protected stages and trading modules are unc
+ - Maximum drawdown starts from initial capital and tracks absolute and percentage maxima.
+ - Missing marks for open positions fail closed.
+ 
+-Windows acceptance is pending. Run:
++## Test-expectation correction (four outdated tests)
++
++Four existing tests encoded pre-Correction-01 behaviour. Production code was NOT
++changed to satisfy them; the tests were updated to the corrected semantics.
++No assertion was removed or weakened; no skip/xfail was used; all Decimal
++manual-arithmetic checks are preserved.
++
++| Test | Old expectation | New expectation | Reason (manual arithmetic) |
++|---|---|---|---|
++| `test_backtest_report.py::test_max_drawdown_computed_from_equity_curve` | `_max_drawdown(points)` | `_max_drawdown(points, Decimal("100000"))` | New signature requires initial capital (drawdown is measured from initial capital, not from the first curve point). Expected values are unchanged: dd 1200; pct 1200/101000×100 = 1.1881…%. |
++| `test_risk_management.py::test_stop_loss_integration_closes_position` | exec 128.51; gross −132.00; exit commission 6.4255; net −144.917 | exec 128.50; gross −133.00; exit commission 6.4250; net −145.9165 | SELL rounds DOWN to tick 0.01 (adverse direction): 128.5317 × (1 − 0.02%) = 128.50599… → 128.50. Full breakdown below. |
++| `test_trading_costs.py::test_sell_slippage_and_commission_manual_arithmetic` | exec 100.9798; notional 10097.98; commission 5.048990; slippage 0.0202×100 | exec 100.97; notional 10097.00; commission 5.0485; slippage 0.03×100 | 101.00 × (1 − 0.02%) = 100.9798 is not a multiple of tick 0.01 — an unachievable exchange price. SELL floor-rounds to 100.97. This is exactly the defect Correction 01 removes. |
++| `test_trading_costs.py::test_gross_net_no_double_counting` | gross 95.98; net 85.93001 | gross 95.00; net 84.9505 | Follows from the corrected SELL price: gross = (100.97 − 100.02) × 100 = 95.00; net = 95.00 − 5.001 − 5.0485 = 84.9505. |
++
++Verdict for each of the four: test error, not production-code error.
++
++## Losing trade example (STOP_LOSS exit) — full cost breakdown
++
++Scenario of `test_stop_loss_integration_closes_position` (bar 17 low pierces the
++stop; no gap). All numbers below are confirmed by the real pipeline output
++(ENTRY_FILLED / EXIT_FILLED events and the journal TradeRecord), not only by
++hand arithmetic.
++
++```
++ENTRY (bar 16, BUY at NEXT_BAR_OPEN):
++  reference 129.80
++  raw      129.80 × (1 + 0.02%) = 129.82596
++  exec     129.83  (BUY rounds UP to tick 0.01, adverse)
++  ENTRY COMMISSION  = 129.83 × 100 × 0.05% = 6.4915      <- commission of entry
++  entry slippage    = (129.83 − 129.80) × 100 = 3.00
++
++STOP LEVEL = 129.83 × (1 − 1.0%) = 128.5317
++
++EXIT (bar 17, SELL at stop level):
++  reference 128.5317
++  raw      128.5317 × (1 − 0.02%) = 128.50599…
++  exec     128.50   (SELL rounds DOWN to tick 0.01, adverse)
++  EXIT COMMISSION  = 128.50 × 100 × 0.05% = 6.4250       <- commission of exit
++  exit slippage    = (128.5317 − 128.50) × 100 = 3.17
++
++gross PnL    = (128.50 − 129.83) × 100 = −133.00
++total_costs  = entry_commission + exit_commission = 6.4915 + 6.4250 = 12.9165
++               (slippage is NOT inside total_costs — it is already embedded in
++                the execution prices and is reported separately: 3.00 / 3.17)
++net PnL      = gross − total_costs = −133.00 − 12.9165 = −145.9165
++             = −133.00 − 6.4915 − 6.4250
++```
++
++Real code output for the same run: `ENTRY_FILLED commission = 6.49150`,
++`EXIT_FILLED commission = 6.4250`, `gross_pnl = −133.000`,
++`net_pnl = −145.91650` — identical to the arithmetic above. One commission per
++side, each charged once on the actual notional of that side; slippage enters
++only through execution prices, never subtracted twice.
++
++Windows acceptance is pending for the corrected version (test-expectation
++commit). Run:
+ ```powershell
+ py -3.11 -m pytest -q -W error::FutureWarning historical_backtest/tests
+ ```
++Expected after this correction: historical_backtest/tests 101 passed;
++historical_engine/tests 831 passed; virtual_position/tests 207 passed
++(Linux verification: Python 3.11.18, pytest 9.2.0).
+ No live execution or strategy-threshold changes.
+diff --git a/historical_backtest/SHA256SUMS.txt b/historical_backtest/SHA256SUMS.txt
+index 0d9a569..e5b022b 100644
+--- a/historical_backtest/SHA256SUMS.txt
++++ b/historical_backtest/SHA256SUMS.txt
+@@ -8,7 +8,7 @@ cf32599ad96b50092e48a591a0e154c751146e89b85051b4336c95177d439b65  historical_bac
+ bcab693c930225c886ae1d3e045506b340e72a901ef053757a0fcbb41d539a28  historical_backtest/errors.py
+ e6402dc726a68ae75b1b97a0a44fe05c02548f2bae39cd7225b89052fc2ace4a  historical_backtest/execution_adapter.py
+ 2b0d38427f35a59bc89fa7b06051b4f07c0b9448862d349efd3141743374b119  historical_backtest/IMPLEMENTATION_REPORT.md
+-9193ad142dcbde540b1d6d90ef198658553e5e6a9ca56ea6b2ed24627f119dfe  historical_backtest/OWNER_CORRECTION_01_REPORT.md
++1f12097e8c4ae28c3bd059aad3960240afe286503ef88df592f1d28c993119b9  historical_backtest/OWNER_CORRECTION_01_REPORT.md
+ 035efc63a8338d65c1ef1e83cd4428195111019d937c685d194423fc56928caf  historical_backtest/portfolio.py
+ 2f24363ed43ce617789e49ace1e40f72744f44d429ea53210d161d71b13c48ad  historical_backtest/report.py
+ bebe13a531ef9ed96281b92e0db35248dc08c4d9b8d7c202d3f1b4f11a076fc0  historical_backtest/runner.py
+@@ -17,15 +17,15 @@ b479d07738405828a6190a72eca4d9248bff4ea7afa9b71e907787c80063d16d  historical_bac
+ 0edb2158eb2cbd73c738cba6b1ba78bf941b0d04c2b74205f85161002cc8f255  historical_backtest/strategy_adapter.py
+ d0a2920d39ee826580db6d61e6db5b48bf4a8bbd743ddf408a5fb8637ad6fa63  historical_backtest/strategy_blocks.py
+ a1f279eef0df7a7f2c2353f0c12b7e0b30c38c27a2ffaf4d05d2a99d8c11e7bb  historical_backtest/tests/conftest.py
+-bb068acf1c123531946f5ee9dd08022386b5d4302e09919a4096eadf30513ce3  historical_backtest/tests/test_backtest_report.py
++e556687f52a15b5759883cbea0af36159e670773f82ba01c7956f77c98dbd37f  historical_backtest/tests/test_backtest_report.py
+ b4e2884f8d5c035b1695f5f2be15d130ee58ffe34ece15a72778d3ec9427e497  historical_backtest/tests/test_config.py
+ bbe23f0b2b227a48f332a5f352796b940f20193fbe411756b0571a28b45c4eb6  historical_backtest/tests/test_end_to_end.py
+ e639500d0f2ef967258dc7e3f54b552db6dd0ebb110d26fc97ebd1480811e7f6  historical_backtest/tests/test_owner_correction_01.py
+ b9ca69f6ac689efb11532f50108d330381e3446c0b48882da80a546011e6889d  historical_backtest/tests/test_position_lifecycle.py
+-5991ec57286cf9ba2a30410e5ee62a28b1b26b972b7b21aaa8403699ae3ab268  historical_backtest/tests/test_risk_management.py
++31ee931efea7750d333a11090d460fad3b9150496a9bf5a3584e6c1fecf84438  historical_backtest/tests/test_risk_management.py
+ 97e1e60a85e83b87089710b3316897bfbbd83d8ffcba68b6af7a1a892f820940  historical_backtest/tests/test_safety.py
+ 509f9ff3d7b8dbbfc9d4eb08c10a0abae2d59d5f74a94d9f8d097842200ce538  historical_backtest/tests/test_strategy_blocks.py
+ 2c5ed057d4749909df172663830b1fe2e4643dd9952008d5f95cc8a0f19a36de  historical_backtest/tests/test_strategy_execution.py
+ 2417b47965b099ae1dc882bf14b1256071dc1bc5079c09c7d768ce3c0c4cb5a7  historical_backtest/tests/test_trade_journal.py
+-36f245451dc07565d5ecabadf4996ed5c9cc33dd31f0c66e5a9757542665fb0a  historical_backtest/tests/test_trading_costs.py
++29aca9ba16c1206abff6d20a3604c94c34cc462615bb56a7f50a00e7f53f7093  historical_backtest/tests/test_trading_costs.py
+ e95db2d04ccbf40a71e20bd66e291822e2ab4ee5a642bf6dbc987768dbec8242  historical_backtest/trade_journal.py
+diff --git a/historical_backtest/tests/test_backtest_report.py b/historical_backtest/tests/test_backtest_report.py
+index 7459802..0338b65 100644
+--- a/historical_backtest/tests/test_backtest_report.py
++++ b/historical_backtest/tests/test_backtest_report.py
+@@ -201,8 +201,9 @@ def test_max_drawdown_computed_from_equity_curve():
+         points.append(point)
+     # имитируем кривую напрямую через приватное поле недопустимо —
+     # вычисляем просадку тем же алгоритмом через публичный helper
++    # (Owner Correction 01: сигнатура требует начальный капитал)
+     from historical_backtest.report import _max_drawdown
+-    max_dd, max_dd_pct = _max_drawdown(points)
++    max_dd, max_dd_pct = _max_drawdown(points, Decimal("100000"))
+     # peak 101000 -> trough 99800 -> dd 1200 (1.188...%)
+     assert max_dd == Decimal("1200.00")
+     assert max_dd_pct == Decimal("1200") / Decimal("101000") * 100
+diff --git a/historical_backtest/tests/test_risk_management.py b/historical_backtest/tests/test_risk_management.py
+index a179945..7d80685 100644
+--- a/historical_backtest/tests/test_risk_management.py
++++ b/historical_backtest/tests/test_risk_management.py
+@@ -252,7 +252,8 @@ def _modified_known_rows(replacements):
+ def test_stop_loss_integration_closes_position(tmp_path):
+     """SL действительно закрывает позицию в конвейере: вход по OPEN
+     бара 16 (exec 129.83), бар 17 пробивает SL 128.5317 -> выход по
+-    стоп-уровню с проскальзыванием (exec 128.51)."""
++    стоп-уровню с проскальзыванием (exec 128.50 — округление SELL
++    вниз к tick 0.01, в неблагоприятную сторону; Correction 01)."""
+     rows, closes = _modified_known_rows({
+         17: (130.3, 129.0, 130.5, 127.0),   # low ниже SL, без гэпа
+     })
+@@ -267,12 +268,15 @@ def test_stop_loss_integration_closes_position(tmp_path):
+     assert exit_event["exit_reason"] == "STOP_LOSS"
+     assert exit_event["exit_class"] == "PROTECTIVE"
+     assert exit_event["reference_price"] == pytest.approx(128.5317)
+-    assert exit_event["execution_price"] == pytest.approx(128.51)
++    assert exit_event["execution_price"] == pytest.approx(128.50)
+     assert exit_event["stop_loss_initial"] == pytest.approx(128.5317)
+-    # ручная арифметика сделки (Decimal-сравнение без учёта нулей)
+-    assert Decimal(exit_event["gross_pnl"]) == Decimal("-132.00")
+-    assert Decimal(exit_event["commission"]) == Decimal("6.4255")
+-    assert Decimal(exit_event["net_pnl"]) == Decimal("-144.917")
++    # ручная арифметика сделки (Decimal-сравнение без учёта нулей):
++    # exec 128.50 -> gross (128.50 - 129.83) * 100 = -133.00;
++    # комиссия 128.50 * 100 * 0.0005 = 6.4250;
++    # net = -133.00 - 6.4915 - 6.4250 = -145.9165
++    assert Decimal(exit_event["gross_pnl"]) == Decimal("-133.00")
++    assert Decimal(exit_event["commission"]) == Decimal("6.4250")
++    assert Decimal(exit_event["net_pnl"]) == Decimal("-145.9165")
+ 
+ 
+ def test_gap_through_stop_integration(tmp_path):
+diff --git a/historical_backtest/tests/test_trading_costs.py b/historical_backtest/tests/test_trading_costs.py
+index c9d681e..9d0954c 100644
+--- a/historical_backtest/tests/test_trading_costs.py
++++ b/historical_backtest/tests/test_trading_costs.py
+@@ -4,7 +4,8 @@
+ #
+ # Пример ТЗ §12.4: покупка 100 акций по reference 100 RUB ->
+ #   exec 100.02 (slip 0.02%), комиссия 0.05% от фактического оборота;
+-# продажа по reference 101 RUB -> exec 100.9798 (точность 4).
++# продажа по reference 101 RUB -> exec 100.97 (Correction 01: SELL
++# округляется ВНИЗ к кратности tick 0.01, в неблагоприятную сторону).
+ #
+ # Только stdlib.
+ 
+@@ -58,21 +59,23 @@ def test_buy_slippage_and_commission_manual_arithmetic():
+ 
+ 
+ def test_sell_slippage_and_commission_manual_arithmetic():
+-    """ТЗ §12.4: продажа 100 по reference 101.00, точность 4:
+-    exec = 101 * (1 - 0.02%) = 100.9798; notional = 10097.98;
+-    комиссия = 10097.98 * 0.05% = 5.048990."""
++    """ТЗ §12.4 + Correction 01: продажа 100 по reference 101.00,
++    tick 0.01 (price_precision 4): exec = 101 * (1 - 0.02%) = 100.9798
++    -> округление SELL ВНИЗ к кратности tick 0.01 = 100.97
++    (в неблагоприятную сторону); notional = 10097.00;
++    комиссия = 10097.00 * 0.05% = 5.0485."""
+     model = make_cost_model()
+     instrument = make_instrument(price_precision=4)
+     exec_price = model.execution_price(
+         reference_price=Decimal("101.00"), side="SELL",
+         instrument=instrument)
+-    assert exec_price == Decimal("100.9798")
++    assert exec_price == Decimal("100.97")
+     costs = model.side_costs(reference_price=Decimal("101.00"),
+                              execution_price=exec_price,
+                              quantity=100, side="SELL")
+-    assert costs.execution_notional == Decimal("10097.98")
+-    assert costs.commission == Decimal("5.048990")
+-    assert costs.slippage_impact == Decimal("0.0202") * 100
++    assert costs.execution_notional == Decimal("10097.00")
++    assert costs.commission == Decimal("5.0485")
++    assert costs.slippage_impact == Decimal("0.03") * 100
+ 
+ 
+ def test_gross_net_no_double_counting():
+@@ -98,10 +101,11 @@ def test_gross_net_no_double_counting():
+     net = model.net_pnl(gross=gross,
+                         entry_commission=entry_costs.commission,
+                         exit_commission=exit_costs.commission)
+-    # ручная проверка: gross = (100.9798 - 100.02) * 100 = 95.98
+-    assert gross == Decimal("95.98")
+-    assert net == Decimal("95.98") - Decimal("5.001") \
+-        - Decimal("5.048990")
++    # ручная проверка: exec BUY 100.02, exec SELL 100.97 (tick 0.01,
++    # вниз в неблагоприятную сторону); gross = (100.97 - 100.02) * 100
++    assert gross == Decimal("95.00")
++    assert net == Decimal("95.00") - Decimal("5.001") \
++        - Decimal("5.0485")
+     # slippage НЕ вычитается из gross повторно
+     assert net == gross - entry_costs.commission - exit_costs.commission
+ 
+-- 
+2.47.3
+
