@@ -5,12 +5,17 @@
 # ИЗ КОНФИГУРАЦИИ — редактирование Python-кода не требуется (Gate 7).
 #
 # ГРАНИЦЫ: адаптер НЕ содержит торговой логики — он только собирает
-# артефакты H.2 из конфигурации и регистрирует их принятыми API
+# артефакты H.2 из параметров прогона и регистрирует их принятыми API
 # (DefinitionStore/ProfileStore/ActiveSelectionManager; финальная
 # валидация — validate_profile + verify_passport при сборке экземпляров
 # H.5 RuntimeAssembler).
 #
-# ДЕТЕРМИНИЗМ: все артефакты — чистые функции конфигурации;
+# СТРАТЕГИЙНАЯ АРХИТЕКТУРА: функции принимают ЯВНЫЕ параметры прогона
+# (strategy_parameters) вместо объекта конфигурации — стратегия
+# подключается единым адаптером StrategyAdapter
+# (historical_backtest/strategy_registry.py) без изменения ядра.
+#
+# ДЕТЕРМИНИЗМ: все артефакты — чистые функции параметров;
 # created_at_utc профиля — фиксированная константа (исключена из
 # identity-хеша H.2; хеши definition/profile/config детерминированы).
 #
@@ -19,9 +24,6 @@
 from __future__ import annotations
 
 from typing import Mapping, Tuple
-
-from historical_backtest.config import BacktestConfig
-from historical_backtest.errors import BacktestConfigError
 
 PROFILE_CREATED_AT_UTC = "2026-01-01T00:00:00Z"
 DEFINITION_FAMILY = "trend_following"
@@ -34,9 +36,11 @@ CROSS_UP_CONDITION_ID = "c_sma_cross_up"
 # --- definition ------------------------------------------------------------
 
 
-def build_definition_mapping(config: BacktestConfig) -> Mapping:
+def build_definition_mapping(run_parameters: Mapping, *,
+                             strategy_id: str,
+                             strategy_version: str) -> Mapping:
     """DefinitionDocument-отображение демонстрационной стратегии
-    SMA-cross из параметров конфигурации.
+    SMA-cross из параметров прогона (strategy_parameters).
 
     entry_logic: mandatory = is_true(cross_up) — вход при пересечении
     быстрой SMA выше медленной (ТЗ §3.2). exit_logic ОТСУТСТВУЕТ
@@ -48,12 +52,12 @@ def build_definition_mapping(config: BacktestConfig) -> Mapping:
     диагностические переходы в confirm_fill_applied карантинят
     экземпляр — engine.py NON_STATE_CHANGING_TRANSITION).
     """
-    fast = config.sma_fast
-    slow = config.sma_slow
+    fast = int(run_parameters["sma_fast"])
+    slow = int(run_parameters["sma_slow"])
     return {
         "schema_version": "strategy_definition_v1",
-        "strategy_id": config.strategy_id,
-        "strategy_version": config.strategy_version,
+        "strategy_id": strategy_id,
+        "strategy_version": strategy_version,
         "family": DEFINITION_FAMILY,
         "name": DEFINITION_NAME,
         "description": (
@@ -92,14 +96,17 @@ def build_definition_mapping(config: BacktestConfig) -> Mapping:
     }
 
 
-def build_profile_mapping(config: BacktestConfig) -> Mapping:
+def build_profile_mapping(run_parameters: Mapping, *,
+                          strategy_id: str,
+                          strategy_version: str,
+                          profile_id: str) -> Mapping:
     """ParameterProfile-отображение: привязки параметров блоков 1:1 к
-    значениям из конфигурации (формат принятой схемы
+    значениям из параметров прогона (формат принятой схемы
     parameter_profile_v1; прецедент virtual_execution/tests/stack.py).
     Имена параметров exit-блока — exit_fast_period/exit_slow_period
     (Stage A требует уникальных bare-имён в union-наборе)."""
-    fast = config.sma_fast
-    slow = config.sma_slow
+    fast = int(run_parameters["sma_fast"])
+    slow = int(run_parameters["sma_slow"])
     params = {
         f"{ENTRY_INSTANCE_ID}.fast_period": fast,
         f"{ENTRY_INSTANCE_ID}.slow_period": slow,
@@ -115,10 +122,10 @@ def build_profile_mapping(config: BacktestConfig) -> Mapping:
         })
     return {
         "schema_version": "parameter_profile_v1",
-        "profile_id": config.profile_id,
+        "profile_id": profile_id,
         "profile_version": "1.0.0",
-        "strategy_id": config.strategy_id,
-        "strategy_version": config.strategy_version,
+        "strategy_id": strategy_id,
+        "strategy_version": strategy_version,
         "param_spec_bindings": bindings,
         "params": {name: params[name] for name in sorted(params)},
         "created_at_utc": PROFILE_CREATED_AT_UTC,

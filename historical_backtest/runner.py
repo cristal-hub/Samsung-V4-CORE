@@ -53,7 +53,6 @@ from historical_backtest.execution_adapter import (
     EXIT_REASON_SIGNAL_EXIT,
 )
 from historical_backtest.stop_engine import BacktestStopEngine
-from historical_backtest.strategy_adapter import EXIT_INSTANCE_ID
 
 if EXECUTION_DISABLED is not True:  # pragma: no cover - защита глубины
     raise BacktestExecutionError(
@@ -84,9 +83,14 @@ class BacktestRunner:
     """Оркестратор одного детерминированного прогона конфигурации."""
 
     def __init__(self, *, config: BacktestConfig,
-                 dataset: HistoricalDataset) -> None:
+                 dataset: HistoricalDataset, profile=None,
+                 selection_mode: "str | None" = None,
+                 catalog=None) -> None:
         self.config = config
         self.dataset = dataset
+        self.profile = profile
+        self.selection_mode = selection_mode
+        self.catalog = catalog
         self._validate_dataset()
         self.stack = None  # создаётся в run() после валидации
         self.stop_engine: Optional[BacktestStopEngine] = None
@@ -124,7 +128,10 @@ class BacktestRunner:
         from historical_backtest.runtime_wiring import BacktestStack
 
         self.stack = BacktestStack(config=self.config,
-                                   dataset=self.dataset)
+                                   dataset=self.dataset,
+                                   profile=self.profile,
+                                   selection_mode=self.selection_mode,
+                                   catalog=self.catalog)
         self.stop_engine = BacktestStopEngine(self.config)
         clock = SimulationClock()
         driver = HistoricalEventDriver(
@@ -180,6 +187,16 @@ class BacktestRunner:
                 "event_time": event_time,
             })
             return None  # драйвер принимает None как «доставлено»
+        if event.event_type.value == "BAR_CLOSED":
+            payload = event.payload
+            if (not isinstance(payload, Mapping)
+                    or not isinstance(payload.get("bar"), Mapping)
+                    or "close" not in payload["bar"]):
+                raise BacktestExecutionError(
+                    "BAR_CLOSED event has no valid close mark",
+                    reason_code="bar_close_missing")
+            self.stack.portfolio.update_mark(
+                event.instrument_id, payload["bar"]["close"])
         result = self.stack.composition.run(batch, mode="interleaved")
         if not result.halted:
             self._after_event(event)
@@ -217,7 +234,6 @@ class BacktestRunner:
                 f"{instrument_id!r} без runtime-экземпляра",
                 reason_code="instance_missing")
         bar = dict(event.payload["bar"])
-        self.stack.portfolio.update_mark(instrument_id, bar["close"])
         self._drain_position_journal(event)
         # --- шаг 3 ТЗ §5.6: защитные уровни, действовавшие ДО свечи -----
         self._protective_check(event, rid, instrument, bar)
@@ -540,13 +556,17 @@ class BacktestRunner:
 
     def _observe_strategy_exit_signal(self, event, rid: str,
                                       instrument, bar) -> None:
-        """cross_down по закрытию ТЕКУЩЕЙ свечи -> отложенный выход на
-        следующую свечу (никакого исполнения внутри свечи решения)."""
+        """Сигнальный выход выбранной стратегии по закрытию ТЕКУЩЕЙ
+        свечи -> отложенный выход на следующую свечу (никакого
+        исполнения внутри свечи решения). Экземпляр и имя выхода
+        объявляет АДАПТЕР СТРАТЕГИИ (signal_exit_spec), runner
+        стратегически агностичен."""
         if self.stop_engine.state_for(rid) is None:
             return
+        spec = self.stack.signal_exit
         cross_down = self._read_block_output(rid, event,
-                                             EXIT_INSTANCE_ID,
-                                             "cross_down")
+                                             spec.instance_id,
+                                             spec.output_name)
         if cross_down is True:
             self._pending_strategy_exit[rid] = {
                 "signal_event_id": event.event_id,

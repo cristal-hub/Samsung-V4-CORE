@@ -8,9 +8,16 @@
 # комиссия 0.05%/0.05%, проскальзывание 0.02%/0.02% — «ставки по
 # умолчанию», изменяемые в конфигурации).
 #
+# ЕДИНСТВЕННЫЙ ИСТОЧНИК ИСТИНЫ strategy_id: производственный каталог
+# стратегий (strategy_catalog); параметр catalog параметров parse_config
+# позволяет тестовым контурам подставлять собственный реестр
+# (изоляция, никакого глобального состояния).
+#
 # ХЕШ КОНФИГУРАЦИИ: canonical_sha256 (принятый H.2 validators.canonical)
 # нормализованного отображения конфигурации; сохраняется в журнале и
-# отчёте (Gate 7). Никакого wall-clock/случайности.
+# отчёте (Gate 7). Входы хеша НЕ изменяются: strategy_parameters —
+# производное поле от strategy.parameters и в хеш не добавляется.
+# Никакого wall-clock/случайности.
 #
 # БЕЗОПАСНОСТЬ: только stdlib; конфигурация не может включить реальное
 # исполнение, сеть или брокера (полей для этого не существует).
@@ -30,7 +37,6 @@ from historical_backtest.errors import BacktestConfigError
 # --- закрытые словари значений -------------------------------------------------
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0",)
-SUPPORTED_STRATEGY_IDS = ("sma_cross",)
 SUPPORTED_POSITION_SIZE_MODES = ("FIXED_QUANTITY",)
 SUPPORTED_SIGNAL_EXECUTION = ("NEXT_BAR_OPEN",)
 SUPPORTED_INTRABAR_POLICIES = ("CONSERVATIVE_STOP_FIRST",)
@@ -285,8 +291,11 @@ class BacktestConfig:
     strategy_id: str
     strategy_version: str
     profile_id: str
-    sma_fast: int
-    sma_slow: int
+    #: параметры прогона демонстрационной стратегии sma_cross
+    #: (известное ограничение v1: для других стратегий отсутствуют —
+    #: их параметры несут strategy_parameters)
+    sma_fast: Optional[int]
+    sma_slow: Optional[int]
     instruments: Tuple[InstrumentConfig, ...]
     csv_paths: Mapping[str, str]
     interval: str
@@ -299,6 +308,9 @@ class BacktestConfig:
     costs: CostsConfig
     execution: ExecutionConfigSpec
     config_sha256: str = field(default="")
+    #: параметры выбранной стратегии (уровень прогона; производное поле
+    #: от strategy.parameters, в config_sha256 НЕ входит)
+    strategy_parameters: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def instrument_ids(self) -> Tuple[str, ...]:
@@ -391,13 +403,7 @@ def _parse_instruments(raw: Mapping, account: Mapping) \
                   f"{lot_size} (ТЗ §10: количество корректно для лотности)")
         direction = _require_enum(item, "direction", where,
                                   SUPPORTED_DIRECTIONS)
-        tick_size = item.get("tick_size")
-        if tick_size is not None and (isinstance(tick_size, bool)
-                                      or not isinstance(tick_size,
-                                                        (int, float))
-                                      or float(tick_size) <= 0.0):
-            _fail(f"{where}: tick_size должно быть положительным числом "
-                  f"или null; получено {tick_size!r}")
+        tick_size = _require_positive_number(item, "tick_size", where)
         price_precision = item.get("price_precision")
         if price_precision is not None and (
                 isinstance(price_precision, bool)
@@ -410,7 +416,7 @@ def _parse_instruments(raw: Mapping, account: Mapping) \
             instrument_id=instrument_id, figi=figi, ticker=ticker,
             lot_size=lot_size, currency=currency, direction=direction,
             quantity=int(quantity),
-            tick_size=float(tick_size) if tick_size is not None else None,
+            tick_size=float(tick_size),
             price_precision=price_precision,
         )
         if instrument_id in seen_ids:
@@ -509,7 +515,28 @@ def _parse_execution(raw: Mapping) -> ExecutionConfigSpec:
     )
 
 
-def _validated_mapping(raw: Mapping) -> Mapping:
+def supported_strategy_ids() -> Tuple[str, ...]:
+    """ЕДИНСТВЕННЫЙ ИСТОЧНИК ИСТИНЫ списка strategy_id: производственный
+    каталог стратегий (historical_backtest.strategy_catalog). Импорт
+    отложенный (внутри функции) — без циклов и без глобального
+    состояния."""
+    from historical_backtest.strategy_catalog import (
+        build_production_catalog,
+    )
+    return build_production_catalog().strategy_ids()
+
+
+def _strategy_adapter(strategy_id: str):
+    """Адаптер стратегии из производственного каталога (deferred
+    import — без циклов импорта)."""
+    from historical_backtest.strategy_catalog import (
+        build_production_catalog,
+    )
+    return build_production_catalog().get(strategy_id)
+
+
+def _validated_mapping(raw: Mapping, *,
+                       catalog: Optional[Any] = None) -> Mapping:
     raw = _require_mapping(raw, "config")
     unknown_top = sorted(set(raw.keys()) - {
         "schema_version", "run_id", "strategy", "instruments",
@@ -527,26 +554,22 @@ def _validated_mapping(raw: Mapping) -> Mapping:
 
     strategy = _require_mapping(raw.get("strategy"), "strategy")
     strategy_id = _require_str(strategy, "strategy_id", "strategy")
-    if strategy_id not in SUPPORTED_STRATEGY_IDS:
+    supported_ids = supported_strategy_ids() if catalog is None \
+        else tuple(catalog.strategy_ids())
+    if strategy_id not in supported_ids:
         _fail(f"strategy_id {strategy_id!r} не поддерживается бэктестером "
-              f"v1; поддерживается {list(SUPPORTED_STRATEGY_IDS)} "
+              f"v1; поддерживается {list(supported_ids)} "
               "(архитектура допускает другие стратегии через block-"
               "контракты; v1 поставляется с демонстрационной SMA-cross)")
+    adapter = (catalog.get(strategy_id) if catalog is not None
+               else _strategy_adapter(strategy_id))
     strategy_version = _require_str(strategy, "strategy_version",
                                     "strategy")
     profile_id = _require_str(strategy, "profile_id", "strategy")
     parameters = _require_mapping(strategy.get("parameters"), "strategy")
-    sma_fast = _require_positive_int(parameters, "sma_fast", "strategy")
-    sma_slow = _require_positive_int(parameters, "sma_slow", "strategy")
-    unknown_params = sorted(set(parameters.keys())
-                            - {"sma_fast", "sma_slow"})
-    if unknown_params:
-        _fail(f"strategy.parameters: неизвестные параметры {unknown_params}; "
-              "для sma_cross ожидается {sma_fast, sma_slow}")
-    if sma_fast >= sma_slow:
-        _fail(f"strategy.parameters: sma_fast ({sma_fast}) должен быть "
-              f"меньше sma_slow ({sma_slow}) — иначе пересечение "
-              "определено некорректно")
+    # Валидация параметров — ОБЯЗАННОСТЬ адаптера выбранной стратегии
+    # (единый контракт; для sma_cross сообщения сохранены историческими).
+    adapter.validate_config_parameters(parameters)
 
     instruments = _parse_instruments(raw, _require_mapping(
         raw.get("account"), "account"))
@@ -610,8 +633,7 @@ def _validated_mapping(raw: Mapping) -> Mapping:
         "strategy": {"strategy_id": strategy_id,
                      "strategy_version": strategy_version,
                      "profile_id": profile_id,
-                     "parameters": {"sma_fast": sma_fast,
-                                    "sma_slow": sma_slow}},
+                     "parameters": dict(parameters)},
         "instruments": [item.as_dict() for item in instruments],
         "data": {"csv_paths": dict(csv_paths), "interval": interval,
                  "start": start, "end": end},
@@ -624,9 +646,18 @@ def _validated_mapping(raw: Mapping) -> Mapping:
     }
 
 
-def parse_config(raw: Mapping) -> BacktestConfig:
-    """Валидация произвольного отображения конфигурации."""
-    validated = _validated_mapping(raw)
+def parse_config(raw: Mapping, *, catalog=None) -> BacktestConfig:
+    """Валидация произвольного отображения конфигурации.
+
+    catalog — необязательный реестр стратегий (тестовые контуры);
+    по умолчанию — производственный каталог (единственный источник
+    истины strategy_id и валидации параметров).
+
+    Известное ограничение v1 (документировано): поля sma_fast/sma_slow
+    BacktestConfig — параметры прогона демонстрационной стратегии
+    sma_cross; другие стратегии несут свои параметры в
+    strategy_parameters (общий механизм выбора и отчётности)."""
+    validated = _validated_mapping(raw, catalog=catalog)
     instruments = tuple(
         InstrumentConfig(**item) for item in validated["instruments"])
     normalized = dict(validated)
@@ -644,8 +675,8 @@ def parse_config(raw: Mapping) -> BacktestConfig:
         strategy_id=validated["strategy"]["strategy_id"],
         strategy_version=validated["strategy"]["strategy_version"],
         profile_id=validated["strategy"]["profile_id"],
-        sma_fast=validated["strategy"]["parameters"]["sma_fast"],
-        sma_slow=validated["strategy"]["parameters"]["sma_slow"],
+        sma_fast=validated["strategy"]["parameters"].get("sma_fast"),
+        sma_slow=validated["strategy"]["parameters"].get("sma_slow"),
         instruments=instruments,
         csv_paths=dict(validated["data"]["csv_paths"]),
         interval=validated["data"]["interval"],
@@ -658,11 +689,20 @@ def parse_config(raw: Mapping) -> BacktestConfig:
         costs=_parse_costs(raw.get("costs")),
         execution=_parse_execution(raw.get("execution")),
         config_sha256=digest,
+        strategy_parameters=dict(
+            validated["strategy"]["parameters"]),
     )
 
 
 def load_config_file(path: str | Path) -> BacktestConfig:
     """Загрузка JSON-конфигурации с понятной ошибкой на любом дефекте."""
+    return parse_config(load_raw_config(path))
+
+
+def load_raw_config(path: str | Path) -> Mapping:
+    """Загрузка НЕОТВАЛИДИРОВАННОГО отображения конфигурации (для
+    явного выбора стратегии: resolve_selection + parse_config).
+    Ошибки идентичны load_config_file (fail-closed, понятные причины)."""
     path = Path(path)
     if not path.is_file():
         raise BacktestConfigError(
@@ -670,12 +710,11 @@ def load_config_file(path: str | Path) -> BacktestConfig:
             "(reason_code=config_file_missing)",
             reason_code="config_file_missing")
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise BacktestConfigError(
             f"конфигурация {path} не является корректным UTF-8 JSON: "
             f"{error}", reason_code="config_not_json") from error
-    return parse_config(raw)
 
 
 def config_sha256(config: BacktestConfig) -> str:
@@ -694,10 +733,11 @@ __all__ = [
     "TrailingStopConfig",
     "BreakevenConfig",
     "TakeProfitConfig",
-    "SUPPORTED_STRATEGY_IDS",
+    "supported_strategy_ids",
     "SUPPORTED_END_OF_DATA_POLICIES",
     "DEFAULT_COSTS",
     "parse_config",
     "load_config_file",
+    "load_raw_config",
     "config_sha256",
 ]
