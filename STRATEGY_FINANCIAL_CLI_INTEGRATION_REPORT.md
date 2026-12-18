@@ -10,7 +10,7 @@ Source work:
 
 ## Windows acceptance (Python 3.11)
 
-Executed by repository owner on branch `integration/strategy-financial-cli-2026-12-18`, HEAD `f8d2dfb13012263688421ac0fcbf591fbbbd6937`:
+Executed by repository owner on branch `integration/strategy-financial-cli-2026-12-18`, code HEAD `f8d2dfb13012263688421ac0fcbf591fbbbd6937`:
 
 - `historical_backtest\tests`: 178 passed.
 - `historical_engine\tests`: 831 passed.
@@ -40,7 +40,7 @@ A combined invocation of `exit_contracts\tests exit_glue\tests risk_gate\tests v
 - No live orders or real-money execution are enabled.
 
 ## Hash manifests
-`historical_backtest/SHA256SUMS.txt` was regenerated from all tracked files under `historical_backtest/` (excluding the manifest itself) on the final local checkout. The owner verified every listed SHA256 entry: `SHA256 VERIFICATION: ALL OK`. The manifest-only change was committed and pushed as `2b493c1` (`Regenerate historical backtest SHA256 manifest`).
+`historical_backtest/SHA256SUMS.txt` was regenerated from all tracked files under `historical_backtest/` (excluding the manifest itself) on the final local checkout. The owner verified every listed SHA256 entry: `SHA256 VERIFICATION: ALL OK`. The final manifest refresh, after the acceptance-report update, was committed and pushed as `5bb21e6` (`Refresh SHA256 after acceptance report update`).
 
 ## Final status
 Owner Windows acceptance is substantially green for the listed suites. The combined test-collection import collision remains documented; the affected suites passed when run separately. The manifest is regenerated and verified. PR remains open as Draft, main is unchanged, and no merge is authorized by this report; a final code review and explicit owner decision are still required.
