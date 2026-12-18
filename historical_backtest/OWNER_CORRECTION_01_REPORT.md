@@ -63,12 +63,15 @@ Real code output for the same run: `ENTRY_FILLED commission = 6.49150`,
 side, each charged once on the actual notional of that side; slippage enters
 only through execution prices, never subtracted twice.
 
-Windows acceptance is pending for the corrected version (test-expectation
-commit). Run:
-```powershell
-py -3.11 -m pytest -q -W error::FutureWarning historical_backtest/tests
-```
-Expected after this correction: historical_backtest/tests 101 passed;
-historical_engine/tests 831 passed; virtual_position/tests 207 passed
-(Linux verification: Python 3.11.18, pytest 9.2.0).
-No live execution or strategy-threshold changes.
+## Windows acceptance on the integrated PR #6 branch
+
+The repository owner subsequently ran the integrated branch on Windows with Python 3.11:
+- historical_backtest/tests: 178 passed.
+- historical_engine/tests: 831 passed.
+- virtual_position/tests: 207 passed (run separately).
+- Financial-correction regressions are included in the 178-test historical_backtest suite.
+- Additional protected-suite results and the combined test-collection caveat are recorded in STRATEGY_FINANCIAL_CLI_INTEGRATION_REPORT.md.
+
+The earlier Linux-only expected count of 101 tests is superseded by this Windows acceptance. A combined invocation of virtual_position and virtual_execution had a pytest conftest import collision; both suites passed when run separately.
+
+No live execution or strategy-threshold changes. No real market-data run has been performed.
