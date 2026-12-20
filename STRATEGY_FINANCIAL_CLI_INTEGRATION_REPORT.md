@@ -1,3 +1,7 @@
+> **CURRENT STATUS UPDATE — 2026-12-20.** This report's original PR/Draft status is historical and has been superseded. The integrated strategy selector, financial corrections and CLI are present on `main`; PR #7 was subsequently merged as `b047ab4c8f5957d01d9907a49cd3678460bc18c6`. The owner then ran `py -3.11 -m pytest -q historical_backtest/tests` on updated main: **180 passed in 41.89s**. The SHA-256 manifest was also verified by the owner (38 entries, ALL OK). A two-year real SBER 5m run has since been completed; see [CURRENT_BACKTESTER_STATUS_2026-12-20.md](CURRENT_BACKTESTER_STATUS_2026-12-20.md) for its measured results. This file remains as an implementation/integration history; earlier branch and PR status statements below are snapshots from their original dates.
+>
+> ---
+>
 # Unified Strategy + Financial + CLI Integration
 
 Status: Windows owner acceptance executed on the integration branch; SHA256 manifest regenerated and verified on the final local checkout. PR remains open as Draft pending final code review and owner merge decision.
