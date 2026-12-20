@@ -196,7 +196,7 @@ class BacktestNextBarOpenPriceProvider:
                     "reason": "UNKNOWN_EXPOSURE",
                 })
                 raise PriceEvidenceUnavailable(
-                    "INSUFFICIENT_CAPITAL", "unknown portfolio exposure")
+                    "UNAVAILABLE", "INSUFFICIENT_CAPITAL: unknown portfolio exposure")
             available = self._portfolio.equity() - Decimal(str(exposure))
             if required > available:
                 self.capital_rejections.append({
@@ -208,8 +208,8 @@ class BacktestNextBarOpenPriceProvider:
                     "required": str(required), "available": str(available),
                 })
                 raise PriceEvidenceUnavailable(
-                    "INSUFFICIENT_CAPITAL",
-                    f"required={required}; available={available}")
+                    "UNAVAILABLE",
+                    f"INSUFFICIENT_CAPITAL: required={required}; available={available}")
         payload = {
             "price": execution,
             "price_basis": OWNER_EXPLICIT,
