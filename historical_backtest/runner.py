@@ -235,10 +235,15 @@ class BacktestRunner:
                 reason_code="instance_missing")
         bar = dict(event.payload["bar"])
         self._drain_position_journal(event)
-        # --- шаг 3 ТЗ §5.6: защитные уровни, действовавшие ДО свечи -----
-        self._protective_check(event, rid, instrument, bar)
-        # --- шаг 4: отложенный сигнальный выход по OPEN текущей свечи ----
+        # Сначала защитные уровни, уже пересечённые на OPEN (гэп).
+        # Не используем HIGH/LOW будущей части свечи до сигнального выхода.
+        open_price = float(bar["open"])
+        open_bar = dict(bar, high=open_price, low=open_price)
+        self._protective_check(event, rid, instrument, open_bar)
+        # Отложенный сигнал исполняется на OPEN, если гэп не закрыл позицию.
         self._apply_pending_strategy_exit(event, rid, instrument, bar)
+        # Только затем проверяем внутрисвечные защитные уровни.
+        self._protective_check(event, rid, instrument, bar)
         # --- шаг 5: обновление экстремумов/трейлинга/BE (со следующей) ---
         if self.stop_engine.state_for(rid) is not None:
             self.stop_engine.advance_bar(rid, bar)
