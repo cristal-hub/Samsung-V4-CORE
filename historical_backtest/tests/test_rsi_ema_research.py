@@ -25,3 +25,13 @@ def test_no_trade_flat():
     bars = [(t+timedelta(minutes=5*n), 100, 100, 100, 100, 10) for n in range(50)]
     r = run(bars, "ema_pullback", 10, 0.01)
     assert r["trades"] == [] and r["cash"] == 100000
+
+
+def test_diagnostics_flat():
+    t = datetime(2025, 1, 2, 7, tzinfo=timezone.utc)
+    bars = [(t+timedelta(minutes=5*n), 100, 100, 100, 100, 10) for n in range(50)]
+    r = run(bars, "ema_pullback", 10, 0.01)
+    assert r["diagnostics"]["bars"] == 50
+    assert r["diagnostics"].get("entries", 0) == 0
+    assert r["diagnostics"].get("filter_pass_volume_above_avg20", 0) == 0
+    assert r["costs"] == {}
