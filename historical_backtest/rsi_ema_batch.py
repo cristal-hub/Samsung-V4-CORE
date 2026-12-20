@@ -2,7 +2,7 @@
 import argparse
 import csv
 import json
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from statistics import mean
 from historical_backtest.rsi_ema_research import run
@@ -10,15 +10,16 @@ from historical_backtest.rsi_ema_research import run
 def read_bars(path):
     with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        required = {"time", "open", "high", "low", "close", "volume"}
+        time_key = "timestamp" if "timestamp" in (reader.fieldnames or []) else "time"
+        required = {time_key, "open", "high", "low", "close", "volume"}
         if not required.issubset(reader.fieldnames or []):
             raise ValueError(f"{path}: missing columns {required-set(reader.fieldnames or [])}")
         for row in reader:
             if row.get("is_complete", "true").strip().lower() not in ("true", "1"):
                 continue
-            t = datetime.fromisoformat(row["time"].replace("Z", "+00:00"))
+            t = datetime.fromisoformat(row[time_key].replace("Z", "+00:00"))
             if t.utcoffset() is None:
-                raise ValueError(f"{path}: timezone required")
+                t = t.replace(tzinfo=timezone(timedelta(hours=3)))  # naive timestamps assumed Moscow time
             yield (t, *(float(row[k]) for k in ("open", "high", "low", "close", "volume")))
 
 def main():
