@@ -5,9 +5,8 @@ RSI uses Wilder smoothing, seeded with the first 14 price changes.
 EMA uses the first close as seed; ATR uses Wilder smoothing.
 No execution, orders or network access.
 """
-from datetime import datetime
+from datetime import timezone, timedelta
 from math import isfinite
-from zoneinfo import ZoneInfo
 
 
 class Indicators:
@@ -31,7 +30,7 @@ class Indicators:
         o, h, l, c, v = map(float, (open, high, low, close, volume))
         if not all(map(isfinite, (o, h, l, c, v))) or min(o,h,l,c) <= 0 or v < 0 or h < max(o,c) or l > min(o,c):
             raise ValueError("invalid OHLCV")
-        day = time.astimezone(ZoneInfo("Europe/Moscow")).date()
+        day = time.astimezone(timezone(timedelta(hours=3))).date()
         if day != self.day:
             self.day, self.pv, self.volume = day, 0.0, 0.0
         prev = self.closes[-1] if self.closes else None
