@@ -28,7 +28,10 @@ def main():
     p.add_argument("--instruments", type=Path, default=Path("configs/backtest/rsi_ema_instruments.json"))
     p.add_argument("--out-dir", type=Path, default=Path("reports/rsi_ema_batch"))
     p.add_argument("--capital", type=float, default=100000)
+    p.add_argument("--min-span-days", type=int, default=700, help="Minimum calendar span per instrument; default rejects short samples")
     args = p.parse_args()
+    if args.min_span_days < 0:
+        p.error("min-span-days must be non-negative")
     if args.capital <= 0:
         p.error("capital must be positive")
     instruments = json.loads(args.instruments.read_text(encoding="utf-8"))
@@ -38,6 +41,13 @@ def main():
         bars = list(read_bars(path))
         if not bars:
             raise ValueError(f"empty dataset: {path}")
+        times = [bar[0] for bar in bars]
+        if any(b <= a for a, b in zip(times, times[1:])):
+            raise ValueError(f"{ticker}: timestamps must be strictly increasing: {path}")
+        span = (times[-1] - times[0]).total_seconds() / 86400
+        print(f"DATA {ticker}: {path.resolve()} | {len(bars)} bars | {times[0].isoformat()} .. {times[-1].isoformat()} | {span:.1f} days")
+        if span < args.min_span_days:
+            raise ValueError(f"{ticker}: history too short ({span:.1f} days, required {args.min_span_days}); select full historical CSV directory with --data-dir. No backtest started.")
         datasets[ticker] = bars
     args.out_dir.mkdir(parents=True, exist_ok=True)
     results = []
