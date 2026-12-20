@@ -58,7 +58,10 @@ def main():
             folder = args.out_dir / ticker / strategy
             folder.mkdir(parents=True, exist_ok=True)
             trades = result["trades"]
-            fields = ["entry_time", "exit_time", "entry", "exit", "quantity", "net", "reason"]
+            fields = ["entry_time", "exit_time", "entry", "exit", "quantity", "net", "reason",
+                      "exit_stop_kind", "initial_stop", "final_stop", "be_activated_at",
+                      "trailing_activated_at", "stop_updates", "trailing_updates",
+                      "bars_held", "max_favorable_pct", "max_adverse_pct"]
             with (folder / "trades.csv").open("w", newline="", encoding="utf-8") as f:
                 w = csv.DictWriter(f, fieldnames=fields)
                 w.writeheader()
@@ -85,6 +88,21 @@ def main():
             costs = result["costs"]
             positive = [t["net"] for t in trades if t["net"] > 0]
             negative = [t["net"] for t in trades if t["net"] < 0]
+            # Closed-position counts are distinct from activation counters,
+            # which may also include a position still open at end of data.
+            lifecycle = {
+                "closed_with_be": sum(bool(t["be_activated_at"]) for t in trades),
+                "closed_with_trailing": sum(bool(t["trailing_activated_at"]) for t in trades),
+                "initial_sl_exits": sum(t["exit_stop_kind"] == "INITIAL_SL" for t in trades),
+                "breakeven_exits": sum(t["exit_stop_kind"] == "BREAKEVEN" for t in trades),
+                "trailing_exits": sum(t["exit_stop_kind"] == "TRAILING" for t in trades),
+                "initial_sl_without_be": sum(t["exit_stop_kind"] == "INITIAL_SL" and not t["be_activated_at"] for t in trades),
+                "initial_sl_entry_bar": sum(t["exit_stop_kind"] == "INITIAL_SL" and t["bars_held"] == 1 for t in trades),
+                "mean_bars_held": mean(t["bars_held"] for t in trades) if trades else None,
+                "mean_max_favorable_pct": mean(t["max_favorable_pct"] for t in trades) if trades else None,
+                "mean_max_adverse_pct": mean(t["max_adverse_pct"] for t in trades) if trades else None,
+            }
+            summary["lifecycle"] = lifecycle
             summary["diagnostics"] = diagnostics
             summary["costs_rub"] = {k: round(v, 6) for k, v in costs.items()}
             summary["average_win_rub"] = mean(positive) if positive else None
@@ -93,7 +111,7 @@ def main():
                 for reason in sorted({t["reason"] for t in trades})}
             (folder/"diagnostics.json").write_text(json.dumps({
                 "ticker": ticker, "strategy": strategy,
-                "counts": diagnostics, "costs_rub": summary["costs_rub"],
+                "counts": diagnostics, "lifecycle": lifecycle, "costs_rub": summary["costs_rub"],
                 "average_win_rub": summary["average_win_rub"],
                 "average_loss_rub": summary["average_loss_rub"],
                 "exit_reasons": summary["exit_reasons"],
