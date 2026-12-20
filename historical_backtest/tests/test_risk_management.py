@@ -395,3 +395,24 @@ def test_end_of_data_close_at_last_close_policy(tmp_path):
     assert exit_event["exit_reason"] == "END_OF_DATA"
     assert exit_event["reference_price"] == pytest.approx(141.8)
     assert exit_event["execution_price"] == pytest.approx(141.77)
+
+
+def test_entry_rejected_when_capital_insufficient(tmp_path):
+    rows, _ = known_series_rows()
+    config = base_config(initial_capital=100.0)
+    runner, outcome, _ = run_config(csv_paths_config(config, {"SBER": rows}),
+                                    tmp_path, {"SBER": rows})
+    assert not [e for e in runner.events if e["kind"] == "ENTRY_FILLED"]
+    assert runner.stack.portfolio.equity() == Decimal("100.0")
+    assert any(o["kind"] == "ENTRY_REJECTED_CAPITAL"
+               for o in outcome.unexecuted_orders)
+
+
+def test_entry_allowed_when_capital_sufficient(tmp_path):
+    rows, _ = known_series_rows()
+    config = base_config(initial_capital=100000.0)
+    runner, outcome, _ = run_config(csv_paths_config(config, {"SBER": rows}),
+                                    tmp_path, {"SBER": rows})
+    assert any(e["kind"] == "ENTRY_FILLED" for e in runner.events)
+    assert not [o for o in outcome.unexecuted_orders
+                if o["kind"] == "ENTRY_REJECTED_CAPITAL"]
