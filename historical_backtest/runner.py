@@ -645,6 +645,9 @@ class BacktestRunner:
                     "transition_kind": outcome.transition_kind,
                     "reference_price": float(mark),
                 })
+        # Отказы по капиталу уже отменены движком; сохраняем в отчёте.
+        self._unexecuted_orders.extend(
+            self.stack.price_provider.capital_rejections)
         # 3. неисполненные PENDING-ордера (окно не наступило)
         for rid in self.stack.rids:
             for order in self.stack.engine.pending_orders(rid):
