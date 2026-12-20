@@ -57,8 +57,11 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
     losses = [t for t in trades if t.net_pnl < 0]
     breakeven_count = closed - len(wins) - len(losses)
 
-    gross_profit = sum((t.gross_pnl for t in wins), Decimal("0"))
-    gross_loss = sum((t.gross_pnl for t in losses), Decimal("0"))
+    # Gross buckets use gross sign; net buckets use net sign.
+    gross_profit = sum((t.gross_pnl for t in trades if t.gross_pnl > 0),
+                       Decimal("0"))
+    gross_loss = sum((t.gross_pnl for t in trades if t.gross_pnl < 0),
+                     Decimal("0"))
     net_profit = sum((t.net_pnl for t in trades), Decimal("0"))
     total_commissions = sum(
         (t.entry_commission + t.exit_commission for t in trades),
@@ -186,8 +189,10 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
                  "reason": "нет завершённых сделок"}),
         },
         "financial": {
-            "gross_profit": _metric(gross_profit if wins else None),
-            "gross_loss": _metric(gross_loss if losses else None),
+            "gross_profit": _metric(gross_profit if closed else None),
+            "gross_loss": _metric(gross_loss if closed else None),
+            "net_winning_pnl": _metric(net_wins if closed else None),
+            "net_losing_pnl": _metric(net_losses if closed else None),
             "net_profit": _metric(net_profit if closed else None),
             "net_profit_pct": _metric(net_profit_pct
                                       if closed else None,
