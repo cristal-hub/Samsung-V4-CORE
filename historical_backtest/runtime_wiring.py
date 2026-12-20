@@ -358,7 +358,7 @@ class BacktestStack:
         self.portfolio = BacktestPortfolio(config, self.cost_model)
         self.price_provider = BacktestNextBarOpenPriceProvider(
             instruments=self._instrument_by_id,
-            cost_model=self.cost_model)
+            cost_model=self.cost_model, portfolio=self.portfolio)
 
         # --- H.7.3.1: VPM + slot-identity (задокументированное
         #     исключение приватности — прецедент

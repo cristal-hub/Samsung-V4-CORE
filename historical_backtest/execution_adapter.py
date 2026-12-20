@@ -120,9 +120,11 @@ class BacktestNextBarOpenPriceProvider:
     """
 
     def __init__(self, *, instruments: Mapping[str, InstrumentConfig],
-                 cost_model: BacktestCostModel) -> None:
+                 cost_model: BacktestCostModel, portfolio=None) -> None:
         self._instruments = dict(instruments)
         self._cost_model = cost_model
+        self._portfolio = portfolio
+        self.capital_rejections = []
         self.records: "dict[str, FillPriceRecord]" = {}
 
     def instrument(self, instrument_id: str) -> InstrumentConfig:
@@ -174,6 +176,40 @@ class BacktestNextBarOpenPriceProvider:
         execution = float(self._cost_model.execution_price(
             reference_price=reference, side=order.side,
             instrument=instrument))
+        # Fully collateralized entry, checked at actual next-open fill.
+        # No borrowing; existing positions are not liquidated by this guard.
+        if self._portfolio is not None and \
+                self._portfolio.open_position(order.instrument_id) is None:
+            costs = self._cost_model.side_costs(
+                reference_price=reference, execution_price=execution,
+                quantity=order.quantity, side=order.side)
+            from decimal import Decimal
+            required = (Decimal(str(execution)) * Decimal(str(order.quantity))
+                        + costs.commission)
+            exposure = self._portfolio.total_exposure_float()
+            if exposure is None:
+                self.capital_rejections.append({
+                    "kind": "ENTRY_REJECTED_CAPITAL",
+                    "order_sha256": order.order_sha256,
+                    "instrument_id": order.instrument_id,
+                    "event_id": bar_evidence.event_id,
+                    "reason": "UNKNOWN_EXPOSURE",
+                })
+                raise PriceEvidenceUnavailable(
+                    "UNAVAILABLE", "INSUFFICIENT_CAPITAL: unknown portfolio exposure")
+            available = self._portfolio.equity() - Decimal(str(exposure))
+            if required > available:
+                self.capital_rejections.append({
+                    "kind": "ENTRY_REJECTED_CAPITAL",
+                    "order_sha256": order.order_sha256,
+                    "instrument_id": order.instrument_id,
+                    "event_id": bar_evidence.event_id,
+                    "reason": "INSUFFICIENT_CAPITAL",
+                    "required": str(required), "available": str(available),
+                })
+                raise PriceEvidenceUnavailable(
+                    "UNAVAILABLE",
+                    f"INSUFFICIENT_CAPITAL: required={required}; available={available}")
         payload = {
             "price": execution,
             "price_basis": OWNER_EXPLICIT,
