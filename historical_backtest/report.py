@@ -190,7 +190,7 @@ def compute_summary(*, trades: "list[TradeRecord]", portfolio,
         },
         "financial": {
             "gross_profit": _metric(gross_profit if closed else None),
-            "gross_loss": _metric(gross_loss if closed else None),
+            "gross_loss": _metric(gross_loss if any(t.gross_pnl < 0 for t in trades) else None),
             "net_winning_pnl": _metric(net_wins if closed else None),
             "net_losing_pnl": _metric(net_losses if closed else None),
             "net_profit": _metric(net_profit if closed else None),
