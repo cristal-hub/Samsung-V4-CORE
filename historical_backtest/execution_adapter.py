@@ -124,6 +124,7 @@ class BacktestNextBarOpenPriceProvider:
         self._instruments = dict(instruments)
         self._cost_model = cost_model
         self._portfolio = portfolio
+        self.capital_rejections = []
         self.records: "dict[str, FillPriceRecord]" = {}
 
     def instrument(self, instrument_id: str) -> InstrumentConfig:
@@ -187,10 +188,25 @@ class BacktestNextBarOpenPriceProvider:
                         + costs.commission)
             exposure = self._portfolio.total_exposure_float()
             if exposure is None:
+                self.capital_rejections.append({
+                    "kind": "ENTRY_REJECTED_CAPITAL",
+                    "order_sha256": order.order_sha256,
+                    "instrument_id": order.instrument_id,
+                    "event_id": bar_evidence.event_id,
+                    "reason": "UNKNOWN_EXPOSURE",
+                })
                 raise PriceEvidenceUnavailable(
                     "INSUFFICIENT_CAPITAL", "unknown portfolio exposure")
             available = self._portfolio.equity() - Decimal(str(exposure))
             if required > available:
+                self.capital_rejections.append({
+                    "kind": "ENTRY_REJECTED_CAPITAL",
+                    "order_sha256": order.order_sha256,
+                    "instrument_id": order.instrument_id,
+                    "event_id": bar_evidence.event_id,
+                    "reason": "INSUFFICIENT_CAPITAL",
+                    "required": str(required), "available": str(available),
+                })
                 raise PriceEvidenceUnavailable(
                     "INSUFFICIENT_CAPITAL",
                     f"required={required}; available={available}")
