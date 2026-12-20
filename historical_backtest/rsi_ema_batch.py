@@ -81,6 +81,24 @@ def main():
                 closed_trades=len(trades), win_rate_pct=100*sum(t["net"]>0 for t in trades)/len(trades) if trades else None,
                 profit_factor=wins/losses if losses else None, max_drawdown_pct=dd,
                 open_position=result["open_position"] is not None)
+            diagnostics = result["diagnostics"]
+            costs = result["costs"]
+            positive = [t["net"] for t in trades if t["net"] > 0]
+            negative = [t["net"] for t in trades if t["net"] < 0]
+            summary["diagnostics"] = diagnostics
+            summary["costs_rub"] = {k: round(v, 6) for k, v in costs.items()}
+            summary["average_win_rub"] = mean(positive) if positive else None
+            summary["average_loss_rub"] = mean(negative) if negative else None
+            summary["exit_reasons"] = {reason: sum(t["reason"] == reason for t in trades)
+                for reason in sorted({t["reason"] for t in trades})}
+            (folder/"diagnostics.json").write_text(json.dumps({
+                "ticker": ticker, "strategy": strategy,
+                "counts": diagnostics, "costs_rub": summary["costs_rub"],
+                "average_win_rub": summary["average_win_rub"],
+                "average_loss_rub": summary["average_loss_rub"],
+                "exit_reasons": summary["exit_reasons"],
+                "open_position": summary["open_position"]
+            }, indent=2), encoding="utf-8")
             (folder/"summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
             results.append(summary)
             print(ticker, strategy, "trades", len(trades), "net", round(final-args.capital, 2), "DD%", round(dd, 2))
