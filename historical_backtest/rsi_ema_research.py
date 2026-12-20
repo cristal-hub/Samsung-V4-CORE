@@ -45,6 +45,8 @@ def run(bars, strategy, lot, tick, initial=100000.0):
     def close_position(ref, reason, t):
         nonlocal cash, position
         p = position
+        if reason == "STOP":
+            diagnostics["stop_exit_"+p.get("stop_kind", "INITIAL_SL")] += 1
         fill = rounded(ref*(1-0.0002), False)
         fee = fill*p["qty"]*0.0005
         costs["exit_commission"] += fee
@@ -118,6 +120,7 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                 new_stop = max(p["stop"], rounded(be,False), rounded(trail,False))
                 if new_stop > p["stop"]:
                     diagnostics["stop_updates"] += 1
+                    p["stop_kind"] = "TRAILING" if rounded(trail,False) > rounded(be,False) else "BREAKEVEN"
                 p["stop"] = new_stop
             if exit_signal:
                 pending = ("exit",)
