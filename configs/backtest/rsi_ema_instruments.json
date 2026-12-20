@@ -1,0 +1,27 @@
+{
+  "SBER": {
+    "file": "SBER_5m.csv",
+    "lot": 10,
+    "tick": 0.01
+  },
+  "GAZP": {
+    "file": "GAZP_5m.csv",
+    "lot": 10,
+    "tick": 0.01
+  },
+  "LKOH": {
+    "file": "LKOH_5m.csv",
+    "lot": 1,
+    "tick": 0.5
+  },
+  "ROSN": {
+    "file": "ROSN_5m.csv",
+    "lot": 1,
+    "tick": 0.05
+  },
+  "VTBR": {
+    "file": "VTBR_5m.csv",
+    "lot": 10000,
+    "tick": 0.0005
+  }
+}
