@@ -39,6 +39,7 @@ def run(bars, strategy, lot, tick, initial=100000.0):
     costs = Counter()
     equity = []
     previous_time = None
+    bar_index = -1
     import math
     def rounded(price, up):
         return (math.ceil(price/tick-1e-10) if up else math.floor(price/tick+1e-10))*tick
@@ -53,10 +54,22 @@ def run(bars, strategy, lot, tick, initial=100000.0):
         costs["exit_slippage"] += (ref-fill)*p["qty"]
         cash += fill*p["qty"]-fee
         net = (fill-p["entry"])*p["qty"]-fee-p["fee"]
+        # Only completed surviving bars plus the exit reference are known in
+        # chronological order. Do not attribute exit-bar extremes to the trade.
+        p["high"] = max(p["high"], ref)
+        p["low"] = min(p["low"], ref)
         trades.append(dict(entry_time=p["time"].isoformat(), exit_time=t.isoformat(),
-                           entry=p["entry"], exit=fill, quantity=p["qty"], net=net, reason=reason))
+                           entry=p["entry"], exit=fill, quantity=p["qty"], net=net, reason=reason,
+                           exit_stop_kind=p["stop_kind"] if reason == "STOP" else "",
+                           initial_stop=p["initial_stop"], final_stop=p["stop"],
+                           be_activated_at=p["be_at"] or "", trailing_activated_at=p["trail_at"] or "",
+                           stop_updates=p["updates"], trailing_updates=p["trail_updates"],
+                           bars_held=bar_index-p["index"]+1,
+                           max_favorable_pct=100*(p["high"]/p["entry"]-1),
+                           max_adverse_pct=100*(p["low"]/p["entry"]-1)))
         position = None
     for t,o,h,l,c,v in bars:
+        bar_index += 1
         local = t.astimezone(MSK)
         if previous_time is not None and t <= previous_time:
             raise ValueError("unordered bars")
@@ -83,7 +96,9 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                     cash -= fill*qty+fee
                     position = dict(time=t, entry=fill, qty=qty, fee=fee, atr=atr,
                                     stop=rounded(fill-1.5*atr, False),
-                                    target=rounded(fill+2*atr, True), high=fill)
+                                    initial_stop=rounded(fill-1.5*atr, False), stop_kind="INITIAL_SL",
+                                    target=rounded(fill+2*atr, True), high=fill, low=fill,
+                                    index=bar_index, be_at=None, trail_at=None, updates=0, trail_updates=0)
         pending = None
         if position:
             p = position
@@ -113,13 +128,25 @@ def run(bars, strategy, lot, tick, initial=100000.0):
         if position:
             p = position
             p["high"] = max(p["high"], h)
+            p["low"] = min(p["low"], l)
             if p["high"] >= p["entry"]+p["atr"]:
                 # Approximate round-trip commission on entry notional.
                 be = p["entry"]*(1+0.001)
                 trail = p["high"]-1.5*p["atr"]
                 new_stop = max(p["stop"], rounded(be,False), rounded(trail,False))
+                # Activation is known only at this bar close; new stop applies next bar.
+                stamp = (t + timedelta(minutes=5)).isoformat()
+                if p["be_at"] is None and new_stop >= rounded(be,False):
+                    p["be_at"] = stamp
+                    diagnostics["positions_be_activated"] += 1
+                if p["trail_at"] is None and rounded(trail,False) > rounded(be,False) and new_stop > p["stop"]:
+                    p["trail_at"] = stamp
+                    diagnostics["positions_trailing_activated"] += 1
                 if new_stop > p["stop"]:
                     diagnostics["stop_updates"] += 1
+                    p["updates"] += 1
+                    if rounded(trail,False) > rounded(be,False):
+                        p["trail_updates"] += 1
                     p["stop_kind"] = "TRAILING" if rounded(trail,False) > rounded(be,False) else "BREAKEVEN"
                 p["stop"] = new_stop
             if exit_signal:
