@@ -1,0 +1,80 @@
+"""Batch research backtest, isolated from the main VPM. No broker access."""
+import argparse
+import csv
+import json
+from datetime import datetime
+from pathlib import Path
+from statistics import mean
+from historical_backtest.rsi_ema_research import run
+
+def read_bars(path):
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        required = {"time", "open", "high", "low", "close", "volume"}
+        if not required.issubset(reader.fieldnames or []):
+            raise ValueError(f"{path}: missing columns {required-set(reader.fieldnames or [])}")
+        for row in reader:
+            if row.get("is_complete", "true").strip().lower() not in ("true", "1"):
+                continue
+            t = datetime.fromisoformat(row["time"].replace("Z", "+00:00"))
+            if t.utcoffset() is None:
+                raise ValueError(f"{path}: timezone required")
+            yield (t, *(float(row[k]) for k in ("open", "high", "low", "close", "volume")))
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data-dir", type=Path, required=True)
+    p.add_argument("--instruments", type=Path, default=Path("configs/backtest/rsi_ema_instruments.json"))
+    p.add_argument("--out-dir", type=Path, default=Path("reports/rsi_ema_batch"))
+    p.add_argument("--capital", type=float, default=100000)
+    args = p.parse_args()
+    if args.capital <= 0:
+        p.error("capital must be positive")
+    instruments = json.loads(args.instruments.read_text(encoding="utf-8"))
+    datasets = {}
+    for ticker, meta in instruments.items():
+        path = args.data_dir / meta["file"]
+        bars = list(read_bars(path))
+        if not bars:
+            raise ValueError(f"empty dataset: {path}")
+        datasets[ticker] = bars
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for ticker, bars in datasets.items():
+        meta = instruments[ticker]
+        for strategy in ("rsi_reversal", "ema_pullback"):
+            result = run(bars, strategy, meta["lot"], meta["tick"], args.capital)
+            folder = args.out_dir / ticker / strategy
+            folder.mkdir(parents=True, exist_ok=True)
+            trades = result["trades"]
+            fields = ["entry_time", "exit_time", "entry", "exit", "quantity", "net", "reason"]
+            with (folder / "trades.csv").open("w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=fields)
+                w.writeheader()
+                w.writerows(trades)
+            with (folder / "equity.csv").open("w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["time", "equity"])
+                w.writerows(result["equity"])
+            peak = args.capital
+            dd = 0.0
+            for _, value in result["equity"]:
+                peak = max(peak, value)
+                dd = max(dd, (peak-value)/peak*100)
+            wins = sum(t["net"] for t in trades if t["net"] > 0)
+            losses = -sum(t["net"] for t in trades if t["net"] < 0)
+            final = result["equity"][-1][1]
+            summary = dict(ticker=ticker, strategy=strategy, bars=len(bars),
+                first=bars[0][0].isoformat(), last=bars[-1][0].isoformat(),
+                initial=args.capital, final_equity=final, net_equity=final-args.capital,
+                closed_trades=len(trades), win_rate_pct=100*sum(t["net"]>0 for t in trades)/len(trades) if trades else None,
+                profit_factor=wins/losses if losses else None, max_drawdown_pct=dd,
+                open_position=result["open_position"] is not None)
+            (folder/"summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+            results.append(summary)
+            print(ticker, strategy, "trades", len(trades), "net", round(final-args.capital, 2), "DD%", round(dd, 2))
+    (args.out_dir/"summary.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print("Reports:", args.out_dir.resolve())
+
+if __name__ == "__main__":
+    main()
