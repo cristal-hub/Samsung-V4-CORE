@@ -7,6 +7,7 @@ effect on next bar. Prices are RUB per share, quantity is shares.
 """
 from datetime import timedelta, timezone
 from math import floor
+from collections import Counter
 from historical_backtest.rsi_ema_indicators import Indicators, signals
 
 MSK = timezone(timedelta(hours=3))
@@ -34,6 +35,8 @@ def run(bars, strategy, lot, tick, initial=100000.0):
     position = None
     pending = None
     trades = []
+    diagnostics = Counter()
+    costs = Counter()
     equity = []
     previous_time = None
     import math
@@ -44,6 +47,8 @@ def run(bars, strategy, lot, tick, initial=100000.0):
         p = position
         fill = rounded(ref*(1-0.0002), False)
         fee = fill*p["qty"]*0.0005
+        costs["exit_commission"] += fee
+        costs["exit_slippage"] += (ref-fill)*p["qty"]
         cash += fill*p["qty"]-fee
         net = (fill-p["entry"])*p["qty"]-fee-p["fee"]
         trades.append(dict(entry_time=p["time"].isoformat(), exit_time=t.isoformat(),
@@ -66,8 +71,13 @@ def run(bars, strategy, lot, tick, initial=100000.0):
             if local.date() == signal_day and "10:05" <= clock < "18:40":
                 fill = rounded(o*(1+0.0002), True)
                 qty = position_size(cash, cash, fill, atr, lot)
+                if not qty:
+                    diagnostics["entry_rejected_size"] += 1
                 if qty:
+                    diagnostics["entries"] += 1
                     fee = fill*qty*0.0005
+                    costs["entry_commission"] += fee
+                    costs["entry_slippage"] += (fill-o)*qty
                     cash -= fill*qty+fee
                     position = dict(time=t, entry=fill, qty=qty, fee=fee, atr=atr,
                                     stop=rounded(fill-1.5*atr, False),
@@ -81,6 +91,23 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                 close_position(max(o,p["target"]), "TAKE_PROFIT", t)
         s = ind.update(t,o,h,l,c,v)
         a,b,exit_signal = signals(s)
+        diagnostics["bars"] += 1
+        ready = all(s[k] is not None for k in ("rsi","prev_rsi","atr","vwap","avg_volume20"))
+        if ready and "10:05" <= clock < "18:35":
+            diagnostics["eligible_time_ready"] += 1
+            checks = {"above_vwap": c > s["vwap"], "above_ema20": c > s["ema20"], "volume_above_avg20": v > s["avg_volume20"]}
+            if strategy == "rsi_reversal":
+                checks["rsi_cross"] = s["prev_rsi"] < 30 and s["rsi"] > 30
+            else:
+                checks["ema_touch"] = abs(l-s["ema20"]) <= s["ema20"]*0.001
+                checks["rsi_range"] = 40 <= s["rsi"] <= 60
+                checks["bullish"] = c > o
+            for key, passed in checks.items():
+                diagnostics["filter_pass_"+key] += int(passed)
+            if (a if strategy == "rsi_reversal" else b):
+                diagnostics["entry_signals"] += 1
+                if position:
+                    diagnostics["signals_while_in_position"] += 1
         if position:
             p = position
             p["high"] = max(p["high"], h)
@@ -88,11 +115,14 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                 # Approximate round-trip commission on entry notional.
                 be = p["entry"]*(1+0.001)
                 trail = p["high"]-1.5*p["atr"]
-                p["stop"] = max(p["stop"], rounded(be,False), rounded(trail,False))
+                new_stop = max(p["stop"], rounded(be,False), rounded(trail,False))
+                if new_stop > p["stop"]:
+                    diagnostics["stop_updates"] += 1
+                p["stop"] = new_stop
             if exit_signal:
                 pending = ("exit",)
         elif "10:05" <= clock < "18:35" and s["atr"] and (a if strategy=="rsi_reversal" else b):
             pending = ("entry", s["atr"], local.date())
         equity.append((t.isoformat(), cash+(position["qty"]*c if position else 0)))
     # Explicit end-of-data mark, not a fictitious fill.
-    return dict(trades=trades, equity=equity, cash=cash, open_position=position)
+    return dict(trades=trades, equity=equity, cash=cash, open_position=position, diagnostics=dict(diagnostics), costs=dict(costs))
