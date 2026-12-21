@@ -76,7 +76,13 @@ def test_weekend_ignored_and_session_flatten(monkeypatch):
 
 def test_no_entry_across_missing_bar(monkeypatch):
     import historical_backtest.rsi_ema_research as engine
-    monkeypatch.setattr(engine, "signals", lambda s: (True, True, False))
+    # Emit exactly one signal on the last bar before the gap.
+    calls = 0
+    def signal_before_gap(s):
+        nonlocal calls
+        calls += 1
+        return (calls == 20, calls == 20, False)
+    monkeypatch.setattr(engine, "signals", signal_before_gap)
     t = datetime(2025, 1, 3, 12, tzinfo=timezone.utc)
     bars = [(t+timedelta(minutes=5*n), 100, 101, 99, 100, 10) for n in range(20)]
     bars.append((t+timedelta(minutes=110), 100, 101, 99, 100, 10))
