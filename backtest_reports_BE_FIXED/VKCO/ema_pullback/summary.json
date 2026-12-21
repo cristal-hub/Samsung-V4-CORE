@@ -1,0 +1,60 @@
+{
+  "ticker": "VKCO",
+  "strategy": "ema_pullback",
+  "bars": 150334,
+  "first": "2024-11-14T04:00:00+00:00",
+  "last": "2026-11-13T23:55:00+00:00",
+  "initial": 100000.0,
+  "final_equity": 20217.141374999937,
+  "net_equity": -79782.85862500007,
+  "closed_trades": 990,
+  "win_rate_pct": 29.494949494949495,
+  "profit_factor": 0.22212591619562644,
+  "max_drawdown_pct": 79.78285862500006,
+  "open_position": false,
+  "lifecycle": {
+    "closed_with_be": 310,
+    "closed_with_trailing": 3,
+    "initial_sl_exits": 233,
+    "breakeven_exits": 258,
+    "trailing_exits": 0,
+    "initial_sl_without_be": 233,
+    "initial_sl_entry_bar": 66,
+    "mean_bars_held": 4.182828282828283,
+    "mean_max_favorable_pct": 0.17876368180726862,
+    "mean_max_adverse_pct": -0.2010003803200182
+  },
+  "diagnostics": {
+    "bars_outside_session": 70374,
+    "bars": 79960,
+    "eligible_time_ready": 79423,
+    "filter_pass_above_vwap": 36336,
+    "filter_pass_above_ema20": 38592,
+    "filter_pass_volume_above_avg20": 25436,
+    "filter_pass_ema_touch": 24566,
+    "filter_pass_rsi_range": 51216,
+    "filter_pass_bullish": 33700,
+    "entry_signals": 1137,
+    "entries": 990,
+    "stop_exit_INITIAL_SL": 233,
+    "positions_be_activated": 310,
+    "stop_updates": 312,
+    "stop_exit_BREAKEVEN": 258,
+    "signals_while_in_position": 143,
+    "positions_trailing_activated": 3
+  },
+  "costs_rub": {
+    "entry_commission": 23611.09855,
+    "entry_slippage": 15681.0,
+    "exit_commission": 23594.810075,
+    "exit_slippage": 15695.7
+  },
+  "average_win_rub": 78.02192679794528,
+  "average_loss_rub": -146.94163502865345,
+  "exit_reasons": {
+    "SESSION_EXIT": 25,
+    "SIGNAL_EXIT": 339,
+    "STOP": 491,
+    "TAKE_PROFIT": 135
+  }
+}

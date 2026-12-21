@@ -1,0 +1,43 @@
+{
+  "ticker": "UWGN",
+  "strategy": "rsi_reversal",
+  "counts": {
+    "bars_outside_session": 61684,
+    "bars": 79568,
+    "eligible_time_ready": 79037,
+    "filter_pass_above_vwap": 32346,
+    "filter_pass_above_ema20": 37450,
+    "filter_pass_volume_above_avg20": 23443,
+    "filter_pass_rsi_cross": 843,
+    "entry_signals": 5,
+    "entries": 5,
+    "positions_be_activated": 3,
+    "stop_updates": 3,
+    "stop_exit_BREAKEVEN": 3,
+    "stop_exit_INITIAL_SL": 2
+  },
+  "lifecycle": {
+    "closed_with_be": 3,
+    "closed_with_trailing": 0,
+    "initial_sl_exits": 2,
+    "breakeven_exits": 3,
+    "trailing_exits": 0,
+    "initial_sl_without_be": 2,
+    "initial_sl_entry_bar": 2,
+    "mean_bars_held": 2.6,
+    "mean_max_favorable_pct": 0.2517726804454101,
+    "mean_max_adverse_pct": -0.29162959130439203
+  },
+  "costs_rub": {
+    "entry_commission": 213.98111,
+    "entry_slippage": 285.2,
+    "exit_commission": 213.6897,
+    "exit_slippage": 285.2
+  },
+  "average_win_rub": 25.878679999997907,
+  "average_loss_rub": -259.09237249999666,
+  "exit_reasons": {
+    "STOP": 5
+  },
+  "open_position": false
+}

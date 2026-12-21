@@ -1,0 +1,45 @@
+{
+  "ticker": "WUSH",
+  "strategy": "rsi_reversal",
+  "counts": {
+    "bars_outside_session": 72949,
+    "bars": 79980,
+    "eligible_time_ready": 79444,
+    "filter_pass_above_vwap": 31337,
+    "filter_pass_above_ema20": 36811,
+    "filter_pass_volume_above_avg20": 24801,
+    "filter_pass_rsi_cross": 1063,
+    "entry_signals": 12,
+    "entries": 12,
+    "stop_exit_INITIAL_SL": 5,
+    "positions_be_activated": 5,
+    "stop_updates": 5,
+    "stop_exit_BREAKEVEN": 5
+  },
+  "lifecycle": {
+    "closed_with_be": 5,
+    "closed_with_trailing": 0,
+    "initial_sl_exits": 5,
+    "breakeven_exits": 5,
+    "trailing_exits": 0,
+    "initial_sl_without_be": 5,
+    "initial_sl_entry_bar": 1,
+    "mean_bars_held": 3.4166666666666665,
+    "mean_max_favorable_pct": 0.44395848703839097,
+    "mean_max_adverse_pct": -0.5254724972098964
+  },
+  "costs_rub": {
+    "entry_commission": 393.244635,
+    "entry_slippage": 183.98,
+    "exit_commission": 392.00812,
+    "exit_slippage": 183.98
+  },
+  "average_win_rub": 5.472029999998436,
+  "average_loss_rub": -326.92268149999904,
+  "exit_reasons": {
+    "SESSION_EXIT": 1,
+    "SIGNAL_EXIT": 1,
+    "STOP": 10
+  },
+  "open_position": false
+}

@@ -1,0 +1,57 @@
+{
+  "ticker": "LSRG",
+  "strategy": "rsi_reversal",
+  "bars": 121581,
+  "first": "2024-11-14T04:05:00+00:00",
+  "last": "2026-11-13T23:20:00+00:00",
+  "initial": 100000.0,
+  "final_equity": 97252.61989999998,
+  "net_equity": -2747.380100000024,
+  "closed_trades": 14,
+  "win_rate_pct": 21.428571428571427,
+  "profit_factor": 0.1141863182677401,
+  "max_drawdown_pct": 2.908143242948626,
+  "open_position": false,
+  "lifecycle": {
+    "closed_with_be": 4,
+    "closed_with_trailing": 1,
+    "initial_sl_exits": 4,
+    "breakeven_exits": 2,
+    "trailing_exits": 1,
+    "initial_sl_without_be": 4,
+    "initial_sl_entry_bar": 3,
+    "mean_bars_held": 4.785714285714286,
+    "mean_max_favorable_pct": 0.19954897649212386,
+    "mean_max_adverse_pct": -0.36658549474587465
+  },
+  "diagnostics": {
+    "bars_outside_session": 45817,
+    "bars": 75764,
+    "eligible_time_ready": 75303,
+    "filter_pass_above_vwap": 34579,
+    "filter_pass_above_ema20": 37268,
+    "filter_pass_volume_above_avg20": 20114,
+    "filter_pass_rsi_cross": 813,
+    "entry_signals": 14,
+    "entries": 14,
+    "positions_be_activated": 4,
+    "stop_updates": 5,
+    "stop_exit_BREAKEVEN": 2,
+    "stop_exit_INITIAL_SL": 4,
+    "positions_trailing_activated": 1,
+    "stop_exit_TRAILING": 1
+  },
+  "costs_rub": {
+    "entry_commission": 555.5993,
+    "entry_slippage": 354.0,
+    "exit_commission": 554.7808,
+    "exit_slippage": 354.0
+  },
+  "average_win_rub": 118.05086666666774,
+  "average_loss_rub": -281.95751818181816,
+  "exit_reasons": {
+    "SIGNAL_EXIT": 6,
+    "STOP": 7,
+    "TAKE_PROFIT": 1
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "ticker": "UWGN",
+  "strategy": "ema_pullback",
+  "counts": {
+    "bars_outside_session": 61684,
+    "bars": 79568,
+    "eligible_time_ready": 79037,
+    "filter_pass_above_vwap": 32346,
+    "filter_pass_above_ema20": 37450,
+    "filter_pass_volume_above_avg20": 23443,
+    "filter_pass_ema_touch": 23987,
+    "filter_pass_rsi_range": 56394,
+    "filter_pass_bullish": 28938,
+    "entry_signals": 1016,
+    "entries": 899,
+    "positions_be_activated": 183,
+    "stop_updates": 184,
+    "stop_exit_BREAKEVEN": 160,
+    "signals_while_in_position": 108,
+    "stop_exit_INITIAL_SL": 312,
+    "positions_trailing_activated": 1
+  },
+  "lifecycle": {
+    "closed_with_be": 183,
+    "closed_with_trailing": 1,
+    "initial_sl_exits": 312,
+    "breakeven_exits": 160,
+    "trailing_exits": 0,
+    "initial_sl_without_be": 312,
+    "initial_sl_entry_bar": 105,
+    "mean_bars_held": 4.18020022246941,
+    "mean_max_favorable_pct": 0.14845057489269473,
+    "mean_max_adverse_pct": -0.25644687623857
+  },
+  "costs_rub": {
+    "entry_commission": 18201.6919,
+    "entry_slippage": 20045.86,
+    "exit_commission": 18175.13686,
+    "exit_slippage": 20045.86
+  },
+  "average_win_rub": 80.57784315789448,
+  "average_loss_rub": -141.84851640109892,
+  "exit_reasons": {
+    "SESSION_EXIT": 25,
+    "SIGNAL_EXIT": 324,
+    "STOP": 472,
+    "TAKE_PROFIT": 78
+  },
+  "open_position": false
+}

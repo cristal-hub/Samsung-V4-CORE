@@ -1,0 +1,50 @@
+{
+  "ticker": "MVID",
+  "strategy": "ema_pullback",
+  "counts": {
+    "bars_outside_session": 62453,
+    "bars": 79324,
+    "eligible_time_ready": 78810,
+    "filter_pass_above_vwap": 34915,
+    "filter_pass_above_ema20": 38141,
+    "filter_pass_volume_above_avg20": 21007,
+    "filter_pass_ema_touch": 24339,
+    "filter_pass_rsi_range": 55918,
+    "filter_pass_bullish": 27626,
+    "entry_signals": 953,
+    "entries": 835,
+    "stop_exit_INITIAL_SL": 276,
+    "signals_while_in_position": 104,
+    "positions_be_activated": 192,
+    "stop_updates": 194,
+    "stop_exit_BREAKEVEN": 166,
+    "positions_trailing_activated": 2
+  },
+  "lifecycle": {
+    "closed_with_be": 192,
+    "closed_with_trailing": 2,
+    "initial_sl_exits": 276,
+    "breakeven_exits": 166,
+    "trailing_exits": 0,
+    "initial_sl_without_be": 276,
+    "initial_sl_entry_bar": 120,
+    "mean_bars_held": 4.788023952095808,
+    "mean_max_favorable_pct": 0.15320476586359646,
+    "mean_max_adverse_pct": -0.24924176859607305
+  },
+  "costs_rub": {
+    "entry_commission": 19112.4723,
+    "entry_slippage": 23592.7,
+    "exit_commission": 19087.91735,
+    "exit_slippage": 23592.7
+  },
+  "average_win_rub": 98.86702339181319,
+  "average_loss_rub": -156.95263652108423,
+  "exit_reasons": {
+    "SESSION_EXIT": 20,
+    "SIGNAL_EXIT": 306,
+    "STOP": 442,
+    "TAKE_PROFIT": 67
+  },
+  "open_position": false
+}
