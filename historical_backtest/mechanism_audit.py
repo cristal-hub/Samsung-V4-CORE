@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from historical_backtest.rsi_ema_batch import read_bars
 from historical_backtest.rsi_ema_indicators import Indicators, signals
+from historical_backtest.rsi_ema_research import session_bar, last_session_bar
 
 MSK = timezone(timedelta(hours=3))
 
@@ -23,6 +24,8 @@ def stamp(s):
 def audit(bars, trades, strategy, tick=None):
     if strategy not in ("rsi_reversal", "ema_pullback"):
         raise ValueError("unknown strategy")
+    # Match the research engine: excluded candles do not affect indicators.
+    bars = [b for b in bars if session_bar(b[0])]
     ind = Indicators()
     snapshots = []
     for bar in bars:
@@ -55,7 +58,8 @@ def audit(bars, trades, strategy, tick=None):
             sig = signals(snapshots[i-1])
             check(sig[0 if strategy == "rsi_reversal" else 1], "entry_signal", n)
             check(bars[i-1][0].astimezone(MSK).date() == et.astimezone(MSK).date(), "entry_day", n)
-            check("10:05" <= et.astimezone(MSK).strftime("%H:%M") < "18:40", "entry_time_window", n)
+            check(session_bar(et) and et.astimezone(MSK).weekday() < 5, "entry_time_window", n)
+            check(bars[i-1][0] + timedelta(minutes=5) == et, "next_bar", n)
             check(qty > 0 and qty.is_integer(), "quantity", n)
             atr = snapshots[i-1]["atr"]
             stop = float(tr["initial_stop"])
@@ -72,7 +76,7 @@ def audit(bars, trades, strategy, tick=None):
             for k in range(i, j+1):
                 t,o,h,l,c,v = bars[k]
                 local = t.astimezone(MSK)
-                if local.date() != et.astimezone(MSK).date() or local.strftime("%H:%M") >= "18:40":
+                if local.date() != et.astimezone(MSK).date():
                     expected = ("SESSION_EXIT", o, k)
                 elif k > i and signals(snapshots[k-1])[2]:
                     expected = ("SIGNAL_EXIT", o, k)
@@ -80,6 +84,8 @@ def audit(bars, trades, strategy, tick=None):
                     expected = ("STOP", min(o,stop), k)
                 elif tick and h >= target:
                     expected = ("TAKE_PROFIT", max(o,target), k)
+                elif last_session_bar(t):
+                    expected = ("SESSION_EXIT", c, k)
                 if expected:
                     break
                 high = max(high,h)
