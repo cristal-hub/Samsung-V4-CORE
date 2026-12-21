@@ -76,7 +76,7 @@ def be():
     assert t['net']>=-1e-7, 'BE exit net=%s; entry=%s exit=%s stop=%s (fees and slippage included)'%(t['net'],t['entry'],t['exit'],t['final_stop'])
 
 def trail():
-    t,_=trade([bar(0,v=1),bar(1,h=101.8),bar(2,o=101,h=101.95,l=100.3,c=101.5),bar(3,o=101,h=101.1,l=100,c=100.5)])
+    t,_=trade([bar(0,v=1),bar(1,h=101.8),bar(2,o=101,h=101.95,l=100.4,c=101.5),bar(3,o=101,h=101.1,l=100,c=100.5)])
     assert t['trailing_activated_at'] and t['trailing_updates']>=1,t
     assert t['exit_stop_kind']=='TRAILING',t
 
