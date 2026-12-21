@@ -13,6 +13,19 @@ from historical_backtest.rsi_ema_indicators import Indicators, signals
 MSK = timezone(timedelta(hours=3))
 
 
+def session_bar(t):
+    """Weekday 5-minute bar opens in [10:00, 23:00), Moscow time."""
+    if t.tzinfo is None or t.utcoffset() is None:
+        raise ValueError("timezone-aware time required")
+    local = t.astimezone(MSK)
+    return local.weekday() < 5 and (10, 0) <= (local.hour, local.minute) < (23, 0)
+
+
+def last_session_bar(t):
+    local = t.astimezone(MSK)
+    return local.hour == 22 and local.minute == 55
+
+
 def position_size(equity, cash, entry, atr, lot, commission=0.0005, slippage=0.0002):
     if min(equity, cash, entry, atr, lot) <= 0 or int(lot) != lot:
         return 0
@@ -74,16 +87,20 @@ def run(bars, strategy, lot, tick, initial=100000.0):
         if previous_time is not None and t <= previous_time:
             raise ValueError("unordered bars")
         previous_time = t
-        # The 18:40 bar OPEN is the scheduled exit. Missing bars: first
-        # subsequent available open; never carry an entry across a date.
+        # Ignore out-of-session candles for indicators and execution alike.
+        if not session_bar(t):
+            diagnostics["bars_outside_session"] += 1
+            continue
         clock = local.strftime("%H:%M")
-        if position and (local.date() != position["time"].astimezone(MSK).date() or clock >= "18:40"):
+        # If the final bar is missing, flatten at the next session's first
+        # available open; never use an out-of-session candle for execution.
+        if position and local.date() != position["time"].astimezone(MSK).date():
             close_position(o, "SESSION_EXIT", t)
         if pending and pending[0] == "exit" and position:
             close_position(o, "SIGNAL_EXIT", t)
         if pending and pending[0] == "entry" and not position:
-            _, atr, signal_day = pending
-            if local.date() == signal_day and "10:05" <= clock < "18:40":
+            _, atr, signal_day, _ = pending
+            if local.date() == signal_day and t == pending[3]:
                 fill = rounded(o*(1+0.0002), True)
                 qty = position_size(cash, cash, fill, atr, lot)
                 if not qty:
@@ -110,7 +127,7 @@ def run(bars, strategy, lot, tick, initial=100000.0):
         a,b,exit_signal = signals(s)
         diagnostics["bars"] += 1
         ready = all(s[k] is not None for k in ("rsi","prev_rsi","atr","vwap","avg_volume20"))
-        if ready and "10:05" <= clock < "18:35":
+        if ready and not last_session_bar(t):
             diagnostics["eligible_time_ready"] += 1
             checks = {"above_vwap": c > s["vwap"], "above_ema20": c > s["ema20"], "volume_above_avg20": v > s["avg_volume20"]}
             if strategy == "rsi_reversal":
@@ -125,6 +142,10 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                 diagnostics["entry_signals"] += 1
                 if position:
                     diagnostics["signals_while_in_position"] += 1
+        # Scheduled flatten at the close of the 22:55 bar, after stop/TP
+        # checks. The journal timestamp identifies the bar's open.
+        if position and last_session_bar(t):
+            close_position(c, "SESSION_EXIT", t)
         if position:
             p = position
             p["high"] = max(p["high"], h)
@@ -151,8 +172,8 @@ def run(bars, strategy, lot, tick, initial=100000.0):
                 p["stop"] = new_stop
             if exit_signal:
                 pending = ("exit",)
-        elif "10:05" <= clock < "18:35" and s["atr"] and (a if strategy=="rsi_reversal" else b):
-            pending = ("entry", s["atr"], local.date())
+        elif not last_session_bar(t) and s["atr"] and (a if strategy=="rsi_reversal" else b):
+            pending = ("entry", s["atr"], local.date(), t + timedelta(minutes=5))
         equity.append((t.isoformat(), cash+(position["qty"]*c if position else 0)))
     # Explicit end-of-data mark, not a fictitious fill.
     return dict(trades=trades, equity=equity, cash=cash, open_position=position, diagnostics=dict(diagnostics), costs=dict(costs))
