@@ -151,8 +151,11 @@ def run(bars, strategy, lot, tick, initial=100000.0):
             p["high"] = max(p["high"], h)
             p["low"] = min(p["low"], l)
             if p["high"] >= p["entry"]+p["atr"]:
-                # Approximate round-trip commission on entry notional.
-                be = p["entry"]*(1+0.001)
+                # Minimum sell reference covering both commissions and exit slippage.
+                # Entry fill already includes buy slippage.
+                commission, slippage = 0.0005, 0.0002
+                required_fill = rounded(p["entry"]*(1+commission)/(1-commission), True)
+                be = rounded(required_fill/(1-slippage), True)
                 trail = p["high"]-1.5*p["atr"]
                 new_stop = max(p["stop"], rounded(be,False), rounded(trail,False))
                 # Activation is known only at this bar close; new stop applies next bar.
